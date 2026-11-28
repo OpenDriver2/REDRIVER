@@ -1,8 +1,9 @@
-Levels
 *.i64
 *.id*
 *.nam
 *.til
 data
-src_rebuild/build
-src_rebuild/bin
+psx/*
+src_rebuild/build_psx
+src_rebuild/bin_psx
+psx/tools/.regen/

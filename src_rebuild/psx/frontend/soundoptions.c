@@ -1,0 +1,386 @@
+#include "driver.h"
+/* Driver 1 PSX - frontend sound options (and the pause-menu music volume handlers).
+   IDA folder: FRONTEND\SOUNDOPTIONS.C.
+   Functions: 0x6C020-0x6C078 and 0x1C35F4-0x1C6DDC; data: 0x1C0698-0x1C06F0
+   (strings), 0x1CE8A8-0x1CE9E4 (menu tables), 0x1D2C70-0x1D2D10 (slider polys),
+   0x1D2E38-0x1D2E40 (saved volumes).
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include <stddef.h>
+#include "frontend.h"
+
+/* NOTE: the pause-menu text row (psx/types/game.h PAUSE_TEXT, 16 bytes).
+   Define it here until a shared header owns it. */
+
+/* Other-file symbols. NOTE: options_textitems (0x1CDEE8) belongs to options.c;
+   ActiveMenuText / ActiveMenuItem / VolumeSlider belong to GAME/PAUSE.C;
+   gFESettingMenu (0x1CFDE8) and the slider setup/draw routines belong to
+   FEMAIN.C; the g* settings and sound routines belong to the game modules. */
+extern FE_TEXT options_textitems[6];
+
+
+/* Menu strings (0x1C0698..0x1C06F0), in address order.
+   NOTE: unk_1C0698 is four zero bytes (empty string). */
+static char sound_empty_text[4] = "";		/* 0x1C0698 */
+
+/* 0x1CE8A8: two slider pictures per row plus terminator. */
+static FE_POLY sound_polyitems[5] =
+{
+	{ 452, 200, "SLIDEPSX", 1, 0, 0, { 255, 255, 255, 255 }, 5 },
+	{ 454, 200, "BUTTPSX", 1, 0, 0, { 255, 255, 255, 255 }, 4 },
+	{ 452, 225, "SLIDEPSX", 1, 0, 0, { 255, 255, 255, 255 }, 5 },
+	{ 454, 225, "BUTTPSX", 1, 0, 0, { 255, 255, 255, 255 }, 4 },
+	{   0,   0, sound_empty_text, 4, 0, 0, { 0, 0, 0, 0 }, 1 },
+};
+
+/* 0x1CE90C: title, Music volume, Effects volume, Accept, terminator. */
+static FE_TEXT sound_textitems[5] =
+{
+	{  40, 150, 0, 0, 0, 0, "Sound:", { 255, 255, 255, 255 } },
+	{  60, 200, 2, 0, 0, 0, "Music volume", { 255, 255, 255, 255 } },
+	{  60, 225, 2, 0, 0, 0, "Effects volume", { 255, 255, 255, 255 } },
+	{ 320, 260, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+};
+
+/* Forward declarations for the handlers in the menu table. */
+static void sound__accept_selfunc(int flag);
+static void sound__accept_unselfunc(int flag);
+static int sound__accept_choosefunc(void);
+static void sound__effectsvolume_selfunc(int flag);
+static void sound__effectsvolume_unselfunc(int flag);
+static int sound__effectsvolume_choosefunc(void);
+static void sound__musicvolume_selfunc(int flag);
+static void sound__musicvolume_unselfunc(int flag);
+static int sound__musicvolume_choosefunc(void);
+
+
+/* 0x1CE95C: 3 menu items, then 4 left/right slider callbacks (indices 3-6).
+   NOTE: the callbacks return int in IDA; cast to FE_BUTTON.selfunc (void) as
+   HandleMenu ignores the result. */
+static FE_BUTTON sound_menufunc[7] =
+{
+	{ sound__musicvolume_selfunc, sound__musicvolume_unselfunc, sound__musicvolume_choosefunc, 5, 6, 2, 1 },
+	{ sound__effectsvolume_selfunc, sound__effectsvolume_unselfunc, sound__effectsvolume_choosefunc, 3, 4, 0, 2 },
+	{ sound__accept_selfunc, sound__accept_unselfunc, sound__accept_choosefunc, 2, 2, 1, 0 },
+	{ (void (*)(int))EffectsVolumeDown, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))EffectsVolumeUp, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MusicVolumeDown, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MusicVolumeUp, 0, 0, 0, 0, 0, 0 },
+};
+
+/* 0x1CE9CC / 0x1CE9D0: IDA has no name for this pair (Off, On).
+   0x1CE9D4 / 0x1CE9E0: HandleMenu index and the forced-update flag. */
+static char *sound_onoff_texts[2] = { "Off", "On" };
+static int sound_selection = 0;
+static char force_volume_slider_update = 0;
+
+/* 0x1D2C70..0x1D2D0F: four all-zero POLY_FT4s at startup, shared with
+   SetupSliders/DrawSliders in FEMAIN.C (UpdateVolumeSliders writes their geometry).
+   [0] is the effects (master) volume, [1] the music volume; DrawSliders steps
+   through them with a pointer, so each pair is an array. */
+POLY_FT4 slider_bar[2];			/* 0x1D2C70: IDA slider_master_bar, slider_music_bar */
+POLY_FT4 slider_knob[2];		/* 0x1D2CC0: IDA slider_master_knob, slider_music_knob */
+
+/* 0x1D2E38 / 0x1D2E3C: saved volumes, restored on Cancel. */
+static int sound_saved_music_volume = 0;
+static int sound_saved_master_volume = 0;
+
+/* [0x6C020] [D]
+   NOTE: guessed name - pause menu item select/unselect handler (menu table 0x8c3bc..) */
+void musicvolume_selfunc(void)
+{
+	VolumeSlider = 2;
+}
+
+/* [0x6C030] [D]
+   NOTE: guessed name - pause menu item select/unselect handler (menu table 0x8c3bc..) */
+void musicvolume_unselfunc(void)
+{
+	VolumeSlider = 0;
+	ActiveMenuText[ActiveMenuItem].r = 255;
+	ActiveMenuText[ActiveMenuItem].g = 255;
+	ActiveMenuText[ActiveMenuItem].b = 255;
+}
+
+/* [0x1C35F4] [D]
+   NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+void options__audio_selfunc(int flag)
+{
+	options_textitems[1].font = 1;
+}
+
+/* [0x1C3604] [D]
+   NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+void options__audio_unselfunc(int flag)
+{
+	options_textitems[1].font = 0;
+}
+
+/* [0x1C3610] [D]
+   NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+int options__audio_choosefunc(void)
+{
+	int result;
+
+	FEOpenCloseScreen(0, options_textitems, 0);
+	result = SelectAudioOptions();
+	FEOpenCloseScreen(0, options_textitems, 1);
+	return result;
+}
+
+/* [0x1C6748] [D]
+   NOTE: frontend (pc): runs the Sound menu. */
+int SelectAudioOptions(void)
+{
+	int result;
+
+	force_volume_slider_update = 1;
+	SetupSliders();
+	UpdateVolumeSliders();
+	force_volume_slider_update = 0;
+	sound_selection = 0;
+	FESetMenu(sound_menufunc, 3, 0);
+	FEOpenCloseScreen(sound_polyitems, sound_textitems, 1);
+	sound_saved_music_volume = gMusicVolume;
+	sound_saved_master_volume = gMasterVolume;
+	for ( ;; )
+	{
+		ReadInput();
+		result = HandleMenu(sound_menufunc, &sound_selection);
+		if (result != 0)
+			break;
+		DrawFrontend();
+		DrawSliders(2);
+		DrawMenu(sound_textitems);
+		EndFrame();
+	}
+	FEOpenCloseScreen(sound_polyitems, sound_textitems, 0);
+	if (result == -1)
+	{
+		gMusicVolume = sound_saved_music_volume;
+		gMasterVolume = sound_saved_master_volume;
+		SetXAVolume(sound_saved_music_volume);
+		SetMasterVolume(gMasterVolume);
+	}
+	return 0;
+}
+
+/* [0x1C6894] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__accept_selfunc(int flag)
+{
+	sound_textitems[3].font = 3;
+}
+
+/* [0x1C68A4] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__accept_unselfunc(int flag)
+{
+	sound_textitems[3].font = 2;
+}
+
+/* [0x1C68B4] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static int sound__accept_choosefunc(void)
+{
+	return 1;
+}
+
+/* [0x1C68BC] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__effectsvolume_selfunc(int flag)
+{
+	PauseXM();
+	StartSound(0, 0, 1, gMasterVolume, 4096);
+	sound_textitems[2].font = 3;
+	on_slider = 1;
+}
+
+/* [0x1C6910] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__effectsvolume_unselfunc(int flag)
+{
+	if (gFESettingMenu == 0)
+		StopChannel(0);
+	sound_textitems[2].font = 2;
+	on_slider = 0;
+}
+
+/* [0x1C694C] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static int sound__effectsvolume_choosefunc(void)
+{
+	return 0;
+}
+
+/* [0x1C6954] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__musicvolume_selfunc(int flag)
+{
+	sound_textitems[1].font = 3;
+	on_slider = 1;
+}
+
+/* [0x1C6970] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static void sound__musicvolume_unselfunc(int flag)
+{
+	sound_textitems[1].font = 2;
+	on_slider = 0;
+}
+
+/* [0x1C6988] [D]
+   NOTE: frontend menu handler, name in the PC scheme (menu._item_kind) from the PSX
+   menu table; item not in Driver PC or shared by several items. */
+static int sound__musicvolume_choosefunc(void)
+{
+	return 0;
+}
+
+/* [0x1C6990] [D]
+   NOTE: frontend (guess): recomputes the Sound menu slider polys from
+   gMasterVolume/gMusicVolume. */
+int UpdateVolumeSliders(void)
+{
+	int result = force_volume_slider_update;
+	int offset;
+
+	if (effectsSliderActive || result)
+	{
+		slider_bar[0].x0 = 226;
+		slider_bar[0].y0 = 225;
+		slider_bar[0].y1 = 225;
+		slider_bar[0].x2 = 226;
+		slider_knob[0].y0 = 225;
+		slider_knob[0].y1 = 225;
+		slider_bar[0].x1 = slider_bar[0].u1 - slider_bar[0].u0 + 226;
+		slider_bar[0].y2 = slider_bar[0].v2 - slider_bar[0].v0 + 225;
+		slider_bar[0].x3 = slider_bar[0].x1;
+		slider_bar[0].y3 = slider_bar[0].y2;
+		slider_knob[0].y2 = slider_knob[0].v2 - slider_knob[0].v0 + 225;
+		offset = ((gMasterVolume + 10000) * (((slider_bar[0].u1 - slider_bar[0].u0) << 12) / 10000)) >> 12;
+		slider_knob[0].x1 = offset + slider_knob[0].u1 - slider_knob[0].u0 + 227;
+		slider_knob[0].x0 = offset + 227;
+		slider_knob[0].x2 = offset + 227;
+		slider_knob[0].x3 = slider_knob[0].x1;
+		slider_knob[0].y3 = slider_knob[0].y2;
+	}
+	if (musicSliderActive || result)
+	{
+		slider_bar[1].x0 = 226;
+		slider_bar[1].y0 = 200;
+		slider_bar[1].y1 = 200;
+		slider_bar[1].x2 = 226;
+		slider_knob[1].y0 = 200;
+		slider_knob[1].y1 = 200;
+		slider_bar[1].x1 = slider_bar[1].u1 - slider_bar[1].u0 + 226;
+		slider_bar[1].y2 = slider_bar[1].v2 - slider_bar[1].v0 + 200;
+		slider_bar[1].x3 = slider_bar[1].x1;
+		slider_bar[1].y3 = slider_bar[1].y2;
+		slider_knob[1].y2 = slider_knob[1].v2 - slider_knob[1].v0 + 200;
+		offset = ((gMusicVolume + 10000) * (((slider_bar[1].u1 - slider_bar[1].u0) << 12) / 10000)) >> 12;
+		slider_knob[1].x0 = offset + 227;
+		slider_knob[1].x1 = offset + slider_knob[1].u1 - slider_knob[1].u0 + 227;
+		slider_knob[1].x2 = offset + 227;
+		slider_knob[1].x3 = slider_knob[1].x1;
+		slider_knob[1].y3 = slider_knob[1].y2;
+		return slider_knob[1].v2 - slider_knob[1].v0 + 200;
+	}
+	return result;
+}
+
+/* [0x1C6C3C] [D]
+   NOTE: frontend (guess): effects volume +100 (gMasterVolume), from the Sound
+   menu left/right table. */
+int EffectsVolumeUp(void)
+{
+	int result = effectsSliderActive;
+
+	if (effectsSliderActive)
+	{
+		result = gMasterVolume + 100;
+		if (gMasterVolume < 0)
+		{
+			gMasterVolume += 100;
+			if (result > 0)
+				gMasterVolume = 0;
+			SetMasterVolume(gMasterVolume);
+			SetChannelVolume(0, gMasterVolume);
+			return UpdateVolumeSliders();
+		}
+	}
+	return result;
+}
+
+/* [0x1C6CA8] [D]
+   NOTE: frontend (guess): effects volume -100 (gMasterVolume). */
+int EffectsVolumeDown(void)
+{
+	int result = effectsSliderActive;
+
+	if (effectsSliderActive)
+	{
+		result = gMasterVolume - 100;
+		if (gMasterVolume >= -9999)
+		{
+			gMasterVolume -= 100;
+			if (result < -10000)
+				gMasterVolume = -10000;
+			SetMasterVolume(gMasterVolume);
+			SetChannelVolume(0, gMasterVolume);
+			return UpdateVolumeSliders();
+		}
+	}
+	return result;
+}
+
+/* [0x1C6D20] [D]
+   NOTE: frontend (guess): music volume +100 (gMusicVolume, SetXAVolume). */
+int MusicVolumeUp(void)
+{
+	int result = musicSliderActive;
+
+	if (musicSliderActive)
+	{
+		result = gMusicVolume + 100;
+		if (gMusicVolume < 0)
+		{
+			gMusicVolume += 100;
+			if (result > 0)
+				gMusicVolume = 0;
+			SetXAVolume(gMusicVolume);
+			return UpdateVolumeSliders();
+		}
+	}
+	return result;
+}
+
+/* [0x1C6D78] [D]
+   NOTE: frontend (guess): music volume -100 (gMusicVolume, SetXAVolume). */
+int MusicVolumeDown(void)
+{
+	int result = musicSliderActive;
+
+	if (musicSliderActive)
+	{
+		result = gMusicVolume - 100;
+		if (gMusicVolume >= -9999)
+		{
+			gMusicVolume -= 100;
+			if (result < -10000)
+				gMusicVolume = -10000;
+			SetXAVolume(gMusicVolume);
+			return UpdateVolumeSliders();
+		}
+	}
+	return result;
+}

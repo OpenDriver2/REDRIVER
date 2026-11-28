@@ -1,0 +1,67 @@
+/* ai.c - GENERATED from the IDB by psx/tools/gen_headers.py; edit only the hand-written block. */
+#ifndef DR_GAME_AI_H
+#define DR_GAME_AI_H
+
+BOOL BuildPreRotatedBoxes(void);                                                /* 0x1250C */
+int SlowCarInWayCheck(CIV_STATE *ai);                                           /* 0x1262C */
+int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction);                       /* 0x12E98 */
+BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai);                                     /* 0x130D4 */
+BOOL SafeToSpeedUp(CIV_STATE *ai);                                              /* 0x138A0 */
+int CarsOnRoads(int road1, int road2, int road3, int road4);                    /* 0x13A90 */
+void ControlSpeed(CIV_STATE *ai, CAR_DATA *cp);                                 /* 0x13D88 */
+int ControlMaxSpeed(CIV_STATE *ai);                                             /* 0x142CC */
+void GetPingPoints(void);                                                       /* 0x143CC */
+int BuildJunctionPingInfo(void);                                                /* 0x147C4 */
+void InitPlayerCarPosition(void);                                               /* 0x148C4 */
+void CheckCivilianScenaryCollisions(void);                                      /* 0x14F28 */
+int GetTargetLaneCoords(int road, int node, int direction, int fixed, unsigned char laneOffset, XYPAIR *coords);/* 0x14FC4 */
+int GetLaneOffset(CIV_STATE *ai);                                               /* 0x15338 */
+void InitCopState(CAR_DATA *car, COP *cop);                                     /* 0x1548C */
+int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int posX, int posZ);/* 0x154A8 */
+CAR_DATA *InstantCivilianCar(char model, char palette, int direction, int x, int z);/* 0x16094 */
+CAR_DATA *InstantCopCar(int dir, int x, int z);                                 /* 0x1638C */
+int InstantCivCar(int x, int y, int z, int direction, int type);                /* 0x16760 */
+void AddCarRelativeToPlayer(void);                                              /* 0x16B24 */
+BOOL InitialiseAI(void);                                                        /* 0x16CE4 */
+int SelectNextRoad(CIV_STATE *ai, CIV_ROUTE_DATA *pRouteData);                  /* 0x16F0C */
+int SteerCarIntoAllignment(CIV_STATE *ai, VECTOR *pos, int *pos_z, char lane);  /* 0x17780 */
+BOOL RoomForMoreCars(void);                                                     /* 0x17A50 */
+int AddCivilianCar(void);                                                       /* 0x17A64 */
+int EnsureFreeCarSlot(unsigned char type);                                      /* 0x17AA0 */
+void RemoveCivilianCar(int id);                                                 /* 0x17C50 */
+void CivilianState_EMPTY(void);                                                 /* 0x17D6C */
+void CivilianState_PARKED(CIV_STATE *ai);                                       /* 0x17D74 */
+void CivilianState_MOVING(CIV_STATE *ai);                                       /* 0x17DE8 */
+int SetWheelAngle(CIV_STATE *ai, int direction);                                /* 0x18100 */
+int CivilianState_TURNING(CIV_STATE *ai);                                       /* 0x181B4 */
+int CivilianState_SWERVING_LEFT(CIV_STATE *ai);                                 /* 0x18478 */
+int CivilianState_SWERVING_RIGHT(CIV_STATE *ai);                                /* 0x184DC */
+void CivilianState_LEADING(void);                                               /* 0x18540 */
+void CivilianState_LEADREC(void);                                               /* 0x18548 */
+int CivilianState_BLOCKING(CIV_STATE *ai);                                      /* 0x18550 */
+void TryParkingCar(CIV_STATE *ai);                                              /* 0x18618 */
+int TryUnparkingCar(CIV_STATE *ai);                                             /* 0x18900 */
+void TryChangingLanes(CIV_STATE *ai);                                           /* 0x18C74 */
+int FindCarAhead(CIV_STATE *ai, int minDist, int type);                         /* 0x18F44 */
+int IsRoadblockCar(ROADBLOCK *rb, int carId);                                   /* 0x192D0 */
+int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir);                         /* 0x19314 */
+int SetupRoadBlock(ROADBLOCK *rb);                                              /* 0x1943C */
+BOOL AddRoadBlockCar(int vx, int vz, int road, int direction, int numCars, char flag);/* 0x197E0 */
+int CreateRoadblock(ROADBLOCK *rb);                                             /* 0x19AF4 */
+BOOL CanPlaceRoadblock(ROADBLOCK *rb, int x, int z);                            /* 0x19DAC */
+int IsRoadBlockPossible(ROADBLOCK *rb, int x, int z, int road);                 /* 0x19E88 */
+void ControlRoadBlock(ROADBLOCK *rb);                                           /* 0x19FEC */
+int ResetRoadBlock(ROADBLOCK *rb);                                              /* 0x1A008 */
+int RemoveRoadBlock(ROADBLOCK *rb);                                             /* 0x1A024 */
+BOOL PlayerCloseToCar(CAR_DATA *cp);                                            /* 0x1A1BC */
+void ControlAI(void);                                                           /* 0x1A30C */
+int CheckRedLights(int roadId);                                                 /* 0x1AC18 */
+int StoreGameFlags(void);                                                       /* 0x1AE7C */
+int RestoreGameFlags(void);                                                     /* 0x1AECC */
+int InitCar(int carId, int *pos, int direction, char model, char palette);      /* 0x1AF2C */
+CAR_DATA *FindOncomingCivilianCar(char *pvs, int ccx, int ccz);                 /* 0x1B198 */
+int SetLastHitCar(int carId);                                                   /* 0x4C8F8 */
+/* ---- hand-written, kept by gen_headers.py ---- */
+/* ---- end of hand-written ---- */
+
+#endif

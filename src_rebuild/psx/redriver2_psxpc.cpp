@@ -1,0 +1,267 @@
+// redriver2_psxpc.cpp - glue between Driver 1 PSX and PsyCross.
+// [A] Added by us; modelled on REDRIVER2's src_rebuild/redriver2_psxpc.cpp.
+// The original PlayStation build has no host-side main().
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "utils/ini.h"
+
+#ifndef PSX
+#include <libcd.h>
+
+#include "PsyX/PsyX_public.h"
+#include "PsyX/PsyX_globals.h"
+#endif
+
+extern "C" int driver_main(void);
+extern "C" void InitMemoryMap(void);
+
+extern "C" char gDataFolder[64];
+extern "C" void StubLog(const char *name)
+{
+#ifndef PSX
+	PsyX_Log_Info("UNIMPLEMENTED: %s\n", name);
+#else
+	(void)name;
+#endif
+}
+
+void ParseKeyboardMappings(ini_t* config, char* section, PsyXKeyboardMapping& outMapping)
+{
+	// since it is configured by default
+	const PsyXKeyboardMapping& defaultMapping = g_cfg_keyboardMapping;
+
+	const char* str;
+
+	str = ini_get(config, section, "square");
+	outMapping.kc_square = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_square);
+
+	str = ini_get(config, section, "circle");
+	outMapping.kc_circle = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_circle);
+
+	str = ini_get(config, section, "triangle");
+	outMapping.kc_triangle = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_triangle);
+
+	str = ini_get(config, section, "cross");
+	outMapping.kc_cross = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_cross);
+
+	str = ini_get(config, section, "l1");
+	outMapping.kc_l1 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_l1);
+
+	str = ini_get(config, section, "l2");
+	outMapping.kc_l2 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_l2);
+
+	str = ini_get(config, section, "l3");
+	outMapping.kc_l3 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_l3);
+
+	str = ini_get(config, section, "r1");
+	outMapping.kc_r1 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_r1);
+
+	str = ini_get(config, section, "r2");
+	outMapping.kc_r2 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_r2);
+
+	str = ini_get(config, section, "r3");
+	outMapping.kc_r3 = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_r3);
+
+	str = ini_get(config, section, "up");
+	outMapping.kc_dpad_up = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_dpad_up);
+
+	str = ini_get(config, section, "down");
+	outMapping.kc_dpad_down = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_dpad_down);
+
+	str = ini_get(config, section, "left");
+	outMapping.kc_dpad_left = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_dpad_left);
+
+	str = ini_get(config, section, "right");
+	outMapping.kc_dpad_right = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_dpad_right);
+
+	str = ini_get(config, section, "select");
+	outMapping.kc_select = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_select);
+
+	str = ini_get(config, section, "start");
+	outMapping.kc_start = PsyX_LookupKeyboardMapping(str, defaultMapping.kc_start);
+}
+
+void ParseControllerMappings(ini_t* config, char* section, PsyXControllerMapping& outMapping)
+{
+	const PsyXControllerMapping& defaultMapping = g_cfg_controllerMapping;
+
+	const char* str;
+
+	str = ini_get(config, section, "square");
+	outMapping.gc_square = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_square);
+
+	str = ini_get(config, section, "circle");
+	outMapping.gc_circle = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_circle);
+
+	str = ini_get(config, section, "triangle");
+	outMapping.gc_triangle = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_triangle);
+
+	str = ini_get(config, section, "cross");
+	outMapping.gc_cross = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_cross);
+
+	str = ini_get(config, section, "l1");
+	outMapping.gc_l1 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_l1);
+
+	str = ini_get(config, section, "l2");
+	outMapping.gc_l2 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_l2);
+
+	str = ini_get(config, section, "l3");
+	outMapping.gc_l3 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_l3);
+
+	str = ini_get(config, section, "r1");
+	outMapping.gc_r1 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_r1);
+
+	str = ini_get(config, section, "r2");
+	outMapping.gc_r2 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_r2);
+
+	str = ini_get(config, section, "r3");
+	outMapping.gc_r3 = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_r3);
+
+	str = ini_get(config, section, "up");
+	outMapping.gc_dpad_up = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_dpad_up);
+
+	str = ini_get(config, section, "down");
+	outMapping.gc_dpad_down = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_dpad_down);
+
+	str = ini_get(config, section, "left");
+	outMapping.gc_dpad_left = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_dpad_left);
+
+	str = ini_get(config, section, "right");
+	outMapping.gc_dpad_right = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_dpad_right);
+
+	str = ini_get(config, section, "select");
+	outMapping.gc_select = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_select);
+
+	str = ini_get(config, section, "start");
+	outMapping.gc_start = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_start);
+
+	str = ini_get(config, section, "axis_left_x");
+	outMapping.gc_axis_left_x = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_axis_left_x);
+
+	str = ini_get(config, section, "axis_left_y");
+	outMapping.gc_axis_left_y = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_axis_left_y);
+
+	str = ini_get(config, section, "axis_right_x");
+	outMapping.gc_axis_right_x = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_axis_right_x);
+
+	str = ini_get(config, section, "axis_right_y");
+	outMapping.gc_axis_right_y = PsyX_LookupGameControllerMapping(str, defaultMapping.gc_axis_right_y);
+}
+
+PsyXKeyboardMapping g_kbGameMappings = { 0x123 };
+PsyXKeyboardMapping g_kbMenuMappings = { 0x456 };
+
+PsyXControllerMapping g_gcGameMappings = { 0x321 };
+PsyXControllerMapping g_gcMenuMappings = { 0x654 };
+
+// called by ReadInput (game/pad.c) every frame: menu mapping in the frontend, the flat and the pause menu
+extern "C" void SwitchMappings(int menu)
+{
+	if(menu)
+	{
+		g_cfg_keyboardMapping = g_kbMenuMappings;
+		g_cfg_controllerMapping = g_gcMenuMappings;
+	}
+	else
+	{
+		g_cfg_keyboardMapping = g_kbGameMappings;
+		g_cfg_controllerMapping = g_gcGameMappings;
+	}
+}
+
+int main(int argc, char** argv)
+{
+	ini_t* config;
+
+	const char* configFilename = "config.ini";
+	const char* cdImageFileName = NULL;
+
+	for (int i = 1; i < argc; i++)
+	{
+		if (!strcmp(argv[i], "-ini"))
+		{
+			i++;
+			configFilename = argv[i];
+		}
+		else if(!strcmp(argv[i], "-cdimage"))
+		{
+			i++;
+			cdImageFileName = argv[i];
+		}
+	}
+
+	config = ini_load(configFilename);
+
+	int windowWidth = 800;
+	int windowHeight = 600;
+	int screenWidth = -1;
+	int screenHeight = -1;
+	int fullScreen = 0;
+
+	if (config)
+	{
+		const char* dataFolderStr = ini_get(config, "fs", "dataFolder");
+
+		if(!cdImageFileName)
+			cdImageFileName = ini_get(config, "cdfs", "image");
+
+		// configure Psy-X pads
+		ini_sget(config, "pad", "pad1device", "%d", &g_cfg_controllerToSlotMapping[0]);
+		ini_sget(config, "pad", "pad2device", "%d", &g_cfg_controllerToSlotMapping[1]);
+
+		// configure Psy-X renderer
+		ini_sget(config, "render", "windowWidth", "%d", &windowWidth);
+		ini_sget(config, "render", "windowHeight", "%d", &windowHeight);
+
+		ini_sget(config, "render", "screenWidth", "%d", &screenWidth);
+		ini_sget(config, "render", "screenHeight", "%d", &screenHeight);
+
+		ini_sget(config, "render", "fullscreen", "%d", &fullScreen);
+		ini_sget(config, "render", "vsync", "%d", &g_cfg_swapInterval);
+		ini_sget(config, "render", "pgxpTextureMapping", "%d", &g_cfg_pgxpTextureCorrection);
+		ini_sget(config, "render", "pgxpZbuffer", "%d", &g_cfg_pgxpZBuffer);
+		ini_sget(config, "render", "bilinearFiltering", "%d", &g_cfg_bilinearFiltering);
+
+		if (dataFolderStr)
+		{
+			strcpy(gDataFolder, dataFolderStr);
+
+			int len = strlen(gDataFolder);
+			if (gDataFolder[len - 1] != '\\')
+			{
+				gDataFolder[len] = '\\';
+				gDataFolder[len + 1] = '\0';
+			}
+		}
+	}
+
+	PsyX_Initialise("DRIVER", fullScreen ? screenWidth : windowWidth, fullScreen ? screenHeight : windowHeight, fullScreen);
+
+	// configure Psy-X CD image reader
+	if (cdImageFileName)
+		PsyX_CDFS_Init(cdImageFileName, 0, 0);
+
+	if (config)
+	{
+		ParseKeyboardMappings(config, "kbcontrols_game", g_kbGameMappings);
+		ParseKeyboardMappings(config, "kbcontrols_menu", g_kbMenuMappings);
+
+		ParseControllerMappings(config, "controls_game", g_gcGameMappings);
+		ParseControllerMappings(config, "controls_menu", g_gcMenuMappings);
+
+		ini_free(config);
+	}
+
+	// start with menu mapping
+	SwitchMappings(1);
+
+	InitMemoryMap();
+	driver_main();
+
+	PsyX_Shutdown();
+
+	return 0;
+}

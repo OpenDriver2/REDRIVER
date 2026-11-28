@@ -1,0 +1,507 @@
+#include "driver.h"
+/* IDA folder: GAME\SKY.C, addresses 0x473F0-0x50380.
+   Driver 1 PSX - the sun, SKY.BIN loading, the horizon dome and sky fill.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include "../dr_types.h"
+
+/* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
+/* GTE helpers: declared until the shared PsyQ headers are available. */
+
+/* Extern data - owned by other files. */
+
+/* Global state owned by GAME\SKY.C, in address order. */
+int skycolour;						/* 0x97090 */
+int skyblue;						/* 0x974DC */
+RECT16 skyclutpos;					/* 0x974E0 */
+int gDrawLowerSky;					/* 0x974E8 */
+int skynum;							/* 0x974EC */
+int skyred;							/* 0x974F0 */
+int skygreen;						/* 0x974F4 */
+unsigned short skytpage;			/* 0x974F8 */
+TEXTURE_DETAILS sky_texture;		/* 0xBDCE8, NOTE: only texture_page is read */
+unsigned short skyclut[16];			/* 0xBDD20 */
+UV skytexuv[16];					/* 0xBDE40 */
+
+
+/* Extern functions. */
+
+// [0x473f0] [D]
+void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
+{
+	POLY_FT3 *poly;
+	POLY_FT4 *sun;
+	POLY_FT4 *flare;
+	DB *db;
+	int dx, dy;
+	int v9;
+	short *sinptr, *cosptr;
+
+	poly = (POLY_FT3 *)current->primptr;
+	setPolyFT3(poly);
+	poly->x0 = -1; poly->y0 = -1;
+	poly->x1 = -1; poly->y1 = -1;
+	poly->x2 = -1; poly->y2 = -1;
+	poly->tpage = 0;
+	db = current;
+	addPrim(&db->ot[4217], poly);
+	db->primptr = (char *)(sun = (POLY_FT4 *)(db->primptr + sizeof(POLY_FT3)));
+
+	setPolyFT4(sun);
+	sun->r0 = 0x80; sun->g0 = 0x80; sun->b0 = 0x80;
+	sun->x0 = pos->vx - 12; sun->y0 = pos->vy - 10;
+	sun->x1 = pos->vx + 12; sun->y1 = pos->vy - 10;
+	sun->x2 = pos->vx - 12; sun->y2 = pos->vy + 10;
+	sun->x3 = pos->vx + 12; sun->y3 = pos->vy + 10;
+	sun->u0 = sun_texture.coords.u0; sun->v0 = sun_texture.coords.v0;
+	sun->u1 = sun_texture.coords.u1; sun->v1 = sun_texture.coords.v1;
+	sun->u2 = sun_texture.coords.u2; sun->v2 = sun_texture.coords.v2 - 1;
+	sun->u3 = sun_texture.coords.u3; sun->v3 = sun_texture.coords.v3 - 1;
+	sun->clut = sun_texture.clutid;
+	sun->tpage = sun_texture.tpageid | 0x20;
+	db = current;
+	addPrim(&db->ot[4217], sun);
+	db->primptr += sizeof(POLY_FT4);
+	flare = (POLY_FT4 *)db->primptr;
+
+	setPolyFT4(flare);
+	setSemiTrans(flare, 1);
+	flare->r0 = flare_col >> 1;
+	flare->g0 = flare_col >> 1;
+	flare->b0 = flare_col >> 2;
+
+	v9 = (2 * camera_angle.vy) & 0x3FFC;
+	sinptr = &rcossin_tbl[v9 + 1];
+	cosptr = &rcossin_tbl[v9];
+	dx = (-35 * (*sinptr - *cosptr)) >> 12;
+	dy = (-35 * (*sinptr + *cosptr)) >> 12;
+	flare->x0 = pos->vx + ((3 * dx) >> 1); flare->y0 = pos->vy + dy;
+	flare->x1 = pos->vx - ((3 * dy) >> 1); flare->y1 = pos->vy + dx;
+	flare->x2 = pos->vx + ((3 * dy) >> 1); flare->y2 = pos->vy - dx;
+	flare->x3 = pos->vx - ((3 * dx) >> 1); flare->y3 = pos->vy - dy;
+	flare->u0 = flare_texture.coords.u0; flare->v0 = flare_texture.coords.v0;
+	flare->u1 = flare_texture.coords.u1; flare->v1 = flare_texture.coords.v1;
+	flare->u2 = flare_texture.coords.u2; flare->v2 = flare_texture.coords.v2 - 1;
+	flare->u3 = flare_texture.coords.u3; flare->v3 = flare_texture.coords.v3 - 1;
+	flare->clut = flare_texture.clutid;
+	flare->tpage = flare_texture.tpageid | 0x20;
+	db = current;
+	addPrim(&db->ot[4216], flare);
+	db->primptr += sizeof(POLY_FT4);
+	(void)col; (void)size;
+}
+
+// [0x4ed34] [D]
+void LoadSky(void)
+{
+	RECT16 rect;
+	char *skydata;
+	int *offsets;
+	int i, j, k, y;
+	unsigned short clut[8];
+	unsigned short *clutptr;
+	unsigned char *src, *v8, *srcrow;
+	UV *uv;
+	int tpageX, tpageY;
+
+	rect.x = 512;
+	rect.y = 0;
+	skytpage = GetTPage(0, 0, 512, 0);
+	skynum = 0;
+	switch (GameLevel)
+	{
+	case 0: skynum = 4; break;
+	case 1: skynum = 10; break;
+	case 3:
+		skynum = 2;
+		if (gRainCount || gSnowCount)
+			skynum += 2;
+		break;
+	case 5: skynum = 7; break;
+	case 6: skynum = 0; break;
+	case 7: skynum = 1; break;
+	default: break;
+	}
+	skydata = font_buffer;
+	if (gDoDawn || gDoDusk)
+		skydata = font_buffer;
+	else if (GameLevel == 0 || GameLevel == 5 || GameLevel == 1)
+	{
+		if (gRainCount || gSnowCount)
+			skynum += 2;
+		else if (!gNight)
+			skydata = font_buffer;
+		else
+			skynum += 1;
+	}
+
+	offsets = (int *)mallocptr;
+	skycolour = HorizonLookup[skynum];
+	LoadfileSeg("DATA\\SKY.BIN", mallocptr, 48 * skynum, 52);
+	LoadfileSeg("DATA\\SKY.BIN", font_buffer, *offsets, offsets[12] - *offsets);
+
+	i = 0;
+	tpageX = slot_tpagepos[tpageloaded[sky_texture.texture_page]].vx;
+	tpageY = slot_tpagepos[tpageloaded[sky_texture.texture_page]].vy;
+	(void)tpageX; (void)tpageY;
+	do
+	{
+		src = (unsigned char *)skydata + 54;
+		clutptr = clut;
+		rect.w = *(skydata + 9) >> 2;
+		rect.h = *(skydata + 11);
+		v8 = (unsigned char *)skydata + 56;
+		for (k = 0; k < 16; ++k)
+		{
+			int g = *(v8 - 1);
+			int r = *v8;
+			int b = *src;
+			*clutptr = (r >> 3) | ((b >> 3) << 10) | (32 * (g >> 3)) | 0x8000;
+			v8 += 4;
+			src += 4;
+			clutptr += 2;
+		}
+		LoadImage(&skyclutpos, (unsigned int *)clut);
+		skyclut[i] = GetClut(skyclutpos.x, skyclutpos.y);
+		IncrementClutNum(&skyclutpos);
+
+		for (y = 0, srcrow = &src[32 * rect.h - 32]; y < rect.h; ++y, srcrow -= 64)
+		{
+			for (j = 0; j < 16; ++j)
+			{
+				int pixels = *(short *)srcrow;
+				srcrow += 2;
+				((u_short *)&_other_buffer[0x1000])[16 * y + j] = (16 * (pixels & 0xF))
+					| ((pixels & 0xF0) >> 4)
+					| (16 * (pixels & 0xF00))
+					| ((pixels & 0xF000) >> 4);
+			}
+		}
+		LoadImage(&rect, (u_long *)&_other_buffer[0x1000]);
+		uv = &skytexuv[i];
+		uv->u0 = 4 * (unsigned char)rect.x;
+		uv->u1 = 4 * (unsigned char)rect.x + 63;
+		uv->u2 = uv->u0;
+		uv->u3 = uv->u1;
+		uv->v0 = rect.y;
+		uv->v1 = rect.y;
+		uv->v2 = (unsigned char)rect.h + (unsigned char)rect.y - 1;
+		uv->v3 = uv->v2;
+		skydata += offsets[1] - *offsets;
+		rect.x += 16;
+		if (rect.x == 576)
+		{
+			rect.x = 512;
+			rect.y += rect.h;
+		}
+		DrawSync(0);
+		++i;
+		++offsets;
+	}
+	while (i < 12);
+}
+
+// [0x4f200] [D]
+void calc_sky_brightness(void)
+{
+	int max_brightness = 128;
+	int rain_brightness;
+
+	if (gRainCount == 1)
+		max_brightness = 96;
+	if (gDoDawn || gDoDusk)
+	{
+		if (gDoDawn)
+		{
+			skyred = (DawnCount >> 5) + 41;
+			skygreen = (DawnCount >> 5) + 28;
+			skyblue = (DawnCount >> 5) + 28;
+		}
+		else
+		{
+			skyred = max_brightness - ((DawnCount >> 5) - 15);
+			skygreen = max_brightness - (DawnCount >> 5);
+			skyblue = max_brightness - (DawnCount >> 5);
+		}
+		skyred = skyred < 26 ? 26 : (skyred > max_brightness ? max_brightness : skyred);
+		skygreen = skygreen < 26 ? 26 : (skygreen > max_brightness ? max_brightness : skygreen);
+		skyblue = skyblue < 26 ? 26 : (skyblue > max_brightness ? max_brightness : skyblue);
+	}
+	else
+	{
+		rain_brightness = gRainCount == 0 ? 128 : 60;
+		skyred = skygreen = skyblue = rain_brightness;
+	}
+}
+
+// [0x4f34c] [D]
+void PlotSkyPoly(int skytexnum)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	POLY_FT4 *primptr = (POLY_FT4 *)current->primptr;
+	UV *uv;
+	DB *db;
+	short y3;
+
+	/* NOTE: scratchpad.mesh.pad00[4*i+70] aliases model.verts[i].vy. */
+	if (((scratchpad.model.verts[poly[4]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[5]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[6]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[7]].vy & 0x8000) == 0)
+		&& (scratchpad.model.verts[poly[4]].vx >= 0
+			|| scratchpad.model.verts[poly[5]].vx >= 0
+			|| scratchpad.model.verts[poly[6]].vx >= 0
+			|| scratchpad.model.verts[poly[7]].vx >= 0)
+		&& (scratchpad.model.verts[poly[4]].vx < 513
+			|| scratchpad.model.verts[poly[5]].vx < 513
+			|| scratchpad.model.verts[poly[6]].vx < 513
+			|| scratchpad.model.verts[poly[7]].vx < 513))
+	{
+		primptr->x0 = scratchpad.model.verts[poly[4]].vx;
+		primptr->y0 = scratchpad.model.verts[poly[4]].vy;
+		primptr->x1 = scratchpad.model.verts[poly[5]].vx;
+		primptr->y1 = scratchpad.model.verts[poly[5]].vy;
+		primptr->x2 = scratchpad.model.verts[poly[7]].vx;
+		primptr->y2 = scratchpad.model.verts[poly[7]].vy;
+		primptr->x3 = scratchpad.model.verts[poly[6]].vx;
+		y3 = scratchpad.model.verts[poly[6]].vy;
+		primptr->r0 = skyred;
+		primptr->g0 = skygreen;
+		primptr->b0 = skyblue;
+		setPolyFT4(primptr);
+		primptr->y3 = y3;
+
+		uv = &skytexuv[skytexnum];
+		primptr->u0 = uv->u2; primptr->v0 = uv->v2;
+		primptr->u1 = uv->u3; primptr->v1 = uv->v3;
+		primptr->u2 = uv->u0; primptr->v2 = uv->v0;
+		primptr->u3 = uv->u1; primptr->v3 = uv->v1;
+		primptr->clut = skyclut[skytexnum];
+		primptr->tpage = skytpage;
+		db = current;
+		addPrim(&db->ot[4223], primptr);
+		db->primptr += sizeof(POLY_FT4);
+	}
+}
+
+// [0x4f7c8] [D]
+int PlotLowerSky(MODEL *model, int horizontaboffset)
+{
+	int transformed = 0;
+	int *depth = scratchpad.model.depth;
+	SVECTOR *verts = (SVECTOR *)model->vertices;
+	int clipFlag;
+	int i;
+	unsigned int packedIndices = 3386867;
+	int boundary, earlyBoundary = 256;
+	int remaining;
+	unsigned char *polyBlock;
+	int polyIndex;
+
+	if (model->num_vertices != -3)
+	{
+		for (i = 0; transformed < model->num_vertices + 3; i += 3, transformed += 3)
+		{
+			int depthOut;
+			int z = RotTransPers3(&verts[i], &verts[i + 1], &verts[i + 2],
+				(int *)&scratchpad.model.verts[i],
+				(int *)&scratchpad.model.verts[i + 1],
+				(int *)&scratchpad.model.verts[i + 2],
+				&depthOut, &clipFlag);
+			depth[i + 2] = 4224 - z;
+			depth[i + 1] = 4224 - z;
+			depth[i] = 4224 - z;
+		}
+	}
+
+	if (scratchpad.model.verts[11].vy < scratchpad.model.verts[10].vy || depth[10] < 0)
+	{
+		gDrawLowerSky = 0;
+		boundary = -1;
+	}
+	else
+	{
+		gDrawLowerSky = 1;
+		boundary = 256;
+	}
+	earlyBoundary = boundary;
+	if ((depth[10] & 0x8000) == 0)
+	{
+		remaining = 4;
+		do
+		{
+			int y = scratchpad.model.verts[packedIndices & 0x1F].vy;
+			if (gDrawLowerSky)
+			{
+				if (y < boundary) boundary = y;
+			}
+			else if (boundary < y)
+			{
+				boundary = y;
+			}
+			--remaining;
+			packedIndices >>= 5;
+		}
+		while (remaining >= 0);
+
+		polyBlock = (unsigned char *)model->poly_block;
+		scratchpad.model.model = model;
+		scratchpad.model.depth_ptr = depth;
+		for (polyIndex = 0; polyIndex < model->num_polys; ++polyIndex)
+		{
+			int textureId = HorizonTextures[horizontaboffset + polyIndex];
+			scratchpad.model.poly = polyBlock;
+			PlotSkyPoly(textureId);
+			polyBlock += PolySizes[*polyBlock];
+		}
+		return boundary;
+	}
+	return earlyBoundary;
+}
+
+// [0x4fba0] [D]
+void PlotHorizonMDL(MODEL *model, int texture_offset)
+{
+	unsigned int *texture_indices = (unsigned int *)sky_dome_textures[texture_offset];
+	int transformed = 0;
+	DVECTOR *verts = scratchpad.model.verts;
+	int red, green, blue;
+	unsigned int tpageWord;
+	char *primptr = current->primptr;
+	int polyIndex;
+	unsigned char *polyIdx;
+	unsigned int textureId;
+	DB *db;
+
+	if (model->num_vertices != 0)
+	{
+		while (transformed < model->num_vertices)
+		{
+			gte_ldv3((SVECTOR *)((char *)model->vertices + transformed * 8),
+				(SVECTOR *)((char *)model->vertices + transformed * 8 + 8),
+				(SVECTOR *)((char *)model->vertices + transformed * 8 + 16));
+			gte_rtpt();
+			gte_stsxy3(&verts[transformed], &verts[transformed + 1], &verts[transformed + 2]);
+			transformed += 3;
+			verts += 3;
+		}
+	}
+
+	red = skyred - 20; green = skygreen - 20; blue = skyblue - 10;
+	if (red < 0) red = 0;
+	if (green < 0) green = 0;
+	if (blue < 0) blue = 0;
+	tpageWord = skytpage << 16;
+
+	polyIdx = (unsigned char *)model->poly_block + 5;
+	for (polyIndex = 0; polyIndex < model->num_polys; ++polyIndex)
+	{
+		if ((scratchpad.model.verts[polyIdx[-1]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[0]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[1]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[2]].vx < 0x200u)
+			&& (scratchpad.model.verts[polyIdx[-1]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[0]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[1]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[2]].vy < 0x100u))
+		{
+			POLY_FT4 *poly = (POLY_FT4 *)primptr;
+			UV *uv;
+
+			textureId = *texture_indices + 8;
+			uv = &skytexuv[textureId];
+			setPolyFT4(poly);
+			poly->r0 = red;
+			poly->g0 = green;
+			poly->b0 = blue;
+			*(DVECTOR *)&poly->x0 = scratchpad.model.verts[polyIdx[2]];
+			*(DVECTOR *)&poly->x1 = scratchpad.model.verts[polyIdx[-1]];
+			*(DVECTOR *)&poly->x2 = scratchpad.model.verts[polyIdx[1]];
+			*(DVECTOR *)&poly->x3 = scratchpad.model.verts[polyIdx[0]];
+			/* the texture is mapped mirrored: u3/v3 first */
+			poly->u0 = uv->u3; poly->v0 = uv->v3;
+			poly->clut = skyclut[textureId];
+			poly->u1 = uv->u2; poly->v1 = uv->v2;
+			poly->tpage = tpageWord >> 16;
+			poly->u2 = uv->u1; poly->v2 = uv->v1;
+			poly->u3 = uv->u0; poly->v3 = uv->v0;
+			db = current;
+			addPrim(&db->ot[4223], poly);
+			primptr += sizeof(POLY_FT4);
+		}
+		polyIdx += 20;
+		++texture_indices;
+	}
+	current->primptr = primptr;
+}
+
+// [0x50024] [D]
+void DrawSkyDome(void)
+{
+	int faceCount = 0;
+	int minY = 256, maxY = 256;
+	int boundaries[4];
+	int i;
+	TILE *prim;
+	DB *db;
+	int colour;
+	unsigned char *colourBytes = (unsigned char *)&colour;
+	unsigned char blue;
+
+	calc_sky_brightness();
+	if (gDoSkyDome == 1 && modelpointers[800] != 0)
+	{
+		if (camera_angle.vy - 1450 >= 2251)
+			PlotHorizonMDL(modelpointers[801], 0);
+		if (camera_angle.vy - 651 < 1799)
+			PlotHorizonMDL(modelpointers[802], 1);
+		if (camera_angle.vy - 1701 < 1749)
+			PlotHorizonMDL(modelpointers[803], 2);
+		if (camera_angle.vy - 400 >= 2301)
+			PlotHorizonMDL(modelpointers[800], 3);
+	}
+
+	if (camera_angle.vy - 1450 >= 2251)
+		boundaries[0] = PlotLowerSky(modelpointers[0], 0), ++faceCount;
+	if (camera_angle.vy - 651 < 1799)
+		boundaries[faceCount++] = PlotLowerSky(modelpointers[1], 12);
+	if (camera_angle.vy - 1701 < 1749)
+		boundaries[faceCount++] = PlotLowerSky(modelpointers[2], 24);
+	if (camera_angle.vy - 400 >= 2301)
+		boundaries[faceCount++] = PlotLowerSky(modelpointers[3], 36);
+
+	if (gDrawLowerSky)
+	{
+		for (i = 0; i < faceCount; ++i)
+			if (boundaries[i] < minY) minY = boundaries[i];
+	}
+	else
+	{
+		minY = 0;
+		maxY = 0;
+		for (i = 0; i < faceCount; ++i)
+			if (maxY < boundaries[i]) maxY = boundaries[i];
+	}
+
+	if (minY != maxY)
+	{
+		prim = (TILE *)current->primptr;
+		setTile(prim);
+		if (gDoDawn || gDoDusk || gRainCount)
+		{
+			unsigned char *lookup = &HorizonLookup[skynum];
+			colourBytes[0] = (skyred * lookup[0]) >> 7;
+			colourBytes[1] = (skygreen * lookup[1]) >> 7;
+			colourBytes[2] = (skyblue * lookup[2]) >> 7;
+			skycolour = colour;
+		}
+		*(int *)&prim->r0 = skycolour;
+		blue = ((unsigned char *)&skycolour)[2];
+		prim->h = maxY;
+		prim->b0 = blue;
+		db = current;
+		prim->x0 = 0; prim->y0 = minY; prim->w = 512;
+		addPrim(&db->ot[4223], prim);
+		db->primptr += sizeof(TILE);
+	}
+}

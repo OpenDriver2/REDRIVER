@@ -1,0 +1,594 @@
+#include "driver.h"
+/* IDA folder: GAME\MAIN.C, addresses 0x22344-0x26040, plus nullsub_5 at 0x6C8CC.
+   Driver 1 PSX - level lumps, simulation step, frame render, startup and game variables.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include <stdlib.h>
+
+#include "../dr_types.h"
+
+/* NOTE: the PSX tree has no shared header for game structs yet. These are minimal
+   file-local layouts: the fields used here sit at the verified IDA offsets; the
+   padding keeps array strides/sizes identical. The full layouts live in psx/types/
+   (game.h, pad.h) and should be moved into a shared header when other game files
+   are translated - see psx/agents_game_main/report.md. */
+
+
+
+
+
+/* NOTE: the raw pad bits are named CAR_PAD in psx/types/game.h; only the two
+   constants used below are repeated here. */
+/* Extern data - owned by other files (the PSX IDB has no @file marks; ownership
+   is inferred from the main user/subsystem, see report.md). Addresses are kept
+   for audit. */
+
+/* Global state owned by GAME\MAIN.C, in address order. */
+int gSirenSoundTimer = 0;				/* 0x96FE4 */
+int num_active_cars;					/* 0x97030 */
+CAR_PAD t0_18;							/* 0x9705C */
+char t1_19;								/* 0x97060 */
+char t2_20;								/* 0x97061 */
+void *oldsp_21;							/* 0x97064 */
+int gHudEnabled;						/* 0x97074 */
+int car_models_lump;					/* 0x97078 */
+int gPlayerSirenOn;						/* 0x97080 */
+int saved_counter;						/* 0x97084 */
+int HitLeadCar;							/* 0x97088 */
+char *mallocptr;						/* 0x97098 */
+int game_over;							/* 0x9709C */
+char gPlayerSteer;						/* 0x970A0 */
+int gLoadedOverlay;						/* 0x970A4 */
+int gLoadedMotionCapture;				/* 0x970D0 */
+int CameraCnt;							/* 0x970D8, IDA types it as char[4]; all accesses are words */
+int scr_z;								/* 0x970E4 */
+int gDoCrates;							/* 0x970EC */
+char *palette_lump;						/* 0x970F0 */
+unsigned int gPlayerPad;				/* 0x970F4 */
+int gBobIndex;							/* 0x970FC */
+char *map_lump;							/* 0x97114 */
+int DawnCount;							/* 0x97118 */
+int saved_leadcar_pos;					/* 0x9711C */
+unsigned short controller_bits;			/* 0x97124 */
+int SpoolLumpOffset;					/* 0x9722C */
+int dword_9743C;						/* 0x9743C, write-only in the IDB, kept unnamed */
+int FrameCnt;							/* 0x97534 */
+char *texturename_buffer;				/* 0x97568 */
+char *modelname_buffer;					/* 0x975A8 */
+int *ReplayParameterPtr;				/* 0x97668 */
+SEATED_PEDESTRIANS *seated_pedestrian;	/* 0x976CC */
+int CopsAllowed;						/* 0x976F8 */
+int gDoDusk;							/* 0x977A4 */
+int gDoDawn;							/* 0x977A8 */
+
+/* Extern functions (owned by other files, not translated yet). */
+extern void AddGroundDebris(void);
+extern void DoWeather(void);
+extern void DrawLensFlare(void);
+extern void InitDebris(void);
+extern void InitDebrisNames(void);
+extern void SsSetSerialVol(char bvd, short volL, short volR);
+extern void SwirlLeaves(int id);
+
+// [0x22344] [D]
+void ProcessLumps(char *lump_ptr)
+{
+	int num_lumps = *(int *)lump_ptr;
+	char *lump = lump_ptr + 4;
+	int i;
+
+	for (i = 0; i < num_lumps; ++i)
+	{
+		int type = *(int *)lump;
+		int size = *(int *)(lump + 4);
+		SEATED_PEDESTRIANS *data = (SEATED_PEDESTRIANS *)(lump + 8);
+
+		switch (type)
+		{
+		case 1:
+			ProcessMDSLump(&data->x);
+			if (gInMotel == 0)
+				ProcessCarModelLump(car_models_lump);
+			InitModelNames();
+			SetUpEvents(GameLevel, 1);
+			break;
+		case 2:
+			map_lump = (char *)data;
+			break;
+		case 5:
+			texturename_buffer = (char *)data;
+			break;
+		case 7:
+			NewProcessRoadMapLump(&RoadMapWidth, (char *)data);
+			break;
+		case 8:
+			ProcessRoadsLump((char *)data);
+			break;
+		case 9:
+			ProcessJunctionsLump((char *)data);
+			break;
+		case 10:
+			ProcessSurfaceLump((char *)data);
+			break;
+		case 12:
+			modelname_buffer = (char *)data;
+			break;
+		case 16:
+			ProcessRoadBoundsLump((char *)data);
+			break;
+		case 17:
+			ProcessJuncBoundsLump((char *)data);
+			break;
+		case 20:
+			ProcessSubDivisionLump((char *)data);
+			break;
+		case 21:
+			ProcessLowDetailTable((unsigned short *)data);
+			break;
+		case 22:
+			ProcessMotionLump((char *)data, size);
+			gLoadedMotionCapture = 1;
+			break;
+		case 24:
+			ProcessOverlayLump((char *)data, size);
+			gLoadedOverlay = 1;
+			break;
+		case 25:
+			palette_lump = (char *)data;
+			break;
+		case 26:
+			ProcessSpoolInfoLump((SXYPAIR *)data);
+			ProcessMapLump(map_lump);
+			break;
+		case 28:
+			car_models_lump = (int)data;
+			break;
+		case 33:
+			ProcessChairLump(data);
+			break;
+		case 34:
+			ProcessTextureInfo((TP *)data);
+			break;
+		default:
+			break;
+		}
+
+		lump += (size + 3) & 0xFFFFFFFC;
+	}
+}
+
+// [0x2258c] [D]
+void LoadGameLevel(void)
+{
+	int sector;
+	int nsectors;
+	char *lump_ptr;
+
+	seated_pedestrian = 0;
+	ReportMode(0);
+
+#if USE_PC_FILESYSTEM
+	// [A] REDRIVER2: loadsectorsPC reads the sectors from this file
+	{
+		FILE *levFp;
+
+		sprintf(g_CurrentLevelFileName, "%s%s", gDataFolder, LevelFiles[GameLevel]);
+		FS_FixPathSlashes(g_CurrentLevelFileName);
+
+		levFp = fopen(g_CurrentLevelFileName, "rb");
+		if ( levFp )
+			fclose(levFp);
+		else
+			g_CurrentLevelFileName[0] = 0;
+	}
+#endif
+
+	sector = citylumps[GameLevel][0].x / CDSECTOR_SIZE;
+	nsectors = citylumps[GameLevel][0].y / CDSECTOR_SIZE;
+	loadsectors(_primTab1, sector, nsectors);
+	sector += nsectors;					/* LoadPermanentTPages receives the advanced sector */
+	ProcessLumps(&_primTab1[8]);
+	LoadPermanentTPages(&sector);
+
+	lump_ptr = mallocptr;
+	sector = citylumps[GameLevel][2].x / CDSECTOR_SIZE;
+	nsectors = citylumps[GameLevel][2].y / CDSECTOR_SIZE;
+	mallocptr += CDSECTOR_SIZE * nsectors;
+	loadsectors(lump_ptr, sector, nsectors);
+	ProcessLumps(lump_ptr + 8);
+
+	SpoolLumpOffset = citylumps[GameLevel][3].x;
+	if (gInMotel == 0)
+	{
+		Init_Reflection_Mapping();
+		InitDebrisNames();
+		InitShadow();
+		InitTextureNames();
+	}
+	ReportMode(1);
+}
+
+// [0x230b0] [D]
+void StepSim(void)
+{
+	unsigned int oldsp;
+	CAR_DATA *cp;
+
+	if (gDoDawn || gDoDusk)
+		++DawnCount;
+	MoveSmashable_object();
+	animate_garage_door();
+	StepEvents(GameLevel);
+	num_active_cars = 0;
+	if (NoPlayerControl && *ReplayParameterPtr - 2 < CameraCnt)
+		pauseflag = 1;
+
+	oldsp = SetSp((unsigned int)&scratchpad.raw[1000]);
+
+	if (NoPlayerControl)
+	{
+		cjpPlay(PlayerCar, &t0_18, &t1_19, &t2_20);
+		gPlayerPad = t0_18;
+		ProcessCarPad(PlayerCar, t0_18, t1_19, t2_20);
+		StepCarPhysics(&car_data[PlayerCar], 1);
+	}
+	else if (!gTrainingDemo)
+	{
+		gPlayerDrove = 1;
+		/* NOTE: Hex-Rays writes + 0x80; the assembly subtracts 0x80 and stores a
+		   signed byte, which is the same 8-bit value. */
+		t1_19 = (char)(Pads[0].analog - 0x80);
+		t0_18 = controller_bits;
+		gPlayerPad = controller_bits;
+		t2_20 = Pads[0].type & 2;
+		if (gStopPadReads)
+		{
+			t0_18 = CAR_PAD_BRAKE;
+			if (car_data[0].wheel_speed <= 0x9000)
+				t0_18 = CAR_PAD_HANDBRAKE;
+			t1_19 = 0;
+			t2_20 = 1;
+		}
+		cjpRecord(PlayerCar != 0, &t0_18, &t1_19, &t2_20);
+		ProcessCarPad(PlayerCar, t0_18, t1_19, t2_20);
+		StepCarPhysics(&car_data[PlayerCar], 1);
+	}
+
+	if (ReplayMode == 3 || ReplayMode == 8)
+	{
+		CAR_PAD chasePad;
+		char chaseSteer;
+		char chaseType;
+
+		cjpPlay(1, &t0_18, &t1_19, &t2_20);
+		gPlayerPad = t0_18;
+		gPlayerSteer = t1_19;
+		if ((!gTrainingDemo && gStopPadReads && CameraCnt >= 101)
+			|| HitLeadCar
+			|| *ReplayParameterPtr < CameraCnt)
+		{
+			chasePad = CAR_PAD_HANDBRAKE;
+			chaseSteer = 0;
+			chaseType = 1;
+		}
+		else
+		{
+			chasePad = t0_18;
+			chaseSteer = t1_19;
+			chaseType = t2_20;
+		}
+		ProcessCarPad(23, chasePad, chaseSteer, chaseType);
+		StepCarPhysics(&car_data[23], 1);
+	}
+
+	if (GameLevel == 6 || GameLevel == 2)
+	{
+		ControlCars();
+		CopsAllowed = 0;
+		ControlCops();
+	}
+	else if (game_over == 0)
+	{
+		ControlAI();
+		ControlCops();
+		if (gLoadedMotionCapture)
+			HandlePedestrians();
+	}
+
+	GlobalTimeStep();
+	if (gDoCrates)
+		ControlCrate();
+	DoScenaryCollisions();
+	if (GameLevel != 6 && GameLevel != 2)
+		CheckPlayerMiscFelonies();
+	ROADS_ControlTrafficLights();
+	SetSp(oldsp);
+	++CameraCnt;
+
+	if (car_data[0].where.m[1][1] >= 100)
+		gPlayerUpsideDown = 0;
+	else if (++gPlayerUpsideDown >= 181)
+		car_data[0].totalDamage = MaxPlayerDamage + 100;
+
+	gBobIndex = (gBobIndex + 60) & 0xFFF;
+	if (gPlayerSirenOn && gSirenSoundTimer == 0)
+	{
+		if (!gPlayerCopCar)
+			Start3DTrackingSound(4, 0, 8, &car_data[0].location, &car_data[0].velocity.vx);
+		gSirenSoundTimer = 11;
+	}
+
+	HandlePadVibration();
+	SoundTasks();
+	CheckCarEffects(0);
+	SwirlLeaves(0);
+	if (ReplayMode == 6 || ReplayMode == 3 || (unsigned int)(ReplayMode - 7) < 2)
+	{
+		CheckOtherCarEffects(23);
+		SwirlLeaves(23);
+	}
+
+	if (gStopPadReads == 1 && TheRecordingCar != 0 && !gTrainingDemo
+		&& CurrentGameMode == 5 && ++saved_counter >= 21 && saved_leadcar_pos == 0)
+	{
+		saved_leadcar_pos = gStopPadReads;
+		cp = &car_data[TheRecordingCar];
+		leadcar_pos.vx = cp->location.vx;
+		leadcar_pos.vy = cp->location.vy;
+		leadcar_pos.vz = cp->location.vz;
+		leadcar_pos.pad = cp->location.pad;
+	}
+}
+
+// [0x244B0] [D]
+// NOTE: empty; StartOfMotelFrame calls it after DrawMapPSX. IDB name kept.
+void nullsub_12(void)
+{
+}
+
+// [0x2452c] [D]
+// NOTE: the original calls _main (0x738F0) first; in this IDB that symbol is an
+// 8-byte nullsub, so the call has no effect and is omitted. The decompiler's
+// "result" return value is uninitialized; main's result is unused.
+// [A] NOTE: temporary: 1 skips the CPRIGHT/GT/REF splash screens (750 VSyncs) on the host build.
+#ifndef SKIP_SPLASH
+#ifdef PSX
+#define SKIP_SPLASH 0
+#else
+#define SKIP_SPLASH 1
+#endif
+#endif
+
+#ifdef PSX
+int main(void)
+#else
+int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
+#endif
+{
+	unsigned int sp;
+	int i;
+
+	__stacksize = 0x4000;
+	__ramsize = 0x200000;
+
+	SetDispMask(0);
+	gFirstFrontendLoad = 1;
+	StopCallback();
+	ResetCallback();
+	ResetGraph(0);
+	SsSetSerialVol(0, 0, 0);
+	SetDispMask(0);
+	SetGraphDebug(0);
+
+	SetVideoMode(0);
+
+	CdInit();
+	SsSetSerialVol(0, 0, 0);
+	SpuInit();
+
+#if !SKIP_SPLASH
+	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
+	for (i = 0; i < 250; i++)
+		VSync(0);
+#endif
+
+	InitGeom();
+	SetGeomOffset(256, 120);
+	scr_z = 256;
+	SetGeomScreen(256);
+	MemCardInit(1);
+	InitControllers();
+	Init_FileSystem();
+	InitSound();
+
+#if !SKIP_SPLASH
+	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
+	SetDispMask(0);
+	ShowLoadingScreen("GFX\\GT.TIM", 1);
+	for (i = 0; i < 250; i++)
+		VSync(0);
+	ShowLoadingScreen("GFX\\GT.TIM", 2);
+	SetDispMask(0);
+	ShowLoadingScreen("GFX\\REF.TIM", 1);
+	for (i = 0; i < 250; i++)
+		VSync(0);
+	ShowLoadingScreen("GFX\\REF.TIM", 2);
+	SetDispMask(0);
+#endif
+
+	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+	CheckMemoryCards();
+
+	sp = GetSp();
+	gRenderToPlay = 0;
+	PlayRender(0);
+	SetSp(sp);
+
+	ReInitSystem();
+	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+	DoFrontEnd();
+
+	return 0;
+}
+
+// [0x25748] [D]
+void RenderGame(void)
+{
+	int i;
+	int damage;
+	int col;
+
+	InitFrustrumMatrix();
+	SetFrustrumMatrix();
+	Set_Inv_CameraMatrix();
+	SetCameraVector();
+	DrawMapPSX();
+	if (GameLevel == 5 && camera_position.vz < -445000 && camera_position.vx > -123000)
+		DrawLevel5FixedMesh();
+	DrawSmashable_sprites();
+	draw_garage_door();
+
+	if (AttractMode)
+	{
+		col = CameraCnt & 0x1F;
+		if (col >= 0x10)
+			col = 32 - col;
+		SetTextColour((unsigned char)(8 * col), 0, 0);
+		if (!gDoCredits)
+			PrintString("DEMO", 35, 15);
+	}
+
+	if (GameLevel == 0)
+		draw_guitar();
+
+	/* NOTE: the assembly uses an unsigned compare (sltiu) for ReplayMode - 6,
+	   which Hex-Rays prints without a cast. */
+	if (PlayerCar == 0 || (unsigned int)(ReplayMode - 6) >= 2)
+	{
+		if (gPlayerCopCar && gPlayerSirenOn)
+			AddCopCarLight(0);
+		DrawCar(0, 0);
+	}
+
+	if (gDoCrates)
+		DrawCrate();
+	AddGroundDebris();
+	DrawEvents(GameLevel);
+	if (gRainCount)
+	{
+		DoWeather();
+		DrawRainDrops();
+	}
+	if (gSnowCount)
+	{
+		DoWeather();
+		DrawSnow();
+	}
+	ScaleCamera();
+	if (!gDoInterview && FastForward == 0)
+		DrawSkyDome();
+	if (gLoadedMotionCapture)
+		DrawAllPedestrians();
+	DrawTyreTracks();
+	if (!gNight && FastForward == 0 && GameLevel != 2)
+		DrawLensFlare();
+
+	if (!gDoCredits)
+	{
+		if (gLoadedOverlay && GameLevel != 6 && CurrentGameMode == 5 && !gReplayEnded)
+			DisplayOverlays();
+
+		if (!gDoInterview && !gHideHud && !NoPlayerControl && !AttractMode
+			&& !gReplayEnded && gHudEnabled && CurrentGameMode == 5)
+		{
+			if (!gShowMap && !gTrainingDemo)
+			{
+				if (gInvincibleCar == 1)
+				{
+					/* NOTE: Hex-Rays uses a shifted pointer and ADJ() here; the
+					   assembly clears car_data[0].damage[5..0]. */
+					for (i = 5; i >= 0; --i)
+						car_data[0].damage[i] = 0;
+					car_data[0].totalDamage = 0;
+				}
+				else
+				{
+					PlayerDamageBar.position = car_data[0].totalDamage;
+					DrawPercentageBar(&PlayerDamageBar);
+				}
+			}
+
+			/* NOTE: the decompiler's damage_s = damage << 16 / >> 16 pair is a
+			   dead round-trip; the test is simply damage != -1. */
+			damage = -1;
+			if (mission.targetCarId >= 0)
+				damage = car_data[mission.targetCarId].totalDamage;
+			else if (mission.targetCarId == -1 && mission.targetCar != 0)
+				damage = mission.targetCar->totalDamage;
+
+			if (damage != -1 && !gShowMap && !gDoTraining)
+			{
+				DamageBar.position = damage;
+				DrawPercentageBar(&DamageBar);
+			}
+		}
+	}
+
+	if ((GameType == GT_MISSION || GameType >= GT_TRAILBLAZER || GameType == GT_TRAINING)
+		&& !NoPlayerControl && !gShowMap && !gReplayEnded)
+	{
+		DrawMission(&mission);
+	}
+	DrawAllTheCars();
+}
+
+// [0x25c04] [D]
+int DrawGame(void)
+{
+	SwapDrawBuffers();
+	ReadInput();
+	RenderGame();
+	FadeGameScreen(0, 8);
+	VSync(0);
+	DrawSync(0);
+	return ++FrameCnt;
+}
+
+// [0x26040] [D]
+void InitGameVariables(void)
+{
+	InitDebris();
+	InitTyreTracks();
+	civilian_ai_data[22].ctrlState = 0;
+	TargetCar = 0;
+	FastForward = 0;
+	if (NewLevel)
+	{
+		gLoadedOverlay = 0;
+		gLoadedMotionCapture = 0;
+	}
+	gDoDawn = 0;
+	gDoDusk = 0;
+	gSnowCount = 0;
+	gRainCount = 0;
+	pauseflag = NoPlayerControl && !AttractMode;
+	HitLeadCar = 0;
+	FastForward = 0;
+	game_over = 0;
+	saved_counter = 0;
+	saved_leadcar_pos = 0;
+	gStopPadReads = 0;
+	DawnCount = 0;
+	variable_weather = 0;
+	dword_9743C = 0;
+	srand(0x1234u);
+	RandomInit(54321, 217265);
+	FrameCnt = 0;
+	CameraCnt = 0;
+	cameraAngle = 2048;
+}
+
+// [0x6c8cc] [D]
+void nullsub_5(void)
+{
+}

@@ -1,0 +1,281 @@
+/* IDA folder: GAME\LOADVIEW.C, addresses 0x505E0-0x50D48.
+   Driver 1 PSX - loading bar, screen fades, loading screen and shutters.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include "driver.h"
+
+
+/* Global state owned by GAME\LOADVIEW.C, in address order. */
+int screen_fade_value;					/* 0x96CB4 */
+int screen_fade_start;					/* 0x96CB8 */
+int screen_fade_end;					/* 0x96CBC */
+int screen_fade_speed;					/* 0x96CC0 */
+int FadingScreen;						/* 0x96CC4 */
+/* NOTE: gap 0x96CC8..0x974FF holds globals owned by other folders. */
+int loading_bar_pos;					/* 0x97504 */
+int load_steps;							/* 0x97508 */
+DRAWENV load_draw;						/* 0xBDF24 */
+DISPENV load_disp;						/* 0xBDF80 */
+POLY_G4 fade_poly;						/* 0xBDEC0 */
+POLY_GT4 fade_tpage_poly;				/* 0xBDEF0 */
+
+// [0x505E0] [D]
+void ShowLoading(void)
+{
+	int value;
+	short width;
+	POLY_G4 p;
+
+	if ( NewLevel != 0 || gInFrontend != 0 )
+	{
+		value = ++loading_bar_pos * load_steps;
+		width = value >= 256 ? 255 : (short)value;
+		SetPolyG4(&p);
+		p.r0 = 255;
+		p.r2 = 255;
+		p.r1 = 255;
+		p.r3 = 255;
+		p.y0 = 431;
+		p.y1 = 431;
+		p.g0 = 0;
+		p.b0 = 0;
+		p.g2 = 0;
+		p.b2 = 0;
+		p.g1 = width;
+		p.b1 = 0;
+		p.g3 = width;
+		p.b3 = 0;
+		p.x0 = 32;
+		p.x1 = width + 32;
+		p.x2 = 32;
+		p.y2 = 461;
+		p.x3 = width + 32;
+		p.y3 = 461;
+		DrawPrim(&p);
+		VSync(0);
+		DrawSync(0);
+		PutDrawEnv(&load_draw);
+		PutDispEnv(&load_disp);
+		DrawPrim(&p);
+		VSync(0);
+		DrawSync(0);
+		PutDrawEnv(&load_draw);
+		PutDispEnv(&load_disp);
+	}
+}
+
+// [0x5071C] [D]
+void SetupScreenFade(int start, int end, int speed)
+{
+	screen_fade_value = start;
+	screen_fade_start = start;
+	screen_fade_end = end;
+	screen_fade_speed = speed;
+	FadingScreen = 1;
+}
+
+// [0x5073C] [D]
+void FadeGameScreen(int flag, int speed)
+{
+	int doFade;
+	int value;
+
+	doFade = flag ? screen_fade_end < screen_fade_value : screen_fade_value < screen_fade_end;
+	if ( doFade )
+	{
+		setPolyGT4(&fade_tpage_poly);
+		setSemiTrans(&fade_tpage_poly, 1);
+		setXY4(&fade_tpage_poly, -1, -1, 0, -1, -1, 0, 0, 0);
+		fade_tpage_poly.tpage = GetTPage(0, 2, 0, 0);
+
+		setPolyG4(&fade_poly);
+		setSemiTrans(&fade_poly, 1);
+		setXY4(&fade_poly, 0, 0, 512, 0, 0, 256, 512, 256);
+		setRGB0(&fade_poly, screen_fade_value, screen_fade_value, screen_fade_value);
+		setRGB1(&fade_poly, screen_fade_value, screen_fade_value, screen_fade_value);
+		setRGB2(&fade_poly, screen_fade_value, screen_fade_value, screen_fade_value);
+		setRGB3(&fade_poly, screen_fade_value, screen_fade_value, screen_fade_value);
+
+		value = flag ? screen_fade_value - speed : screen_fade_value + speed;
+		screen_fade_value = value;
+		DrawPrim(&fade_tpage_poly);
+		DrawPrim(&fade_poly);
+	}
+	else
+	{
+		FadingScreen = 0;
+	}
+}
+
+// [0x508B0] [D]
+// NOTE: D2 ShowLoadingScreen. D1 takes no loading_steps argument: load_steps is
+// derived from gInFrontend/gInMotel at the end.
+void ShowLoadingScreen(char *screen_name, int effect)
+{
+	int done;
+	int fade;
+	int fade_step;
+	int i, j;
+	unsigned int tp;
+	SPRT *sprt;
+	POLY_FT3 *null;
+	RECT16 dest;
+	SPRT prims[4];
+	POLY_FT3 nulls[4];
+
+	fade = 255;
+	fade_step = -4;
+
+	if ( effect == 1 )
+		SetDispMask(0);
+
+	SetDefDrawEnv(&load_draw, 0, 0, 320, 480);
+	SetDefDispEnv(&load_disp, 0, 0, 320, 480);
+	load_disp.screen.y = 0;
+	load_disp.isrgb24 = 0;
+	load_disp.isinter = 1;
+	PutDispEnv(&load_disp);
+	PutDrawEnv(&load_draw);
+
+	Loadfile(screen_name, _other_buffer);
+	LoadClut((u_long *)&_other_buffer[20], 320, 511);
+	DrawSync(0);
+
+	setRECT(&dest, 320, 0, 160, 511);
+	LoadImage(&dest, (u_long *)&_other_buffer[544]);
+	DrawSync(0);
+
+	done = 0;
+
+	/* top half: two 256x256 sprites, each after a null polygon that sets the tpage */
+	tp = 320;
+	sprt = prims;
+	null = nulls;
+	for ( i = 0; i < 2; i++ )
+	{
+		setSprt(sprt);
+		sprt->x0 = i << 8;
+		sprt->y0 = 0;
+		sprt->u0 = 0;
+		sprt->v0 = 0;
+		sprt->w = 256;
+		sprt->h = 256;
+		sprt->clut = GetClut(320, 511);
+
+		setPolyFT3(null);
+		setXY3(null, -1, -1, -1, -1, -1, -1);
+		null->tpage = GetTPage(1, 0, tp, 0);
+
+		sprt++;
+		null++;
+		tp += 128;
+	}
+
+	/* bottom half */
+	tp = 320;
+	for ( i = 0; i < 2; i++ )
+	{
+		setSprt(sprt);
+		sprt->x0 = i << 8;
+		sprt->y0 = 256;
+		sprt->u0 = 0;
+		sprt->v0 = 0;
+		sprt->w = 256;
+		sprt->h = 256;
+		sprt->clut = GetClut(320, 511);
+
+		setPolyFT3(null);
+		setXY3(null, -1, -1, -1, -1, -1, -1);
+		null->tpage = GetTPage(1, 0, tp, 256);
+
+		sprt++;
+		null++;
+		tp += 128;
+	}
+
+	if ( effect == 1 )
+	{
+		fade = 0;
+		fade_step = 2;
+	}
+	else if ( effect == 2 )
+	{
+		fade = 128;
+		fade_step = -2;
+	}
+
+	i = 0;
+	do
+	{
+		if ( i == 2 )
+			SetDispMask(1);
+
+		for ( j = 0; j < 4; j++ )
+			setRGB0(&prims[j], fade, fade, fade);
+
+		for ( j = 0; j < 4; j++ )
+		{
+			DrawPrim(&nulls[j]);
+			DrawPrim(&prims[j]);
+		}
+
+		DrawSync(0);
+		VSync(0);
+		PutDispEnv(&load_disp);
+		PutDrawEnv(&load_draw);
+#ifndef PSX
+		PsyX_EndScene();	// [A] PsyCross presents the frame here
+#endif
+		fade += fade_step;
+		i++;
+
+		if ( effect == 1 )
+		{
+			if ( fade >= 128 )
+				done = 1;
+		}
+		else if ( effect == 2 && fade < 0 )
+		{
+			done = 1;
+		}
+	}
+	while ( done == 0 );
+
+	loading_bar_pos = 0;
+	if ( gInFrontend != 0 )
+		load_steps = 32;
+	else if ( gInMotel != 0 )
+		load_steps = 42;
+	else
+		load_steps = 32;
+}
+
+// [0x50CF8] [D]
+void CloseShutters(int speed, int width, int height)
+{
+	POLY_F4 top;
+	POLY_F4 bottom;
+	int grow;
+	int done;
+
+	grow = 0;
+	done = 0;
+	setPolyF4(&top);
+	setPolyF4(&bottom);
+	setRGB0(&top, 0, 0, 0);
+	setRGB0(&bottom, 0, 0, 0);
+	do
+	{
+		setXY4(&top, 0, 0, width, 0, 0, grow, width, grow);
+		setXY4(&bottom, 0, height - grow, width, height - grow, 0, height, width, height);
+		DrawPrim(&top);
+		DrawPrim(&bottom);
+		grow += speed;
+		if ( grow >= 256 )
+			done = 1;
+	}
+	while ( done == 0 );
+	ClearOTagR((u_long *)current->ot, OTSIZE);
+	ClearOTagR((u_long *)last->ot, OTSIZE);
+	SetDispMask(0);
+}

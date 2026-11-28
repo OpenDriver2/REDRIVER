@@ -1,0 +1,1177 @@
+#include "driver.h"
+/* IDA folder: GAME\GLAUNCH.C, addresses 0x22818-0x26040 and 0x1C1B00/0x1CB290.
+   Driver 1 PSX - level initialisation, game loop, game start and launch.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks.
+   NOTE: Hex-Rays goto labels are kept where the control flow needs them;
+   the repeated screen-fade blocks are folded into FadeOutWithDrawGame(). */
+
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "../dr_types.h"
+
+extern int gPlayerCopCarType;
+extern DB drawBuffersUnused;
+
+extern void VSyncWait(void);
+extern void SsSetSerialVol(char a, short b, short c);
+extern void PlaceCameraFollowCar(int id);
+extern void PlaceCameraAtLocation(int id, int zoom);
+extern void PlaceCameraInCar(int id, int bumper);
+extern void PlaceCameraBumper(void);
+extern void ModifyCamera(void);
+extern void RunFlyBy(void);
+extern void HandleDebris(void);
+extern void PreLampStreak(void);
+extern void DrawSyncStub(void);
+extern void nullsub_5(void);
+extern char aLoadingScreen[];
+
+
+/* NOTE: file-local shims for names resolved in other folders. */
+static int gSavedSp;					/* 0x97068 */
+static int gTrainingDemoShown;			/* 0x97110 */
+static char *packed_cell_pointers_;		/* 0x9724C, IDA _packed_cell_pointers */
+static void **cell_list_buffer_;		/* 0x974A4 */
+static int wetness_;					/* 0x97424, IDA _wetness */
+static int gTrainingLessonPassed_;		/* 0x? */
+static int dword_96778;					/* 0x96778 */
+static int gMissionCompletionState;		/* 0x? */
+static int saved_game_over;				/* 0x? */
+int ThisMotion;					/* 0x976AC */
+static int gPlayerCarModelType_;		/* 0x9683C */
+static int gLoadedReplay_;				/* 0x? */
+static int ChaseCarType;				/* 0x967BF */
+static char gPlayerCarModelTypeLocal;
+/* 0x8B1A4: green at 0, red at 3686, blue at 16 (flash marker, flags 2). */
+static COLOUR_BAND playerDamageColour[3] =
+{
+	{ 0, 255, 0, 0, 0, 0 },
+	{ 255, 0, 0, 0, 3686, 0 },
+	{ 0, 0, 255, 0, 16, 2 },
+};
+
+// [0x22818] [D]
+void GameInit(void)
+{
+	int chase;
+	int bump;
+	int frAng;
+
+	gDoSkyDome = GameLevel != 0 && GameLevel != 6;
+	gameinit = 1;
+	InitPadRecording();
+	InitSpeechQueue(&gSpeechQueue);
+	if ( AttractMode != 0 && (gDoCredits == 1 || (gCurrentMissionNumber - 180) < 4) )
+	{
+		LoadAttractReplay();
+		AttractMode = 1;
+		NoPlayerControl = 1;
+	}
+	InitGameVariables();
+	gNight = 0;
+	gCameraYawOffset = 0;
+	if ( NewLevel != 0 )
+	{
+		packed_cell_pointers_ = scratch_buffer_4k;
+		mallocptr = malloctab;
+		ShowLoading();
+	}
+	if ( gInMotel == 0 )
+	{
+		ResetSound();
+		for ( chase = 0; chase < 10; ++chase )
+			LockChannel(chase);
+		SetListenerPosition(&camera_position);
+		if ( NewLevel != 0 )
+			LoadLevelSFX(gCurrentMissionNumber);
+		PauseSound();
+	}
+	if ( NewLevel != 0 )
+	{
+		ShowLoading();
+		ROADS_InitRoadMapRegions();
+		ShowLoading();
+	}
+	ThisMotion = 0;
+	if ( gInMotel == 0 )
+	{
+		InitialiseMissionDefaults(&mission);
+		InitMiniCutScene(&mcsData);
+		if ( GameType == GT_MISSION || GameType >= GT_TRAILBLAZER || GameType == GT_TRAINING )
+		{
+			if ( NewLevel != 0 )
+				SetupMissionMalloc();
+			LoadMission(gCurrentMissionNumber);
+			if ( (unsigned)(gCurrentMissionNumber - 170) < 10 )
+			{
+				if ( gCurrentMissionNumber != 174 )
+				{
+					gDoTraining = 1;
+					ReplayMode = 8;
+				}
+				if ( GameLevel == 2 )
+					gDoInterview = 1;
+			}
+		}
+	}
+	if ( NoPlayerControl == 0 )
+	{
+		if ( ReplayMode == 3 )
+		{
+			chase = VSync(-1) % 15;
+			for ( bump = 0; chase == gLastChase; ++bump )
+				chase = (VSync(-1) + bump) % 15;
+			LoadChaseReplay(mission.id, chase);
+			gLastChase = chase;
+		}
+		else if ( ReplayMode == 8 )
+		{
+			LoadChaseReplay(mission.id, 0);
+		}
+	}
+	if ( GameLevel != 4 )
+		InitMusic(gMusicType);
+	if ( NewLevel != 0 )
+	{
+		if ( GameLevel == 2 || GameLevel == 6 )
+		{
+			LOAD_OVERLAY("IVIEW.BIN", iview_overlay_load_addr);
+		}
+		else if ( gDoCredits == 1 )
+		{
+			LOAD_OVERLAY("CRED.BIN", cred_overlay_load_addr);
+			InitCredits();
+		}
+		Loadfile(DentingFiles[GameLevel], denting_overlay_load_addr);
+		LoadGameLevel();
+		IconsLoaded = 1;
+		if ( GameLevel != 2 && gInMotel == 0 )
+			LoadSky();
+		LoadFont();
+	}
+	else
+	{
+		if ( IconsLoaded == 0 )
+			ReloadIcons();
+		IconsLoaded = 1;
+		InitMap();
+		if ( gLoadedOverlay != 0 && NoPlayerControl == 0 )
+			InitOverheadMap();
+		SetUpEvents(GameLevel, 0);
+	}
+	if ( ReplayMode == 3 || ReplayMode == 8 )
+		InitMissionReplay();
+	if ( GameLevel == 6 && GameType == GT_DIRTTRACK )
+		InitTrainingCar();
+	InitPlayerCarPosition();
+	CalcObjectRotationMatrices();
+	BuildJunctionPingInfo();
+	if ( gInMotel == 0 && GameLevel != 2 && GameLevel != 6 )
+		InitCops();
+	InitialiseDenting();
+	ROADS_InitTrafficLights();
+	cameraview = 0;
+	if ( gInMotel == 0 )
+	{
+		if ( gLoadedMotionCapture != 0 )
+			InitPedestrians();
+		InitialiseAI();
+	}
+	InitialiseCarHandling();
+	InitSpooling();
+	InitMap();
+	if ( gLoadedOverlay != 0 && NoPlayerControl == 0 )
+	{
+		InitOverlays();
+		IconsLoaded = 0;
+	}
+	if ( NewLevel != 0 )
+		InitAnimatingObjects();
+	int_garage_door();
+	SpoolSYNC();
+	InitPlayerCarPosition();
+	if ( ReplayMode == 3 || ReplayMode == 8 )
+	{
+		if ( ReplayMode == 8 )
+			ChaseCarType = 0;
+		InitCar(23, ReplayParameterPtr + 1, *(ReplayParameterPtr + 8), ChaseCarType, 4);
+	}
+	gCameraDistance = 1600;
+	gCameraMaxDistance = 1600;
+	gCameraAngle = 2048;
+	CameraPos.vx = -45;
+	CameraPos.vy = -300;
+	CameraPos.vz = -125;
+	gSinkingTimer = 100;
+	gTimeInWater = 25;
+	InWater = 0;
+	gBobIndex = 0;
+	if ( gDoTraining != 0 )
+		InitTrainingMode();
+	if ( gDoInterview != 0 )
+		InitInterview();
+	SetupRain();
+	if ( NewLevel != 0 )
+	{
+		tile_overflow_buffer = (unsigned int *)mallocptr;
+		cell_list_buffer_ = (void **)mallocptr;
+		transparent_buffer = (void **)(mallocptr + 2048);
+		mallocptr += 2304;
+	}
+	if ( NoPlayerControl != 0 )
+		FindNextChange(CameraCnt);
+	else
+		DeleteAllCameras();
+	InitPercentageBar(&PlayerDamageBar, MaxPlayerDamage, playerDamageColour, "Damage");
+	PlayerDamageBar.xpos = 16;
+	PlayerDamageBar.ypos = 24;
+	PlayerDamageBar.active = 1;
+	frAng = 400;
+	if ( GameLevel == 4 )
+		frAng = 1024;
+	FrAng = frAng;
+	if ( gDoCrates != 0 )
+		InitCrate();
+	wetness_ = (gRainCount != 0 || gSnowCount != 0) ? 7000 : 0;
+	if ( mission.restore_player != 0 && GameLevel != 4 )
+	{
+		RestoreCarState(car_data, &mission.start_data);
+		mission.restore_player = 0;
+	}
+	tracking_car = 1;
+	MaxPlayerDamage = 22000;
+	if ( NoPlayerControl == 0 )
+		StoreGameFlags();
+	SetReverbState(GameLevel == 2);
+	if ( GameLevel == 6 )
+		SetTrainingModels(gTrainingLesson);
+	gPlayerSirenOn = 0;
+	gSirenSoundTimer = 0;
+	gHudEnabled = 1;
+}
+
+/* Helper for the repeated "fade out through DrawGame" blocks in LaunchGame. */
+static void FadeOutWithDrawGame(int *oldPause)
+{
+	*oldPause = pauseflag;
+	pauseflag = 1;
+	SetupScreenFade(0, 255, 8);
+	FadingScreen = 1;
+	do
+		DrawGame();
+	while ( FadingScreen == 1 );
+	SetDispMask(0);
+	pauseflag = *oldPause;
+	FrameCnt = 0;
+}
+
+// [0x2360C] [D]
+void GameLoop(void)
+{
+	static int frame = 0;			// IDB $_frame
+	int copCar;
+	int v1;
+	int result;
+	char *msg;
+	int blink;
+	int oldPause;
+
+	copCar = 0;
+	if ( gPlayerCarModelType == 2 && (GameLevel == 5 || GameLevel == 3) )
+		copCar = 1;
+	gPlayerCopCar = copCar;
+	CloseShutters(2, 320, 512);
+	FEInitCdIcon();
+	DentCar(23);
+	DisableDisplay();
+	SetupDrawBuffer();
+	EnableDisplay();
+	srand(0x1234u);
+	cameraview = 0;
+	FrameCnt = 0;
+	NoTextureMemory = 0;
+	SpoolSYNC();
+	UnPauseSound();
+	StartGameSounds();
+	if ( CurrentGameMode != 5 && quick_replay == 0 )
+		PauseSFX();
+	SetMasterVolume(gMasterVolume);
+	SetXMVolume(gMusicVolume);
+	if ( game_over != 0 )
+		goto loopDone;
+	for ( ;; )
+	{
+		if ( CameraCnt == 3 && GameLevel != 2 )
+			StartXM(1);
+		CheckValidSpoolData();
+		if ( gDoCredits == 1 && DrawCredits() != 0 )
+			game_over = 7;
+		if ( gNight != 0 || GameLevel == 3 )
+			PreLampStreak();
+		SwapDrawBuffers();
+		ReadInput();
+		if ( FrameCnt == 3 )
+			SetDispMask(1);
+		if ( (padd & 0x2000) != 0 && padd < 0 )
+			padd &= 0x5FFF;
+		controller_bits = padd;
+		if ( gSirenSoundTimer > 0 && gPlayerSirenOn != 0 )
+			--gSirenSoundTimer;
+		else
+			gSirenSoundTimer = 0;
+		if ( gTrainingDemo == 0 && CurrentGameMode == 5 )
+			ModifyCamera();
+		switch ( cameraview )
+		{
+			case 0:
+				if ( NoPlayerControl != 0 )
+					PlaceCameraFollowCar(0);
+				else
+					PlaceCameraFollowCar(PlayerCar);
+				goto frameSetup;
+			case 1:
+				if ( NoPlayerControl == 0 && CurrentGameMode == 5 )
+					tracking_car = 1;
+				PlaceCameraAtLocation(TargetCar, 1);
+				goto frameSetup;
+			case 2:
+			case 4:
+				CalcCarRotation(&car_data[CameraCar]);
+				PlaceCameraInCar(CameraCar, 0);
+				goto frameSetup;
+			case 3:
+				CalcCarRotation(&car_data[CameraCar]);
+				PlaceCameraInCar(CameraCar, 1);
+				goto frameSetup;
+			case 5:
+				if ( CurrentGameMode == 3 )
+					RunFlyBy();
+				else
+				{
+					v1 = NoPlayerControl;
+					if ( v1 == 0 && CurrentGameMode == 5 )
+						tracking_car = 1;
+					if ( v1 == 0 )
+						TargetCar = 0;
+					PlaceCameraAtLocation(TargetCar, 0);
+				}
+				goto frameSetup;
+			case 6:
+				PlaceCameraMiniCutScene(&mcsData);
+				goto frameSetup;
+			case 7:
+				PlaceCameraFollowCar(0);
+				goto frameSetup;
+			case 8:
+				PlaceCameraBumper();
+				goto frameSetup;
+			default:
+				goto frameSetup;
+		}
+frameSetup:
+		lis_pos = camera_position;
+		building_near_dist = 7000;
+		building_far_dist = 9000;
+		FrAng = 500 - ((5 * (scr_z - 256)) >> 4);
+		if ( gTimeInWater == 0 || gSinkingTimer < 100 )
+		{
+			gStopPadReads = 1;
+			TargetCar = 0;
+			cameraview = 0;
+			v1 = gSinkingTimer - 1;
+			gCameraAngle = (gCameraAngle - 22) & 0xFFF;
+			--gSinkingTimer;
+			if ( gCameraDistance < 1000 )
+			{
+				gCameraDistance += 8;
+				gCameraMaxDistance += 8;
+			}
+			if ( CameraPos.vy >= -999 )
+				CameraPos.vy -= 8;
+			if ( v1 < 0 )
+				game_over = 1;
+		}
+		gLightsOn = 0;
+		if ( gDoInterview != 0 )
+		{
+			NightAmbient = 60;
+		}
+		else if ( gDoDawn != 0 )
+		{
+			NightAmbient = (DawnCount >> 7) + 26;
+			if ( NightAmbient >= 97 )
+				NightAmbient = 96;
+			if ( gDoDawn != 0 && NightAmbient < 50 )
+				gLightsOn = 1;
+			if ( gDoDusk != 0 && NightAmbient < 80 )
+				gLightsOn = 1;
+			gNight = 1;
+		}
+		else if ( gDoDusk != 0 )
+		{
+			v1 = gRainCount != 0 ? 78 : 128;
+			result = gRainCount != 0 ? (DawnCount >> 7) : (DawnCount >> 5);
+			NightAmbient = v1 - result;
+			if ( NightAmbient < 26 )
+				NightAmbient = 26;
+			if ( gDoDawn != 0 && NightAmbient < 50 )
+				gLightsOn = 1;
+			if ( gDoDusk != 0 && NightAmbient < 80 )
+				gLightsOn = 1;
+			gNight = 1;
+		}
+		else if ( gNight != 0 )
+		{
+			gLightsOn = 1;
+			NightAmbient = 26;
+			if ( gRainCount != 0 && gSnowCount == 0 )
+				DoLightning();
+		}
+		else
+		{
+			if ( gRainCount == 0 )
+				NightAmbient = 128;
+			else
+			{
+				NightAmbient = 78;
+				if ( gSnowCount == 0 )
+					DoLightning();
+			}
+		}
+		if ( GameLevel == 3 )
+			gLightsOn = 1;
+		clear_tile.r0 = NightAmbient;
+		clear_tile.g0 = NightAmbient;
+		clear_tile.b0 = NightAmbient;
+		combointensity = NightAmbient | (NightAmbient << 8) | (NightAmbient << 16);
+		if ( FastForward != 0 )
+			SetupDrawMap();
+		else
+		{
+			RenderGame();
+			lightning = 0;
+		}
+		if ( NoPlayerControl != 0 && AttractMode == 0 )
+			ShowReplayOptions();
+		if ( FastForward != 0 )
+		{
+			if ( CameraCnt < *ReplayParameterPtr - 1 )
+			{
+				blink = CameraCnt & 0x1F;
+				if ( blink >= 0x10 )
+					blink = 32 - blink;
+				SetTextColour(8 * blink, 0, 0);
+				PrintStringFeature("Fast Forward", 100, 30, 4096, 4096, 0);
+			}
+			CopyFrameBuffer();
+		}
+		else
+		{
+			HandleDebris();
+		}
+		if ( AttractMode == 0 && paddp == 2048 && pauseflag == 0 )
+		{
+			if ( NoPlayerControl == 0 )
+			{
+				if ( gDoCredits == 1 )
+					game_over = 7;
+				else if ( CurrentGameMode == 5 && FrameCnt >= 3 )
+				{
+					pauseflag = 1;
+					PauseSound();
+					result = ShowPauseMenu(PM_PAUSE);
+					if ( result == 1 )
+						game_over = 3;
+					else if ( result == 3 )
+						game_over = 4;
+					else if ( result == 4 )
+						game_over = 5;
+					else if ( game_over == 0 )
+						UnPauseSound();
+				}
+			}
+		}
+		if ( NoPlayerControl == 0 )
+		{
+			if ( pad_connected == 0 )
+			{
+				pauseflag = 1;
+				PauseSound();
+			}
+			if ( NoPlayerControl == 0 && NoTextureMemory != 0 )
+				--NoTextureMemory;
+		}
+		CameraChanged = 0;
+		if ( pauseflag == 0 )
+		{
+			if ( NoPlayerControl != 0 )
+				CheckCameraChange(CameraCnt);
+			if ( pauseflag == 0 )
+			{
+				if ( CurrentGameMode == 5 || CurrentGameMode == 1 )
+					StepSim();
+				if ( GameType == GT_DIRTTRACK && GameLevel == 6 )
+					ControlTrainingReplay();
+				if ( gRunDebugCommand != 0 )
+				{
+					gKeepReplayCameras = 1;
+					if ( NoPlayerControl == 0 && AttractMode == 0 )
+						DoDebugCommand();
+					gRunDebugCommand = 0;
+				}
+simulation:
+				if ( GameLevel != 2 && gDoTraining != 0 && (ReplayMode == 3 || ReplayMode == 8) )
+					TrainingHandler();
+				if ( gDoInterview != 0 )
+					HandleInterviewTasks();
+				if ( GameType == GT_MISSION || GameType >= GT_TRAILBLAZER || GameType == GT_TRAINING )
+					MissionHandler(&mission);
+				if ( CurrentGameMode != 5 )
+				{
+					if ( NoPlayerControl == 0 )
+						DrawFlyByBars();
+				}
+				if ( NoPlayerControl != 0 && AttractMode == 0 )
+					ControlReplay();
+				if ( FastForward == 0 )
+				{
+					while ( (VSync(-1) - frame) < 2 )
+						;
+					frame = VSync(-1);
+				}
+				++FrameCnt;
+				DrawSync(0);
+				if ( AttractMode != 0 && (paddp != 0 || CameraCnt >= *ReplayParameterPtr) )
+				{
+					pauseflag = 1;
+					game_over = 1;
+				}
+				if ( game_over != 0 )
+					goto loopDone;
+				continue;
+			}
+		}
+		StopPadVibration();
+		nullsub_5();
+		if ( NoPlayerControl == 0 && AttractMode == 0 )
+		{
+			if ( pad_connected == 0 )
+			{
+				SetTextColour(255, 255, 255);
+				msg = "No Controller Connected";
+				PrintStringCentred(msg, 120);
+			}
+			else if ( pad_connected == -1 )
+			{
+				SetTextColour(255, 255, 255);
+				PrintStringCentred("Unsupported Controller Connected", 120);
+			}
+			else if ( game_over == 0 )
+			{
+				pauseflag = 1;
+				PauseSound();
+				result = ShowPauseMenu(PM_PAUSE);
+				if ( result == 1 )
+					game_over = 3;
+				else if ( result == 3 )
+					game_over = 4;
+				else if ( result == 4 )
+					game_over = 5;
+				else if ( game_over == 0 )
+					UnPauseSound();
+			}
+		}
+		gRunDebugCommand = 1;
+		goto simulation;
+	}
+loopDone:
+	if ( (ReplayMode == 3 || GameType == GT_DIRTTRACK) && NoPlayerControl == 0 )
+		*ReplayParameterPtr = CameraCnt;
+	StopPadVibration();
+	StopAllChannels();
+}
+
+// [0x24754] [D]
+void GameStart(void)
+{
+	int lesson_loop;
+	int trainingMode;
+	int difficulty;
+	int chase;
+	int type;
+	unsigned int sp;
+	int numCheats;
+	int i;
+	int *code;
+
+	DrawSync(0);
+	VSync(0);
+	gInFrontend = 0;
+	AttractMode = 0;
+	StopAllChannels();
+	FreeXM();
+	FadeOutXA();
+	SsSetSerialVol(0, 0, 0);
+	UnprepareXA();
+	NewLevel = 1;
+	CurrentGameMode = 5;
+	switch ( GameType )
+	{
+		case GT_NEWGAME:
+			gMissionCompleted = 0;
+			gExitLadder = 0;
+			if ( gCardLoadOk != 0 )
+			{
+				gMissionCompleted = 1;
+			}
+			else
+			{
+				LoadMissionLadder();
+				gSavedSp = GetSp();
+				PlayRender(2);
+				SetSp(gSavedSp);
+				ReInitSystem();
+				gDoInterview = 1;
+				gCurrentMissionNumber = 174;
+				GameType = GT_MISSION;
+				NoPlayerControl = 0;
+				ReplayMode = 0;
+				GameLevel = 2;
+				LaunchGame();
+				GameType = GT_NEWGAME;
+				LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+				gDoInterview = 0;
+				game_over = 0;
+			}
+			if ( gMissionCompleted == 1 )
+			{
+				NewLevel = 1;
+				LoadMissionLadder();
+				if ( gCardLoadOk != 0 )
+				{
+					if ( gNumCitiesOpen < gSaveData.numCitiesOpen )
+					{
+						gSaveData.numCitiesOpen = gCardBuffer.numCitiesOpen;
+						gNumCitiesOpen = gCardBuffer.numCitiesOpen;
+					}
+					mission.objective = 0;
+					gCardLoadOk = 0;
+					gSaveData.mladder_index = gCardBuffer.mladder_index;
+					gSaveData.mladder_level = gCardBuffer.mladder_level;
+					gSaveData.mladder_flags = gCardBuffer.mladder_flags;
+				}
+				RunMissionLadder();
+				gLadderState = 1;
+			}
+			goto frontendAndReturn;
+		case GT_UNK1:
+		case GT_TRAILBLAZER:
+		case GT_CHECKPOINT:
+		case GT_SURVIVAL:
+		case GT_PURSUIT:
+		case GT_GETAWAY:
+		case GT_DIRTTRACK:
+			NoPlayerControl = 0;
+			ReplayMode = 0;
+			if ( GameType == GT_SURVIVAL )
+			{
+				gPlayerImmune = 0;
+				gInvincibleCar = 0;
+			}
+			if ( GameType == GT_GETAWAY )
+				gPlayerImmune = 0;
+			LaunchGame();
+			gCurrentMissionNumber = -1;
+			ReplayMode = 0;
+			goto returnFromStart;
+		case GT_CHEATS:
+			NoPlayerControl = 0;
+			ReplayMode = 0;
+			GameType = GT_MISSION;
+			LaunchGame();
+			InitFrontend();
+			ReplayMode = 0;
+			InitMissionLadder();
+			SetDispMask(1);
+			return;
+		case GT_TRAINING:
+			lesson_loop = 1;
+			gDoTraining = 1;
+			gMissionReplaying = 1;
+			TheRecordingCar = 23;
+			ReplayMode = 8;
+			gTrainingDemoShown = 0;
+			PlayerCar = 0;
+			NoPlayerControl = 0;
+			gMissionRecording = 0;
+			if ( GameLevel == 6 )
+			{
+				gDoInterview = 0;
+				gCurrentMissionNumber = 170;
+				do
+				{
+					gTrainingDemoShown = 0;
+					gTrainingDemo = 1;
+					do
+					{
+						ReplayMode = 8;
+						game_over = 0;
+						LaunchGame();
+						gTrainingDemoShown = 1;
+					}
+					while ( game_over == 3 );
+					gTrainingDemo = 0;
+					if ( game_over != 2 )
+					{
+						do
+						{
+							ReplayMode = 8;
+							game_over = 0;
+							LaunchGame();
+						}
+						while ( game_over == 3 );
+					}
+					if ( gTrainingLessonPassed_ != 0 )
+					{
+						++gCurrentMissionNumber;
+						FreeXM();
+						NewLevel = 1;
+					}
+					else
+					{
+						gTrainingLessonPassed_ = 0;
+					}
+					if ( gCurrentMissionNumber >= 173 )
+						gCurrentMissionNumber = 170;
+					if ( game_over == 2 )
+						lesson_loop = 0;
+				}
+				while ( lesson_loop != 0 );
+			}
+			else
+			{
+				gDoInterview = 1;
+				gTrainingLesson = 0;
+				gCurrentMissionNumber = 173;
+				do
+				{
+					gTrainingDemo = 1;
+					do
+					{
+						ReplayMode = 8;
+						game_over = 0;
+						LaunchGame();
+						gTrainingDemoShown = 1;
+					}
+					while ( game_over == 3 );
+					gTrainingDemo = 0;
+					if ( game_over != 2 )
+					{
+						do
+						{
+							ReplayMode = 8;
+							game_over = 0;
+							LaunchGame();
+						}
+						while ( game_over == 3 );
+						if ( game_over != 2 )
+							continue;
+					}
+					lesson_loop = 0;
+				}
+				while ( lesson_loop != 0 );
+			}
+			gDoInterview = 0;
+			gDoTraining = 0;
+			ReplayMode = 0;
+			dword_96778 = 0;
+			AttractMode = 0;
+			NoPlayerControl = 0;
+			goto returnFromStart;
+		case GT_UNK4:
+			NoPlayerControl = 0;
+			ReplayMode = 0;
+			LaunchGame();
+			goto returnFromStart;
+		case GT_MISSION:
+			NoPlayerControl = 0;
+			ReplayMode = 0;
+			LaunchGame();
+			LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+			ReplayMode = 0;
+			InitMissionLadder();
+			SetDispMask(1);
+			NewLevel = 1;
+			return;
+		case GT_DEMO:
+			trainingMode = gTrainingMode;
+			difficulty = gDifficulty;
+			chase = gCurrentMissionNumber;
+			gCheatFlags.RearWheelSteer = 0;
+			AttractMode = 1;
+			gKeepReplayCameras = 1;
+			NoPlayerControl = 1;
+			gDifficulty = 1;
+			gTrainingMode = 1;
+			gPlayerImmune = 0;
+			gInvincibleCar = 0;
+			gCheatFlags.MiniCars = 0;
+			gCheatFlags.Stilts = 0;
+			gCheatFlags.Australia = 0;
+			gAttractReplay = gCurrentMissionNumber;
+			if ( gCurrentMissionNumber == 1 )
+				gCurrentMissionNumber = 180;
+			if ( chase == 2 )
+				gCurrentMissionNumber = 181;
+			if ( chase == 3 )
+				gCurrentMissionNumber = 182;
+			if ( chase == 4 )
+				gCurrentMissionNumber = 183;
+			if ( chase == 5 )
+			{
+				gCurrentMissionNumber = 127;
+				type = GT_TAKEARIDE;
+			}
+			else
+			{
+				type = GT_GETAWAY;
+				if ( chase == 3 )
+					type = GT_SURVIVAL;
+			}
+			GameType = type;
+			gDoInterview = 0;
+			gDoTraining = 0;
+			SetVideoMode(0);
+			SetDispMask(0);
+			ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+			GameInit();
+			GameLoop();
+			if ( gDoCredits != 0 )
+			{
+				SetDispMask(0);
+				SetGeomOffset(256, 120);
+				aspect.m[0][0] = 6553;
+				gDoCredits = 0;
+			}
+			InitFrontend();
+			AttractMode = 0;
+			gDifficulty = difficulty;
+			gTrainingMode = trainingMode;
+			return;
+		case GT_RENDER:
+			sp = GetSp();
+			PlayRender(gRenderToPlay);
+			SetSp(sp);
+			SetDispMask(0);
+			ReInitSystem();
+			if ( (unsigned)(gRenderToPlay - 70) < 4 )
+			{
+				numCheats = NumCheats;
+				for ( i = 0, code = CheatCodes[0]; i < numCheats; ++i, code += 14 )
+					*code = -2;
+				gExitLadder = 1;
+			}
+			SetMasterVolume(gMasterVolume);
+			SetXMVolume(gMusicVolume);
+			return;
+		case GT_LOADEDREPLAY:
+			NoPlayerControl = 1;
+			gLoadedReplay = 1;
+			gDoInterview = (gReplaySettings & 0x1000000) != 0;
+			gDoTraining = (gReplaySettings & 0x2000000) != 0;
+			gDifficulty = (gReplaySettings >> 28) & 3;
+			gTrainingMode = (gReplaySettings >> 26) & 3;
+			gInvincibleCar = (gReplaySettings & 0x40000000) != 0;
+			GameLevel = gReplaySettings & 0xFF;
+			GameType = (gReplaySettings >> 8) & 0xFF;
+			gCurrentMissionNumber = (gReplaySettings >> 16) & 0xFF;
+			gPlayerImmune = gReplaySettings >> 31;
+			gCheatFlags.RearWheelSteer = gReplayCheats & 1;
+			gCheatFlags.MiniCars = (gReplayCheats & 2) != 0;
+			gCheatFlags.Stilts = (gReplayCheats & 4) != 0;
+			gCheatFlags.Australia = (gReplayCheats & 8) != 0;
+			if ( GameType == GT_SURVIVAL )
+				gDifficulty = 2;
+			LaunchGame();
+frontendAndReturn:
+			InitFrontend();
+			gCardLoadOk = 0;
+			return;
+		case GT_TAKEARIDE:
+			NoPlayerControl = 0;
+			ReplayMode = 0;
+			LaunchGame();
+			if ( gLadderState != 3 )
+				goto returnFromStart;
+			gExitLadder = 0;
+			break;
+		default:
+returnFromStart:
+			InitFrontend();
+			break;
+	}
+}
+
+// [0x24F1C] [D]
+void LaunchGame(void)
+{
+	int again;
+	int mode;
+	int over;
+	int oldPause;
+	RECT16 rect;
+
+	again = 1;
+	ResetGraph(1);
+	SetVideoMode(0);
+	SetDispMask(0);
+	gMissionCompletionState = 0;
+	for ( ;; )
+	{
+		gReplayEnded = 0;
+		if ( gTrainingDemoShown == 0 )
+		{
+			if ( gDoTraining != 0 )
+				LoadedLevel = -1;
+		}
+		else if ( gDoTraining != 0 )
+			InitTrainingReplay();
+		GameLoop();
+		if ( NoPlayerControl == 1 )
+		{
+			if ( game_over == 5 )
+				game_over = 4;
+			else if ( game_over == 4 )
+			{
+				if ( gLoadedReplay != 0 )
+				{
+					gLoadedReplay = 0;
+					game_over = 0;
+					again = 0;
+				}
+				else if ( gMissionCompletionState == 1 )
+				{
+					gMissionCompleted = 1;
+					if ( quick_replay == 1 )
+					{
+						game_over = 1;
+						gReplayEnded = 1;
+						quick_replay = 0;
+					}
+					else
+						game_over = 6;
+				}
+				else if ( quick_replay == 1 )
+				{
+					gReplayEnded = 1;
+					quick_replay = 0;
+					game_over = 1;
+				}
+				else
+					game_over = 3;
+			}
+		}
+		switch ( game_over )
+		{
+			case 1:
+				if ( gDoInterview == 1 )
+				{
+					mode = PM_GAMEOVER;
+					if ( gMissionCompleted == 0 )
+					{
+						gMissionCompletionState = 0;
+					}
+					else
+					{
+						gMissionCompletionState = 1;
+						mode = PM_COMPLETE;
+					}
+				}
+				else if ( gReplayEnded == 0 )
+				{
+					mode = PM_GAMEOVER;
+					if ( mission.objective != 4080 )
+					{
+						gMissionCompletionState = 1;
+						mode = PM_COMPLETE;
+					}
+					else
+						gMissionCompletionState = 0;
+				}
+				else
+				{
+					mode = PM_COMPLETE;
+					if ( gMissionCompletionState == 0 )
+						mode = PM_GAMEOVER;
+				}
+				again = ShowPauseMenu(mode);
+				switch ( again )
+				{
+					case 2:
+						gMissionCompleted = 0;
+						quick_replay = 0;
+						again = 0;
+						if ( GameType == GT_MISSION )
+							goto exitLadder;
+						break;
+					case 3:
+						over = game_over;
+						again = 1;
+						goto replayAgain;
+					case 1:
+						if ( GameType >= GT_TRAILBLAZER || GameType == GT_MISSION )
+						{
+							if ( gDoInterview != 0 )
+							{
+								FadeOutWithDrawGame(&oldPause);
+								NoPlayerControl = 0;
+								game_over = gMissionCompleted != 0 ? 1 : 0;
+								if ( gMissionCompleted != 0 )
+									again = 0;
+							}
+							ReplayMode = 0;
+							FadeOutWithDrawGame(&oldPause);
+							game_over = 0;
+						}
+						else if ( gDoTraining != 0 )
+						{
+							game_over = 3;
+							again = 0;
+						}
+						else
+						{
+							game_over = 1;
+							again = 0;
+						}
+						break;
+					default:
+						break;
+				}
+				NewLevel = 0;
+				if ( again == 1 )
+					continue;
+				if ( game_over != 7 )
+					FadeOutWithDrawGame(&oldPause);
+				gMissionReplaying = 0;
+				gMissionRecording = 0;
+				TheRecordingCar = 0;
+				NoPlayerControl = 0;
+				SetDispMask(0);
+				EnableDisplay();
+				rect.x = 0;
+				rect.y = 0;
+				rect.w = 512;
+				rect.h = 512;
+				ClearImage(&rect, 0, 0, 0);
+				DrawSync(0);
+				SetDispMask(1);
+				return;
+			case 2:
+				quick_replay = 0;
+				again = 0;
+				if ( GameType == GT_MISSION || GameType >= GT_TRAILBLAZER )
+				{
+					gExitLadder = -1;
+exitLadder:
+					mission.objective = 4080;
+				}
+				break;
+			case 3:
+				if ( GameType == GT_DIRTTRACK )
+					ReplayMode = 0;
+				oldPause = pauseflag;
+				game_over = 0;
+				pauseflag = 1;
+				SetupScreenFade(0, 255, 8);
+				FadingScreen = 1;
+				do
+					DrawGame();
+				while ( FadingScreen == 1 );
+				SetDispMask(0);
+				FrameCnt = 0;
+				pauseflag = oldPause;
+				NoPlayerControl = 0;
+				game_over = 0;
+				CameraCnt = 0;
+				break;
+			case 4:
+				oldPause = pauseflag;
+				pauseflag = 1;
+				SetupScreenFade(0, 255, 8);
+				FadingScreen = 1;
+				do
+					DrawGame();
+				while ( FadingScreen == 1 );
+				SetDispMask(0);
+				over = game_over;
+				again = 1;
+				pauseflag = oldPause;
+replayAgain:
+				NoPlayerControl = 1;
+				game_over = 0;
+				saved_game_over = over;
+				break;
+			case 6:
+				quick_replay = 0;
+				again = 0;
+				break;
+			case 7:
+				SetGeomOffset(256, 120);
+				again = 0;
+				gDoCredits = 0;
+				aspect.m[0][0] = 6553;
+				break;
+			default:
+				again = 0;
+				break;
+		}
+		if ( again != 0 )
+			continue;
+		if ( NewLevel == 1 )
+			ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+		SetDispMask(1);
+		GameInit();
+		if ( gDoTraining == 1 )
+			InitInterviewTasks();
+	}
+}
+
+// [0x1C1B00] [D]
+int ReInitFrontend(void)
+{
+	SetDispMask(0);
+	SetFEDrawMode();
+	LoadFrontendScreens();
+	InitFrontendSound();
+	fe_offset_x = 0;
+	fe_offset_y = 0;
+	EnableDisplay();
+	return 1;
+}
+
+// [0x1CB290] [D]
+void FlatInit(void)
+{
+	int saved_level;
+
+	SetDispMask(0);
+	ClearOTagR(current->ot, 4224);
+	ClearOTagR(last->ot, 4224);
+	ResetGraph(1);
+	SetVideoMode(0);
+	ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+	saved_level = GameLevel;
+	GameLevel = 4;
+	GameInit();
+	GameLevel = saved_level;
+	LoadMotelAnswerphoneIcons();
+	DisableDisplay();
+	SetupDrawBuffer();
+	EnableDisplay();
+	srand(0x1234u);
+	cameraview = 0;
+	FrameCnt = 0;
+	SetDispMask(1);
+}

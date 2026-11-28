@@ -1,0 +1,205 @@
+#include "driver.h"
+/* IDA folder: GAME\PAD.C, addresses 0x357B4-0x51528.
+   Driver 1 PSX - controller setup, button mapping and vibration.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include "../dr_types.h"
+
+/* NOTE: file-local layouts from psx/types/pad.h and the IDB CAR_DATA dump. */
+
+
+/* Global state owned by GAME\PAD.C, in address order. */
+/* 0x89F0C: NOTE: the first entry is zero (no shake), the rest point at the
+   three per-level shake pattern tables in the .rodata block. */
+static unsigned char *shake_data[4] =
+{
+	0,
+	(unsigned char *)High_shake_data,
+	(unsigned char *)Med_shake_data,
+	(unsigned char *)Low_shake_data,
+};
+static unsigned char dummymotors[4] = { 0, 0, 0, 0 };	/* 0x96A0C */
+static unsigned char align_data[6] = { 0, 1, 0xFF, 0xFF, 0xFF, 0xFF }; /* 0x96A10, IDA name: align */
+static unsigned char shake_type;			/* 0x972E0 */
+unsigned char alarmShakeCounter;	/* 0x972E8 */
+static unsigned char *shakeptr;			/* 0x972EC */
+short padd;								/* 0x9752C */
+short paddp;								/* 0x97538 */
+short paddOld;							/* 0x97544 */
+static unsigned char padbuffer[2][34];	/* 0xA7FD0 */
+PAD_PSX Pads[1];						/* 0xA8014 */
+
+// [0x357B4] [D]
+void InitControllers(void)
+{
+	PadInitDirect(padbuffer[0], padbuffer[1]);
+	/* the original calls PadStartCom through a one-call libpad wrapper (0x7AEB4) */
+	PadStartCom();
+	shakeptr = 0;
+	shake_type = 99;
+}
+
+// [0x357F0] [D] [A]
+// NOTE: [A] on the PC PsyCross fills the pad buffers only when asked, as REDRIVER2 does here.
+void ReadControllers(void)
+{
+#ifndef PSX
+	PsyX_UpdateInput();
+#endif
+
+	MapPad(0, (PADRAW *)padbuffer);
+}
+
+// [0x35818] [D]
+int MapPad(int pad, PADRAW *pData)
+{
+	int id;
+	int state;
+	int result;
+	unsigned char *motors;
+	unsigned short buttons;
+
+	id = pData->id >> 4;
+	buttons = (unsigned short)((pData->buttons[0] << 8) | pData->buttons[1]);
+	Pads[0].mapped = ~buttons;
+	if ( id == 4 )
+	{
+		Pads[0].type = 1;
+	}
+	else
+	{
+		Pads[0].type = 2;
+		if ( id == 7 )
+			Pads[0].analog = pData->analog[2];
+		else
+			id = 16;
+	}
+	state = PadGetState(pad);
+	result = 16;
+	if ( state != 0 )
+	{
+		if ( id == 16 )
+		{
+			pad_connected = -1;
+			return -1;
+		}
+		pad_connected = 1;
+		if ( PadInfoMode(pad, 2, 0) != 0 )
+			Pads[0].type |= 4;
+		if ( state == 1 || state == 6 )
+			Pads[0].dsactive = 0;
+		result = Pads[0].dsactive;
+		if ( Pads[0].dsactive == 0 )
+		{
+			result = 1;
+			if ( (Pads[0].type & 4) != 0 )
+			{
+				motors = (gVibration == 1) ? Pads[0].motors : dummymotors;
+				PadSetAct(pad, motors, 2);
+				result = 6;
+				if ( state == 2 || (state == 6 && (result = PadSetActAlign(pad, align_data)) != 0) )
+				{
+					Pads[0].dsactive = 1;
+					return 1;
+				}
+			}
+		}
+	}
+	else
+	{
+		pad_connected = 0;
+	}
+	return result;
+}
+
+// [0x359BC] [D]
+void StopPadVibration(void)
+{
+	Pads[0].motors[1] = 0;
+	Pads[0].motors[0] = 0;
+}
+
+// [0x359D0] [D]
+void HandlePadVibration(void)
+{
+	int strength;
+	int absSpeed;
+	int capped;
+	int level;
+	unsigned char *cursor;
+	unsigned char previousAlarm;
+
+	strength = 0;
+	if ( CurrentGameMode == 3 || CurrentGameMode == 1 || NoPlayerControl != 0 || gDualShockMax == 0 )
+	{
+		Pads[0].motors[1] = 0;
+		Pads[0].motors[0] = 0;
+		return;
+	}
+	if ( gPlayerOnGrass != 0 )
+	{
+		absSpeed = car_data[0].st.v[11] >> 15;
+		if ( absSpeed < 0 )
+			absSpeed = -absSpeed;
+		level = absSpeed + car_data[0].speed;
+		capped = 60;
+		if ( level < 61 )
+			capped = level;
+		strength = capped;
+	}
+	if ( shake_request != 0 )
+	{
+		cursor = shakeptr;
+		if ( shakeptr == 0 )
+		{
+			cursor = shake_data[shake_request];
+			shake_type = shake_request;
+			shakeptr = cursor;
+		}
+	}
+	cursor = shakeptr;
+	if ( shakeptr != 0 )
+	{
+		strength += *cursor;
+		shakeptr = cursor + 1;
+		if ( cursor[1] == 0 )
+			shakeptr = 0;
+	}
+	if ( strength >= 256 )
+		strength = 255;
+	previousAlarm = alarmShakeCounter;
+	shake_request = 0;
+	Pads[0].motors[1] = (unsigned char)(((strength * (gDualShockMax + 256)) >> 9) & 0xFF);
+	if ( alarmShakeCounter != 0 )
+	{
+		--alarmShakeCounter;
+		Pads[0].motors[0] = previousAlarm != 1;
+	}
+}
+
+// [0x35B50] [D]
+void SetPadVibration(unsigned char type)
+{
+	shake_request = type;
+}
+
+// [0x514E0] [D] [A]
+// NOTE: [A] on the PC the PsyCross key/button mapping is switched here, as REDRIVER2 does in
+// UpdatePadData: the menu mapping in the frontend, the flat and the pause menu, else the game one.
+void ReadInput(void)
+{
+	short changed;
+
+	ReadControllers();
+	if ( (padd & 0x2000) != 0 && padd < 0 )
+		padd &= 0x5FFF;
+	paddOld = padd;
+	changed = padd ^ Pads[0].mapped;
+	padd = Pads[0].mapped;
+	paddp = Pads[0].mapped & changed;
+
+#ifndef PSX
+	extern void SwitchMappings(int menu);
+	SwitchMappings(gInFrontend || gInMotel || pauseflag);
+#endif
+}
