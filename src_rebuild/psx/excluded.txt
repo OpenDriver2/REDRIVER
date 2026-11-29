@@ -12,7 +12,6 @@ game/shadow.c
 game/denting.c
 mission/mission.c
 game/job_fx.c
-game/sky.c
 game/motion_c.c
 game/minicut.c
 mission/mladder.c

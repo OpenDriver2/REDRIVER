@@ -49,6 +49,8 @@ int FrAng;                                                   /* 0x971B4 DATA */
 int GameLevel;                                               /* 0x96834 TEXT */
 enum GAME_TYPE GameType = 32;	/* 0x967F4 TEXT */
 unsigned char High_shake_data[20] = { 255, 255, 200, 80, 80, 80, 80, 80, 70, 70, 70, 70, 70, 10, 10, 10, 10, 10, 10 };	/* 0x89EE4 TEXT */
+unsigned int HorizonLookup[13] = { 11232013, 10526896, 1644046, 2960687, 9594154, 854536, 5927036, 12364691, 2300963, 9212320, 13138010, 2362629, 5268580 };	/* 0x8AA58 TEXT */
+unsigned char HorizonTextures[48] = { 0, 2, 6, 10, 1, 5, 9, 4, 8, 11, 7, 3, 2, 11, 7, 3, 6, 10, 8, 4, 0, 1, 5, 9, 9, 0, 4, 8, 5, 1, 10, 6, 2, 3, 7, 11, 0, 4, 8, 3, 9, 5, 1, 7, 11, 2, 6, 10 };	/* 0x8AA8C TEXT */
 char IconsLoaded;                                            /* 0x967BE TEXT */
 char JunctionLightsChanged;                                  /* 0x97038 DATA */
 unsigned char JunctionLightsNS;                              /* 0x97054 DATA */
@@ -189,6 +191,7 @@ MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A
 FELONY_DATA felonyData;                                      /* 0x988C8 DATA */
 int first_paletised_page;                                    /* 0x975CC DATA */
 TEXTURE_DETAILS fixedcam;                                    /* 0xBB520 DATA */
+TEXTURE_DETAILS flare_texture;                               /* 0xB9130 DATA */
 RECT16 fontclutpos;                                          /* 0x976A4 DATA */
 int frame_advance_count;                                     /* 0x9764C DATA */
 RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 TEXT */
@@ -368,7 +371,7 @@ int sectors_this_chunk;                                      /* 0x971FC DATA */
 int sectors_to_read;                                         /* 0x971F8 DATA */
 int send_bank;                                               /* 0x97280 DATA */
 int shinyCarsOption = 1;	/* 0x96A88 TEXT */
-RECT16 skyclutpos;                                           /* 0x974E0 DATA */
+unsigned int sky_dome_textures[4][4] = { { 1, 0, 2, 3 }, { 2, 3, 1 }, { 1, 0, 2, 3 }, { 1, 0, 2, 3 } };	/* 0x8AABC TEXT */
 unsigned int slu[4] = { 1, 3, 2, 4 };	/* 0x8BBC8 TEXT */
 SMOKE smoke[80];                                             /* 0xB92A0 DATA */
 VECTOR sparkVelocity = { 0, 50 };	/* 0x10034 TEXT */
@@ -386,6 +389,7 @@ int spoolpos_writing;                                        /* 0x969F0 TEXT */
 int spoolseek;                                               /* 0x97260 DATA */
 unsigned int spuaddress;                                     /* 0x9729C DATA */
 VECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 }, { 500, 0, -500 } };	/* 0x10C94 TEXT */
+TEXTURE_DETAILS sun_texture;                                 /* 0xB9240 DATA */
 int switch_detail_distance = 10000;	/* 0x96A48 TEXT */
 int switch_spooltype;                                        /* 0x97204 DATA */
 char *target_address;                                        /* 0x971F0 DATA */

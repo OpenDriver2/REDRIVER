@@ -41,6 +41,8 @@ void CopyFrameBuffer(void);                                                     
 
 /* sine/cosine table of the GTE library (PsyQ LIBGTE, PsyCross) */
 extern short rcossin_tbl[8192];
+#define RSIN(a)				(rcossin_tbl[((a) & 4095) * 2])		/* as REDRIVER2 dr2math.h */
+#define RCOS(a)				(rcossin_tbl[((a) & 4095) * 2 + 1])
 #ifdef PSX
 #define PRIMTAB_SIZE		0x1E000
 #else

@@ -45,7 +45,6 @@ char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, uns
 void DisplayOccupancyGrid(void) { UNIMPLEMENTED(); }
 void DisplayOverlays(void) { UNIMPLEMENTED(); }
 void DisplaySplashes(void) { UNIMPLEMENTED(); }
-void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col) { UNIMPLEMENTED(); }
 int Distance3D(VECTOR *posA, VECTOR *posB) { UNIMPLEMENTED(); return 0; }
 void DoLightning(void) { UNIMPLEMENTED(); }
 void DrawAllPedestrians(void) { UNIMPLEMENTED(); }
@@ -74,7 +73,6 @@ void DrawOverheadTargets(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void DrawPercentageBar(PERCENTAGE_BAR *bar) { UNIMPLEMENTED(); }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
 void DrawScaledLine(int task) { UNIMPLEMENTED(); }
-void DrawSkyDome(void) { UNIMPLEMENTED(); }
 void DrawSmashable_sprites(void) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
 void DrawStopwatch(void) { UNIMPLEMENTED(); }
@@ -127,7 +125,6 @@ void InitialiseMissionDefaults(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound) { UNIMPLEMENTED(); }
 BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
-void LoadSky(void) { UNIMPLEMENTED(); }
 void LoseHubcap(int hubcap) { UNIMPLEMENTED(); }
 int MergeCellObjectLists(int a, int b, int dst) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
@@ -141,9 +138,6 @@ void PedestrianRandomAction(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void PingInPedestrians(void) { UNIMPLEMENTED(); }
 void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
-void PlotHorizonMDL(MODEL *model, int texture_offset) { UNIMPLEMENTED(); }
-int PlotLowerSky(MODEL *model, int horizontaboffset) { UNIMPLEMENTED(); return 0; }
-void PlotSkyPoly(int skytexnum) { UNIMPLEMENTED(); }
 int PointInCollisionBox(VECTOR *pos, CAR_COLLISION_BOX *box) { UNIMPLEMENTED(); return 0; }
 unsigned short *PopRouteNode(void) { UNIMPLEMENTED(); return 0; }
 void ProcessChairLump(SEATED_PEDESTRIANS *chairLump) { UNIMPLEMENTED(); }
@@ -174,7 +168,6 @@ void animate_object(CELL_OBJECT *cop, int type) { UNIMPLEMENTED(); }
 int bFindCollisionPoint(CDATA2D *body, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
 int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
 int bcollided2d(CDATA2D *body) { UNIMPLEMENTED(); return 0; }
-void calc_sky_brightness(void) { UNIMPLEMENTED(); }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
 BOOL damage_lamp(int lampId) { UNIMPLEMENTED(); return 0; }

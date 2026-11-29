@@ -34,8 +34,7 @@ void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 	POLY_FT4 *flare;
 	DB *db;
 	int dx, dy;
-	int v9;
-	short *sinptr, *cosptr;
+	int sn, cs;
 
 	poly = (POLY_FT3 *)current->primptr;
 	setPolyFT3(poly);
@@ -70,11 +69,11 @@ void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 	flare->g0 = flare_col >> 1;
 	flare->b0 = flare_col >> 2;
 
-	v9 = (2 * camera_angle.vy) & 0x3FFC;
-	sinptr = &rcossin_tbl[v9 + 1];
-	cosptr = &rcossin_tbl[v9];
-	dx = (-35 * (*sinptr - *cosptr)) >> 12;
-	dy = (-35 * (*sinptr + *cosptr)) >> 12;
+	/* rcossin_tbl[camera_angle.vy & 0x1ffe] and the next entry */
+	sn = RSIN(camera_angle.vy >> 1);
+	cs = RCOS(camera_angle.vy >> 1);
+	dx = (-35 * (cs - sn)) >> 12;
+	dy = (-35 * (cs + sn)) >> 12;
 	flare->x0 = pos->vx + ((3 * dx) >> 1); flare->y0 = pos->vy + dy;
 	flare->x1 = pos->vx - ((3 * dy) >> 1); flare->y1 = pos->vy + dx;
 	flare->x2 = pos->vx + ((3 * dy) >> 1); flare->y2 = pos->vy - dx;
@@ -98,11 +97,13 @@ void LoadSky(void)
 	char *skydata;
 	int *offsets;
 	int i, j, k, y;
-	unsigned short clut[8];
+	unsigned short clut[16];
 	unsigned short *clutptr;
 	unsigned char *src, *v8, *srcrow;
 	UV *uv;
 	int tpageX, tpageY;
+	/* word_D1200: 0x1000 bytes into _other_buffer */
+	unsigned short *pix = (unsigned short *)((char *)_other_buffer + 0x1000);
 
 	rect.x = 512;
 	rect.y = 0;
@@ -115,7 +116,7 @@ void LoadSky(void)
 	case 3:
 		skynum = 2;
 		if (gRainCount || gSnowCount)
-			skynum += 2;
+			skynum = 3;
 		break;
 	case 5: skynum = 7; break;
 	case 6: skynum = 0; break;
@@ -146,10 +147,11 @@ void LoadSky(void)
 	(void)tpageX; (void)tpageY;
 	do
 	{
+		/* a 4-bit BMP: width, height at 18, 22, the palette (B, G, R, 0) at 54 */
 		src = (unsigned char *)skydata + 54;
 		clutptr = clut;
-		rect.w = *(skydata + 9) >> 2;
-		rect.h = *(skydata + 11);
+		rect.w = *(unsigned short *)(skydata + 18) >> 2;
+		rect.h = *(unsigned short *)(skydata + 22);
 		v8 = (unsigned char *)skydata + 56;
 		for (k = 0; k < 16; ++k)
 		{
@@ -159,9 +161,9 @@ void LoadSky(void)
 			*clutptr = (r >> 3) | ((b >> 3) << 10) | (32 * (g >> 3)) | 0x8000;
 			v8 += 4;
 			src += 4;
-			clutptr += 2;
+			clutptr++;
 		}
-		LoadImage(&skyclutpos, (unsigned int *)clut);
+		LoadImage(&skyclutpos, (u_long *)clut);
 		skyclut[i] = GetClut(skyclutpos.x, skyclutpos.y);
 		IncrementClutNum(&skyclutpos);
 
@@ -171,13 +173,13 @@ void LoadSky(void)
 			{
 				int pixels = *(short *)srcrow;
 				srcrow += 2;
-				((u_short *)&_other_buffer[0x1000])[16 * y + j] = (16 * (pixels & 0xF))
+				pix[16 * y + j] =(16 * (pixels & 0xF))
 					| ((pixels & 0xF0) >> 4)
 					| (16 * (pixels & 0xF00))
 					| ((pixels & 0xF000) >> 4);
 			}
 		}
-		LoadImage(&rect, (u_long *)&_other_buffer[0x1000]);
+		LoadImage(&rect, (u_long *)pix);
 		uv = &skytexuv[i];
 		uv->u0 = 4 * (unsigned char)rect.x;
 		uv->u1 = 4 * (unsigned char)rect.x + 63;
@@ -288,7 +290,7 @@ void PlotSkyPoly(int skytexnum)
 int PlotLowerSky(MODEL *model, int horizontaboffset)
 {
 	int transformed = 0;
-	int *depth = scratchpad.model.depth;
+	short *depth = scratchpad.model.depth;
 	SVECTOR *verts = (SVECTOR *)model->vertices;
 	int clipFlag;
 	int i;
@@ -381,7 +383,7 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 				(SVECTOR *)((char *)model->vertices + transformed * 8 + 8),
 				(SVECTOR *)((char *)model->vertices + transformed * 8 + 16));
 			gte_rtpt();
-			gte_stsxy3(&verts[transformed], &verts[transformed + 1], &verts[transformed + 2]);
+			gte_stsxy3(&verts[0], &verts[1], &verts[2]);
 			transformed += 3;
 			verts += 3;
 		}
@@ -444,30 +446,29 @@ void DrawSkyDome(void)
 	int i;
 	TILE *prim;
 	DB *db;
-	int colour;
-	unsigned char *colourBytes = (unsigned char *)&colour;
-	unsigned char blue;
+	unsigned char *colourBytes = (unsigned char *)&skycolour;
 
 	calc_sky_brightness();
+	/* the faces are picked by unsigned compares (lhu, sltiu): camera_angle.vy is 0..4095 */
 	if (gDoSkyDome == 1 && modelpointers[800] != 0)
 	{
-		if (camera_angle.vy - 1450 >= 2251)
+		if ((unsigned)((unsigned short)camera_angle.vy - 1450) >= 2251)
 			PlotHorizonMDL(modelpointers[801], 0);
-		if (camera_angle.vy - 651 < 1799)
+		if ((unsigned)((unsigned short)camera_angle.vy - 651) < 1799)
 			PlotHorizonMDL(modelpointers[802], 1);
-		if (camera_angle.vy - 1701 < 1749)
+		if ((unsigned)((unsigned short)camera_angle.vy - 1701) < 1749)
 			PlotHorizonMDL(modelpointers[803], 2);
-		if (camera_angle.vy - 400 >= 2301)
+		if ((unsigned)((unsigned short)camera_angle.vy - 400) >= 2301)
 			PlotHorizonMDL(modelpointers[800], 3);
 	}
 
-	if (camera_angle.vy - 1450 >= 2251)
+	if ((unsigned)((unsigned short)camera_angle.vy - 1450) >= 2251)
 		boundaries[0] = PlotLowerSky(modelpointers[0], 0), ++faceCount;
-	if (camera_angle.vy - 651 < 1799)
+	if ((unsigned)((unsigned short)camera_angle.vy - 651) < 1799)
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[1], 12);
-	if (camera_angle.vy - 1701 < 1749)
+	if ((unsigned)((unsigned short)camera_angle.vy - 1701) < 1749)
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[2], 24);
-	if (camera_angle.vy - 400 >= 2301)
+	if ((unsigned)((unsigned short)camera_angle.vy - 400) >= 2301)
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[3], 36);
 
 	if (gDrawLowerSky)
@@ -489,16 +490,16 @@ void DrawSkyDome(void)
 		setTile(prim);
 		if (gDoDawn || gDoDusk || gRainCount)
 		{
-			unsigned char *lookup = &HorizonLookup[skynum];
+			unsigned char *lookup = (unsigned char *)&HorizonLookup[skynum];
 			colourBytes[0] = (skyred * lookup[0]) >> 7;
 			colourBytes[1] = (skygreen * lookup[1]) >> 7;
 			colourBytes[2] = (skyblue * lookup[2]) >> 7;
-			skycolour = colour;
 		}
-		*(int *)&prim->r0 = skycolour;
-		blue = ((unsigned char *)&skycolour)[2];
+		/* only r, g, b: the code byte stays */
+		prim->r0 = colourBytes[0];
+		prim->g0 = colourBytes[1];
+		prim->b0 = colourBytes[2];
 		prim->h = maxY;
-		prim->b0 = blue;
 		db = current;
 		prim->x0 = 0; prim->y0 = minY; prim->w = 512;
 		addPrim(&db->ot[4223], prim);

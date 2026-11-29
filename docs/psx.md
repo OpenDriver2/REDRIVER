@@ -186,6 +186,9 @@ original D1 code). `loadsectors` reads `g_CurrentLevelFileName` on the PC (`load
 ## Code
 
 - Code identical to REDRIVER2 may be taken from it as is.
+- `rcossin_tbl` is read through `RSIN(a)` / `RCOS(a)` (`game/system.h`, as REDRIVER2), never by
+  index or byte offset. Keep the original's angle: an element `rcossin_tbl[x & 0x1ffe]` (or byte
+  offset `(2 * x) & 0x3ffc`) is `RSIN(x >> 1)`, the next one `RCOS(x >> 1)`.
 - String literals are written inline (`Loadfile("frnt\\feclut.clt", ...)`), not through IDA string
   variables (`aFeclut`); only strings the code writes to stay variables.
 - Platform differences are `[A]` with a `// NOTE:` and kept under `#ifdef PSX` / `USE_PC_FILESYSTEM`
