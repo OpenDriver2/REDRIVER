@@ -221,14 +221,14 @@ nextObject:
 		? cell_list_buffer[cell_list_start[4] + k]
 		: &EventCellObjects[k - num];
 	model = modelpointers[cop->type];
-	if ((id != 23 || GameType != GT_DIRTTRACK || (model->flags2 & 0x800) == 0)
+	if ((id != 23 || GameType != GT_DIRTTRACK || (model->flags2 & MODEL_FLAG_SMASHABLE) == 0)
 		&& model->num_vertices - 3 < 0x12C
 		&& model->num_point_normals < 0x12C
 		&& model->num_polys < 0x12C
 		&& model->collision_block != 0)
 	{
 		if (id == 25
-			&& (model->flags2 & 0x100) != 0
+			&& (model->flags2 & MODEL_FLAG_INDOORS) != 0
 			&& (GameLevel == 3
 				|| (GameLevel == 5 && camera_position.vz > -445000)
 				|| (GameLevel == 1 && cp->where.t[2] > 238000)))
@@ -301,7 +301,7 @@ boxReady:
 
 	if (id == 25)
 	{
-		if ((modelpointers[cop->type]->flags2 & 0xA00) != 0)
+		if ((modelpointers[cop->type]->flags2 & (MODEL_FLAG_CHAIR | MODEL_FLAG_SMASHABLE)) != 0)
 			goto boxDone;
 		zsize = building.xsize + 100;
 		if (building.xsize < 101)
@@ -355,7 +355,7 @@ boxReady:
 				cp->needsDenting = 1;
 			goto boxDone;
 		}
-		if ((modelpointers[cop->type]->flags2 & 0x800) != 0)
+		if ((modelpointers[cop->type]->flags2 & MODEL_FLAG_SMASHABLE) != 0)
 		{
 			if (CarBuildingCollision(&car_data[id], &building, cop))
 				cp->needsDenting = 1;

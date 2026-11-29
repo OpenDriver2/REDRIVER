@@ -4,8 +4,7 @@
    sorting of the visible cell objects to the building, tile, sprite and motel draws.
    Decompiled from IDA; functions carry [0xADDR] [D] marks.
    NOTE: only the functions checked against the IDB are here; the rest of the folder
-   (the Bld_* / Tile_* / Spr_* asm fragments, the meshes, the car and polygon draws) come
-   from stubs.c until they are translated.
+   (the car, sprite shadow and polygon draws) come from stubs.c until they are translated.
    NOTE: the MSVC division guards (_break 6/7) of the IDA output are omitted. */
 
 #include <stdio.h>
@@ -78,8 +77,9 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 // [0x2C8FC] [D]
 // Scans the 19x19 cell window (the corners clipped by 4 cells) against the PVS and the
 // right, left and back planes of the view, then sorts each visible cell object: sprites
-// (Asm_PlotSprite, with shadows by day), buildings (DrawAllBuildings), shiny objects
-// (DrawShinyObjects) and the other models (DrawMotelModel in the motel, else DrawTILES);
+// (Asm_PlotSprite, with shadows by day), road and ground tiles (DrawTILES), shiny objects
+// (DrawShinyObjects) and the other models, the buildings (DrawMotelModel in the motel, else
+// DrawAllBuildings);
 // animated objects are drawn last.
 void DrawMapPSX(void)
 {
@@ -214,10 +214,10 @@ void DrawMapPSX(void)
 						model = modelpointers[cop->type];
 						shape_flags = model->shape_flags;
 
-						if (cop->pos.vx != -45678912 && (shape_flags & 0x10) == 0 &&
+						if (cop->pos.vx != -45678912 && (shape_flags & SHAPE_FLAG_NOCOLLIDE) == 0 &&
 							FrustrumCheck(cop, model->bounding_sphere) != -1)
 						{
-							if (shape_flags & 0x4000)
+							if (shape_flags & SHAPE_FLAG_SPRITE)
 							{
 								/* a sprite */
 								current->primptr = Asm_PlotSprite(model, current->primptr, current->ot, cop->yang);
@@ -250,13 +250,13 @@ void DrawMapPSX(void)
 								}
 
 								/* trees leave ground debris, one in 16 */
-								if ((model->flags2 & 0x2000) && (treecount++ & 0xF) == 0)
+								if ((model->flags2 & MODEL_FLAG_TREE) && (treecount++ & 0xF) == 0)
 								{
 									if (groundDebrisPtr < &ground_debris[16])
 										*groundDebrisPtr++ = cop;
 								}
 
-								if (shape_flags & 4)
+								if (shape_flags & SHAPE_FLAG_ANIMOBJ)
 								{
 									if (anim_objs == 20)
 									{
@@ -268,12 +268,12 @@ void DrawMapPSX(void)
 									anim_objs++;
 								}
 							}
-							else if ((shape_flags & 0x480) || (model->flags2 & 0xC000))
+							else if ((shape_flags & (SHAPE_FLAG_WATER | SHAPE_FLAG_TILE)) || (model->flags2 & (MODEL_FLAG_PATH | MODEL_FLAG_GRASS)))
 							{
 								/* a building */
 
 								/* alleys leave ground debris, one in 16 */
-								if ((model->flags2 & 0x80) && (alleycount++ & 0xF) == 0)
+								if ((model->flags2 & MODEL_FLAG_ALLEY) && (alleycount++ & 0xF) == 0)
 								{
 									if (groundDebrisPtr < &ground_debris[16])
 										*groundDebrisPtr++ = cop;
@@ -286,7 +286,7 @@ void DrawMapPSX(void)
 
 								tiles_found++;
 							}
-							else if (shape_flags & 8)
+							else if (shape_flags & SHAPE_FLAG_TRANS)
 							{
 								transparent_buffer[shiny_found++] = cop;
 							}
@@ -305,7 +305,7 @@ void DrawMapPSX(void)
 									gte_SetRotMatrix(&face_camera);
 								}
 
-								if (shape_flags & 4)
+								if (shape_flags & SHAPE_FLAG_ANIMOBJ)
 								{
 									*anim_ptr++ = cop;
 									anim_objs++;
@@ -362,14 +362,14 @@ void DrawMapPSX(void)
 
 	if (tiles_found != 0)
 	{
-		scratchpad.plot.bld_poly_mode[0] = (void (*)())BldPolyMode0;
-		scratchpad.plot.bld_poly_mode[1] = (void (*)())BldPolyMode1;
-		scratchpad.plot.bld_poly_mode[2] = (void (*)())BldPolyMode2;
-		scratchpad.plot.bld_poly_mode[3] = (void (*)())BldPolyMode3;
-		scratchpad.plot.bld_poly_mode[4] = (void (*)())BldPolyMode4;
-		scratchpad.plot.bld_poly_mode[5] = (void (*)())BldPolyMode5;
+		scratchpad.plot.tiles_poly_mode[0] = (void (*)())TilesPolyMode0;
+		scratchpad.plot.tiles_poly_mode[1] = (void (*)())TilesPolyMode1;
+		scratchpad.plot.tiles_poly_mode[2] = (void (*)())TilesPolyMode2;
+		scratchpad.plot.tiles_poly_mode[3] = (void (*)())TilesPolyMode3;
+		scratchpad.plot.tiles_poly_mode[4] = (void (*)())TilesPolyMode4;
+		scratchpad.plot.tiles_poly_mode[5] = (void (*)())TilesPolyMode5;
 
-		DrawAllBuildings(tiles_found);
+		DrawTILES(tiles_found);
 	}
 
 
@@ -435,7 +435,7 @@ void DrawMapPSX(void)
 			scratchpad.plot.subdiv_edges[6] = 0x41492398;
 			scratchpad.plot.subdiv_edges[7] = 0x00002B62;
 
-			current->primptr = DrawTILES(model_object_ptrs, other_models_found, current);
+			current->primptr = DrawAllBuildings(model_object_ptrs, other_models_found, current);
 		}
 	}
 
@@ -605,7 +605,7 @@ char *decomp_asm(char *destBuffer, char *compressedData)
 	return compressedData;
 }
 
-/* ---- Tile models (DrawTILES -> DrawTile) -------------------------------------------------
+/* ---- Buildings (DrawAllBuildings -> DrawTile) -------------------------------------------
    The original is hand-written asm: DrawTile and its fragments share registers instead of
    arguments. The registers they share are the tile_* statics below; the poly handlers are
    called through scratchpad.plot.tile_poly (set up by DrawMapPSX) with the poly in
@@ -636,6 +636,24 @@ static unsigned int *tile_sxy_next;		/* $s0 */
 static int tile_verts_left;				/* $t7 */
 static SVECTOR *tile_verts;				/* $a0 */
 static unsigned int *tile_lights;		/* $a3: light matrix blocks */
+static SVECTOR *tile_model_verts;		/* scratch 0x74: the model's vertices */
+static unsigned int tile_mesh_clut;		/* RGB0: clut << 16 of the subdivided quad */
+static unsigned int tile_mesh_tpage;	/* RGB1: tpage << 16 of the subdivided quad */
+static unsigned int tile_clip_out[8][2];	/* scratch 0x3C0: the clipped polygon, xy and uv words */
+static int tile_clip_count;				/* $s2: its vertex count */
+static int tile_clip_delta[3];			/* scratch 0x324..0x32C: dy, du, dv of the clipped edge */
+
+/* the quads of the meshes, 4 mesh indices of 5 bits each from bit 1 (corners 0, 1, 3, 2) */
+static const unsigned int tile_mesh_quads1[4] =		/* 0x89444 */
+{
+	0x00041840, 0x00052082, 0x00073106, 0x00083948
+};
+
+static const unsigned int tile_mesh_quads2[16] =	/* 0x89454 */
+{
+	0x00051040, 0x000428C2, 0x00092186, 0x000849CC, 0x000B5212, 0x000A6248, 0x000E6A98, 0x000D8B20,
+	0x000C810A, 0x00107944, 0x0011941E, 0x00149C64, 0x0018A362, 0x0017C39A, 0x0016BD5C, 0x001572D4
+};
 
 // NOTE: [A] helper: the FT3/FT4 handlers link to the model-depth OT entry when a bit-31 group
 // was seen ($s5 & 0xF), else to the far entry (the original keeps that list in scratch[0] and
@@ -762,19 +780,286 @@ void TilePolyFT3_Sub2(void)
 }
 
 // [0x30718] [D] [A]
-// NOTE: [A] temporary: the original splits the quad into 2x2 (Tile_MakeMesh_Sub1,
-// Tile_SubdivQuad) and clips it at the near plane; not translated yet, drawn as one FT4.
+// NOTE: [A] asm fragment: the quad as a 3x3 mesh (Tile_MakeMesh_Sub1) of 4 quads. The mesh goes
+// through rtpt 3 vertices at a time, but the original stores SZ0-SZ2 (SZ0 is the last vertex
+// of the previous rtpt), so each vertex gets the depth of the one before it; kept.
 void TilePolyFT4_Sub1(void)
 {
-	TilePolyFT4();
+	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
+	int i;
+
+	Tile_GetTPageClut();
+	tile_mesh_clut = tile_clut << 16;
+	tile_mesh_tpage = tile_tpage << 16;
+	Tile_MakeMesh_Sub1();
+
+	for (i = 0; i < 9; i += 3)
+	{
+		gte_ldv3((SVECTOR *)&scratchpad.plot.mesh[i], (SVECTOR *)&scratchpad.plot.mesh[i + 1], (SVECTOR *)&scratchpad.plot.mesh[i + 2]);
+		gte_rtpt();
+		mesh[i * 2] = MFC2(12);
+		mesh[i * 2 + 1] = MFC2(16);
+		mesh[i * 2 + 2] = MFC2(13);
+		mesh[i * 2 + 3] = MFC2(17);
+		mesh[i * 2 + 4] = MFC2(14);
+		mesh[i * 2 + 5] = MFC2(18);
+	}
+
+	Tile_SubdivQuad(tile_mesh_quads1, 4);
+	tile_polys += 4;
 }
 
 // [0x30F60] [D] [A]
-// NOTE: [A] temporary: the original splits the quad into 4x4 (Tile_MakeMesh_Sub2) and clips
-// it at the near plane; not translated yet, drawn as one FT4.
+// NOTE: [A] asm fragment: the quad as a 5x5 mesh (Tile_MakeMesh_Sub2) of 16 quads; 8 rtpt
+// (SXY0-2, SZ1-3) and one rtps for the 25 vertices.
 void TilePolyFT4_Sub2(void)
 {
-	TilePolyFT4();
+	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
+	int i;
+
+	Tile_GetTPageClut();
+	tile_mesh_clut = tile_clut << 16;
+	tile_mesh_tpage = tile_tpage << 16;
+	Tile_MakeMesh_Sub2();
+
+	for (i = 0; i < 24; i += 3)
+	{
+		gte_ldv3((SVECTOR *)&scratchpad.plot.mesh[i], (SVECTOR *)&scratchpad.plot.mesh[i + 1], (SVECTOR *)&scratchpad.plot.mesh[i + 2]);
+		gte_rtpt();
+		mesh[i * 2] = MFC2(12);
+		mesh[i * 2 + 1] = MFC2(17);
+		mesh[i * 2 + 2] = MFC2(13);
+		mesh[i * 2 + 3] = MFC2(18);
+		mesh[i * 2 + 4] = MFC2(14);
+		mesh[i * 2 + 5] = MFC2(19);
+	}
+
+	gte_ldv0((SVECTOR *)&scratchpad.plot.mesh[24]);
+	gte_rtps();
+	mesh[48] = MFC2(14);
+	mesh[49] = MFC2(19);
+
+	Tile_SubdivQuad(tile_mesh_quads2, 16);
+	tile_polys += 4;
+}
+
+// NOTE: [A] helper: a corner of the mesh, vertex vi of the model.
+static void Tile_MeshCorner(int mi, int vi)
+{
+	MVERTEX *m = &scratchpad.plot.mesh[mi];
+	SVECTOR *v = &tile_model_verts[vi];
+
+	m->vx = v->vx;
+	m->vy = v->vy;
+	m->vz = v->vz;
+}
+
+// NOTE: [A] helper: the midpoints of the mesh. Each step is the next source point s and the point d
+// it makes: d = (previous source + s) / 2, starting from corner 0. mask clears bit 0 of v again in
+// each new uv (Tile_MakeMesh_Sub2 only).
+static void Tile_MeshMidpoints(int s, int d, unsigned short *prevuv, MVERTEX *prev, int mask)
+{
+	unsigned short *uv = scratchpad.plot.mesh_uv;
+	MVERTEX *mesh = scratchpad.plot.mesh;
+	unsigned short cur = uv[s];
+
+	uv[d] = ((*prevuv + cur) >> 1) & mask;
+	*prevuv = cur;
+
+	mesh[d].vx = (prev->vx + mesh[s].vx) >> 1;
+	mesh[d].vy = (prev->vy + mesh[s].vy) >> 1;
+	mesh[d].vz = (prev->vz + mesh[s].vz) >> 1;
+	prev->vx = mesh[s].vx;
+	prev->vy = mesh[s].vy;
+	prev->vz = mesh[s].vz;
+}
+
+// [0x305D0] [D] [A]
+// NOTE: [A] asm fragment: the 3x3 mesh of the quad: corners 0, 2, 8, 6 are poly vertices 0-3 (word 1)
+// and uv 0, 1, 3, 2 (words 2, 3; bit 0 of v cleared so that two uv words add without a carry into
+// v), then 1 = (0 + 2) / 2, 5 = (2 + 8) / 2, 7 = (8 + 6) / 2, 3 = (6 + 0) / 2, 4 = (0 + 8) / 2.
+void Tile_MakeMesh_Sub1(void)
+{
+	unsigned int w1 = tile_polys[1];
+	unsigned int w2 = tile_polys[2];
+	unsigned int w3 = tile_polys[3];
+	unsigned short *uv = scratchpad.plot.mesh_uv;
+	unsigned int src = 0x100D04;
+	unsigned int dst = 0x86EA2;
+	unsigned short prevuv;
+	MVERTEX prev;
+	int i;
+
+	Tile_MeshCorner(0, w1 & 0xFF);
+	Tile_MeshCorner(2, (w1 >> 8) & 0xFF);
+	Tile_MeshCorner(8, (w1 >> 16) & 0xFF);
+	Tile_MeshCorner(6, (w1 >> 24) & 0xFF);
+
+	uv[0] = w2 & 0xFEFF;
+	uv[2] = (w2 >> 16) & 0xFEFF;
+	uv[6] = (w3 >> 16) & 0xFEFF;
+	uv[8] = w3 & 0xFEFF;
+
+	prevuv = uv[0];
+	prev = scratchpad.plot.mesh[0];
+
+	for (i = 0; i < 5; i++)
+	{
+		Tile_MeshMidpoints((src & 0x1E) >> 1, (dst & 0x1E) >> 1, &prevuv, &prev, 0xFFFF);
+		src >>= 4;
+		dst >>= 4;
+	}
+}
+
+// [0x3110C] [D] [A]
+// NOTE: [A] asm fragment: the 5x5 mesh as Tile_MakeMesh_Sub1: corners 0, 7, 22, 19, then 21
+// midpoints from scratchpad.plot.subdiv_edges (sources in words 0-3, points in 4-7, 6 indices of
+// 5 bits per word from bit 1), each uv masked again.
+void Tile_MakeMesh_Sub2(void)
+{
+	unsigned int w1 = tile_polys[1];
+	unsigned int w2 = tile_polys[2];
+	unsigned int w3 = tile_polys[3];
+	unsigned short *uv = scratchpad.plot.mesh_uv;
+	unsigned int *edges = scratchpad.plot.subdiv_edges;
+	unsigned int src = 0;
+	unsigned int dst = 0;
+	unsigned short prevuv;
+	MVERTEX prev;
+	int i;
+
+	uv[0] = w2 & 0xFEFF;
+	uv[7] = (w2 >> 16) & 0xFEFF;
+	uv[19] = (w3 >> 16) & 0xFEFF;
+	uv[22] = w3 & 0xFEFF;
+
+	Tile_MeshCorner(0, w1 & 0xFF);
+	Tile_MeshCorner(7, (w1 >> 8) & 0xFF);
+	Tile_MeshCorner(22, (w1 >> 16) & 0xFF);
+	Tile_MeshCorner(19, (w1 >> 24) & 0xFF);
+
+	prevuv = uv[0];
+	prev = scratchpad.plot.mesh[0];
+
+	for (i = 0; i < 21; i++)
+	{
+		if (i % 6 == 0)
+		{
+			src = edges[i / 6];
+			dst = edges[i / 6 + 4];
+		}
+
+		Tile_MeshMidpoints((src & 0x3E) >> 1, (dst & 0x3E) >> 1, &prevuv, &prev, 0xFEFF);
+		src >>= 5;
+		dst >>= 5;
+	}
+}
+
+// [0x30BF0] [D] [A]
+// NOTE: [A] asm fragment, the same as Tile_GetPolyTPage (texture_cluts follows texture_pages, the
+// original indexes both from $s6): results in tile_tpage and tile_clut.
+void Tile_GetTPageClut(void)
+{
+	unsigned int w0 = tile_polys[0];
+	int page = (w0 >> 8) & 0xFF;
+
+	tile_tpage = texture_pages[page];
+	tile_clut = texture_cluts[0][page * 32 + ((w0 >> 16) & 0x7F)];
+}
+
+// [0x30C20] [D] [A]
+// NOTE: [A] asm fragment: draws the quads of the transformed mesh (table: 4 mesh indices per
+// quad). A quad is dropped when its depth (the sum of the 4 SZ / 8) is under 32 or it is off
+// one side of the screen. Near ones (depth <= 320) that reach past x -128..640 are clipped
+// there (Tile_ClipQuad). Bit-31 groups sort each quad by its own depth in scratchpad.plot.ot,
+// the rest go to the far entry as TilePolyFT4.
+void Tile_SubdivQuad(const unsigned int *table, int count)
+{
+	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
+	unsigned short *uv = scratchpad.plot.mesh_uv;
+	unsigned int colour = tile_colour | 0x2C000000;
+
+	do
+	{
+		unsigned int w = *table++;
+		int a = (w >> 1) & 0x1F;
+		int b = (w >> 6) & 0x1F;
+		int c = (w >> 11) & 0x1F;
+		int d = (w >> 16) & 0x1F;
+		unsigned int uv0 = uv[a] | tile_mesh_clut;
+		unsigned int uv1 = uv[b] | tile_mesh_tpage;
+		unsigned int xa = mesh[a * 2];
+		unsigned int xb = mesh[b * 2];
+		unsigned int xc = mesh[c * 2];
+		unsigned int xd = mesh[d * 2];
+		unsigned int all = xa & xb & xc & xd;
+		unsigned int any = (xa | xb | xc | xd) & 0x80008000;
+		int depth = (int)(mesh[a * 2 + 1] + mesh[b * 2 + 1] + mesh[c * 2 + 1] + mesh[d * 2 + 1]) >> 3;
+		unsigned int uvc, uvd;
+		OTTYPE *entry;
+		POLY_FT4 *prim;
+
+		if (depth < 0x20)
+			continue;
+
+		/* all left (x < 0) or all above (y < 0), else all right (x >= 512) or below (y >= 256) */
+		if ((all & 0x80008000) != 0)
+			continue;
+		if (any == 0)
+		{
+			if ((all & 0x1000200) != 0)
+				continue;
+		}
+		else if ((any & 0x8000) == 0)
+		{
+			if ((all & 0x200) != 0)
+				continue;
+		}
+		else if ((any >> 16) == 0)
+		{
+			if ((all & 0x1000000) != 0)
+				continue;
+		}
+
+		uvc = uv[c];
+		uvd = uv[d];
+
+		if (depth <= 0x140 &&
+			((short)xa < -128 || (short)xa > 640 || (short)xb < -128 || (short)xb > 640 ||
+			 (short)xc < -128 || (short)xc > 640 || (short)xd < -128 || (short)xd > 640))
+		{
+			/* the corners in drawing order a, b, d, c */
+			scratchpad.plot.clip[0] = xa;
+			scratchpad.plot.clip[1] = xb;
+			scratchpad.plot.clip[2] = xd;
+			scratchpad.plot.clip[3] = xc;
+			scratchpad.plot.clip[4] = uv0;
+			scratchpad.plot.clip[5] = uv1;
+			scratchpad.plot.clip[6] = uvd | (uvc << 16);
+			Tile_ClipQuad(depth);
+			continue;
+		}
+
+		if ((tile_near & 0xF) == 0)
+			entry = tile_ot_far;
+		else
+			entry = (OTTYPE *)scratchpad.plot.ot + ((depth & 0x3FFC) >> 2);
+
+		prim = (POLY_FT4 *)tile_prim;
+		setPolyFT4(prim);
+		*(unsigned int *)&prim->r0 = colour;
+		*(unsigned int *)&prim->x0 = xa;
+		*(unsigned int *)&prim->u0 = uv0;
+		*(unsigned int *)&prim->x1 = xb;
+		*(unsigned int *)&prim->u1 = uv1;
+		*(unsigned int *)&prim->x2 = xc;
+		*(unsigned int *)&prim->u2 = uvc;
+		*(unsigned int *)&prim->x3 = xd;
+		*(unsigned int *)&prim->u3 = uvd;
+		addPrim(entry, prim);
+		tile_prim += sizeof(POLY_FT4);
+	}
+	while (--count > 0);
 }
 
 // [0x31050] [D] [A]
@@ -913,6 +1198,7 @@ char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot)
 	tile_prim = primptr;
 	tile_polys = (unsigned int *)model->poly_block;
 	tile_verts = (SVECTOR *)model->vertices;
+	tile_model_verts = tile_verts;
 	tile_sxy_next = tile_sxy;
 	tile_near = 0;
 
@@ -1016,39 +1302,194 @@ char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot)
 	}
 }
 
+// [0x30ED0] [D]
+// NOTE: the original saves $ra and s0-s7 in a fixed area (0x89494, IDB "tileDrawFunc") because
+// the DrawTile fragments use every register; the final "jr $ra" returns DrawTile's last
+// primptr. The list holds at least one object (the loop tests after the call).
+char *DrawAllBuildings(CELL_OBJECT **list, int count, DB *db)
+{
+	char *primptr = db->primptr;
+	OTTYPE *ot = db->ot;
+
+	do
+		primptr = DrawTile(*list++, primptr, ot);
+	while (--count > 0);
+
+	return primptr;
+}
+
+// [0x31260] [D] [A]
+// NOTE: [A] asm fragment: the square root, as SquareRoot0 (the same table, 0x94430); x is never 0
+// here (the edge crosses a clip line).
+int Tile_Recip(int x)
+{
+	return SquareRoot0(x);
+}
+
+// [0x312C4] [D] [A]
+// NOTE: [A] asm fragment: the edge P-Q in tile_clip_delta (dy, du, dv) and dist (<< 12) over its
+// length; the GTE registers it saves around the call are not needed here.
+int Tile_ClipEdge(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv, int dist)
+{
+	int dx = (short)qxy - (short)pxy;
+	int dy = ((int)qxy >> 16) - ((int)pxy >> 16);
+
+	tile_clip_delta[0] = dy;
+	tile_clip_delta[1] = (quv & 0xFF) - (puv & 0xFF);
+	tile_clip_delta[2] = (quv >> 8) - (puv >> 8);
+
+	return dist / Tile_Recip(dx * dx + dy * dy);
+}
+
+// NOTE: [A] helper (loc_3140C, loc_314C4): a point on the clip line x (-128 or 640) at t along
+// the edge from the point xy, uv (gpl12 with the 16-bit IR0).
+static void Tile_ClipAddPoint(unsigned int xy, unsigned int uv, int t, int x)
+{
+	short ir0 = t;
+	int y = ((int)xy >> 16) + ((ir0 * tile_clip_delta[0]) >> 12);
+	int u = (uv & 0xFF) + ((ir0 * tile_clip_delta[1]) >> 12);
+	int v = (uv >> 8) + ((ir0 * tile_clip_delta[2]) >> 12);
+
+	tile_clip_out[tile_clip_count][0] = (y << 16) | (x & 0xFFFF);
+	tile_clip_out[tile_clip_count][1] = ((v & 0xFF) << 8) | (u & 0xFF);
+	tile_clip_count++;
+}
+
+// [0x3134C] [D] [A]
+// NOTE: [A] asm fragment: one edge P-Q of the polygon against x -128 and 640 (Sutherland-Hodgman):
+// P when inside, and where the edge crosses a line. When both ends are outside on different
+// sides the original divides the second distance by P's x instead of the edge length; kept.
+void Tile_ClipPoly(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv)
+{
+	int px = (short)pxy;
+	int qx = (short)qxy;
+	int t;
+
+	if (px < -128)
+	{
+		if (qx < -128)
+			return;
+		t = Tile_ClipEdge(pxy, puv, qxy, quv, (-128 - px) << 12);
+	}
+	else if (px <= 640)
+	{
+		tile_clip_out[tile_clip_count][0] = pxy;
+		tile_clip_out[tile_clip_count][1] = puv;
+		tile_clip_count++;
+
+		if (qx > 640)
+			t = Tile_ClipEdge(pxy, puv, qxy, quv, (qx - 640) << 12);
+		else if (qx < -128)
+			t = Tile_ClipEdge(pxy, puv, qxy, quv, (-128 - qx) << 12);
+		else
+			return;
+
+		Tile_ClipAddPoint(qxy, quv, -t, qx > 0 ? 640 : -128);
+		return;
+	}
+	else
+	{
+		if (qx > 640)
+			return;
+		t = Tile_ClipEdge(pxy, puv, qxy, quv, (px - 640) << 12);
+	}
+
+	Tile_ClipAddPoint(pxy, puv, t, px > 0 ? 640 : -128);
+
+	if (qx > 640)
+		t = ((qx - 640) << 12) / px;
+	else if (qx < -128)
+		t = ((-128 - qx) << 12) / px;
+	else
+		return;
+
+	Tile_ClipAddPoint(qxy, quv, -t, qx > 0 ? 640 : -128);
+}
+
+// [0x316C8] [D] [A]
+// NOTE: [A] asm fragment: a POLY_FT3 of 3 points of the clipped polygon.
+void Tile_AddClippedFT3(OTTYPE *entry, int i0, int i1, int i2)
+{
+	POLY_FT3 *prim = (POLY_FT3 *)tile_prim;
+
+	setPolyFT3(prim);
+	*(unsigned int *)&prim->r0 = tile_colour | 0x24000000;
+	*(unsigned int *)&prim->x0 = tile_clip_out[i0][0];
+	*(unsigned int *)&prim->u0 = (tile_clip_out[i0][1] & 0xFFFF) | tile_mesh_clut;
+	*(unsigned int *)&prim->x1 = tile_clip_out[i1][0];
+	*(unsigned int *)&prim->u1 = (tile_clip_out[i1][1] & 0xFFFF) | tile_mesh_tpage;
+	*(unsigned int *)&prim->x2 = tile_clip_out[i2][0];
+	*(unsigned int *)&prim->u2 = tile_clip_out[i2][1] & 0xFFFF;
+	addPrim(entry, prim);
+	tile_prim += sizeof(POLY_FT3);
+}
+
+// [0x31734] [D] [A]
+// NOTE: [A] asm fragment: a POLY_FT4 of 4 points of the clipped polygon in drawing order (the
+// prim takes them as 0, 1, 3, 2).
+void Tile_AddClippedFT4(OTTYPE *entry, int i0, int i1, int i2, int i3)
+{
+	POLY_FT4 *prim = (POLY_FT4 *)tile_prim;
+
+	setPolyFT4(prim);
+	*(unsigned int *)&prim->r0 = tile_colour | 0x2C000000;
+	*(unsigned int *)&prim->x0 = tile_clip_out[i0][0];
+	*(unsigned int *)&prim->u0 = (tile_clip_out[i0][1] & 0xFFFF) | tile_mesh_clut;
+	*(unsigned int *)&prim->x1 = tile_clip_out[i1][0];
+	*(unsigned int *)&prim->u1 = (tile_clip_out[i1][1] & 0xFFFF) | tile_mesh_tpage;
+	*(unsigned int *)&prim->x2 = tile_clip_out[i3][0];
+	*(unsigned int *)&prim->u2 = tile_clip_out[i3][1] & 0xFFFF;
+	*(unsigned int *)&prim->x3 = tile_clip_out[i2][0];
+	*(unsigned int *)&prim->u3 = tile_clip_out[i2][1] & 0xFFFF;
+	addPrim(entry, prim);
+	tile_prim += sizeof(POLY_FT4);
+}
+
+// [0x31550] [D] [A]
+// NOTE: [A] asm fragment: clips the quad in scratchpad.plot.clip (corners a, b, d, c, uv words
+// with the clut and tpage in the first two) at x -128 and 640, then draws 3-6 points as FT3/FT4
+// sorted as Tile_SubdivQuad; other counts are dropped.
+void Tile_ClipQuad(int depth)
+{
+	unsigned int *clip = (unsigned int *)scratchpad.plot.clip;
+	OTTYPE *entry;
+
+	tile_clip_count = 0;
+	Tile_ClipPoly(clip[0], clip[4] & 0xFFFF, clip[1], clip[5] & 0xFFFF);
+	Tile_ClipPoly(clip[1], clip[5] & 0xFFFF, clip[2], clip[6] & 0xFFFF);
+	Tile_ClipPoly(clip[2], clip[6] & 0xFFFF, clip[3], clip[6] >> 16);
+	Tile_ClipPoly(clip[3], clip[6] >> 16, clip[0], clip[4] & 0xFFFF);
+
+	if ((tile_near & 0xF) == 0)
+		entry = tile_ot_far;
+	else
+		entry = (OTTYPE *)scratchpad.plot.ot + ((depth & 0x3FFC) >> 2);
+
+	tile_mesh_clut = clip[4] & 0xFFFF0000;
+	tile_mesh_tpage = clip[5] & 0xFFFF0000;
+
+	switch (tile_clip_count)
+	{
+	case 3:
+		Tile_AddClippedFT3(entry, 0, 1, 2);
+		break;
+	case 4:
+		Tile_AddClippedFT4(entry, 0, 1, 2, 3);
+		break;
+	case 5:
+		Tile_AddClippedFT3(entry, 0, 1, 4);
+		Tile_AddClippedFT4(entry, 1, 2, 3, 4);
+		break;
+	case 6:
+		Tile_AddClippedFT4(entry, 0, 1, 2, 5);
+		Tile_AddClippedFT4(entry, 5, 2, 3, 4);
+		break;
+	}
+}
+
 /* The rest of the folder, not translated yet: these come from stubs.c. The marks keep their
    IDB prototypes in draw.h. */
 // [0x14A8C] DrawAllTheCars
-// [0x2686C] Bld_StoreSXYLoadVerts
-// [0x26878] Bld_LoadVerts
-// [0x26894] Bld_StoreSXYLast
-// [0x268B8] Bld_StoreSXYNext
-// [0x268D8] Bld_LoadVertsNext
-// [0x268FC] Bld_DrawFlatModelFT4
-// [0x269D4] Bld_DrawFlatModel
-// [0x26B94] Bld_LoadPolyUV
-// [0x26BA4] Bld_LoadPolyTPage
-// [0x26BB8] Bld_GetTPageClut
-// [0x26BE8] Bld_WritePolyFT4
-// [0x26C18] Bld_WritePolyF4
-// [0x26C38] BldPolyMode5
-// [0x26DD0] BldPolyMode2
-// [0x26E54] BldPolyMode4
-// [0x26F28] BldPolyMode1
-// [0x26F38] BldPolyMode3
-// [0x26F48] BldPolyMode0
-// [0x26FF0] Bld_DrawModelModesA
-// [0x27098] Bld_DrawModelModesB
-// [0x270D4] DrawAllBuildings
-// [0x27620] MakeMeshF4x1
-// [0x277D4] MakeMeshFT4x1
-// [0x27A4C] MakeMeshFT4x4
-// [0x27E08] DrawMeshFT4
-// [0x28340] DrawMeshF4
-// [0x287A4] PlotBuildingModel
-// [0x28AF8] ClipMeshEdge
-// [0x28FA4] DrawClippedMeshPoly
-// [0x29448] MakeMeshFT4x4Quad
 // [0x2BDB0] addSubdivSpriteShadow
 // [0x2C29C] addSpriteShadow
 // [0x2C688] Spr_StoreSXYLoadVerts
@@ -1162,16 +1603,6 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 }
 // [0x2DCAC] PlotMDL_less_than_128
 // [0x2E230] RenderModel
-// [0x305D0] Tile_MakeMesh_Sub1
-// [0x30BF0] Tile_GetTPageClut
-// [0x30C20] Tile_SubdivQuad
-// [0x3110C] Tile_MakeMesh_Sub2
-// [0x31260] Tile_Recip
-// [0x312C4] Tile_ClipEdge
-// [0x3134C] Tile_ClipPoly
-// [0x31550] Tile_ClipQuad
-// [0x316C8] Tile_AddClippedFT3
-// [0x31734] Tile_AddClippedFT4
 // [0x35BC8] DrawPOLYF3_1
 // [0x35DA8] DrawPOLYF4_1
 // [0x35FF4] DrawPOLYG3_1

@@ -182,18 +182,11 @@ void setup_guitar(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 
 /* functions no source defines (untranslated files) */
 void AddGroundDebris(void) { UNIMPLEMENTED(); }
-char *BldPolyMode0(void) { UNIMPLEMENTED(); return 0; }
-char *BldPolyMode1(void) { UNIMPLEMENTED(); return 0; }
-char *BldPolyMode2(void) { UNIMPLEMENTED(); return 0; }
-char *BldPolyMode3(void) { UNIMPLEMENTED(); return 0; }
-char *BldPolyMode4(void) { UNIMPLEMENTED(); return 0; }
-char *BldPolyMode5(void) { UNIMPLEMENTED(); return 0; }
 int BuildJunctionPingInfo(void) { UNIMPLEMENTED(); return 0; }
 void CheckCivilianScenaryCollisions(void) { UNIMPLEMENTED(); }
 int CheckRedLights(int roadId) { UNIMPLEMENTED(); return 0; }
 void ControlAI(void) { UNIMPLEMENTED(); }
 void DoWeather(void) { UNIMPLEMENTED(); }
-void DrawAllBuildings(int count) { UNIMPLEMENTED(); }
 void DrawAllTheCars(void) { UNIMPLEMENTED(); }
 void DrawCar(int id, int slot) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }

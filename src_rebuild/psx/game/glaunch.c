@@ -256,7 +256,9 @@ static void FadeOutWithDrawGame(int *oldPause)
 	FrameCnt = 0;
 }
 
-// [0x2360C] [D]
+// [0x2360C] [D] [A]
+// NOTE: [A] host build, as REDRIVER2 GameLoop: CloseShutters steps 16 lines a frame instead of 2,
+// PsyCross presents each step, so 2 takes over 2 seconds.
 void GameLoop(void)
 {
 	static int frame = 0;			// IDB $_frame
@@ -271,7 +273,11 @@ void GameLoop(void)
 	if ( gPlayerCarModelType == 2 && (GameLevel == 5 || GameLevel == 3) )
 		copCar = 1;
 	gPlayerCopCar = copCar;
+#ifdef PSX
 	CloseShutters(2, 320, 512);
+#else
+	CloseShutters(16, 320, 512);
+#endif
 	FEInitCdIcon();
 	DentCar(23);
 	DisableDisplay();

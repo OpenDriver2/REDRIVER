@@ -5,18 +5,11 @@
 #include "reversing.h"
 
 void AddGroundDebris(void);
-char *BldPolyMode0(void);
-char *BldPolyMode1(void);
-char *BldPolyMode2(void);
-char *BldPolyMode3(void);
-char *BldPolyMode4(void);
-char *BldPolyMode5(void);
 int BuildJunctionPingInfo(void);
 void CheckCivilianScenaryCollisions(void);
 int CheckRedLights(int roadId);
 void ControlAI(void);
 void DoWeather(void);
-void DrawAllBuildings(int count);
 void DrawAllTheCars(void);
 void DrawCar(int id, int slot);
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);

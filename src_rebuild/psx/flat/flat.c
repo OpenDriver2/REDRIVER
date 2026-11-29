@@ -92,7 +92,9 @@ unsigned char *motel_model_vertices = 0;
 int motel_subdivision_depth = 0;
 short motel_clip_counts[10] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
 
-// [0x1C9048] [D]
+// [0x1C9048] [D] [A]
+// NOTE: [A] host build, as REDRIVER2 GameLoop: CloseShutters steps 16 lines a frame instead of 2,
+// PsyCross presents each step, so 2 takes over 2 seconds.
 // NOTE: MSVC division guards (`_break`) in FadeMotel/DoMotelAnswerphone are omitted.
 int DoFlat(MLADDER_ROOM_PSX *room)
 {
@@ -107,7 +109,11 @@ int DoFlat(MLADDER_ROOM_PSX *room)
 	motel_saved_music_volume = gMusicVolume;
 	SetReverbState(0);
 	InitFlat();
+#ifdef PSX
 	CloseShutters(2, 320, 512);
+#else
+	CloseShutters(16, 320, 512);
+#endif
 	motel_camera_option = 0;
 	SetMotelCameraIndex(5);
 	motel_camera_option = 0;
@@ -939,10 +945,10 @@ void DrawMotelModel(CELL_OBJECT **list, int count)
 		gte_ldtr(position.vx, position.vy, position.vz);
 		model = modelpointers[object->type];
 		poly_block = (unsigned char *)model->poly_block;
-		flags = model->flags2 & 0x400;
+		flags = model->flags2 & MODEL_FLAG_BARRIER;
 		motel_model_vertices = (unsigned char *)model->vertices;
 		motel_model_flags = flags != 0;
-		if ( (model->flags2 & 0x100) != 0 )
+		if ( (model->flags2 & MODEL_FLAG_INDOORS) != 0 )
 			motel_model_flags |= 2;
 		poly_index = 0;
 		if ( model->num_polys != 0 )

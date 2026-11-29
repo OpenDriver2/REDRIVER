@@ -120,9 +120,9 @@ void AddTyreTrack(int wheel)
 	else
 	{
 		void *model = modelpointers[route.type];
-		if (((MODEL *)model)->shape_flags & 0x80)
+		if (((MODEL *)model)->shape_flags & SHAPE_FLAG_WATER)
 			return;
-		track->surface = (((MODEL *)model)->flags2 & 0x4000) ? 2 : 1;
+		track->surface = (((MODEL *)model)->flags2 & MODEL_FLAG_GRASS) ? 2 : 1;
 		if (track->surface == 2)
 			gPlayerOnGrass = 1;
 	}

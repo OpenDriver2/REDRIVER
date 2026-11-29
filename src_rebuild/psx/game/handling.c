@@ -1327,13 +1327,13 @@ int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 		hSubShad = 1;
 
 	model = modelpointers[(cellData >> 16) & 0x3FF];
-	localOnGrass = (model->flags2 & 0x4000) != 0;
+	localOnGrass = (model->flags2 & MODEL_FLAG_GRASS) != 0;
 	if (localOnGrass == 0 || id == 0)
 	{
 		if (localOnGrass != 0)
 			gPlayerOnGrass = 1;
 
-		if (id == 0 && (model->shape_flags & 0x80) != 0 && pos->vy < 220)
+		if (id == 0 && (model->shape_flags & SHAPE_FLAG_WATER) != 0 && pos->vy < 220)
 		{
 			/* the player in water: bob, then sink */
 			out->vy = rcossin_tbl[2 * (gBobIndex & 0xFFF)] >> 7;
@@ -1534,7 +1534,7 @@ int MapHeight(VECTOR *pos)
 			if (poly->num_vertices == 4 ? PointInQuad2d(x, z, poly->xz) : PointInTri2d(x, z, poly->xz))
 			{
 				height = (x * poly->normals.a + z * poly->normals.c) / 4096 - poly->normals.d - roadHeight;
-				if ((modelpointers[(cellData >> 16) & 0x3FF]->flags2 & 0x4000) != 0)
+				if ((modelpointers[(cellData >> 16) & 0x3FF]->flags2 & MODEL_FLAG_GRASS) != 0)
 					height += rcossin_tbl[((8 * (x + z)) & 0x3FF8) >> 1] >> 9;
 				return height;
 			}

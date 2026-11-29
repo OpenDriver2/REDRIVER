@@ -201,12 +201,12 @@ char *InitAnimatingObjects(void)
 				while ( model != modelpointers[index] )
 					++index;
 				objects[i].model_num = index;
-				model->shape_flags |= 4;
+				model->shape_flags |= SHAPE_FLAG_ANIMOBJ;
 			}
 			for ( index = 0; index < num_models_in_pack; ++index )
 			{
 				if ( modelpointers[index]->instance_number == objects[i].model_num )
-					modelpointers[index]->shape_flags |= 4;
+					modelpointers[index]->shape_flags |= SHAPE_FLAG_ANIMOBJ;
 			}
 		}
 	}

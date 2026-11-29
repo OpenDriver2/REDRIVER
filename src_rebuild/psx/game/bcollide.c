@@ -464,7 +464,7 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 		return 0;
 	if (cop->pos.vx == 0xFD46FEC0)
 		return 0;
-	if ((model->shape_flags & 0x10) != 0)
+	if ((model->shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0)
 		return 0;
 
 	savedX = car->where.t[0];
@@ -544,7 +544,7 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 		short scale = -128 * i;
 		if (strikeVel >= 32)
 			scale = 4096;
-		NoteFelony(felonyData, (model->flags2 & 0x800) ? 7 : 6, scale);
+		NoteFelony(felonyData, (model->flags2 & MODEL_FLAG_SMASHABLE) ? 7 : 6, scale);
 	}
 
 	collisionResult.hit.vy = -collisionResult.hit.vy;
@@ -552,11 +552,11 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 	ispeed.vy = -17;
 	ispeed.vz = car->st.v[9] / 4096;
 
-	if ((model->flags2 & 0x800) == 0)
+	if ((model->flags2 & MODEL_FLAG_SMASHABLE) == 0)
 	{
 		if (strikeVel >= 20481 && car->wheel_speed + 16000 >= 0x7D01)
 		{
-			if ((model->flags2 & 0x2000) != 0)
+			if ((model->flags2 & MODEL_FLAG_TREE) != 0)
 			{
 				int r = rand();
 				position.vx = collisionResult.hit.vx;
@@ -572,7 +572,7 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 			else
 			{
 				if (gNight != 0
-					&& (modelpointers[gLastModelCollisionCheck]->flags2 & 0x1000) != 0
+					&& (modelpointers[gLastModelCollisionCheck]->flags2 & MODEL_FLAG_LAMP) != 0
 					&& damage_lamp((int)cop))
 				{
 					memset(&zero, 0, sizeof(zero));
@@ -662,7 +662,7 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 
 	damage_object(cop, &ispeed);
 	CheckMissionBuildingHit(&mission);
-	if ((model->shape_flags & 8) != 0)
+	if ((model->shape_flags & SHAPE_FLAG_TRANS) != 0)
 	{
 		Start3DSound(2, 0, 0, collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz);
 	}

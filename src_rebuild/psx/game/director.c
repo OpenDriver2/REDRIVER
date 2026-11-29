@@ -620,7 +620,7 @@ void ControlReplay(void)
 				CameraPos.vy += 16 * speed;
 			ground = -MapHeight(&camera_position);
 			ROADS_GetRouteData(camera_position.vx, camera_position.vz, &route);
-			if (GameLevel == 2 || (modelpointers[route.type]->flags2 & 0x100))
+			if (GameLevel == 2 || (modelpointers[route.type]->flags2 & MODEL_FLAG_INDOORS))
 			{
 				camera_position.vy = CameraPos.vy - car_data[0].location.vy;
 				if (camera_position.vy < ground - 450)
@@ -740,7 +740,7 @@ void ControlReplay(void)
 		if (camera_position.vy < ground2 - 1500)
 			camera_position.vy = ground2 - 1500;
 		ROADS_GetRouteData(camera_position.vx, camera_position.vz, &pRouteData);
-		if ((GameLevel == 2 || (modelpointers[pRouteData.type]->flags2 & 0x100))
+		if ((GameLevel == 2 || (modelpointers[pRouteData.type]->flags2 & MODEL_FLAG_INDOORS))
 			&& camera_position.vy < ground2 - 450)
 			camera_position.vy = ground2 - 450;
 		press = 0;

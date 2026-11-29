@@ -56,7 +56,7 @@ void DrawSmashable_sprites(void)
 		{
 			m = smashableFaceCamera;
 			model = modelpointers[cop->type];
-			if ((model->shape_flags & 0x4000) == 0)
+			if ((model->shape_flags & SHAPE_FLAG_SPRITE) == 0)
 				RotMatrixY((3 * (short)dam->rot_speed * dam->damage) & 0xFFF, &m);
 			RotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
 
@@ -80,7 +80,7 @@ void DrawSmashable_sprites(void)
 			SetFrustrumMatrix();
 			if (FrustrumCheck(&v, model->bounding_sphere) != -1)
 			{
-				if ((model->shape_flags & 0x4000) != 0)
+				if ((model->shape_flags & SHAPE_FLAG_SPRITE) != 0)
 				{
 					if (gRainCount != 0 || gNight != 0)
 						colour = (NightAmbient << 16) | (NightAmbient << 8) | NightAmbient | 0x2C000000;

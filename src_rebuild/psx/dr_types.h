@@ -2164,7 +2164,7 @@ struct _pct
       unsigned int pad20;
       unsigned int planeColours[8];
     };
-    void (*bld_poly_mode[6])();
+    void (*tiles_poly_mode[6])();
   };
   int subdiv;
   int scribble[14];

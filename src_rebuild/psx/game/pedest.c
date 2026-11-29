@@ -221,7 +221,7 @@ void PingInPedestrians(void)
 		pedestrian_roads.east = (short)ROADS_GetRoadOrJunction(x + 1500, z);
 		pedestrian_roads.west = (short)ROADS_GetRoadOrJunction(x - 1500, z);
 		ROADS_GetRouteData(x, z, &route);
-		if (!(Random(1) & 1) && (modelpointers[route.type]->flags2 & 0x4000))
+		if (!(Random(1) & 1) && (modelpointers[route.type]->flags2 & MODEL_FLAG_GRASS))
 		{
 			ped->type = 3;
 			ped->speed = 30;

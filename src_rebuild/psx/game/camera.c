@@ -136,7 +136,7 @@ int CameraCollisionCheck(void)
 			cell = &cells[num];
 			cop = (CELL_OBJECT *)(cell_objects + 16 * cell->num);
 			model = modelpointers[cop->type];
-			if (model->collision_block != 0 && (model->flags2 & 0x800) == 0)
+			if (model->collision_block != 0 && (model->flags2 & MODEL_FLAG_SMASHABLE) == 0)
 			{
 				dx = ABS(cop->pos.vx - camera_position.vx);
 				dz = ABS(cop->pos.vz - camera_position.vz);

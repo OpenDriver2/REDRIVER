@@ -3,36 +3,6 @@
 #define DR_GAME_DRAW_H
 
 void DrawAllTheCars(void);                                                      /* 0x14A8C */
-void Bld_StoreSXYLoadVerts(void);                                               /* 0x2686C */
-void Bld_LoadVerts(void);                                                       /* 0x26878 */
-void Bld_StoreSXYLast(void);                                                    /* 0x26894 */
-void Bld_StoreSXYNext(void);                                                    /* 0x268B8 */
-void Bld_LoadVertsNext(void);                                                   /* 0x268D8 */
-void Bld_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim);     /* 0x268FC */
-char *Bld_DrawFlatModel(MODEL *model, char *prim, int scratch_offset);          /* 0x269D4 */
-void Bld_LoadPolyUV(void);                                                      /* 0x26B94 */
-void Bld_LoadPolyTPage(void);                                                   /* 0x26BA4 */
-void Bld_GetTPageClut(void);                                                    /* 0x26BB8 */
-char *Bld_WritePolyFT4(void);                                                   /* 0x26BE8 */
-char *Bld_WritePolyF4(void);                                                    /* 0x26C18 */
-char *BldPolyMode5(void);                                                       /* 0x26C38 */
-char *BldPolyMode2(void);                                                       /* 0x26DD0 */
-char *BldPolyMode4(void);                                                       /* 0x26E54 */
-char *BldPolyMode1(void);                                                       /* 0x26F28 */
-char *BldPolyMode3(void);                                                       /* 0x26F38 */
-char *BldPolyMode0(void);                                                       /* 0x26F48 */
-char *Bld_DrawModelModesA(MODEL *model, char *prim);                            /* 0x26FF0 */
-char *Bld_DrawModelModesB(MODEL *model, char *prim);                            /* 0x27098 */
-void DrawAllBuildings(int count);                                               /* 0x270D4 */
-void MakeMeshF4x1(unsigned int vertex_indices, SVECTOR *verts);                 /* 0x27620 */
-void MakeMeshFT4x1(unsigned int vertex_indices, unsigned int uv01, unsigned int uv23, SVECTOR *verts);/* 0x277D4 */
-void MakeMeshFT4x4(unsigned int vertex_indices, unsigned int uv01, unsigned int uv23, SVECTOR *verts);/* 0x27A4C */
-void DrawMeshFT4(unsigned int texture_id, unsigned int colour, int num_quads, unsigned int *prim_link);/* 0x27E08 */
-void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link);   /* 0x28340 */
-void PlotBuildingModel(MODEL *model, int distance);                             /* 0x287A4 */
-void ClipMeshEdge(int index_a, int index_b);                                    /* 0x28AF8 */
-void DrawClippedMeshPoly(unsigned int *prim_link);                              /* 0x28FA4 */
-void MakeMeshFT4x4Quad(unsigned int vertex_indices, unsigned int uv01, unsigned int uv23, SVECTOR *verts);/* 0x29448 */
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);                   /* 0x2BDB0 */
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);                        /* 0x2C29C */
 void CopyBlocks32(void *dst, void *src, int size);                              /* 0x2C598 */
@@ -60,19 +30,20 @@ void TilePolyFT4_Sub1(void);                                                    
 void TilePolyFT3_Sub2(void);                                                    /* 0x307E8 */
 char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot);                    /* 0x307FC */
 void Tile_GetTPageClut(void);                                                   /* 0x30BF0 */
-unsigned int *Tile_SubdivQuad(void);                                            /* 0x30C20 */
+void Tile_SubdivQuad(const unsigned int *table, int count);                     /* 0x30C20 */
+char *DrawAllBuildings(CELL_OBJECT **list, int count, DB *db);                  /* 0x30ED0 */
 void TilePolyFT4_Sub2(void);                                                    /* 0x30F60 */
 void Tile_NullPoly(void);                                                       /* 0x31048 */
 void Tile_StoreSXY(void);                                                       /* 0x31050 */
 void Tile_StoreSXYNext(void);                                                   /* 0x31074 */
 void Tile_SetLightMatrix(void);                                                 /* 0x310B8 */
 void Tile_MakeMesh_Sub2(void);                                                  /* 0x3110C */
-void Tile_Recip(void);                                                          /* 0x31260 */
-int Tile_ClipEdge(void);                                                        /* 0x312C4 */
-int Tile_ClipPoly(void);                                                        /* 0x3134C */
-int Tile_ClipQuad(void);                                                        /* 0x31550 */
-int *Tile_AddClippedFT3(void);                                                  /* 0x316C8 */
-int *Tile_AddClippedFT4(void);                                                  /* 0x31734 */
+int Tile_Recip(int x);                                                          /* 0x31260 */
+int Tile_ClipEdge(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv, int dist);/* 0x312C4 */
+void Tile_ClipPoly(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv);/* 0x3134C */
+void Tile_ClipQuad(int depth);                                                  /* 0x31550 */
+void Tile_AddClippedFT3(OTTYPE *entry, int i0, int i1, int i2);                 /* 0x316C8 */
+void Tile_AddClippedFT4(OTTYPE *entry, int i0, int i1, int i2, int i3);         /* 0x31734 */
 char *decomp_asm(char *destBuffer, char *compressedData);                       /* 0x35B5C */
 void DrawPOLYF3_1(void);                                                        /* 0x35BC8 */
 void DrawPOLYF4_1(void);                                                        /* 0x35DA8 */

@@ -1406,9 +1406,9 @@ void SetTrainingModels(int lesson)
 			if ( model != 0 )
 			{
 				if ( i == lesson )
-					model->shape_flags &= 0xFFEF;
+					model->shape_flags &= ~SHAPE_FLAG_NOCOLLIDE;
 				else
-					model->shape_flags |= 0x10;
+					model->shape_flags |= SHAPE_FLAG_NOCOLLIDE;
 			}
 			++name;
 			++i;
@@ -1425,9 +1425,9 @@ void SetTrainingModels(int lesson)
 			if ( model != 0 )
 			{
 				if ( j == lesson )
-					model->shape_flags &= 0xFFEF;
+					model->shape_flags &= ~SHAPE_FLAG_NOCOLLIDE;
 				else
-					model->shape_flags |= 0x10;
+					model->shape_flags |= SHAPE_FLAG_NOCOLLIDE;
 			}
 			++pole;
 			++j;
