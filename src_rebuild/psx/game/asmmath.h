@@ -8,8 +8,8 @@ int Apply_InvCameraMatrixAndSetMatrix(VECTOR *pos, MATRIX *matrix);             
 int Apply_InvCameraMatrixSetTrans(VECTOR *pos);                                 /* 0x2680C */
 void SetCameraVector(void);                                                     /* 0x2C53C */
 void Apply_Inv_CameraMatrix(VECTOR *v);                                         /* 0x2C564 */
-MATRIX *RotMatrixX(MATRIX *m, short angle);                                     /* 0x4EA40 */
-MATRIX *RotMatrixY(MATRIX *m, short angle);                                     /* 0x4EA6C */
+MATRIX *_RotMatrixX(MATRIX *m, short angle);                                    /* 0x4EA40 */
+MATRIX *_RotMatrixY(MATRIX *m, short angle);                                    /* 0x4EA6C */
 void MatrixRotate(VECTOR *pos);                                                 /* 0x4EAC0 */
 void InvertMatrix(MATRIX *a, MATRIX *b);                                        /* 0x4EB10 */
 MATRIX *BuildWorldMatrix(void);                                                 /* 0x4EB7C */

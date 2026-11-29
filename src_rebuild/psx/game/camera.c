@@ -20,7 +20,6 @@ VECTOR flyby_angles[41];				/* 0xc74cc */
 VECTOR flyby_angle;						/* 0xc77c4 */
 
 /* IDA _RotMatrixY, the game wrapper in asmmath.c (the header names it RotMatrixY). */
-extern MATRIX *_RotMatrixY(MATRIX *m, short angle);
 
 // [A]
 // NOTE: inline in PlaceCameraFollowCar, PlaceCameraInCar and PlaceCameraBumper (D2 TurnHead):

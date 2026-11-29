@@ -18,7 +18,6 @@
 
 /* Other-file data (addresses from the IDB). */
 
-extern MATRIX *_RotMatrixY(MATRIX *m, short angle);
 extern void Setup_Smoke(VECTOR *ipos, int startW, int endW, int smokeType,
 	int wheelSpeed, VECTOR *drift, int exhaust);
 extern void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int numSparks, char sparkType);

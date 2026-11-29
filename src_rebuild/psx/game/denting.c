@@ -423,7 +423,7 @@ void MoveHubcap(void)
 			gHubcap.Position.vy += gHubcap.Direction.vy;
 			gHubcap.Position.vz += gHubcap.Direction.vz;
 
-			RotMatrixX(&gHubcap.LocalOrientation, -220);
+			_RotMatrixX(&gHubcap.LocalOrientation, -220);
 
 			gHubcap.Direction.vy += 5;
 
