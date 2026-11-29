@@ -5,17 +5,17 @@
 #include "reversing.h"
 
 void AddGroundDebris(void);
+int AddWater(int id, short height, int lastSplash);
 int BuildJunctionPingInfo(void);
 void CheckCivilianScenaryCollisions(void);
 int CheckRedLights(int roadId);
 void ControlAI(void);
 void DoWeather(void);
-void DrawAllTheCars(void);
-void DrawCar(int id, int slot);
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);
 void DrawLensFlare(void);
 DB *DrawLevel5FixedMesh(void);
 void DrawShinyObjects(int count);
+void FindCarLightFade(int id);
 void FlashMotelControlsItem(void);
 void FlashMotelOptionsItem(void);
 int FormatTimeString(char *buffer, int time, char hundredths);
@@ -25,7 +25,6 @@ int InitCar(int carId, int *pos, int direction, char model, char palette);
 void InitDebris(void);
 void InitDebrisNames(void);
 BOOL InitialiseAI(void);
-int MangleWheelModels(void);
 void MissionHandler(MISSION_PSX *mission);
 void MotelDetailSliderNull0(void);
 void MotelDetailSliderNull1(void);
@@ -40,9 +39,9 @@ void PreLampStreak(void);
 void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias);
 int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir);
 void ResetMotelMenuItem(int item);
-void ResetPlayerDenting(void);
 void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data);
 int RestoreGameFlags(void);
+void RoundShadow(VECTOR *position, CVECTOR *colour, short size);
 int SetLastHitCar(int carId);
 void SetOptionsMotelControls(void);
 void SetOptionsMotelDetail(void);
@@ -59,6 +58,5 @@ int StoreGameFlags(void);
 void SwirlLeaves(int id);
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
-void buildNewCars(void);
 
 #endif

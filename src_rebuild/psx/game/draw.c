@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../stubs.h"		// the effect functions not translated yet
 
 // [0x2C598] [D]
 // Copies size bytes in 32-byte blocks (at least one block).
@@ -1487,9 +1488,152 @@ void Tile_ClipQuad(int depth)
 	}
 }
 
+// [0x14A8C] [D]
+// NOTE: D1 has no view argument. It collects the visible civilian cars within 27000 (Manhattan
+// X/Z distance from the camera), sorts them near to far and draws them with their model slot;
+// car id = AI slot + 1. When the primitive buffer runs low the rest go low detail.
+// NOTE: the loop covers 25 slots, the IDB types civilian_ai_data as [24] while its 0x7D0 bytes
+// hold 25 CIV_STATEs (80 bytes); the count is taken from the array until the IDB is fixed.
+void DrawAllTheCars(void)
+{
+	int i, j;
+	int dx, dz, dist;
+	int numCars;
+	int carId;
+	int spacefree;
+	int cameraX, cameraZ;
+	u_char sortId;
+	CIV_STATE *civ;
+	CAR_DATA *cp;
+	u_char carList[25];
+
+	cameraX = camera_position.vx;
+	cameraZ = camera_position.vz;
+
+	num_cars_drawn = 0;
+	numCars = 0;
+
+	for (i = 0; i < (int)(sizeof(civilian_ai_data) / sizeof(civilian_ai_data[0])); i++)
+	{
+		if (civilian_ai_data[i].ctrlState != 0 && PositionVisible(&car_data[i + 1].location) == 1)
+		{
+			dx = cameraX - car_data[i + 1].location.vx;
+			if (dx < 0)
+				dx = -dx;
+
+			dz = cameraZ - car_data[i + 1].location.vz;
+			if (dz < 0)
+				dz = -dz;
+
+			dist = dx + dz;
+
+			if (dist < 27000)
+			{
+				car_distance[numCars] = dist;
+				carList[numCars] = i;
+				numCars++;
+			}
+		}
+	}
+
+	if (numCars == 0)
+		return;
+
+	gForceLowDetailCars = 0;
+
+	// sort cars by distance
+	// NOTE: the original reads car_distance[j - 1] through carDistanceBuffer (0x97848, the word
+	// before car_distance).
+	for (i = 1; i < numCars; i++)
+	{
+		sortId = carList[i];
+		dist = car_distance[i];
+
+		for (j = i; j > 0 && dist < car_distance[j - 1]; j--)
+		{
+			carList[j] = carList[j - 1];
+			car_distance[j] = car_distance[j - 1];
+		}
+
+		carList[j] = sortId;
+		car_distance[j] = dist;
+	}
+
+	for (i = 0; i < numCars; i++)
+	{
+		civ = &civilian_ai_data[carList[i]];
+
+		spacefree = PRIMTAB_SIZE - (current->primptr - current->primtab) - 3000;
+
+		gCarPalette = civ->palette;
+
+		if (spacefree < 0)
+			return;
+
+		if (spacefree - (numCars - i - 1) * 2048 < 4000)
+			gForceLowDetailCars = 1;
+
+		carId = carList[i] + 1;
+
+		DrawCar(carId, civ->model);
+
+		gCarPalette = 0;
+
+		FindCarLightFade(carId);
+
+		if (civ->model == 1 && (civ->IsCopCar != 0 && civ->ctrlState == 4 || civ->ctrlState == 9))
+			AddCopCarLight(carId);
+
+		// indicators
+		if ((civ->stateFlags & 1) == 0)
+		{
+			if (civ->ctrlState != 1 && ((civ->currentRoad & 0x4000) != 0 || civ->ctrlState == 3 || civ->distAhead < 5000))
+			{
+				if (civ->turnDir == -1)
+					AddIndicatorLight(carId, 0);
+				else if (civ->turnDir == 1)
+					AddIndicatorLight(carId, 1);
+			}
+		}
+		else
+		{
+			cp = &car_data[civ->id + 1];
+
+			if (civ->currentNode & 1)
+			{
+				if (civ->targetZ != 0x7fffffff)
+				{
+					if (civ->targetZ < cp->where.t[2])
+						AddIndicatorLight(carId, civ->currentNode != 3);
+					else if (cp->where.t[2] < civ->targetZ)
+						AddIndicatorLight(carId, civ->currentNode != 1);
+				}
+			}
+			else
+			{
+				if (civ->targetX != 0x7fffffff)
+				{
+					if (civ->targetX < cp->where.t[0])
+						AddIndicatorLight(carId, civ->currentNode != 0);
+					else if (cp->where.t[0] < civ->targetX)
+						AddIndicatorLight(carId, civ->currentNode != 2);
+				}
+			}
+		}
+
+		if (civ->stateFlags & 0x10)
+			AddIndicatorLight(carId, 0);
+
+		if (civ->stateFlags & 0x20)
+			AddIndicatorLight(carId, 1);
+
+		if (civ->field_15 != 0)
+			AddBrakeLight(carId);
+	}
+}
+
 /* The rest of the folder, not translated yet: these come from stubs.c. The marks keep their
    IDB prototypes in draw.h. */
-// [0x14A8C] DrawAllTheCars
 // [0x2BDB0] addSubdivSpriteShadow
 // [0x2C29C] addSpriteShadow
 // [0x2C688] Spr_StoreSXYLoadVerts

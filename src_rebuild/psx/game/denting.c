@@ -1,380 +1,459 @@
 #include "driver.h"
 /* IDA folder: GAME\DENTING.C, addresses 0x3E540-0x3F2C4.
    Driver 1 PSX - car denting, damage zones and hubcaps.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. Written close to REDRIVER2 denting.c. */
 
 #include "../dr_types.h"
+#include "../stubs.h"		// the effect functions not translated yet
 
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA offsets (CAR_DATA 0x18C, HUBCAP 184,
-   SVECTOR 8, DENTUVS 1, DENT_ZONE_VERTS 300, DENT_ZONE_POLYS 420).
-   See psx/agents_game1/report.md. */
+#define NUM_DAMAGE_ZONES		6
+#define MAX_DAMAGE_ZONE_VERTS	50
+#define MAX_DAMAGE_ZONE_POLYS	70
 
+#define FIXEDH(a)				((a) >> 12)		/* as REDRIVER2 */
 
+void nullsub_2(void);	// NOTE: not in the IDB declarations, so no generated prototype
 
+/* The zone tables per level: all point into the denting overlay (DT?.BIN, game/system.h). */
+#ifdef PSX
+DENT_ZONE_VERTS *DentingPlayerZoneVerts[8] = {
+	PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts,
+	PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts };	/* 0x8a6bc */
+DENT_ZONE_VERTS *DentingCarZoneVerts[8] = {
+	CarZoneVerts, CarZoneVerts, CarZoneVerts, CarZoneVerts,
+	CarZoneVerts, CarZoneVerts, CarZoneVerts, CarZoneVerts };							/* 0x8a6dc */
+DENT_ZONE_POLYS *DentingPlayerZonePolys[8] = {
+	PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys,
+	PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys };	/* 0x8a6fc */
+DENT_ZONE_POLYS *DentingCarZonePolys[8] = {
+	CarZonePolys, CarZonePolys, CarZonePolys, CarZonePolys,
+	CarZonePolys, CarZonePolys, CarZonePolys, CarZonePolys };							/* 0x8a71c */
+#else
+// NOTE: [A] the overlay is a runtime buffer on the PC; InitialiseDenting fills the tables.
+DENT_ZONE_VERTS *DentingPlayerZoneVerts[8];		/* 0x8a6bc */
+DENT_ZONE_VERTS *DentingCarZoneVerts[8];		/* 0x8a6dc */
+DENT_ZONE_POLYS *DentingPlayerZonePolys[8];		/* 0x8a6fc */
+DENT_ZONE_POLYS *DentingCarZonePolys[8];		/* 0x8a71c */
+#endif
 
-
-
-
-typedef unsigned char DENT_ZONE_VERTS[6][50];
-typedef unsigned char DENT_ZONE_POLYS[6][70];
-
-/* Data in address order. */
 int gHubcapTime;						/* 0x973dc */
 VECTOR ShadowPos;						/* 0xb6e84 */
 HUBCAP gHubcap;							/* 0xb700c */
 
-/* Other globals used here. */
-extern SVECTOR hubcapSpinAngles;
-extern DENT_ZONE_VERTS **DentingCarZoneVerts;
-extern DENT_ZONE_POLYS **DentingCarZonePolys;
-extern DENT_ZONE_VERTS **DentingPlayerZoneVerts;
-extern DENT_ZONE_POLYS **DentingPlayerZonePolys;
-
-/* Called externals. */
-extern void nullsub_2(void);
-extern void RoundShadow(VECTOR *position, CVECTOR *colour, short size);
-
-// [0x3e540] [D]
+// [0x3E540] [D] [A]
+// NOTE: D1 has the zone tables in the denting overlay (DentingCarZoneVerts ... per level) and
+// clears the low detail damage of the three other models. The original walks
+// gTempLDCarUVDump[1..3] up to &ShadowPos (the next variable); nullsub_2 is called once per model.
+// NOTE: [A] on the PC the per level tables are filled here first (static initializers on PSX).
 void InitialiseDenting(void)
 {
-	DENTUVS *uv;
-	int index;
-	MODEL **lowModel;
 	int model;
 	int i;
+
+#ifndef PSX
+	for (i = 0; i < 8; i++)
+	{
+		DentingPlayerZoneVerts[i] = PlayerCarZoneVerts;
+		DentingCarZoneVerts[i] = CarZoneVerts;
+		DentingPlayerZonePolys[i] = PlayerCarZonePolys;
+		DentingCarZonePolys[i] = CarZonePolys;
+	}
+#endif
 
 	if (gInMotel == 1)
 		return;
 
-	uv = &gTempLDCarUVDump[1][0];
-	index = 50;
-	lowModel = &gCarLowModelPtr[1];
 	gPlayerCarDamageZoneVerts = DentingPlayerZoneVerts[GameLevel];
-	gCarDamageZoneVerts = DentingCarZoneVerts[GameLevel];		/* NOTE: Hex-Rays prints [0][0] of the table */
-	gCarDamageZonePolys = DentingCarZonePolys[GameLevel];		/* NOTE: Hex-Rays prints [0][0] of the table */
+	gCarDamageZoneVerts = DentingCarZoneVerts[GameLevel];
+	gCarDamageZonePolys = DentingCarZonePolys[GameLevel];
 	gPlayerCarDamageZonePolys = DentingPlayerZonePolys[GameLevel];
-	model = 1;
-	while ((char *)uv < (char *)&ShadowPos)
+
+	for (model = 1; model < 4; model++)
 	{
-		i = 0;
-		if ((*lowModel)->num_polys != 0)
-		{
-			do
-			{
-				gTempLDCarUVDump[0][index + i].u3 = 0;
-				i++;
-			}
-			while (i < gCarLowModelPtr[model]->num_polys);
-		}
-		uv += 50;
-		index += 50;
-		lowModel++;
-		model++;
+		for (i = 0; i < gCarLowModelPtr[model]->num_polys; i++)
+			gTempLDCarUVDump[model][i].u3 = 0;
+
 		nullsub_2();
 	}
+
 	CreateDentableCar(0, 0);
 	InitHubcap();
 }
 
-// [0x3e6a0] [D]
+// [0x3E6A0] [D]
+// NOTE: D1 takes the car id (0 = player, else civilian_ai_data[id - 1].model). The vertex damage
+// is kept in gTempCarVertDump[id][].pad (D2: a local tempDamage) and averaged instead of adding
+// the half. Damage levels: civilian cars 0..1 << 7 in gTempHDCarUVDump[id - 1], the player car
+// 0..3 << 6 in gTempPlayerCarUVDump; there is no damage level table.
 void DentCar(int id)
 {
-	SVECTOR *vert;
-	int maxDamage;
+	int Zone;
+	int Damage;
+	int MaxDamage;
 	int model;
-	MODEL *damModel;
-	MODEL *cleanModel;
-	MODEL *pMod;
-	int i;
-	SVECTOR *tempVert;
-	int zone;
-	unsigned char *zoneVerts;
-	int j;
-	unsigned char index;
-	int damageLevel;
-	int m;
-	int polyZone;
-	int level;
-	unsigned char polyIndex;
-	SVECTOR *cleanVert;
-	SVECTOR *damVert;
+	int VertNo;
+	int Poly;
+	u_char *DamPtr;
+	DENTUVS *dentptr;
 	DENTUVS *uvs;
-	int n;
+	SVECTOR *tempVert;
+	SVECTOR *CleanVertPtr;
+	SVECTOR *DamVertPtr;
+	MODEL *pCleanModel;
+	MODEL *pDamModel;
 
-	vert = gTempCarVertDump[id];
-	maxDamage = 0;
+	MaxDamage = 0;
+
 	if (id != 0)
 	{
 		model = civilian_ai_data[id - 1].model;
-		damModel = gCarDamModelPtr[model];
-		cleanModel = gCarCleanModelPtr[model];
+		pDamModel = gCarDamModelPtr[model];
+		pCleanModel = gCarCleanModelPtr[model];
 	}
 	else
 	{
 		model = gPlayerCarModelType;
-		damModel = gCarDamModelPtr[0];
-		cleanModel = gCarCleanModelPtr[0];
+		pDamModel = gCarDamModelPtr[0];
+		pCleanModel = gCarCleanModelPtr[0];
 	}
 
-	pMod = (id != 0) ? gCarCleanModelPtr[model] : gCarCleanModelPtr[0];
-	for (i = 0; i < pMod->num_vertices; i++)
-	{
-		vert->pad = 0;
-		vert++;
-	}
+	DamVertPtr = (SVECTOR *)pDamModel->vertices;
+	CleanVertPtr = (SVECTOR *)pCleanModel->vertices;
 
+	// collect vertices from zones
 	tempVert = gTempCarVertDump[id];
-	for (zone = 0; zone < 6; zone++)
+
+	for (VertNo = 0; VertNo < pCleanModel->num_vertices; VertNo++)
+		tempVert[VertNo].pad = 0;
+
+	for (Zone = 0; Zone < NUM_DAMAGE_ZONES; Zone++)
 	{
-		damageLevel = car_data[id].damage[zone];
-		if (maxDamage < damageLevel)
-			maxDamage = damageLevel;
-		for (j = 0; j < 50; j++)
+		Damage = car_data[id].damage[Zone];
+
+		if (Damage > MaxDamage)
+			MaxDamage = Damage;
+
+		for (VertNo = 0; VertNo < MAX_DAMAGE_ZONE_VERTS; VertNo++)
 		{
 			if (id == 0)
-				zoneVerts = &((unsigned char *)gPlayerCarDamageZoneVerts)[300 * model + zone * 50 + j];
+				DamPtr = &gPlayerCarDamageZoneVerts[model][Zone][VertNo];
 			else
-				zoneVerts = &gCarDamageZoneVerts[model][zone][j];
-			index = *zoneVerts;
-			if (index == 255)
+				DamPtr = &gCarDamageZoneVerts[model][Zone][VertNo];
+
+			if (*DamPtr == 0xFF)
 				break;
-			if (tempVert[index].pad != 0)
-				tempVert[index].pad = (tempVert[index].pad + damageLevel) >> 1;
+
+			if (tempVert[*DamPtr].pad == 0)
+				tempVert[*DamPtr].pad = Damage;
 			else
-				tempVert[index].pad = damageLevel;
+				tempVert[*DamPtr].pad = (tempVert[*DamPtr].pad + Damage) >> 1;
 		}
 	}
 
-	cleanVert = (SVECTOR *)cleanModel->vertices;
-	damVert = (SVECTOR *)damModel->vertices;
-	for (i = 0; i < pMod->num_vertices; i++)
+	// update vertices positon
+	for (VertNo = 0; VertNo < pCleanModel->num_vertices; VertNo++)
 	{
-		int factor = tempVert->pad;
-		tempVert->vx = cleanVert->vx + (((damVert->vx - cleanVert->vx) * factor) >> 12);
-		tempVert->vy = cleanVert->vy + (((damVert->vy - cleanVert->vy) * factor) >> 12);
-		tempVert->vz = cleanVert->vz + (((damVert->vz - cleanVert->vz) * factor) >> 12);
-		damVert = (SVECTOR *)((char *)damVert + 16);
-		cleanVert = (SVECTOR *)((char *)cleanVert + 16);
+		tempVert->vx = CleanVertPtr->vx + FIXEDH((DamVertPtr->vx - CleanVertPtr->vx) * tempVert->pad);
+		tempVert->vy = CleanVertPtr->vy + FIXEDH((DamVertPtr->vy - CleanVertPtr->vy) * tempVert->pad);
+		tempVert->vz = CleanVertPtr->vz + FIXEDH((DamVertPtr->vz - CleanVertPtr->vz) * tempVert->pad);
+
+		DamVertPtr++;
+		CleanVertPtr++;
 		tempVert++;
 	}
 
-	/* NOTE: the IDA expression &drawCarMat[22].t[1] + 0x96*id + 2 is the
-	   gTempHDCarUVDump[id - 1] block (150 bytes per car). */
-	uvs = (id != 0) ? gTempHDCarUVDump[id - 1] : gTempPlayerCarUVDump;
-	for (i = 0; i < pMod->num_polys; i++)
-		uvs[i].u3 = 0;
+	// update polygon UVs
+	if (id != 0)
+		uvs = gTempHDCarUVDump[id - 1];
+	else
+		uvs = gTempPlayerCarUVDump;
 
-	(void)maxDamage;
+	// reset UV coordinates
+	for (Poly = 0; Poly < pCleanModel->num_polys; Poly++)
+		uvs[Poly].u3 = 0;
 
-	for (polyZone = 0; polyZone < 6; polyZone++)
+	for (Zone = 0; Zone < NUM_DAMAGE_ZONES; Zone++)
 	{
-		level = car_data[id].damage[polyZone] >> 10;
-		for (m = 0; m < 70; m++)
+		Damage = car_data[id].damage[Zone] >> 10;
+
+		for (Poly = 0; Poly < MAX_DAMAGE_ZONE_POLYS; Poly++)
 		{
 			if (id != 0)
-				polyIndex = gCarDamageZonePolys[model][polyZone][m];
+				DamPtr = &gCarDamageZonePolys[model][Zone][Poly];
 			else
-				polyIndex = gPlayerCarDamageZonePolys[model][polyZone][m];
-			if (polyIndex == 255)
+				DamPtr = &gPlayerCarDamageZonePolys[model][Zone][Poly];
+
+			if (*DamPtr == 0xFF)
 				break;
-			uvs[polyIndex].u3 += level;
+
+			dentptr = uvs + *DamPtr;
+
+			// add a damage level
+			dentptr->u3 += Damage;
+
+			// clamp level
 			if (id != 0)
 			{
-				if ((unsigned char)uvs[polyIndex].u3 >= 2)
-					uvs[polyIndex].u3 = 1;
+				if ((u_char)dentptr->u3 >= 2)
+					dentptr->u3 = 1;
 			}
-			else if ((unsigned char)uvs[polyIndex].u3 >= 4)
+			else if ((u_char)dentptr->u3 >= 4)
 			{
-				uvs[polyIndex].u3 = 3;
+				dentptr->u3 = 3;
 			}
 		}
 	}
 
-	for (n = 0; n < pMod->num_polys; n++)
+	// the UV offset of the damaged texture
+	dentptr = uvs;
+
+	for (Poly = 0; Poly < pCleanModel->num_polys; Poly++)
 	{
-		uvs[n].u3 = (id != 0) ? uvs[n].u3 << 7 : uvs[n].u3 << 6;
+		if (id != 0)
+			dentptr->u3 <<= 7;
+		else
+			dentptr->u3 <<= 6;
+
+		dentptr++;
 	}
 }
 
-// [0x3eb0c] [D]
+// [0x3EAE0] [D]
+void ResetPlayerDenting(void)
+{
+	CreateDentableCar(0, 0);
+	ResetHubcaps();
+}
+
+// [0x3EB0C] [D]
+// NOTE: D1 takes the car id and the model; it clears the HD damage (the player's own dump for
+// id 0) and always resets the damage. The vertex copy keeps the old pad (damage) halfwords.
 void CreateDentableCar(int id, int model)
 {
-	MODEL *src;
-	short *vertices;
-	int i;
+	MODEL *srcModel;
 	SVECTOR *dst;
+	SVECTOR *src;
 	DENTUVS *uvs;
-	int n;
+	int count;
+	int vcount;
 
-	if (model >= 0x11)
+	if ((u_int)model > 16)
 		return;
 
-	src = gCarCleanModelPtr[model];
-	vertices = (short *)src->vertices;
-	i = src->num_vertices - 1;
+	srcModel = gCarCleanModelPtr[model];
+
+	src = (SVECTOR *)srcModel->vertices;
 	dst = gTempCarVertDump[id];
-	if (src->num_vertices != 0)
+	vcount = srcModel->num_vertices;
+
+	while (--vcount != -1)
 	{
-		do
-		{
-			dst->vx = vertices[0];
-			dst->vy = vertices[1];
-			dst->vz = vertices[2];
-			vertices += 4;
-			i--;
-			dst++;
-		}
-		while (i != -1);
+		dst->vx = src->vx;
+		dst->vy = src->vy;
+		dst->vz = src->vz;
+
+		dst++;
+		src++;
 	}
 
-	uvs = (id != 0) ? gTempHDCarUVDump[id - 1] : gTempPlayerCarUVDump;
-	for (n = 0; n < src->num_polys; n++)
-		uvs[n].u3 = 0;
+	if (id != 0)
+		uvs = gTempHDCarUVDump[id - 1];
+	else
+		uvs = gTempPlayerCarUVDump;
+
+	for (count = 0; count < gCarCleanModelPtr[model]->num_polys; count++)
+		uvs[count].u3 = 0;
 
 	nullsub_2();
 
-	/* NOTE: Hex-Rays indexes damage[] through where.m[2][2] + 69 shorts;
-	   the assembly stores at 0x114..0x128, i.e. damage[0..5]. */
-	for (i = 0; i < 6; i++)
-		car_data[id].damage[i] = 0;
+	for (count = 0; count < NUM_DAMAGE_ZONES; count++)
+		car_data[id].damage[count] = 0;
+
 	car_data[id].totalDamage = 0;
 }
 
-// [0x3eccc] [D]
+// [0x3ECCC] [D]
 void nullsub_2(void)
 {
 }
 
-// [0x3ecd4] [D]
+// [0x3ECD4] [D]
+// NOTE: D1 keeps the player's hubcaps in gHubcap (Present, Offset per wheel); the return value is
+// a leftover register.
 HUBCAP *InitHubcap(void)
 {
-	gHubcapTime = Random(1) & 0x7FF;
+	gHubcapTime = Random(1) & 0x7ff;
+
 	gHubcap.Present[3] = 1;
 	gHubcap.Present[2] = 1;
 	gHubcap.Present[1] = 1;
 	gHubcap.Present[0] = 1;
+
 	gHubcap.Offset[0].vx = 205;
-	gHubcap.Offset[1].vx = 205;
 	gHubcap.Offset[0].vy = 20;
 	gHubcap.Offset[0].vz = 290;
+
+	gHubcap.Offset[1].vx = 205;
 	gHubcap.Offset[1].vy = 20;
 	gHubcap.Offset[1].vz = -275;
+
 	gHubcap.Offset[2].vx = -205;
 	gHubcap.Offset[2].vy = 20;
 	gHubcap.Offset[2].vz = 290;
+
 	gHubcap.Offset[3].vx = -205;
 	gHubcap.Offset[3].vy = 20;
 	gHubcap.Offset[3].vz = -275;
+
 	return &gHubcap;
 }
 
-// [0x3ed78] [D]
-void LoseHubcap(int hubcap)
+// [0x3ED58] [D]
+// NOTE: the return value is a leftover register.
+HUBCAP *ResetHubcaps(void)
 {
-	SVECTOR angles;
-	int *fields;
+	gHubcap.Present[0] = 1;
+	gHubcap.Present[1] = 1;
+	gHubcap.Present[2] = 1;
+	gHubcap.Present[3] = 1;
 
-	angles = hubcapSpinAngles;
-	if (car_data[0].wheel_speed < 0)
-		return;
-
-	if (gHubcap.Present[hubcap] != 0)
-	{
-		fields = &gHubcap.Present[4 * hubcap];
-		gHubcap.Present[hubcap] = 0;
-		gHubcap.Position = gHubcap.Offset[hubcap];
-
-		SetRotMatrix(drawCarMat);
-		MatrixRotate(&gHubcap.Position);
-
-		gHubcap.Position.vx += car_data[0].location.vx;
-		gHubcap.Position.vy -= car_data[0].location.vy;
-		gHubcap.Position.vz += car_data[0].location.vz;
-
-		gHubcap.Orientation = drawCarMat[0];
-		Calc_Object_MatrixYZX(&gHubcap.LocalOrientation, &angles);
-		/* NOTE: the comparison is unsigned in the assembly (sltiu). */
-		if ((unsigned)(hubcap - 2) < 2)
-		{
-			gHubcap.Orientation.m[0][0] = -gHubcap.Orientation.m[0][0];
-			gHubcap.Orientation.m[1][0] = -gHubcap.Orientation.m[1][0];
-			gHubcap.Orientation.m[2][0] = -gHubcap.Orientation.m[2][0];
-			gHubcap.Orientation.m[0][2] = -gHubcap.Orientation.m[0][2];
-			gHubcap.Orientation.m[1][2] = -gHubcap.Orientation.m[1][2];
-			gHubcap.Orientation.m[2][2] = -gHubcap.Orientation.m[2][2];
-		}
-		gHubcap.Direction.vx = (car_data[0].st.v[11] >> 12) * fields[6] / 4096 + (car_data[0].st.v[7] >> 12);
-		gHubcap.Direction.vy = car_data[0].st.v[8] >> 12;
-		gHubcap.Direction.vz = -(car_data[0].st.v[11] >> 12) * fields[4] / 4096 + (car_data[0].st.v[9] >> 12);
-		/* NOTE: Hex-Rays leaves Direction.pad uninitialised here; use zero. */
-		gHubcap.Direction.pad = 0;
-		gHubcap.Duration = 100;
-	}
+	return &gHubcap;
 }
 
-// [0x3f01c] [D]
+// [0x3ED78] [D]
+// NOTE: D1 loses the player's hubcap only: the position is gHubcap.Offset turned by
+// drawCarMat[0]. The spin is a local orientation matrix (D2: a Rotation angle).
+void LoseHubcap(int Hubcap)
+{
+	// NOTE: the original copies the angle from hubcapSpinAngles (0x96A8C, 16 bytes of which the
+	// first SVECTOR is used).
+	SVECTOR InitialLocalAngle = { 0, 0, 10 };
+	VECTOR *offset;
+	CAR_DATA *cp;
+
+	cp = &car_data[0];
+
+	// check speed and if hubcap lost
+	if (cp->wheel_speed < 0 || gHubcap.Present[Hubcap] == 0)
+		return;
+
+	offset = &gHubcap.Offset[Hubcap];
+	gHubcap.Present[Hubcap] = 0;
+
+	gHubcap.Position.vx = offset->vx;
+	gHubcap.Position.vy = offset->vy;
+	gHubcap.Position.vz = offset->vz;
+
+	SetRotMatrix(&drawCarMat[0]);
+	MatrixRotate(&gHubcap.Position);
+
+	gHubcap.Position.vx += cp->location.vx;
+	gHubcap.Position.vy -= cp->location.vy;
+	gHubcap.Position.vz += cp->location.vz;
+
+	gHubcap.Orientation = drawCarMat[0];
+
+	Calc_Object_MatrixYZX(&gHubcap.LocalOrientation, &InitialLocalAngle);
+
+	if ((u_int)(Hubcap - 2) < 2)
+	{
+		gHubcap.Orientation.m[0][0] = -gHubcap.Orientation.m[0][0];
+		gHubcap.Orientation.m[1][0] = -gHubcap.Orientation.m[1][0];
+		gHubcap.Orientation.m[2][0] = -gHubcap.Orientation.m[2][0];
+		gHubcap.Orientation.m[0][2] = -gHubcap.Orientation.m[0][2];
+		gHubcap.Orientation.m[1][2] = -gHubcap.Orientation.m[1][2];
+		gHubcap.Orientation.m[2][2] = -gHubcap.Orientation.m[2][2];
+	}
+
+	// NOTE: the original also stores an unset register into Direction.pad; zero here.
+	gHubcap.Direction.vx = FIXEDH(cp->st.n.angularVelocity[1]) * offset->vz / 4096 + FIXEDH(cp->st.n.linearVelocity[0]);
+	gHubcap.Direction.vy = FIXEDH(cp->st.n.linearVelocity[1]);
+	gHubcap.Direction.vz = -FIXEDH(cp->st.n.angularVelocity[1]) * offset->vx / 4096 + FIXEDH(cp->st.n.linearVelocity[2]);
+	gHubcap.Direction.pad = 0;
+
+	gHubcap.Duration = 100;
+}
+
+// [0x3F01C] [D]
+// NOTE: D1 also does the player's hubcap loss here (D2 HandlePlayerHubcaps) when no hubcap is
+// flying and the timer ran out; ShadowPos is a global.
 void MoveHubcap(void)
 {
-	int groundY;
-	int spin;
+	int CurrentMapHeight;
+	int VelocityMagnitude;
 	VECTOR Position;
-	MATRIX m2;
-	CVECTOR colour[24];					/* NOTE: only colour[0] is initialised by the original */
+	MATRIX Orientation;
+	// NOTE: the original copies the colour from hubcapShadowColour (0x96A9C).
+	CVECTOR col = { 72, 72, 72 };
 
-	colour[0] = hubcapShadowColour;
 	if (pauseflag == 0 && gHubcapTime > 0)
 		gHubcapTime--;
-	if (gHubcap.Duration > 0 || gHubcapTime != 0)
+
+	if (gHubcap.Duration < 1 && gHubcapTime == 0)
+	{
+		VelocityMagnitude = car_data[0].st.n.angularVelocity[0] + car_data[0].st.n.angularVelocity[1] + car_data[0].st.n.angularVelocity[2];
+
+		if (VelocityMagnitude < -1000000)
+		{
+			LoseHubcap(Random(2) & 1 | 2);
+			VelocityMagnitude = 3;
+		}
+		else if (VelocityMagnitude > 1000000)
+		{
+			LoseHubcap(Random(4) & 1);
+			VelocityMagnitude = 5;
+		}
+		else
+			return;
+
+		gHubcapTime = Random(VelocityMagnitude) & 0x417;
+		return;
+	}
+
+	if (pauseflag == 0)
+		gHubcap.Duration--;
+
+	// draw current hubcap
+	if (gHubcap.Duration > 0)
 	{
 		if (pauseflag == 0)
 		{
-			gHubcap.Duration--;
-			if (gHubcap.Duration > 0)
+			// move hubcap
+			gHubcap.Position.vx += gHubcap.Direction.vx;
+			gHubcap.Position.vy += gHubcap.Direction.vy;
+			gHubcap.Position.vz += gHubcap.Direction.vz;
+
+			RotMatrixX(&gHubcap.LocalOrientation, -220);
+
+			gHubcap.Direction.vy += 5;
+
+			CurrentMapHeight = -MapHeight(&gHubcap.Position) - 60;
+
+			if (gHubcap.Position.vy >= CurrentMapHeight)
 			{
-				gHubcap.Position.vx += gHubcap.Direction.vx;
-				gHubcap.Position.vy += gHubcap.Direction.vy;
-				gHubcap.Position.vz += gHubcap.Direction.vz;
-				RotMatrixX(&gHubcap.LocalOrientation, -220);
-				gHubcap.Direction.vy += 5;
-				groundY = -MapHeight(&gHubcap.Position) - 60;
-				if (gHubcap.Position.vy >= groundY)
-				{
-					gHubcap.Position.vy = groundY;
-					gHubcap.Direction.vy /= -2;
-				}
+				gHubcap.Position.vy = CurrentMapHeight;
+				gHubcap.Direction.vy /= -2;
 			}
 		}
-		if (gHubcap.Duration > 0)
-		{
-			MulMatrix0(&gHubcap.Orientation, &gHubcap.LocalOrientation, &m2);
-			Position.vx = gHubcap.Position.vx - camera_position.vx;
-			Position.vy = gHubcap.Position.vy - camera_position.vy;
-			Position.vz = gHubcap.Position.vz - camera_position.vz;
-			ShadowPos.vx = gHubcap.Position.vx - camera_position.vx;
-			ShadowPos.vz = gHubcap.Position.vz - camera_position.vz;
-			ShadowPos.vy = -MapHeight(&gHubcap.Position) - camera_position.vy;
-			SetRotMatrix(&inv_camera_matrix);
-			MatrixRotate(&Position);
-			RenderModel(gHubcapModelPtr, &m2, &Position, 0);
-			RoundShadow(&ShadowPos, colour, 65);
-		}
-	}
-	else
-	{
-		spin = car_data[0].st.v[10] + car_data[0].st.v[11] + car_data[0].st.v[12];
-		if (spin >= -1000000)
-		{
-			if (spin <= 1000000)
-				return;
-			LoseHubcap(Random(4) & 1);
-			spin = 5;
-		}
-		else
-		{
-			LoseHubcap((Random(2) & 1) | 2);
-			spin = 3;
-		}
-		gHubcapTime = Random(spin) & 0x417;
+
+		MulMatrix0(&gHubcap.Orientation, &gHubcap.LocalOrientation, &Orientation);
+
+		ShadowPos.vx = gHubcap.Position.vx - camera_position.vx;
+		Position.vx = gHubcap.Position.vx - camera_position.vx;
+		Position.vy = gHubcap.Position.vy - camera_position.vy;
+		Position.vz = gHubcap.Position.vz - camera_position.vz;
+		ShadowPos.vz = gHubcap.Position.vz - camera_position.vz;
+
+		SetRotMatrix(&inv_camera_matrix);
+
+		ShadowPos.vy = -MapHeight(&gHubcap.Position);
+
+		MatrixRotate(&Position);
+
+		RenderModel(gHubcapModelPtr, &Orientation, &Position, 0);
+
+		ShadowPos.vy -= camera_position.vy;
+
+		RoundShadow(&ShadowPos, &col, 65);
 	}
 }

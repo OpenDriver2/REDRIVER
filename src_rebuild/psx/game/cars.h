@@ -14,8 +14,6 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 int MangleWheelModels(void);                                                    /* 0x3C6CC */
 void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny);/* 0x3DF94 */
 void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny);/* 0x3E244 */
-void ResetPlayerDenting(void);                                                  /* 0x3EAE0 */
-HUBCAP *ResetHubcaps(void);                                                     /* 0x3ED58 */
 void InitCarCosmetics(void);                                                    /* 0x52620 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 /* ---- end of hand-written ---- */

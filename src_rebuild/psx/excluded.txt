@@ -9,7 +9,6 @@ game/pedest.c
 game/objanim.c
 game/cop_ai.c
 game/shadow.c
-game/denting.c
 mission/mission.c
 game/job_fx.c
 game/motion_c.c

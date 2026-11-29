@@ -72,7 +72,12 @@ extern char *cred_overlay_load_addr;		/* 0x1A0000, CRED.BIN */
 extern char *replay_buffer;				/* 0x1AABBC, replay streams and the memory card replay */
 extern char *frontend_overlay_load_addr;	/* 0x1C0000, FRONTEND.BIN */
 extern char *iview_overlay_load_addr;		/* 0x1E0000, IVIEW.BIN */
-extern char *denting_overlay_load_addr;		/* 0x1F8BBC, DENTING\*.DEN */
+extern char *denting_overlay_load_addr;		/* 0x1F8BBC, DT?.BIN (DentingFiles) */
+/* the damage zone tables of the denting overlay (IDB segment DENTING) */
+#define PlayerCarZoneVerts	((unsigned char (*)[6][50])PSX_RAM(0x1F8BC0))	/* [5][6][50] */
+#define CarZoneVerts		((unsigned char (*)[6][50])PSX_RAM(0x1F919C))	/* [4][6][50] */
+#define PlayerCarZonePolys	((unsigned char (*)[6][70])PSX_RAM(0x1F964C))	/* [5][6][70] */
+#define CarZonePolys		((unsigned char (*)[6][70])PSX_RAM(0x1F9E80))	/* [4][6][70] */
 extern char *mladder_file;					/* 0x1FE000, mladder.psx */
 
 /* PsyQ startup variables (libsn) */

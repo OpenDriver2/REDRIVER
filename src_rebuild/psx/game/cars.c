@@ -1,11 +1,1241 @@
 #include "driver.h"
 /* IDA folder: GAME\CARS.C, addresses 0x3A45C-0x52808.
    Driver 1 PSX - car model construction, drawing, wheels, lighting and cosmetics.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. Written close to REDRIVER2 cars.c. */
 
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../stubs.h"		// the effect functions not translated yet
+
+#define MAX_CAR_POLYS		666		/* carPolyBuffer has one entry more: an F4 adds two */
+
+// NOTE: [A] helper (the inline copy at the three places of DrawCar): the draw matrix of the car
+// is its body matrix with rows 0 and 2 bit-inverted (~m, as REDRIVER2), the translation is not
+// copied.
+static void SetDrawCarMatrix(int id)
+{
+	MATRIX *src, *dst;
+
+	src = &car_data[id].where;
+	dst = &drawCarMat[id];
+
+	dst->m[0][0] = ~src->m[0][0];
+	dst->m[0][1] = ~src->m[0][1];
+	dst->m[0][2] = ~src->m[0][2];
+	dst->m[1][0] = src->m[1][0];
+	dst->m[1][1] = src->m[1][1];
+	dst->m[1][2] = src->m[1][2];
+	dst->m[2][0] = ~src->m[2][0];
+	dst->m[2][1] = ~src->m[2][1];
+	dst->m[2][2] = ~src->m[2][2];
+}
+
+// [0x3A45C] [D]
+// NOTE: D1 plots seven CAR_POLY lists. ghost (the transparent flag) picks VeryShinyTable and
+// leaves the normal polygons unlinked; the shine polygons are still linked.
+void plotNewCarModel(CAR_MODEL *car, int ghost)
+{
+	plotCarGlobals _pg;
+
+	_pg.primptr = (unsigned char *)current->primptr;
+	_pg.pciv_clut = civ_clut;
+	_pg.intensity = 0;
+	_pg.ShineyTPageASL16 = (texture_pages[ShinyTexturePage] | 0x20) << 16;
+	_pg.ShineyClutASL16 = texture_cluts[ShinyTexturePage][0] << 16;
+	_pg.ghost = ghost;
+	_pg.damageLevel = (unsigned char *)gTempCarUVPtr;
+	_pg.shineyTable = Car0_ShinyTable;
+
+	if (ghost != 0)
+		_pg.shineyTable = VeryShinyTable;
+
+	// NOTE: [A] plotCarGlobals.ot is an int * in the IDB; it carries an OTTYPE * here (wider on
+	// the PC) and the plotters cast it back.
+
+	// draw wheel arches
+	_pg.ot = (int *)(current->ot + 28);
+	plotCarPolyFT3(car->numF3, car->pF3, car->vlist, &_pg, 0, 0);
+
+	// draw car body
+	_pg.intensity = combointensity & 0xffffff;
+	_pg.ot = (int *)(current->ot + 8);
+
+	if (gDoCrates != 0 && car == NewCarModel)
+		_pg.ot = (int *)(current->ot + trayoffset);
+
+	plotCarPolyFT3(car->numFT3, car->pFT3, car->vlist, &_pg, 0, 0);
+	plotCarPolyFT4(car->numFT4, car->pFT4, car->vlist, &_pg, 0, 0);
+
+	_pg.ot = (int *)(current->ot + 8);
+
+	// paletted (civilian) polygons
+	plotCarPolyFT3(car->numGT3, car->pGT3, car->vlist, &_pg, gCarPalette, 0);
+	plotCarPolyFT4(car->numGT4, car->pGT4, car->vlist, &_pg, gCarPalette, 0);
+
+	// shiny polygons
+	plotCarPolyFT3(car->numGT3ref, car->pGT3ref, car->vlist, &_pg, 0, 1);
+	plotCarPolyFT4(car->numGT4ref, car->pGT4ref, car->vlist, &_pg, 0, 1);
+
+	current->primptr = (char *)_pg.primptr;
+}
+
+// [0x3A698] [D]
+// NOTE: D1 takes the car id and the model slot (civilian_ai_data model; 0 for the player).
+// slot != 0 uses the HD damage dump and no lighting, slot 0 (the player model) places the
+// water/shadow and computes the shine UVs.
+void DrawCar(int id, int slot)
+{
+	int modelSlot;
+	int cosmeticsIndex;
+	int visibility;
+	int WheelSpeed;
+	int detailDistance;
+	int i;
+	CAR_DATA *cp;
+	CIV_STATE *ai;
+	MODEL *lowModel;
+	CVECTOR col;
+	ROUTE_DATA route;
+	VECTOR pos;
+	MATRIX workmatrix;
+
+	modelSlot = slot & 3;
+
+	if (GameLevel == 3)
+		combointensity = 0x282828;
+
+	// in-car camera: only the lights
+	if (cameraview == 2 && id == CameraCar)
+	{
+		if (modelSlot == 0 && ROADS_GetRouteData(car_data[0].location.vx, car_data[0].location.vz, &route))
+		{
+			if ((modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && car_data[0].location.vy < 220)
+			{
+				if (pauseflag == 0)
+				{
+					if (gTimeInWater != 0)
+						gTimeInWater--;
+
+					car_data[id].st.n.linearVelocity[0] -= car_data[id].st.n.linearVelocity[0] >> 4;
+					car_data[id].st.n.linearVelocity[2] -= car_data[id].st.n.linearVelocity[2] >> 4;
+				}
+			}
+			else
+			{
+				gTimeInWater = 25;
+				gSinkingTimer = 100;
+			}
+		}
+
+		SetDrawCarMatrix(id);
+
+		if (car_data[id].damage[0] < 500)
+			LeftLight = 2;
+		else
+			LeftLight = car_data[id].damage[0] < 1000;
+
+		if (car_data[id].damage[1] < 500)
+			RightLight = 2;
+		else
+			RightLight = car_data[id].damage[1] < 1000;
+
+		// NOTE: col is passed unset, as the original.
+		if (gLightsOn != 0)
+			PlacePoolForCar(id, &col, 1);
+
+		return;
+	}
+
+	((unsigned char *)&model_draw_flag)[0] = 0;
+
+	cosmeticsIndex = slot & 3;
+	cp = &car_data[id];
+
+	if (id == 0)
+		cosmeticsIndex = 0;
+
+	pos.vx = cp->location.vx;
+	pos.vy = -cp->location.vy;
+	pos.vz = cp->location.vz;
+
+	if (gCheatFlags.MiniCars != 0)
+	{
+		pos.vy = -cp->location.vy + 120;
+
+		if (gCheatFlags.Stilts != 0)
+			pos.vy = -cp->location.vy + 180;
+	}
+
+	SetFrustrumMatrix();
+	visibility = FrustrumCheck((CELL_OBJECT *)&pos, 800);
+
+	pos.vx -= camera_position.vx;
+	pos.vy -= camera_position.vy;
+	pos.vz -= camera_position.vz;
+
+	Apply_Inv_CameraMatrix(&pos);
+
+	if (visibility == -1)
+	{
+		((unsigned char *)&model_draw_flag)[0] = 1;
+		return;
+	}
+
+	num_cars_drawn++;
+
+	SetDrawCarMatrix(id);
+
+	if (gCheatFlags.MiniCars != 0)
+	{
+		for (i = 0; i < 9; i++)
+			(&drawCarMat[id].m[0][0])[i] >>= 2;
+	}
+
+	if (id == 0)
+	{
+		PlayerCarFX(car_data, 0);
+	}
+	else if (id != 23)
+	{
+		// LOD switching
+		detailDistance = GameLevel == 2 ? switch_detail_distance * 5 : switch_detail_distance;
+
+		if (pos.vz > detailDistance || gForceLowDetailCars != 0)
+		{
+			lowModel = gCarLowModelPtr[cosmeticsIndex];
+			gTempCarUVPtr = gTempLDCarUVDump[cosmeticsIndex];
+
+			if (lowModel != NULL)
+				RenderModel(lowModel, &drawCarMat[id], &pos, 0);
+
+			goto lights;
+		}
+	}
+
+	WheelSpeed = cp->speed << 13;
+
+	if (cp->totalDamage >= MaxPlayerDamage)
+	{
+		if (WheelSpeed + 59999U < 119999)
+			AddFlamingEngine(id);
+
+		if (WheelSpeed + 399999U < 1199999)
+			AddSmokingEngine(id, 1, WheelSpeed);
+	}
+	else if (cp->damage[0] > 3000 || cp->damage[1] > 3000)
+	{
+		if (WheelSpeed + 399999U < 1199999)
+			AddSmokingEngine(id, 1, WheelSpeed);
+	}
+	else if (cp->damage[0] > 2000 || cp->damage[1] > 2000)
+	{
+		if (WheelSpeed + 399999U < 1199999)
+			AddSmokingEngine(id, 0, WheelSpeed);
+	}
+
+	if (WheelSpeed + 59999U < 119999)
+	{
+		if (id == 0 ? gTrainingDemo == 0 : civilian_ai_data[id - 1].ctrlState != 1 && gDoSmoke != 0)
+			AddExhaustSmoke(id, WheelSpeed, cp->damage[0] > 3000 || cp->damage[1] > 3000);
+	}
+
+	if (modelSlot != 0)
+	{
+		// NOTE: the HD dump has rows for the civilian cars 1-24 only.
+		gTempCarUVPtr = gTempHDCarUVDump[id - 1];
+		PlaceShadowForCar(id);
+	}
+	else
+	{
+		if (ROADS_GetRouteData(cp->location.vx, cp->location.vz, &route))
+		{
+			if (GameLevel != 1 && (modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && cp->location.vy < 220)
+			{
+				// in the water: splash, slow down, no shadow
+				if (pauseflag == 0)
+				{
+					if (gTimeInWater != 0)
+						gTimeInWater--;
+
+					AddWater(id, route.height + 100, gTimeInWater == 0);
+
+					car_data[id].st.n.linearVelocity[0] -= car_data[id].st.n.linearVelocity[0] >> 4;
+					car_data[id].st.n.linearVelocity[2] -= car_data[id].st.n.linearVelocity[2] >> 4;
+				}
+			}
+			else
+			{
+				gTimeInWater = 25;
+				gSinkingTimer = 100;
+				PlaceShadowForCar(id);
+			}
+		}
+
+		ComputeCarLightingLevels(id, carLightingNormals);
+		gTempCarUVPtr = gTempPlayerCarUVDump;
+	}
+
+	NewCarModel[cosmeticsIndex & 3].vlist = gTempCarVertDump[id];
+
+	MulMatrix0(&inv_camera_matrix, &drawCarMat[id], &workmatrix);
+
+	if (ReplayMode == 8 && id == 23 && gTrainingDemo == 0)
+		transparent = 1;
+
+	if (id != 0 || gTrainingDemo != 1)
+	{
+		DrawCarObject(&NewCarModel[cosmeticsIndex & 3], &workmatrix, &pos);
+		DrawCarWheels(id, &workmatrix, &pos, 0, cosmeticsIndex);
+		transparent = 0;
+	}
+
+lights:
+	FindCarLightFade(id);
+
+	if (id != 0)
+	{
+		ai = &civilian_ai_data[id - 1];
+
+		if (ai->ctrlState != 1 && (unsigned char)Random(id) == 0)
+		{
+			if (gLightsOn != 0)
+				ai->stateFlags |= 0x40;
+			else
+				ai->stateFlags &= ~0x40;
+		}
+
+		if (civilian_ai_data[id - 1].stateFlags & 0x40)
+			AddNightLights(id);
+	}
+	else if (gLightsOn != 0)
+	{
+		AddNightLights(id);
+	}
+
+	// mini cars: restore the full size matrix
+	if (gCheatFlags.MiniCars != 0)
+		SetDrawCarMatrix(id);
+
+	((unsigned char *)&model_draw_flag)[0] = 1;
+}
+
+// [0x3B168] [D]
+// NOTE: D1 sets the GTE matrix and translation itself and plots with the transparent flag.
+void DrawCarObject(CAR_MODEL *car, MATRIX *matrix, VECTOR *pos)
+{
+	gte_SetTransVector(pos);
+	SetRotMatrix(matrix);
+
+	if (GameLevel != 3)
+		savedSP = SetSp((unsigned int)&scratchpad.raw[776]);
+
+	plotNewCarModel(car, transparent);
+
+	if (GameLevel != 3)
+		SetSp(savedSP);
+}
+
+// [0x3B208] [D]
+// NOTE: zclip is unused; cosmeticsIndex selects car_cosmetics. The player's wheels with a lost
+// hubcap use the damaged model.
+void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmeticsIndex)
+{
+	int FW1z, FW2z;
+	int BW1z, BW2z;
+	int FrontWheelIncrement, BackWheelIncrement;
+	int wheelnum;
+	SVECTOR *VertPtr;
+	CAR_DATA *cp;
+	CAR_COSMETICS *carCos;
+	MODEL *WheelModelFront;
+	MODEL *WheelModelBack;
+	MODEL *model;
+	MATRIX FrontMatrix;
+	MATRIX SteerMatrix;
+	VECTOR WheelPos;
+	SVECTOR sWheelPos;
+
+	cp = &car_data[id];
+
+	BackWheelIncrement = FrontWheelIncrement = cp->wheel_speed / 256;
+
+	if (id != 0)
+		carCos = &car_cosmetics[cosmeticsIndex];
+	else
+		carCos = &car_cosmetics[0];
+
+	if (cp->wheelspin != 0)
+		BackWheelIncrement = -700;
+
+	if (cp->wheel[0].locked != 0)
+		FrontWheelIncrement = 0;
+
+	if (cp->wheel[3].locked != 0)
+		BackWheelIncrement = 0;
+
+	if (pauseflag == 0)
+	{
+		FrontWheelRotation[id] = (FrontWheelRotation[id] + FrontWheelIncrement) & 0xfff;
+		BackWheelRotation[id] = (BackWheelRotation[id] + BackWheelIncrement) & 0xfff;
+	}
+
+	if (FrontWheelIncrement + 500U < 1001)
+		WheelModelFront = gCleanWheelModelPtr;
+	else
+		WheelModelFront = gFastWheelModelPtr;
+
+	if (BackWheelIncrement + 500U < 1001)
+		WheelModelBack = gCleanWheelModelPtr;
+	else
+		WheelModelBack = gFastWheelModelPtr;
+
+	// rotate wheel verts
+	FW1z = (RCOS(FrontWheelRotation[id]) * 101) >> 12;
+	FW2z = (RSIN(FrontWheelRotation[id]) * 101) >> 12;
+
+	VertPtr = (SVECTOR *)WheelModelFront->vertices;
+
+	VertPtr[8].vy = FW1z;
+	VertPtr[15].vy = FW1z;
+	VertPtr[8].vz = FW2z;
+	VertPtr[15].vz = FW2z;
+
+	VertPtr[9].vy = -FW2z;
+	VertPtr[14].vy = -FW2z;
+	VertPtr[9].vz = FW1z;
+	VertPtr[14].vz = FW1z;
+
+	VertPtr[10].vy = -FW1z;
+	VertPtr[13].vy = -FW1z;
+	VertPtr[10].vz = -FW2z;
+	VertPtr[13].vz = -FW2z;
+
+	VertPtr[11].vy = FW2z;
+	VertPtr[12].vy = FW2z;
+	VertPtr[11].vz = -FW1z;
+	VertPtr[12].vz = -FW1z;
+
+	BW1z = (RCOS(BackWheelRotation[id]) * 101) >> 12;
+	BW2z = (RSIN(BackWheelRotation[id]) * 101) >> 12;
+
+	VertPtr = (SVECTOR *)WheelModelBack->vertices;
+
+	VertPtr[8].vy = BW1z;
+	VertPtr[15].vy = BW1z;
+	VertPtr[8].vz = BW2z;
+	VertPtr[15].vz = BW2z;
+
+	VertPtr[9].vy = -BW2z;
+	VertPtr[14].vy = -BW2z;
+	VertPtr[9].vz = BW1z;
+	VertPtr[14].vz = BW1z;
+
+	VertPtr[10].vy = -BW1z;
+	VertPtr[13].vy = -BW1z;
+	VertPtr[10].vz = -BW2z;
+	VertPtr[13].vz = -BW2z;
+
+	VertPtr[11].vy = BW2z;
+	VertPtr[12].vy = BW2z;
+	VertPtr[11].vz = -BW1z;
+	VertPtr[12].vz = -BW1z;
+
+	SteerMatrix.m[0][0] = RCOS(cp->wheel_angle);
+	SteerMatrix.m[0][2] = RSIN(cp->wheel_angle);
+	SteerMatrix.m[1][1] = 4096;
+	SteerMatrix.m[2][1] = 0;
+	SteerMatrix.m[1][2] = 0;
+	SteerMatrix.m[1][0] = 0;
+	SteerMatrix.m[0][1] = 0;
+	SteerMatrix.m[2][0] = -SteerMatrix.m[0][2];
+	SteerMatrix.m[2][2] = SteerMatrix.m[0][0];
+
+	MulMatrix0(matrix, &SteerMatrix, &FrontMatrix);
+
+	wheelnum = 0;
+
+	do {
+		if ((wheelnum & 1) != 0)
+			model = WheelModelBack;
+		else
+			model = WheelModelFront;
+
+		VertPtr = (SVECTOR *)model->vertices;
+
+		if (id == 0 && gHubcap.Present[3 - wheelnum] == 0)
+			model = gDamWheelModelPtr;
+
+		if ((wheelnum & 2) == 0)
+			sWheelPos.vx = 25 - carCos->wheelDisp[wheelnum].vx;
+		else
+			sWheelPos.vx = -25 - carCos->wheelDisp[wheelnum].vx;
+
+		sWheelPos.vy = -carCos->wheelDisp[wheelnum].vy - ((unsigned char)cp->wheel[wheelnum].susCompression + 50);
+		sWheelPos.vz = -carCos->wheelDisp[wheelnum].vz;
+
+		gte_SetRotMatrix(matrix);
+		gte_ldv0(&sWheelPos);
+
+		gte_rtv0();
+
+		// NOTE: the original stores IR1-IR3 as shorts before adding the position.
+		gte_stsv(&sWheelPos);
+
+		WheelPos.vx = sWheelPos.vx + pos->vx;
+		WheelPos.vy = sWheelPos.vy + pos->vy;
+		WheelPos.vz = sWheelPos.vz + pos->vz;
+
+		gte_SetTransVector(&WheelPos);
+
+		if ((wheelnum & 1) == 0)
+			SetRotMatrix(&FrontMatrix);
+
+		DrawWheelObject(model, VertPtr, transparent);
+
+		wheelnum++;
+	} while (wheelnum < 4);
+}
+
+// [0x3B748] [D]
+// NOTE: no wheelnum argument as D2: the last two polygons and the back facing ones are black,
+// the others use combointensity.
+void DrawWheelObject(MODEL *model, SVECTOR *verts, int transparent)
+{
+	u_int clut;
+	u_int tpage;
+	int i;
+	int Z;
+	int otZ;
+	POLY_FT4 *poly;
+	POLYFT4 *src;
+
+	src = (POLYFT4 *)model->poly_block;
+	poly = (POLY_FT4 *)current->primptr;
+
+	i = model->num_polys - 1;
+
+	tpage = (texture_pages[src->texture_set] | 0x20) << 16;
+	clut = texture_cluts[src->texture_set][*(u_short *)&src->texture_id] << 16;
+
+	while (i != -1)
+	{
+		gte_ldv3(&verts[src->v0], &verts[src->v1], &verts[src->v2]);
+
+		gte_rtpt();
+		gte_nclip();
+
+		gte_stopz(&Z);
+		gte_stsxy0(&poly->x0);
+
+		gte_ldv0(&verts[src->v3]);
+
+		gte_rtps();
+		gte_avsz4();
+
+		gte_stotz(&otZ);
+
+		if (otZ > 2)
+		{
+			if (i < 2 || Z < 0)
+				*(u_int *)&poly->r0 = 0x2c000000;
+			else
+				*(u_int *)&poly->r0 = combointensity & 0xffffff | 0x2c000000;
+
+			setPolyFT4(poly);
+			setSemiTrans(poly, transparent);
+			addPrim(current->ot + (otZ >> 1) + 9, poly);
+
+			gte_stsxy3(&poly->x1, &poly->x3, &poly->x2);
+
+			*(u_int *)&poly->u0 = *(u_short *)&src->uv0 | clut;
+			*(u_int *)&poly->u1 = *(u_short *)&src->uv1 | tpage;
+			*(u_int *)&poly->u2 = *(u_short *)&src->uv3;
+			*(u_int *)&poly->u3 = *(u_short *)&src->uv2;
+
+			poly++;
+		}
+
+		i--;
+		src++;
+	}
+
+	current->primptr = (char *)poly;
+}
+
+// [0x3B994] [D]
+// NOTE: cp gives the wheel state, id the car for the light effects.
+void PlayerCarFX(CAR_DATA *cp, int id)
+{
+	int WheelSpeed;
+
+	WheelSpeed = cp->wheel_speed;
+
+	FindCarLightFade(0);
+
+	if (WheelSpeed > 0 && cp->thrust < 0 ||
+		WheelSpeed < 0 && cp->thrust > 0)
+	{
+		AddBrakeLight(id);
+	}
+
+	if (WheelSpeed < 0 && cp->thrust < 0)
+		AddReverseLight(id);
+
+	if (WheelSpeed + 199U < 0x4b0c7)
+	{
+		if (cp->wheel_angle > 200)
+			AddIndicatorLight(id, 1);
+		else if (cp->wheel_angle < -200)
+			AddIndicatorLight(id, 0);
+	}
+}
+
+// [0x3BA7C] [D]
+// NOTE: D1 does not light the car: it turns the player model's point normals by the inverse car
+// matrix into two shine UV bytes each (the environment map position from the car location).
+void ComputeCarLightingLevels(int id, unsigned char *normal_out)
+{
+	int i;
+	int orX, orZ;
+	CAR_DATA *cp;
+	MODEL *model;
+	SVECTOR *norms;
+	SVECTOR lightNorm;
+	unsigned char *out;
+
+	cp = &car_data[id];
+
+	orX = (cp->location.vx >> 8) & 0x3f;
+	orZ = -(cp->location.vz >> 8) & 0x3f;
+
+	model = gCarCleanModelPtr[0];
+	norms = (SVECTOR *)model->point_normals;
+
+	InvertMatrix(&car_data[id].where, &scratchpad.model.light_matrix);
+	SetRotMatrix(&scratchpad.model.light_matrix);
+
+	out = normal_out;
+
+	for (i = 0; i < gCarCleanModelPtr[0]->num_point_normals; i++)
+	{
+		gte_ldv0(norms);
+		gte_rtv0();
+		gte_stsv(&lightNorm);
+
+		out[0] = (4096 - lightNorm.vx) / 128 + orX;
+		out[1] = (4096 - lightNorm.vz) / 128 + orZ;
+
+		out += 2;
+		norms++;
+	}
+
+	scratchpad.model.lighting = normal_out;
+}
+
+// [0x3BBF8] [D]
+// NOTE: model 0 (the player) gets the shiny lists, models 2 and 3 are paletted. The F3 polygons
+// all take the clut and tpage of the player's first FT3. In Chicago (GameLevel 1) model 1 and
+// its damaged model are moved by carDisplayOffset.
+void buildNewCars(void)
+{
+	int i, j;
+	u_int clut;
+	u_int tpage;
+	CAR_POLY *cp;
+	SVECTOR *vert;
+	SVECTOR *damVert;
+
+	buildNewCarFromModel(&NewCarModel[0], gCarCleanModelPtr[0], 1, 0, 1);
+	buildNewCarFromModel(&NewCarModel[1], gCarCleanModelPtr[1], 0, 0, 0);
+	buildNewCarFromModel(&NewCarModel[2], gCarCleanModelPtr[2], 0, 1, 0);
+	buildNewCarFromModel(&NewCarModel[3], gCarCleanModelPtr[3], 0, 1, 0);
+
+	clut = NewCarModel[0].pFT3->clut_uv0 & 0xffff0000;
+	tpage = NewCarModel[0].pFT3->tpage_uv1 & 0xffff0000;
+
+	for (i = 0; i < 4; i++)
+	{
+		cp = NewCarModel[i].pF3;
+
+		for (j = 0; j < NewCarModel[i].numF3; j++)
+		{
+			cp->clut_uv0 = clut;
+			cp->tpage_uv1 = tpage;
+			cp++;
+		}
+	}
+
+	if (GameLevel == 1)
+	{
+		vert = NewCarModel[1].vlist;
+		damVert = (SVECTOR *)gCarDamModelPtr[1]->vertices;
+
+		for (i = gCarCleanModelPtr[1]->num_vertices; i > 0; i--)
+		{
+			vert->vx += carDisplayOffset.vx;
+			vert->vy += carDisplayOffset.vy;
+			vert->vz += carDisplayOffset.vz;
+
+			damVert->vx += carDisplayOffset.vx;
+			damVert->vy += carDisplayOffset.vy;
+			damVert->vz += carDisplayOffset.vz;
+
+			vert++;
+			damVert++;
+		}
+	}
+}
+
+// [0x3BDC8] [D] [A]
+// NOTE: seven passes: GT3, GT4, FT3, FT4, F3 (F3 and F4), GT3ref, GT4ref. A paletted model keeps
+// its gouraud polygons in the GT lists and records the base clut in civ_clut; otherwise they go
+// to the FT lists, or to the ref (shiny) lists for the shiny model. Quads are not split: the
+// vertex word is v0 v1 v3 v2, uv3_uv2 is uv2 << 16 | uv3 (prim order of POLY_FT4).
+// NOTE: [A] the original also refuses a model pointer outside the 8 MB of PSX RAM
+// ((model & 0xfffffff) > 0x800000); only the NULL check is kept on the PC.
+void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted, int shiny)
+{
+	int i, pass;
+	int newNumPolys;
+	int palIndex;
+	u_char ptype;
+	u_char *polyList;
+	CAR_POLY *cp;
+
+	if (first != 0)
+		whichCP = 0;
+
+#ifdef PSX
+	if (model == NULL || ((u_int)model & 0xfffffff) > 0x800000)
+#else
+	if (model == NULL)
+#endif
+	{
+		car->numGT3 = 0;
+		car->numGT4 = 0;
+		car->numFT3 = 0;
+		car->numFT4 = 0;
+		car->numF3 = 0;
+		car->numGT3ref = 0;
+		car->numGT4ref = 0;
+		return;
+	}
+
+	car->vlist = (SVECTOR *)model->vertices;
+
+	for (pass = 0; pass < 7; pass++)
+	{
+		polyList = (u_char *)model->poly_block;
+
+		switch (pass)
+		{
+			case 0: car->pGT3 = carPolyBuffer + whichCP; break;
+			case 1: car->pGT4 = carPolyBuffer + whichCP; break;
+			case 2: car->pFT3 = carPolyBuffer + whichCP; break;
+			case 3: car->pFT4 = carPolyBuffer + whichCP; break;
+			case 4: car->pF3 = carPolyBuffer + whichCP; break;
+			case 5: car->pGT3ref = carPolyBuffer + whichCP; break;
+			case 6: car->pGT4ref = carPolyBuffer + whichCP; break;
+		}
+
+		newNumPolys = whichCP;
+
+		for (i = 0; newNumPolys < MAX_CAR_POLYS && i < model->num_polys; i++)
+		{
+			ptype = *polyList;
+
+			cp = carPolyBuffer + newNumPolys;
+
+			switch (ptype & 0x1f)
+			{
+				case 0:
+					if (pass == 4)	// F3
+					{
+						cp->vindices = polyList[1] | polyList[2] << 8 | polyList[3] << 16;
+						cp->nindices = 0;
+						cp->clut_uv0 = 0;
+						cp->tpage_uv1 = 0;
+						cp->uv3_uv2 = 0;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					break;
+				case 1:
+					if (pass == 4)	// F4
+					{
+						cp->vindices = polyList[4] | polyList[5] << 8 | polyList[6] << 16;
+						cp->nindices = 0;
+						cp->clut_uv0 = 0;
+						cp->tpage_uv1 = 0;
+						cp->uv3_uv2 = 0;
+						cp->originalindex = i;
+
+						cp++;
+
+						cp->vindices = polyList[4] | polyList[6] << 8 | polyList[7] << 16;
+						cp->nindices = 0;
+						cp->clut_uv0 = 0;
+						cp->tpage_uv1 = 0;
+						cp->uv3_uv2 = 0;
+						cp->originalindex = i;
+
+						newNumPolys += 2;
+					}
+					break;
+				case 20:
+					if (pass == 2)	// FT3
+					{
+						POLYFT3 *pft3 = (POLYFT3 *)polyList;
+
+						cp->nindices = 0;
+						cp->vindices = pft3->v0 | pft3->v1 << 8 | pft3->v2 << 16;
+						cp->clut_uv0 = texture_cluts[pft3->texture_set][*(u_short *)&pft3->texture_id] << 16 | *(u_short *)&pft3->uv0;
+						cp->tpage_uv1 = texture_pages[pft3->texture_set] << 16 | *(u_short *)&pft3->uv1;
+						cp->uv3_uv2 = *(u_short *)&pft3->uv2;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					break;
+				case 21:
+					if (pass == 3)	// FT4
+					{
+						POLYFT4 *pft4 = (POLYFT4 *)polyList;
+
+						cp->nindices = 0;
+						cp->vindices = pft4->v0 | pft4->v1 << 8 | pft4->v3 << 16 | pft4->v2 << 24;
+						cp->clut_uv0 = texture_cluts[pft4->texture_set][*(u_short *)&pft4->texture_id] << 16 | *(u_short *)&pft4->uv0;
+						cp->tpage_uv1 = texture_pages[pft4->texture_set] << 16 | *(u_short *)&pft4->uv1;
+						cp->uv3_uv2 = *(u_short *)&pft4->uv2 << 16 | *(u_short *)&pft4->uv3;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					break;
+				case 22:
+				{
+					POLYGT3 *pgt3 = (POLYGT3 *)polyList;
+
+					if (pass == 0 && paletted != 0)	// GT3, paletted
+					{
+						palIndex = (pgt3->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt3->texture_id * 10;
+
+						civ_clut[palIndex + 8] = texture_cluts[pgt3->texture_set][*(u_short *)&pgt3->texture_id];
+
+						cp->vindices = pgt3->v0 | pgt3->v1 << 8 | pgt3->v2 << 16;
+						cp->nindices = pgt3->n0 | pgt3->n1 << 8 | pgt3->n2 << 16;
+						cp->clut_uv0 = (palIndex * 2) << 14 | *(u_short *)&pgt3->uv0;
+						cp->tpage_uv1 = texture_pages[pgt3->texture_set] << 16 | *(u_short *)&pgt3->uv1;
+						cp->uv3_uv2 = *(u_short *)&pgt3->uv2;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					else if ((shiny != 0 ? pass == 5 : pass == 2) && paletted == 0)	// GT3 as FT3
+					{
+						cp->vindices = pgt3->v0 | pgt3->v1 << 8 | pgt3->v2 << 16;
+						cp->nindices = pgt3->n0 | pgt3->n1 << 8 | pgt3->n2 << 16;
+						cp->clut_uv0 = texture_cluts[pgt3->texture_set][*(u_short *)&pgt3->texture_id] << 16 | *(u_short *)&pgt3->uv0;
+						cp->tpage_uv1 = texture_pages[pgt3->texture_set] << 16 | *(u_short *)&pgt3->uv1;
+						cp->uv3_uv2 = *(u_short *)&pgt3->uv2;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					break;
+				}
+				case 23:
+				{
+					POLYGT4 *pgt4 = (POLYGT4 *)polyList;
+
+					if (pass == 1 && paletted != 0)	// GT4, paletted
+					{
+						palIndex = (pgt4->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt4->texture_id * 10;
+
+						civ_clut[palIndex + 8] = texture_cluts[pgt4->texture_set][*(u_short *)&pgt4->texture_id];
+
+						cp->vindices = pgt4->v0 | pgt4->v1 << 8 | pgt4->v3 << 16 | pgt4->v2 << 24;
+						cp->nindices = pgt4->n0 | pgt4->n1 << 8 | pgt4->n3 << 16 | pgt4->n2 << 24;
+						cp->clut_uv0 = (palIndex * 2) << 14 | *(u_short *)&pgt4->uv0;
+						cp->tpage_uv1 = texture_pages[pgt4->texture_set] << 16 | *(u_short *)&pgt4->uv1;
+						cp->uv3_uv2 = *(u_short *)&pgt4->uv2 << 16 | *(u_short *)&pgt4->uv3;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					else if ((shiny != 0 ? pass == 6 : pass == 3) && paletted == 0)	// GT4 as FT4
+					{
+						cp->vindices = pgt4->v0 | pgt4->v1 << 8 | pgt4->v3 << 16 | pgt4->v2 << 24;
+						cp->nindices = pgt4->n0 | pgt4->n1 << 8 | pgt4->n3 << 16 | pgt4->n2 << 24;
+						cp->clut_uv0 = texture_cluts[pgt4->texture_set][*(u_short *)&pgt4->texture_id] << 16 | *(u_short *)&pgt4->uv0;
+						cp->tpage_uv1 = texture_pages[pgt4->texture_set] << 16 | *(u_short *)&pgt4->uv1;
+						cp->uv3_uv2 = *(u_short *)&pgt4->uv2 << 16 | *(u_short *)&pgt4->uv3;
+						cp->originalindex = i;
+
+						newNumPolys++;
+					}
+					break;
+				}
+			}
+
+			polyList += PolySizes[ptype & 0x1f];
+		}
+
+		switch (pass)
+		{
+			case 0: car->numGT3 = newNumPolys - whichCP; break;
+			case 1: car->numGT4 = newNumPolys - whichCP; break;
+			case 2: car->numFT3 = newNumPolys - whichCP; break;
+			case 3: car->numFT4 = newNumPolys - whichCP; break;
+			case 4: car->numF3 = newNumPolys - whichCP; break;
+			case 5: car->numGT3ref = newNumPolys - whichCP; break;
+			case 6: car->numGT4ref = newNumPolys - whichCP; break;
+		}
+
+		whichCP = newNumPolys;
+	}
+}
+
+// [0x3C6CC] [D]
+// NOTE: D1 order fast, clean, damaged (D2: clean, fast, damaged); the hub uv is (a >> 1) +
+// (b >> 1). In Rio (GameLevel 3) the fast wheel is the clean one. The return value is a
+// leftover register (the loop count), nothing reads it.
+int MangleWheelModels(void)
+{
+	u_char tmpUV;
+	UV_INFO tmpUV2;
+	u_int v0, v1, v2;
+	POLYFT4 *src;
+	MODEL *m;
+	int i, j;
+
+	for (i = 0; i < 3; i++)
+	{
+		if (i == 1)
+			m = gCleanWheelModelPtr;
+		else if (i >= 2)
+			m = gDamWheelModelPtr;
+		else
+			m = gFastWheelModelPtr;
+
+		// do some fuckery swaps
+		src = (POLYFT4 *)m->poly_block;
+
+		v0 = *(u_int *)&src[2].v0;
+		v1 = *(u_int *)&src[2].uv0;
+		v2 = *(u_int *)&src[2].uv2;
+		*(u_int *)src = *(u_int *)(src + 2);
+		*(u_int *)&src->v0 = v0;
+		*(u_int *)&src->uv0 = v1;
+		*(u_int *)&src->uv2 = v2;
+		src->color = src[2].color;
+
+		v0 = *(u_int *)&src[3].v0;
+		v1 = *(u_int *)&src[3].uv0;
+		v2 = *(u_int *)&src[3].uv2;
+		*(u_int *)(src + 1) = *(u_int *)(src + 3);
+		*(u_int *)&src[1].v0 = v0;
+		*(u_int *)&src[1].uv0 = v1;
+		*(u_int *)&src[1].uv2 = v2;
+		src[1].color = src[3].color;
+
+		v0 = *(u_int *)&src[4].v0;
+		v1 = *(u_int *)&src[4].uv0;
+		v2 = *(u_int *)&src[4].uv2;
+		*(u_int *)(src + 2) = *(u_int *)(src + 4);
+		*(u_int *)&src[2].v0 = v0;
+		*(u_int *)&src[2].uv0 = v1;
+		*(u_int *)&src[2].uv2 = v2;
+		src[2].color = src[4].color;
+
+		v0 = *(u_int *)&src[6].v0;
+		v1 = *(u_int *)&src[6].uv0;
+		v2 = *(u_int *)&src[6].uv2;
+		*(u_int *)(src + 3) = *(u_int *)(src + 6);
+		*(u_int *)&src[3].v0 = v0;
+		*(u_int *)&src[3].uv0 = v1;
+		*(u_int *)&src[3].uv2 = v2;
+		src[3].color = src[6].color;
+
+		src[2].v0 = 16;
+		src[2].v1 = 17;
+		src[2].v2 = 23;
+		src[2].v3 = 22;
+		src[3].v0 = 21;
+		src[3].v1 = 20;
+		src[3].v2 = 19;
+		src[3].v3 = 18;
+
+		tmpUV = (src->uv0.u >> 1) + (src->uv2.u >> 1);
+		src[3].uv3.u = tmpUV;
+		src[3].uv2.u = tmpUV;
+		src[3].uv1.u = tmpUV;
+		src[3].uv0.u = tmpUV;
+		src[2].uv3.u = tmpUV;
+		src[2].uv2.u = tmpUV;
+		src[2].uv1.u = tmpUV;
+		src[2].uv0.u = tmpUV;
+
+		tmpUV = (src->uv0.v >> 1) + (src->uv2.v >> 1);
+		src[3].uv3.v = tmpUV;
+		src[3].uv2.v = tmpUV;
+		src[3].uv1.v = tmpUV;
+		src[3].uv0.v = tmpUV;
+		src[2].uv3.v = tmpUV;
+		src[2].uv2.v = tmpUV;
+		src[2].uv1.v = tmpUV;
+		src[2].uv0.v = tmpUV;
+
+		m->num_polys = 4;
+
+		for (j = 0; j < 2; j++)
+		{
+			tmpUV2 = src->uv0;
+
+			src->uv0 = src->uv1;
+			src->uv1 = src->uv2;
+			src->uv2 = src->uv3;
+			src->uv3 = tmpUV2;
+
+			src++;
+		}
+	}
+
+	if (GameLevel == 3)
+		gFastWheelModelPtr = gCleanWheelModelPtr;
+
+	return i;
+}
+
+// [0x3DF94] [D]
+// NOTE: D1 textured triangle plotter for all the triangle lists. palette != 0 takes the clut from
+// the civilian palette bank; shiny adds a semi-transparent shine triangle (UVs from the
+// ComputeCarLightingLevels bytes) linked before the polygon.
+void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny)
+{
+	int Z;
+	int otz;
+	int indices;
+	int ofse;
+	u_int FT3rgb;
+	u_int clut_uv0, tpage_uv1, uv3_uv2;
+	u_int shine;
+	u_short *palClut;
+	u_char *normalUVs;
+	SVECTOR *v2;
+	SVECTOR *v1;
+	SVECTOR *v0;
+	POLY_FT3 *prim;
+	OTTYPE *ot;
+	OTTYPE *otEntry;
+
+	prim = (POLY_FT3 *)pg->primptr;
+	ot = (OTTYPE *)pg->ot;
+	FT3rgb = pg->intensity | 0x24000000;
+
+	if (palette == 1)
+		palClut = pg->pciv_clut + 8;
+	else
+		palClut = pg->pciv_clut + (palette - 2) * 2;
+
+	normalUVs = scratchpad.model.lighting;
+
+	while (numTris > 0)
+	{
+		indices = src->vindices;
+		v0 = vlist + (indices & 0xff);
+		v1 = vlist + (indices >> 8 & 0xff);
+		v2 = vlist + (indices >> 16 & 0xff);
+
+		gte_ldv3(v0, v1, v2);
+
+		gte_rtpt();
+
+		clut_uv0 = src->clut_uv0;
+		tpage_uv1 = src->tpage_uv1;
+		uv3_uv2 = src->uv3_uv2;
+
+		if (palette != 0)
+			clut_uv0 = palClut[(clut_uv0 >> 16) * 2] << 16 | (clut_uv0 & 0xffff);
+
+		gte_nclip();
+
+		ofse = pg->damageLevel[src->originalindex];
+		clut_uv0 += ofse;
+		tpage_uv1 += ofse;
+		uv3_uv2 += ofse;
+
+		gte_stopz(&Z);
+		gte_avsz3();
+
+		if (Z > -1)
+		{
+			gte_stsxy3(&prim->x0, &prim->x1, &prim->x2);
+
+			gte_stotz(&otz);
+			otEntry = ot + (otz >> 1);
+
+			if (shiny != 0)
+			{
+				gte_stsxy3(&prim[1].x0, &prim[1].x1, &prim[1].x2);
+
+				shine = pg->shineyTable[src->originalindex];
+				indices = src->nindices;
+
+				*(u_int *)&prim->r0 = shine << 16 | shine << 8 | shine;
+				*(u_int *)&prim->u0 = *(u_short *)&normalUVs[(indices & 0xff) * 2] | pg->ShineyClutASL16;
+				*(u_int *)&prim->u1 = *(u_short *)&normalUVs[(indices >> 8 & 0xff) * 2] | pg->ShineyTPageASL16;
+				*(u_int *)&prim->u2 = *(u_short *)&normalUVs[(indices >> 16 & 0xff) * 2];
+
+				setPolyFT3(prim);
+				setSemiTrans(prim, 1);
+				addPrim(otEntry, prim);
+
+				prim++;
+			}
+
+			*(u_int *)&prim->r0 = FT3rgb;
+			*(u_int *)&prim->u0 = clut_uv0;
+			*(u_int *)&prim->u1 = tpage_uv1;
+			*(u_int *)&prim->u2 = uv3_uv2;
+
+			setPolyFT3(prim);
+
+			if (pg->ghost == 0)
+				addPrim(otEntry, prim);
+
+			prim++;
+		}
+
+		numTris--;
+		src++;
+	}
+
+	pg->primptr = (unsigned char *)prim;
+}
+
+// [0x3E244] [D]
+// NOTE: D1 textured quad plotter, as plotCarPolyFT3. The vertex word is v0 v1 v3 v2 in prim order;
+// the shine quad takes the fourth UV byte pair from the top byte of nindices.
+void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny)
+{
+	int Z;
+	int otz;
+	int indices;
+	int ofse;
+	u_int FT4rgb;
+	u_int clut_uv0, tpage_uv1, uv3_uv2;
+	u_int shine;
+	u_short *palClut;
+	u_char *normalUVs;
+	SVECTOR *v3;
+	SVECTOR *v2;
+	SVECTOR *v1;
+	SVECTOR *v0;
+	POLY_FT4 *prim;
+	OTTYPE *ot;
+	OTTYPE *otEntry;
+
+	prim = (POLY_FT4 *)pg->primptr;
+	ot = (OTTYPE *)pg->ot;
+	FT4rgb = pg->intensity | 0x2c000000;
+
+	if (palette == 1)
+		palClut = pg->pciv_clut + 8;
+	else
+		palClut = pg->pciv_clut + (palette - 2) * 2;
+
+	if (palette == 0)
+		palClut = NULL;
+
+	normalUVs = scratchpad.model.lighting;
+
+	while (numTris > 0)
+	{
+		indices = src->vindices;
+		v0 = vlist + (indices & 0xff);
+		v1 = vlist + (indices >> 8 & 0xff);
+		v2 = vlist + (indices >> 16 & 0xff);
+		v3 = vlist + (indices >> 24 & 0xff);
+
+		gte_ldv3(v0, v1, v2);
+
+		gte_rtpt();
+
+		clut_uv0 = src->clut_uv0;
+		tpage_uv1 = src->tpage_uv1;
+		uv3_uv2 = src->uv3_uv2;
+
+		gte_nclip();
+
+		gte_stsxy3(&prim->x0, &prim->x1, &prim->x2);
+		gte_stopz(&Z);
+
+		if (shiny != 0)
+			gte_stsxy3(&prim[1].x0, &prim[1].x1, &prim[1].x2);
+
+		if (Z > -1)
+		{
+			gte_ldv0(v3);
+
+			gte_rtps();
+
+			if (palClut != NULL)
+				clut_uv0 = palClut[(clut_uv0 >> 16) * 2] << 16 | (clut_uv0 & 0xffff);
+
+			ofse = pg->damageLevel[src->originalindex];
+			clut_uv0 += ofse;
+			tpage_uv1 += ofse;
+			uv3_uv2 += ofse | ofse << 16;
+
+			gte_avsz4();
+
+			gte_stsxy2(&prim->x3);
+			gte_stotz(&otz);
+			otEntry = ot + (otz >> 1);
+
+			if (shiny != 0)
+			{
+				gte_stsxy2(&prim[1].x3);
+
+				shine = pg->shineyTable[src->originalindex];
+				indices = src->nindices;
+
+				*(u_int *)&prim->r0 = shine << 16 | shine << 8 | shine;
+				*(u_int *)&prim->u0 = *(u_short *)&normalUVs[(indices & 0xff) * 2] | pg->ShineyClutASL16;
+				*(u_int *)&prim->u1 = *(u_short *)&normalUVs[(indices >> 8 & 0xff) * 2] | pg->ShineyTPageASL16;
+				*(u_int *)&prim->u2 = *(u_short *)&normalUVs[(indices >> 16 & 0xff) * 2];
+				*(u_int *)&prim->u3 = *(u_short *)&normalUVs[((u_int)indices >> 24) * 2];
+
+				setPolyFT4(prim);
+				setSemiTrans(prim, 1);
+				addPrim(otEntry, prim);
+
+				prim++;
+			}
+
+			*(u_int *)&prim->r0 = FT4rgb;
+			*(u_int *)&prim->u0 = clut_uv0;
+			*(u_int *)&prim->u1 = tpage_uv1;
+			*(u_int *)&prim->u2 = uv3_uv2;
+			*(u_int *)&prim->u3 = uv3_uv2 >> 16;
+
+			setPolyFT4(prim);
+
+			if (pg->ghost == 0)
+				addPrim(otEntry, prim);
+
+			prim++;
+		}
+
+		numTris--;
+		src++;
+	}
+
+	pg->primptr = (unsigned char *)prim;
+}
 
 // [0x52620] [D]
 // NOTE: car_cosmetics[0] is the player's car (gPlayerCarModelType), 1-3 the level's other models
@@ -30,20 +1260,3 @@ void InitCarCosmetics(void)
 	car_cosmetics[3] = player_car_cosmetics[base + 7];
 	UpdateWheelPoints();
 }
-
-/* The rest of the folder, not checked against the IDB yet: these come from stubs.c. The
-   marks keep their IDB prototypes in the header. */
-// [0x3A45C] plotNewCarModel
-// [0x3A698] DrawCar
-// [0x3B168] DrawCarObject
-// [0x3B208] DrawCarWheels
-// [0x3B748] DrawWheelObject
-// [0x3B994] PlayerCarFX
-// [0x3BA7C] ComputeCarLightingLevels
-// [0x3BBF8] buildNewCars
-// [0x3BDC8] buildNewCarFromModel
-// [0x3C6CC] MangleWheelModels
-// [0x3DF94] plotCarPolyFT3
-// [0x3E244] plotCarPolyFT4
-// [0x3EAE0] ResetPlayerDenting
-// [0x3ED58] ResetHubcaps
