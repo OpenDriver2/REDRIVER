@@ -86,7 +86,6 @@ char *OrigSurfaceData;                                       /* 0x97048 DATA */
 char *PVS_Buffers[4];                                        /* 0xAA7E8 DATA */
 int PlayerCar;                                               /* 0x96888 TEXT */
 PERCENTAGE_BAR PlayerDamageBar;                              /* 0xBE9E0 DATA */
-short PlayerLastRoad;                                        /* 0x96FE8 DATA */
 int PolySizes[56] = { 8, 12, 16, 24, 20, 20, 28, 32, 8, 12, 16, 16, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 16, 24, 20, 20, 28, 32, 0, 0, 0, 0, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24 };	/* 0x89F1C TEXT */
 char *RegionSpoolInfo;                                       /* 0x97254 DATA */
 int ReplayContinue;                                          /* 0x97678 DATA */
@@ -95,7 +94,7 @@ int ReplaySize;                                              /* 0x96DDC TEXT */
 PADRECORD *ReplayStreams[3];                                 /* 0xBEED4 DATA */
 char RightLight;                                             /* 0x97460 DATA */
 ROADBOUNDS *RoadBounds;                                      /* 0x9704C DATA */
-ROAD_LANE_INFO RoadLaneInfo;                                 /* 0x9E744 DATA */
+ROAD_LANE_INFO RoadLaneInfo[422];                            /* 0x9E744 DATA */
 short *RoadMapDataRegions[4];                                /* 0x9E724 DATA */
 int RoadMapHeight;                                           /* 0x9E718 DATA */
 int *RoadMapInfoRegions[4];                                  /* 0x9D8F4 DATA */
@@ -103,7 +102,6 @@ unsigned int RoadMapRegions[4];                              /* 0x9E734 DATA */
 int RoadMapUnitXMid;                                         /* 0x9E71C DATA */
 int RoadMapUnitZMid;                                         /* 0x9E720 DATA */
 int RoadMapWidth;                                            /* 0x9E714 DATA */
-ROADBLOCK Roadblock;                                         /* 0x99120 DATA */
 ROAD *Roads;                                                 /* 0x97044 DATA */
 int SetFastForward;                                          /* 0x96DA4 TEXT */
 SVECTOR ShadowPoints[12] = { { 185, -80, -520 }, { -185, -80, -520 }, { 185, -80, 520 }, { -185, -80, 520 }, { 185, 40, -520 }, { -185, 40, -520 }, { 150, 130, -180 }, { -150, 130, -180 }, { 150, 130, 70 }, { -150, 130, 70 }, { 185, 40, 520 }, { -185, 40, 520 } };	/* 0x86698 TEXT */
@@ -122,7 +120,6 @@ CELL_OBJECT *anim_obj_buffer[20];                            /* 0xA663C DATA */
 TEXTURE_DETAILS arm1_texture;                                /* 0xB9250 DATA */
 MATRIX aspect = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8AA38 TEXT */
 TEXTURE_DETAILS autocam;                                     /* 0xB9038 DATA */
-int barrelRegionOrigins[5][2];                               /* 0x99158 DATA */
 unsigned char barrel_region_x;                               /* 0x97310 DATA */
 unsigned char barrel_region_z;                               /* 0x97318 DATA */
 BOUND_BOX bbox[25];                                          /* 0x9ACAC DATA */
@@ -163,7 +160,6 @@ TEXTURE_DETAILS choosecar;                                   /* 0xB7F2C DATA */
 int chunk_complete;                                          /* 0x97200 DATA */
 XYPAIR citylumps[8][4];                                      /* 0xBE0A4 DATA */
 unsigned short civ_clut[600];                                /* 0xBE9FC DATA */
-CIV_STATE civilian_ai_data[24];                              /* 0x98950 DATA */
 TEXTURE_DETAILS clock;                                       /* 0xB9028 DATA */
 TEXTURE_DETAILS collon_texture;                              /* 0xB9280 DATA */
 int combointensity;                                          /* 0x971A0 DATA */

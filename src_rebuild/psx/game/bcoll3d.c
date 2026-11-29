@@ -27,15 +27,16 @@ int collided3d(TestBoundBox *cp0, TestBoundBox *cp1, TestResult *least)
 	least->depth = 0x40000000;
 
 	/* NOTE: Hex-Rays renders this loop as advancing pBox by 4 and pCar by 16;
-	   the field accesses show it scales the three box axes by bounds[0][1..3]. */
+	   the field accesses show it scales the three box axes by bounds[0][1..3]:
+	   bounds[i + 1] = the box axis row where[i] scaled by its half size. */
 	for (i = 0; i < 3; i++)
 	{
-		cp0->bounds[i + 1][0] = (cp0->where[0][i] * cp0->bounds[0][i + 1] + 2048) >> 12;
-		cp0->bounds[i + 1][1] = (cp0->where[1][i] * cp0->bounds[0][i + 1] + 2048) >> 12;
-		cp0->bounds[i + 1][2] = (cp0->where[2][i] * cp0->bounds[0][i + 1] + 2048) >> 12;
-		cp1->bounds[i + 1][0] = (cp1->where[0][i] * cp1->bounds[0][i + 1] + 2048) >> 12;
-		cp1->bounds[i + 1][1] = (cp1->where[1][i] * cp1->bounds[0][i + 1] + 2048) >> 12;
-		cp1->bounds[i + 1][2] = (cp1->where[2][i] * cp1->bounds[0][i + 1] + 2048) >> 12;
+		cp0->bounds[i + 1][0] = (cp0->where[i][0] * cp0->bounds[0][i + 1] + 2048) >> 12;
+		cp0->bounds[i + 1][1] = (cp0->where[i][1] * cp0->bounds[0][i + 1] + 2048) >> 12;
+		cp0->bounds[i + 1][2] = (cp0->where[i][2] * cp0->bounds[0][i + 1] + 2048) >> 12;
+		cp1->bounds[i + 1][0] = (cp1->where[i][0] * cp1->bounds[0][i + 1] + 2048) >> 12;
+		cp1->bounds[i + 1][1] = (cp1->where[i][1] * cp1->bounds[0][i + 1] + 2048) >> 12;
+		cp1->bounds[i + 1][2] = (cp1->where[i][2] * cp1->bounds[0][i + 1] + 2048) >> 12;
 	}
 
 	/* NOTE: face 2 is tested first and only gates the test of the other faces;

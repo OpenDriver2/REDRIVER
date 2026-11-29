@@ -620,49 +620,49 @@ void ROADS_InitOneWayRoads(void)
 }
 
 // [0x21F5C] [D]
-// NOTE: v6/v7/v8 in the IDA dump are uninitialised stack words; the lane box
-// values written through them are kept as locals with a NOTE.
+// For every road: the number of lanes leaving through each side (node 0-3) and the
+// corner cell of that side (bounds), from the road's lane boxes. A road whose JunctionA
+// is not on its side 0 or 2 runs the other way: its lanes leave through sides 1 and 3.
 void ROADS_InitLaneLookup(void)
 {
 	ROAD_LANE_INFO *info;
-	int road;
-	short *p_y;
 	JUNCTION *junction;
-	int reverse;
 	int box[4];
-	short v6 = 0, v7 = 0, v8 = 0;
+	int reverse;
+	int road;
 
-	info = &RoadLaneInfo;
-	road = 0;
-	if (NumRoads > 0)
+	/* NOTE: ROADS_GetLaneBox leaves box unchanged for a side the road does not run to,
+	   so the original keeps the previous box there (uninitialised stack for road 0). */
+	box[0] = box[1] = box[2] = box[3] = 0;
+
+	info = RoadLaneInfo;
+
+	for (road = 0; road < NumRoads; road++, info++)
 	{
-		p_y = &RoadLaneInfo.bounds[3].y;
-		do
-		{
-			junction = &Junctions[Roads[road].JunctionA];
-			reverse = 0;
-			if (junction->JunctionEntry[0].ViaRoad != road)
-				reverse = junction->JunctionEntry[2].ViaRoad != road;
-			ROADS_GetLaneBox(road, 0, box);
-			info->lanes[0] = (char)(reverse ? 0 : v7 - box[0] + 1);
-			*(p_y - 7) = box[0];
-			*(p_y - 6) = -v8;
-			ROADS_GetLaneBox(road, 1, box);
-			*(p_y - 17) = reverse ? v8 - v6 + 1 : 0;
-			*(p_y - 5) = box[1];
-			*(p_y - 4) = -v6;
-			ROADS_GetLaneBox(road, 2, box);
-			*(p_y - 16) = reverse ? 0 : v7 - box[2] + 1;
-			*(p_y - 3) = v7;
-			*(p_y - 2) = -v6;
-			ROADS_GetLaneBox(road, 3, box);
-			*(p_y - 15) = reverse ? v8 - v6 + 1 : 0;
-			++road;
-			*(p_y - 1) = v7;
-			++info;
-			*p_y = -v8;
-			p_y += 10;
-		}
-		while (road < NumRoads);
+		junction = &Junctions[Roads[road].JunctionA];
+
+		reverse = 0;
+		if (junction->JunctionEntry[0].ViaRoad != road)
+			reverse = junction->JunctionEntry[2].ViaRoad != road;
+
+		ROADS_GetLaneBox(road, 0, box);
+		info->lanes[0] = reverse ? 0 : box[2] - box[0] + 1;
+		info->bounds[0].x = box[0];
+		info->bounds[0].y = -box[3];
+
+		ROADS_GetLaneBox(road, 1, box);
+		info->lanes[1] = reverse ? box[3] - box[1] + 1 : 0;
+		info->bounds[1].x = box[0];
+		info->bounds[1].y = -box[1];
+
+		ROADS_GetLaneBox(road, 2, box);
+		info->lanes[2] = reverse ? 0 : box[2] - box[0] + 1;
+		info->bounds[2].x = box[2];
+		info->bounds[2].y = -box[1];
+
+		ROADS_GetLaneBox(road, 3, box);
+		info->lanes[3] = reverse ? box[3] - box[1] + 1 : 0;
+		info->bounds[3].x = box[2];
+		info->bounds[3].y = -box[3];
 	}
 }

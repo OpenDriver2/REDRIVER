@@ -2,6 +2,31 @@
 #ifndef DR_GAME_AI_H
 #define DR_GAME_AI_H
 
+extern CIV_STATE_CALLBACK CivilianStateFunction[11];                            /* 0x8539C */
+extern CAR_DATA *LastCopCar;                                                    /* 0x96FC0 */
+extern unsigned char num_civilian_ai_cars;                                      /* 0x96FC4 */
+extern int num_ai_cars_inactive;                                                /* 0x96FCC */
+extern int lastRemovedCarFrame;                                                 /* 0x96FD0 */
+extern int num_road_ping_points;                                                /* 0x96FD4 */
+extern int num_path_ping_points;                                                /* 0x96FD8 */
+extern short PlayerLastRoad;                                                    /* 0x96FE8 */
+extern int num_ai_cars_active;                                                  /* 0x96FEC */
+extern int lastRemovedCarSlot;                                                  /* 0x96FF0 */
+extern int RequestCopCar;                                                       /* 0x96FF4 */
+extern short pre_rotated_boxes[256][4][2];                                      /* 0x978B0 */
+extern unsigned char slowCarFlags[24];                                          /* 0x988B0 */
+extern CIV_STATE civilian_ai_data[24];                                          /* 0x98950 */
+extern ROADBLOCK Roadblock;                                                     /* 0x99120 */
+extern int barrelRegionOrigins[5][2];                                           /* 0x99158 */
+extern PING_POINT road_ping_points[120];                                        /* 0x99180 */
+extern XZPAIR path_ping_points[120];                                            /* 0x99720 */
+extern int numCarsOnRoad1;                                                      /* 0x99AE0 */
+extern int numCarsOnRoad2;                                                      /* 0x99AE4 */
+extern int numCarsOnRoad3;                                                      /* 0x99AE8 */
+extern int numCarsOnRoad4;                                                      /* 0x99AEC */
+extern unsigned char civilian_slots[24];                                        /* 0x99AF0 */
+extern short cutout_offsets[120][2];                                            /* 0x99B08 */
+
 BOOL BuildPreRotatedBoxes(void);                                                /* 0x1250C */
 int SlowCarInWayCheck(CIV_STATE *ai);                                           /* 0x1262C */
 int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction);                       /* 0x12E98 */

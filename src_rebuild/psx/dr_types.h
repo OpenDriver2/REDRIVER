@@ -330,6 +330,7 @@ typedef struct PLANE_PSX PLANE_PSX;
 typedef struct SIPOLY SIPOLY;
 typedef struct SURFACEINFO SURFACEINFO;
 typedef struct CAR_DRAW_LIST_PSX CAR_DRAW_LIST_PSX;
+typedef struct PING_POINT PING_POINT;
 
 typedef int BOOL;
 
@@ -4304,6 +4305,31 @@ struct CAR_DRAW_LIST_PSX
   char pad29[7];
 };
 
+struct PING_POINT
+{
+  short field_00;
+  char field_02;
+  char field_03;
+  int x;
+  int z;
+};
+
+typedef void (*CIV_STATE_CALLBACK)(CIV_STATE *ai);
+
+typedef enum CIVSTATE
+{
+  CIVSTATE_EMPTY = 0x0,
+  CIVSTATE_PARKED = 0x1,
+  CIVSTATE_MOVING = 0x2,
+  CIVSTATE_TURNING = 0x3,
+  CIVSTATE_PURSUIT = 0x4,
+  CIVSTATE_SWERVING_LEFT = 0x5,
+  CIVSTATE_SWERVING_RIGHT = 0x6,
+  CIVSTATE_LEADING = 0x7,
+  CIVSTATE_LEADREC = 0x8,
+  CIVSTATE_BLOCKING = 0x9,
+} CIVSTATE;
+
 /* layout checks against the IDB sizes (32-bit builds; host-sized SDK members excluded) */
 #if !defined(_WIN64) && !defined(__LP64__)
 #define DR_SIZE(t, n) typedef char dr_size_##t[(sizeof(t) == (n)) ? 1 : -1]
@@ -4622,6 +4648,7 @@ DR_SIZE(PLANE_PSX, 16);
 DR_SIZE(SIPOLY, 52);
 DR_SIZE(SURFACEINFO, 8);
 DR_SIZE(CAR_DRAW_LIST_PSX, 48);
+DR_SIZE(PING_POINT, 12);
 #undef DR_SIZE
 #endif
 

@@ -1,20 +1,21 @@
-# OpenDriver1 / Driver — the rebuilt Driver PC source
+# OpenDriver1 / Driver — the PSX port (branch `psx-port`)
 
 Reply in the user's language. This file and `docs/` are kept in English.
 
-The Driver (PC) code from the IDA database is translated into `.c` source files under
-`src_rebuild/game6.4g/`, laid out like the original source. Every function is translated; the work
-now is verifying it against the original and fixing differences.
+The Driver 1 PSX code (SLUS_00842) is reconstructed in `src_rebuild/psx/` from the IDA database —
+one `.c` per IDA folder — built as a Windows x86 `Driver.exe` on PsyCross, with the same sources
+still buildable with PsyQ for the original PlayStation. The PC rebuild tree (`src_rebuild/game6.4g/`)
+belongs to the other project; do not touch it here.
 
 ## Before editing
 
-1. Read this file completely, and the docs below that the task needs.
+1. Read this file, [docs/psx.md](docs/psx.md) and [docs/psx_agents.md](docs/psx_agents.md).
 2. Run `git status --short`. The worktree is shared and often dirty; assume every existing change
    belongs to the user or another agent.
 3. Read [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) before committing.
 4. Check whether another agent is working on the same files. Partition the work (by source file)
    or coordinate before editing overlapping code. The IDA database is shared too (one `ida-mcp`
-   session, never modified).
+   session).
 5. At the start of each new task in a long-running session, and always right before committing,
    check whether this file or the docs you rely on changed since you read them
    (`git status --short -- CLAUDE.md docs/`, `git log -1 --format=%h -- CLAUDE.md docs/`).
@@ -25,23 +26,31 @@ now is verifying it against the original and fixing differences.
 
 | File | Contents |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | How the game fits together: main flow, Glide pointer table, CPU-drawn frontend, input/timing, data blocks per file |
-| [docs/building.md](docs/building.md) | premake build, running from `data\`, dgVoodoo, DirectInput |
-| [docs/psx.md](docs/psx.md) | PSX port (`src_rebuild/psx`): IDB-generated types/headers/data, primitives, memory map, file I/O, REDRIVER2 rules |
-| [docs/psx_agents.md](docs/psx_agents.md) | PSX port workflow for agents: IDA tools, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, crash dumps, current state and open tasks |
-| [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) | commit message format and the review-before-commit procedure |
+| [docs/psx.md](docs/psx.md) | Generated files, declarations, primitives, GTE, memory, file I/O, host glue, PsyCross pitfalls |
+| [docs/psx_agents.md](docs/psx_agents.md) | Agent workflow: sources of truth, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, current state and open tasks |
+| [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) | Commit message format and the review-before-commit procedure |
+
+`docs/architecture.md` and `docs/building.md` describe the PC rebuild; read them only for a PC task.
 
 ## Key rules
 
-- Do **not save or modify** the IDA database (renames, types) unless the user asks.
-- Changes are checked against IDA; references (REDRIVER2, Glide SDK) are for orientation only —
-  never copy reference functions. Never modify the reference repositories.
+- The IDB is **the** reference: every function and data item is checked against it. The agent never
+  saves the IDB, and changes it (types, prototypes, names) only when the user asks — a wrong type is
+  fixed in the IDB and the C side regenerated, not patched by hand.
+- REDRIVER2 (`D:\Projects\OpenDriver2\ReDriver2\code\src_rebuild`) is the model for structure, names
+  and types; code identical to it may be copied as is. The Driver PC rebuild is a second reference for
+  orientation only — never copy PC code. Never modify the reference repositories.
+- Generated files (`dr_types.h`, `dr_data.c/h`, `stubs.c`, the module headers, `dr_game.h`) are not
+  edited by hand; regenerate with `sh psx/tools/regen.sh` (see psx.md). Files in `excluded.txt` are
+  out of the build until reviewed.
 - Every function carries its address and status (`// [0xADDR] [D]`, see "Function status");
   intentional behaviour changes are `[A]` with a `// NOTE:` saying what and why. The agent sets
   only `[D]` and `[A]`.
 - Mark guesses with `// NOTE:` and mention them in the reply.
-- Build after changing code and fix errors before reporting; when running the game, back up
-  `data\debug.log` first.
+- Build after changing code and fix errors before reporting: `sh psx/tools/build.sh` (premake regen
+  first when files were added or `excluded.txt` changed). In-game testing goes through
+  `psx/tools/drive.ps1`, which backs up `data\DRIVER.log` itself; if you run `Driver.exe` by hand,
+  back it up first. In-game testing is done by one agent at a time: the game takes the keyboard focus.
 
 ## Function status
 
@@ -62,11 +71,12 @@ Marks as in REDRIVER2 — cumulative, space separated, after the address:
 ## Commits
 
 - Commit only when the user asks. Write commit messages following
-  [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md).
+  [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md); PSX lines are `- psx: <file> - <change>`
+  (see psx_agents.md).
 - Before running `git commit`, prepare the commit following "Review before committing" in
   `docs/COMMIT_MESSAGES.md` (check the index, stage only the task files or use
   `git commit --only` when others have staged files), show the user the file list and the full
   commit message, and commit only after the user confirms.
+- Never commit `src_rebuild/dependency/*` (local SDKs).
 
-Example of a finished file: `src_rebuild/game6.4g/frontend/cars.c`; with data-ownership analysis:
-`src_rebuild/game6.4g/shell.c`.
+Example of a finished file: `src_rebuild/psx/game/overlay.c` — reviewed and taken off `excluded.txt`.
