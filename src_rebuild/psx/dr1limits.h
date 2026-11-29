@@ -1,0 +1,32 @@
+#ifndef DR1LIMITS_H
+#define DR1LIMITS_H
+
+/* Driver 1 PSX engine limits, grounded in the IDB data sizes (the DR_SIZE checks in
+   dr_types.h and the array definitions in dr_data.c / the game files). Populate this
+   file only with engine limits; per-function tuning lives in its own module.
+   Names mirror ReDriver2's dr2limits.h where a D2 counterpart exists. */
+
+#define MAX_CARS				26	/* car_data[26]: 0 player, 1-22 traffic, 23 mission car (ghost/chase), 24-25 special */
+#define MAX_ACTIVE_CARS			25	/* active_car_list[25] */
+#define MAX_CIV_CARS			22	/* traffic AI cars, ids 1-22; the num_civilian_ai_cars cap */
+#define MAX_CIV_CARS_MISSION	24	/* the traffic cap while a mission is recorded or replayed (fills the IDB civilian_ai_data[24]) */
+#define MAX_COPS				4	/* cop_data[4] */
+#define MAX_ROADBLOCK_CARS		13	/* ROADBLOCK.AI_Slot[13] */
+#define MAX_PING_POINTS			120	/* road_ping_points / path_ping_points / cutout_offsets */
+
+#define MISSION_CAR_ID			23	/* car_data[23]: the mission special car (CarHitByPlayer chase check, recording ghost, Scare_NearMiss) */
+
+#define MAX_JUNCTION_ENTRIES	4	/* JUNCTION.JunctionEntry[4] */
+#define ANGLE_CIRCLE			4096	/* the 4096-unit angle circle of rcossin_tbl */
+
+#define MAP_CELL_SIZE			1500	/* the road-map cell in world units (D2: MAP_CELL_SIZE 2048) */
+#define MAP_HALF_CELL			(MAP_CELL_SIZE / 2)	/* 750: the cell centre offset */
+#define MAP_REGION_CELLS		60	/* the road map is a 60x60 cell grid per region */
+
+/* traffic lights (ROADS_InitTrafficLights / ROADS_ControlTrafficLights / CheckRedLights) */
+#define TRAFFIC_LIGHT_PHASES	4	/* the phases cycle 1..4 */
+#define LIGHT_LONG_PERIOD		300	/* JunctionLightsTimer for the red/amber phases */
+#define LIGHT_SHORT_PERIOD		100
+#define RED_LIGHT_GRACE_TIMER	295	/* the first 5 frames of red are forgiven (JunctionLightsTimer < 295) */
+
+#endif // DR1LIMITS_H

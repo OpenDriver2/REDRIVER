@@ -61,7 +61,7 @@ void ControlCopDetection(void)
 	spotted = 0;
 	if (gWaitForTargetCar)
 		mission.targetCar = FindOncomingCivilianCar(CopWorkMem, ccx, ccz);
-	if (FelonyRating >= 659)
+	if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 	{
 		copSightData.surroundViewDistance = 8000;
 		copSightData.frontViewDistance = 25000;
@@ -103,7 +103,7 @@ void ControlCopDetection(void)
 			}
 			++copIndex;
 			copDirections += 490;
-			if (copIndex >= 4)
+			if (copIndex >= MAX_COPS)
 				goto done_detection;
 		}
 		visible = 1;
@@ -143,7 +143,7 @@ done_detection:
 	{
 		player_position_known = -1;
 		OutOfSightCount = 257;
-		if (FelonyRating >= 659)
+		if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 			PlaySpeech(&gSpeechQueue, 8);
 	}
 	else
@@ -169,7 +169,7 @@ done_detection:
 					if (hiddenTime >= 51)
 					{
 						*hiddenTimers = 0;
-						felonyDelay = &felonyData.reoccurrenceDelay[20 * hiddenCar->id + 3];
+						felonyDelay = CivRecord(hiddenCar->id);
 						if (HIBYTE(felonyDelay->current) == 4)
 							felonyDelay->current = (short)((felonyDelay->current & 0xFF) | (2 << 8));
 					}
@@ -184,7 +184,7 @@ done_detection:
 // [0x63AA8] [D]
 int RoomForMoreCops(void)
 {
-	return num_active_cops < 4;
+	return num_active_cops < MAX_COPS;
 }
 
 // [0x63AB4] [D]
@@ -206,7 +206,7 @@ int GetCopCarSlot(void)
 	int i;
 
 	cop = cop_data;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < MAX_COPS; i++)
 	{
 		if (!cop->active)
 		{
@@ -228,7 +228,7 @@ COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car)
 
 	cop = 0;
 	scanCop = cop_data;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < MAX_COPS; i++)
 	{
 		if (!scanCop->active)
 		{
@@ -294,10 +294,10 @@ void InitCops(void)
 		p_routeInMemory += 0x1EA;
 		++cop;
 	}
-	while (n < 4);
+	while (n < MAX_COPS);
 	valid_target_position = 0;
 	trigger = gCopData.trigger;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < MAX_COPS; i++)
 		*trigger++ = (short)(i * 819);
 	*trigger = 0x7FFF;
 	max_active_cops = 1;
@@ -485,7 +485,7 @@ int ControlCopTargetting(COP *cop)
 		junctionTargetFlags += 490;
 		++otherCop;
 	}
-	while (copIndex < 4);
+	while (copIndex < MAX_COPS);
 	result = 1;
 	if (targetingCount >= activeCount >> 1)
 	{
@@ -933,9 +933,9 @@ void ControlCopDetectModes(CIV_STATE *ai)
 	int direction;
 	int dvx, dvz;
 
-	if (FelonyRating >= 659 && player_position_known > 0)
-		ai->ctrlState = 4;
-	if (ai->ctrlState != 4)
+	if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE && player_position_known > 0)
+		ai->ctrlState = CIVSTATE_PURSUIT;
+	if (ai->ctrlState != CIVSTATE_PURSUIT)
 	{
 		cop = &cop_data[ai->IsCopCar - 1];
 		cp = &car_data[ai->id + 1];

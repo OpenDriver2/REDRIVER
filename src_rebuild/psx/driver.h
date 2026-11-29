@@ -86,6 +86,7 @@
 #define D_CHECK_ERROR(expr, message) if(expr){ printError("%s - %s\n", FUNCNAME, message); while (FrameCnt != 0x78654321) trap(0x400); }
 
 #include "reversing.h"
+#include "dr1limits.h"		/* [A] engine limits grounded in the IDB data sizes */
 
 /* game types and module declarations, generated from the IDB */
 #include "dr_types.h"

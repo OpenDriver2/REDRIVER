@@ -10,6 +10,44 @@
 #define LOBYTE(x)	((unsigned char)((x) & 0xFF))
 #define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
 
+/* AI tuning constants, values from the original binary (engine limits live in dr1limits.h). */
+#define CIV_MAX_SPEED			130	/* the speed traffic approaches junctions and unparks at (lane_max_speeds[0]) */
+#define BRAKE_SPEED_DIVISOR		24	/* ControlSpeed: the approach speed at a stop is distAhead / 24 */
+#define MIN_TRAFFIC_SPEED		5
+#define TURN_REACH_MARGIN		700	/* CivilianState_TURNING: begin the turn this far before the target */
+#define TURN_STEER_NEAR			128	/* direction error within which the wheels track the target angle */
+#define TURN_ALIGNED			64	/* direction error within which the turn is finished */
+#define TURN_MAX_STEER			512
+#define SWERVE_WHEEL_ANGLE		575
+#define PARK_CHANCE_MASK		0x1F	/* Random(id) & 0x1F == id: one car in 32 tries to park */
+#define LANE_CHANGE_CHANCE_MASK	7	/* (Random(id) - id) & 7 == 0: one car in 8 tries to change lanes */
+#define PARK_DISTAHEAD_MIN		18000	/* the road ahead must be this clear before parking */
+#define PARK_ALONG_MIN			3000
+#define PARK_SPOT_OFFSET_X		494	/* the parking spot inside the map cell, from the lane centre */
+#define PARK_SPOT_OFFSET_Z		446
+#define PARK_CELL_CLEAR			8	/* a car within this many cells keeps a parking spot busy */
+#define LANE_CHANGE_CELL_CLEAR	5
+#define ROADBLOCK_MIN_LENGTH	20	/* Roads[].Length minimum for a road to be blocked */
+#define ROADBLOCK_DISTAHEAD_MIN	30000	/* the road ahead of the block must be this long */
+#define ROADBLOCK_PLAYER_OFFSET	30000	/* the block is placed this far from the player */
+#define ROADBLOCK_LIFETIME		450
+#define ROADBLOCK_CELL_CLEAR	3	/* a car within this many cells vetoes the block spot */
+#define ROADBLOCK_CAR_SPACING	MAP_HALF_CELL
+#define ROADBLOCK_LATERAL_1		MAP_CELL_SIZE	/* lateral spread at difficulty 1 */
+#define ROADBLOCK_LATERAL_2		1750	/* difficulty 2 */
+#define SPAWN_CAR_Y				-250	/* the ground height AddRoadBlockCar spawns cars at */
+#define ANGLE_JITTER_BASE		1536	/* the Random & 0x3FF jitter is subtracted from this */
+#define ISONEWAY_SPECIAL		0x80	/* IsOneWay >= 0x80 marks special roads; the low bits pick the node pair */
+#define TRAFFIC_IDLE_FRAMES		20	/* an unhit parked car sleeps after this many frames */
+
+/* CIV_STATE.stateFlags bit roles (partly decoded: 0x40 is the headlights, set from gLightsOn) */
+#define STATEFLAGS_NEW_TARGET	1	/* a lane/parking target was set (TryChangingLanes, TryParkingCar) */
+#define STATEFLAGS_BUSY			9	/* bits 0+3: a special target is being followed */
+#define STATEFLAGS_PARKING_IN	0x11	/* NEW_TARGET + the kerb spot bit */
+#define STATEFLAGS_PARKING_OUT	0x23	/* NEW_TARGET + bits 1 and 5, leaving a parking spot */
+#define STATEFLAGS_LIGHTS_ON	0x40
+
+
 /* Data in address order (0x852FC..0x99B08). All are global in the IDB. */
 /* NOTE: untyped int[4] tables in the IDB (unk_852FC, unk_8530C); the D2 names. The values are
    the same as REDRIVER2's lane_max_speeds / brake_distances. Rename in the IDB if you like. */
@@ -46,14 +84,14 @@ unsigned char slowCarFlags[24];						/* 0x988B0 */
 CIV_STATE civilian_ai_data[24];						/* 0x98950 */
 ROADBLOCK Roadblock;								/* 0x99120 */
 int barrelRegionOrigins[5][2];						/* 0x99158 */
-PING_POINT road_ping_points[120];					/* 0x99180 */
-XZPAIR path_ping_points[120];						/* 0x99720 */
+PING_POINT road_ping_points[MAX_PING_POINTS];					/* 0x99180 */
+XZPAIR path_ping_points[MAX_PING_POINTS];						/* 0x99720 */
 int numCarsOnRoad1;									/* 0x99AE0 */
 int numCarsOnRoad2;									/* 0x99AE4 */
 int numCarsOnRoad3;									/* 0x99AE8 */
 int numCarsOnRoad4;									/* 0x99AEC */
 unsigned char civilian_slots[24];					/* 0x99AF0 */
-short cutout_offsets[120][2];						/* 0x99B08 */
+short cutout_offsets[MAX_PING_POINTS][2];						/* 0x99B08 */
 
 // [0x1250C] [D]
 // The corners (x, z) of a car's box (360 x 900) rotated for every fourth direction.
@@ -85,9 +123,9 @@ BOOL BuildPreRotatedBoxes(void)
 // car within reach has its pre-rotated box tested against the box built around this car - half
 // 180 along the car axis for a turning car at a junction (300 otherwise), reach to the sides
 // (speed + 400 turning, else 16 * speed + 1750).
-// NOTE: the per-car records are read as in CarHitByPlayer (see felony.c): record i of 23 is
-// &felonyData.reoccurrenceDelay[3 + 20 * i] (80 bytes per car) - for i >= 1 that is
-// civilian_ai_data[i - 1] seen as its first shorts (id, ctrlState).
+// NOTE: the per-car records are read as in CarHitByPlayer (see felony.c and the
+// CivRecord macro in ai.h): record i of 23 is civilian_ai_data[i - 1] for i >= 1,
+// seen as its first shorts (id, ctrlState).
 int SlowCarInWayCheck(CIV_STATE *ai)
 {
 	FELONY_DELAY *record;
@@ -113,7 +151,6 @@ int SlowCarInWayCheck(CIV_STATE *ai)
 		reach = 16 * ai->speed + 1750;
 	}
 
-	record = &felonyData.reoccurrenceDelay[3];
 	ox = car_data[id + 1].location.vx;
 	oz = car_data[id + 1].location.vz;
 	built = 0;
@@ -124,8 +161,9 @@ int SlowCarInWayCheck(CIV_STATE *ai)
 	planeSide = 0;
 	planeOrigin = 0;
 
-	for (i = 0; i < 23; i++, record += 20)
+	for (i = 0; i < MAX_CIV_CARS + 1; i++)
 	{
+		record = CivRecord(i);
 		otherId = LOBYTE(record->current);
 
 		if (i == 0 && (ReplayMode == 3 || ReplayMode == 6 || ReplayMode - 1 < 2))
@@ -247,7 +285,7 @@ int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction)
 
 	if (checkJunction == 1)
 	{
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			o = &civilian_ai_data[i];
 			if (o->turning != 0 && o->id != ai->id && o->driving != 0
@@ -258,7 +296,7 @@ int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction)
 
 	if (Roads[ai->targetRoad].Length < 4)
 	{
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			o = &civilian_ai_data[i];
 			if (o->turning == 0 || o->id == ai->id)
@@ -278,7 +316,7 @@ int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction)
 	}
 
 	limit = (civilian_ai_data[ai->id].turnDir != 0) ? 6000 : 3000;
-	for (i = 0; i < 22; i++)
+	for (i = 0; i < MAX_CIV_CARS; i++)
 	{
 		o = &civilian_ai_data[i];
 		if (o->ctrlState >= 2 && o->id != ai->id && o->currentRoad == ai->targetRoad
@@ -304,8 +342,8 @@ int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction)
 BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 {
 	CIV_STATE *o;
-	int distA[22], distB[22];
-	unsigned char idA[22], idB[22];
+	int distA[MAX_CIV_CARS], distB[MAX_CIV_CARS];
+	unsigned char idA[MAX_CIV_CARS], idB[MAX_CIV_CARS];
 	int countA, countB, i, sideA, sideB, viaA, viaB, viaStraight, turnDir;
 
 	turnDir = ai->turnDir;
@@ -320,7 +358,7 @@ BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 		countA = 0;
 		if (viaA != -1)
 		{
-			for (i = 0; i < 22; i++)
+			for (i = 0; i < MAX_CIV_CARS; i++)
 			{
 				o = &civilian_ai_data[i];
 				if (o->turning == 0 || o->id == ai->id)
@@ -358,7 +396,7 @@ BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 		countB = 0;
 		if (viaB != -1)
 		{
-			for (i = 0; i < 22; i++)
+			for (i = 0; i < MAX_CIV_CARS; i++)
 			{
 				o = &civilian_ai_data[i];
 				if (o->turning == 0 || o->id == ai->id)
@@ -397,7 +435,7 @@ BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 		if (viaA != -1)
 		{
 			countA = 0;
-			for (i = 0; i < 22; i++)
+			for (i = 0; i < MAX_CIV_CARS; i++)
 			{
 				o = &civilian_ai_data[i];
 				if (o->turning == 0 || o->id == ai->id)
@@ -441,7 +479,7 @@ BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 	if (viaA != -1)
 	{
 		countA = 0;
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			o = &civilian_ai_data[i];
 			if (o->turning == 0 || o->id == ai->id)
@@ -479,7 +517,7 @@ BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai)
 	if (viaB != -1)
 	{
 		countB = 0;
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			o = &civilian_ai_data[i];
 			if (o->turning == 0 || o->id == ai->id)
@@ -525,8 +563,8 @@ done:
 BOOL SafeToSpeedUp(CIV_STATE *ai)
 {
 	CIV_STATE *o;
-	int dist[22];
-	unsigned char id[22];
+	int dist[MAX_CIV_CARS];
+	unsigned char id[MAX_CIV_CARS];
 	int count, i, side, via, turnDir;
 
 	if (Junctions[ai->currentJunction].JWH != 0)
@@ -538,7 +576,7 @@ BOOL SafeToSpeedUp(CIV_STATE *ai)
 	if (via != -1)
 	{
 		count = 0;
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			o = &civilian_ai_data[i];
 			if (o->turning == 0 || o->id == ai->id)
@@ -594,7 +632,7 @@ int CarsOnRoads(int road1, int road2, int road3, int road4)
 	numCarsOnRoad1 = 0;
 
 	ai = civilian_ai_data;
-	for (i = 0; i < 22; i++, ai++)
+	for (i = 0; i < MAX_CIV_CARS; i++, ai++)
 	{
 		if (ai->ctrlState == CIVSTATE_EMPTY)
 			continue;
@@ -687,7 +725,7 @@ void ControlSpeed(CIV_STATE *ai, CAR_DATA *cp)
 			if (ai->turnDir != 0)
 				ai->maxSpeed = 60;
 			else
-				ai->maxSpeed = 130;
+				ai->maxSpeed = CIV_MAX_SPEED;
 		}
 	}
 	else if (thrustState == 2)
@@ -735,7 +773,7 @@ void ControlSpeed(CIV_STATE *ai, CAR_DATA *cp)
 		}
 		else if (RoadNotSafeToEnter(ai, 0) == 0)
 		{
-			ai->maxSpeed = 130;
+			ai->maxSpeed = CIV_MAX_SPEED;
 			ai->driving = 1;
 			goto done;
 		}
@@ -837,14 +875,14 @@ void GetPingPoints(void)
 	num_path_ping_points = 0;
 
 	if (gMissionReplaying != 0 || gMissionRecording != 0)
-		cp = &car_data[23];
+		cp = &car_data[MISSION_CAR_ID];
 	else
 		cp = &car_data[0];
 
-	cellX = (cp->location.vx + 750 * RoadMapWidth) / 1500;
-	cellZ = (750 * RoadMapHeight - cp->location.vz) / 1500;
+	cellX = (cp->location.vx + MAP_HALF_CELL * RoadMapWidth) / MAP_CELL_SIZE;
+	cellZ = (MAP_HALF_CELL * RoadMapHeight - cp->location.vz) / MAP_CELL_SIZE;
 
-	for (i = 0; i < 120; i++)
+	for (i = 0; i < MAX_PING_POINTS; i++)
 	{
 		x = cellX + cutout_offsets[i][0];
 		z = cellZ + cutout_offsets[i][1];
@@ -858,8 +896,8 @@ void GetPingPoints(void)
 
 		if (road == -32768)
 		{
-			path->x = x * 1500 + 750 - RoadMapUnitXMid;
-			path->z = RoadMapUnitZMid - z * 1500;
+			path->x = x * MAP_CELL_SIZE + MAP_HALF_CELL - RoadMapUnitXMid;
+			path->z = RoadMapUnitZMid - z * MAP_CELL_SIZE;
 			path++;
 			num_path_ping_points++;
 			continue;
@@ -875,8 +913,8 @@ void GetPingPoints(void)
 		else
 			continue;
 
-		ping->x = x * 1500 + 750 - RoadMapUnitXMid;
-		ping->z = RoadMapUnitZMid - z * 1500;
+		ping->x = x * MAP_CELL_SIZE + MAP_HALF_CELL - RoadMapUnitXMid;
+		ping->z = RoadMapUnitZMid - z * MAP_CELL_SIZE;
 		ping++;
 		num_road_ping_points++;
 	}
@@ -895,7 +933,7 @@ int BuildJunctionPingInfo(void)
 	lastX = 0;
 	lastZ = 0;
 
-	for (angle = 0; angle < 4096; angle += 32)
+	for (angle = 0; angle < ANGLE_CIRCLE; angle += 32)
 	{
 		x = (RSIN(angle) * 19 + 2048) >> 12;
 		z = (RCOS(angle) * 19 + 2048) >> 12;
@@ -947,9 +985,24 @@ void InitPlayerCarPosition(void)
 	camera_position.vz = car_data[0].location.vz;
 }
 
+// [0x14F28] [D]
+// The AI cars that do not steer themselves (wrecks) and cop cars collide with the scenary.
+void CheckCivilianScenaryCollisions(void)
+{
+	CIV_STATE *ai;
+	int i;
+
+	ai = civilian_ai_data;
+	for (i = 0; i < MAX_CIV_CARS; i++, ai++)
+	{
+		if (ai->ctrlState != 0 && (ai->wrecked == 1 || ai->IsCopCar != 0))
+			CheckScenaryCollisions(ai->id + 1);
+	}
+}
+
 // [0x14FC4] [D]
 // The point where a car enters a lane of a road through side node (the corner of the side from
-// RoadLaneInfo plus 1500 per lane). laneOffset 255 picks a random lane, 254 (or fixed) the last;
+// RoadLaneInfo plus MAP_CELL_SIZE per lane). laneOffset 255 picks a random lane, 254 (or fixed) the last;
 // unless fixed, the point is moved along the road by a random amount (300 for lane 254).
 // NOTE: the return value is what the original leaves in $v0 (1, or 3 for nodes 2 and 3);
 // the callers seen ignore it.
@@ -967,11 +1020,11 @@ int GetTargetLaneCoords(int road, int node, int direction, int fixed, unsigned c
 
 	if (fixed == 1 || laneOffset == 254)
 	{
-		offset = last * 1500;
+		offset = last * MAP_CELL_SIZE;
 	}
 	else if (laneOffset == 255 && last != -1)
 	{
-		offset = (Random(road) % lanes) * 1500;
+		offset = (Random(road) % lanes) * MAP_CELL_SIZE;
 	}
 	else
 	{
@@ -981,26 +1034,26 @@ int GetTargetLaneCoords(int road, int node, int direction, int fixed, unsigned c
 		if (direction != 0)
 			lane = last - lane;
 
-		offset = lane * 1500;
+		offset = lane * MAP_CELL_SIZE;
 	}
 
 	switch (node)
 	{
 		case 1:
-			x = info->bounds[1].x * 1500;
-			z = info->bounds[1].y * 1500 - offset;
+			x = info->bounds[1].x * MAP_CELL_SIZE;
+			z = info->bounds[1].y * MAP_CELL_SIZE - offset;
 			break;
 		case 2:
-			x = info->bounds[2].x * 1500 - offset;
-			z = info->bounds[2].y * 1500;
+			x = info->bounds[2].x * MAP_CELL_SIZE - offset;
+			z = info->bounds[2].y * MAP_CELL_SIZE;
 			break;
 		case 3:
-			x = info->bounds[3].x * 1500;
-			z = info->bounds[3].y * 1500 + offset;
+			x = info->bounds[3].x * MAP_CELL_SIZE;
+			z = info->bounds[3].y * MAP_CELL_SIZE + offset;
 			break;
 		default:
-			x = info->bounds[0].x * 1500 + offset;
-			z = info->bounds[0].y * 1500;
+			x = info->bounds[0].x * MAP_CELL_SIZE + offset;
+			z = info->bounds[0].y * MAP_CELL_SIZE;
 			break;
 	}
 
@@ -1054,16 +1107,16 @@ int GetLaneOffset(CIV_STATE *ai)
 	switch (ai->currentNode)
 	{
 		case 0:
-			cell = (cp->location.vx + 750) / 1500 - info->bounds[0].x;
+			cell = (cp->location.vx + MAP_HALF_CELL) / MAP_CELL_SIZE - info->bounds[0].x;
 			break;
 		case 1:
-			cell = info->bounds[1].y - (cp->location.vz - 750) / 1500;
+			cell = info->bounds[1].y - (cp->location.vz - MAP_HALF_CELL) / MAP_CELL_SIZE;
 			break;
 		case 2:
-			cell = info->bounds[2].x - (cp->location.vx - 750) / 1500;
+			cell = info->bounds[2].x - (cp->location.vx - MAP_HALF_CELL) / MAP_CELL_SIZE;
 			break;
 		case 3:
-			cell = (cp->location.vz + 750) / 1500 - info->bounds[3].y;
+			cell = (cp->location.vz + MAP_HALF_CELL) / MAP_CELL_SIZE - info->bounds[3].y;
 			break;
 		default:
 			cell = 0;
@@ -1120,7 +1173,7 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 	if (road_id != -1)
 	{
 		if (gMissionReplaying != 0 || gMissionRecording != 0)
-			pingCar = &car_data[23];
+			pingCar = &car_data[MISSION_CAR_ID];
 		else
 			pingCar = &car_data[0];
 
@@ -1128,17 +1181,17 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 		{
 			// the road runs along x: leave through side 3, or 1 when the player is east of it
 			node = 3;
-			if (RoadBounds[road_id].x1 * 1500 < pingCar->location.vx)
+			if (RoadBounds[road_id].x1 * MAP_CELL_SIZE < pingCar->location.vx)
 				node = 1;
 
 			otherNode = (node == 1) ? 3 : 1;
 
-			if ((unsigned char)Roads[road_id].IsOneWay == 129)
+			if ((unsigned char)Roads[road_id].IsOneWay == ISONEWAY_SPECIAL + 1)
 			{
 				direction = 1;
 				otherNode = 1;
 			}
-			else if ((unsigned char)Roads[road_id].IsOneWay == 131)
+			else if ((unsigned char)Roads[road_id].IsOneWay == ISONEWAY_SPECIAL + 3)
 			{
 				direction = 1;
 				otherNode = 3;
@@ -1146,15 +1199,15 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 		}
 		else
 		{
-			node = (RoadBounds[road_id].y1 * -1500 < pingCar->location.vz) ? 2 : 0;
+			node = (RoadBounds[road_id].y1 * -MAP_CELL_SIZE < pingCar->location.vz) ? 2 : 0;
 			otherNode = (node == 0) ? 2 : 0;
 
-			if ((unsigned char)Roads[road_id].IsOneWay == 128)
+			if ((unsigned char)Roads[road_id].IsOneWay == ISONEWAY_SPECIAL)
 			{
 				direction = 1;
 				otherNode = 0;
 			}
-			else if ((unsigned char)Roads[road_id].IsOneWay == 130)
+			else if ((unsigned char)Roads[road_id].IsOneWay == ISONEWAY_SPECIAL + 2)
 			{
 				direction = 1;
 				otherNode = 2;
@@ -1194,12 +1247,12 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 		else
 			posX = target.x;
 
-		cellX = posX / 1500;
-		cellZ = posZ / 1500;
+		cellX = posX / MAP_CELL_SIZE;
+		cellZ = posZ / MAP_CELL_SIZE;
 		count = 0;
 		minDist = 1024;
 
-		for (i = 0; i < 22; i++)
+		for (i = 0; i < MAX_CIV_CARS; i++)
 		{
 			if (civilian_ai_data[i].ctrlState == CIVSTATE_EMPTY)
 				continue;
@@ -1255,13 +1308,13 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 				posZ += 470;
 		}
 
-		cellX = posX / 1500;
-		cellZ = posZ / 1500;
+		cellX = posX / MAP_CELL_SIZE;
+		cellZ = posZ / MAP_CELL_SIZE;
 
 		if (gMissionReplaying != 0 || gMissionRecording != 0)
-			maxCars = 24;
+			maxCars = MAX_CIV_CARS_MISSION;
 		else
-			maxCars = 22;
+			maxCars = MAX_CIV_CARS;
 
 		minDist = 1024;
 
@@ -1307,8 +1360,8 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 		ai->parkedTimer = -1;
 
 		// NOTE: the car is not placed yet, so this stores the cell of (0, 0); it is set again below.
-		ai->currentX = car_data[ai->id + 1].location.vx / 1500;
-		ai->currentZ = car_data[ai->id + 1].location.vz / 1500;
+		ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+		ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
 	}
 
 	cp->location.vx = posX;
@@ -1323,7 +1376,7 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 	ai->targetZ = 0x7FFFFFFF;
 	ai->targetX = 0x7FFFFFFF;
 	ai->speed = 0;
-	ai->maxSpeed = 130;
+	ai->maxSpeed = CIV_MAX_SPEED;
 
 	if (parkType != 0)
 		ai->model = CameraCnt % 2 + 2;
@@ -1363,8 +1416,8 @@ int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int po
 	CreateDentableCar(civ_id + 1, ai->model);
 	TempBuildHandlingMatrix(&car_data[civ_id + 1], 1);
 
-	ai->currentX = car_data[ai->id + 1].location.vx / 1500;
-	ai->currentZ = car_data[ai->id + 1].location.vz / 1500;
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
 	ai->laneOffset = GetLaneOffset(ai);
 
 	ai->stateFlags = 2;
@@ -1432,6 +1485,213 @@ void AddCarRelativeToPlayer(void)
 		StorePingInfo(point, index);
 }
 
+// [0x16094] [D]
+// Places a parked traffic car straight into the world (mission setups). The id is a free
+// traffic slot; the car state and the AI record are zeroed first.
+CAR_DATA *InstantCivilianCar(char model, char palette, int direction, int x, int z)
+{
+	int startPos[8];
+	CAR_DATA *cp;
+	CIV_STATE *ai;
+	int carId;
+
+	cp = 0;
+	carId = AddCivilianCar();
+	if (carId == -1)
+		return cp;
+
+	cp = &car_data[carId + 1];
+	ai = &civilian_ai_data[carId];
+	memset(cp, 0, sizeof(CAR_DATA));
+	memset(ai, 0, sizeof(CIV_STATE));
+	ai->id = carId;
+	cp->id = carId + 1;
+	ai->ctrlState = CIVSTATE_PARKED;
+	ai->parked = 1;
+	ai->currentRoad = -1;
+	ai->turning = 0;
+	ai->wrecked = 0;
+	cp->location.vx = x;
+	cp->location.vy = 200;
+	cp->location.vz = z;
+	InitPingedCar(cp);
+	memset(&startPos[4], 0, 16);
+	startPos[4] = cp->location.vx;
+	startPos[5] = cp->location.vy;
+	startPos[6] = cp->location.vz;
+	startPos[0] = startPos[4];
+	startPos[1] = startPos[5];
+	startPos[2] = startPos[6];
+	startPos[3] = startPos[7];
+	InitCarPhysics(cp, (LONGVECTOR *)startPos);
+	cp->direction = direction;
+	cp->model = model;
+	ai->model = model;
+	ai->targetZ = 0x7FFFFFFF;
+	ai->targetX = 0x7FFFFFFF;
+	ai->maxSpeed = 0;
+	ai->speed = 0;
+	ai->palette = palette + 1;
+	ai->IsCopCar = 0;
+	CreateDentableCar(carId + 1, ai->model);
+	TempBuildHandlingMatrix(cp, 1);
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->stateFlags = 0;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
+	return cp;
+}
+
+// [0x1638C] [D]
+// Spawns a pursuing cop car straight into the world: takes a traffic slot and a cop slot,
+// builds the route from (x, z) and enters CIVSTATE_PURSUIT.
+CAR_DATA *InstantCopCar(int dir, int x, int z)
+{
+	CIV_ROUTE_DATA routeData;
+	CAR_DATA *cp;
+	CIV_STATE *ai;
+	COP *cop;
+	int carId, slot, rand;
+	char travel;
+
+	if (!RoomForMoreCars())
+		return 0;
+	if (!RoomForMoreCops())
+		return 0;
+
+	carId = AddCivilianCar();
+	cp = &car_data[carId + 1];
+	ai = &civilian_ai_data[carId];
+	memset(cp, 0, sizeof(CAR_DATA));
+	memset(ai, 0, sizeof(CIV_STATE));
+	ai->id = carId;
+	cp->id = carId + 1;
+	ai->parked = 0;
+	ai->turning = 0;
+	ai->wrecked = 0;
+	ai->currentRoad = -1;
+	ai->turning = 1;
+	travel = GetCarDirectionOfTravel(dir);
+	ROADS_GetNextJunction(x, z, travel, &routeData);
+	SelectNextRoad(ai, &routeData);
+	cp->location.vx = x;
+	cp->location.vz = z;
+	InitPingedCar(cp);
+	cp->direction = dir;
+	ai->targetZ = 0x7FFFFFFF;
+	ai->targetX = 0x7FFFFFFF;
+	ai->speed = 0;
+	ai->maxSpeed = CIV_MAX_SPEED;
+	if (gUseBadGuyModel == 0 || (gUseCopModel & Random(x)) != 0)
+	{
+		ai->model = 1;
+	}
+	else
+	{
+		rand = Random(carId);
+		ai->model = rand % 2 + 2;
+		ai->palette = rand % 4 + 1;
+	}
+	slot = GetCopCarSlot();
+	ai->IsCopCar = slot + 1;
+	cop = &cop_data[slot];
+	cop->active = 1;
+	cop->routeInMemory = 0;
+	cop->justPinged = 1;
+	cop->totalDamage = 0;
+	cop->pCarData = cp;
+	cop->justPinged = 0;
+	num_active_cops++;
+	cp->model = ai->model;
+	ai->ctrlState = CIVSTATE_PURSUIT;
+	CreateDentableCar(carId + 1, ai->model);
+	TempBuildHandlingMatrix(cp, 1);
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
+	ai->laneOffset = GetLaneOffset(ai);
+	ai->stateFlags = 2;
+	if (gLightsOn != 0)
+		ai->stateFlags = STATEFLAGS_LIGHTS_ON | 2;
+	return cp;
+}
+
+// [0x16760] [D]
+// NOTE: type 1 makes a wrecked/static roadblock car, 0 a normal civilian (from
+// AddRoadBlockCar and InitInterview).
+int InstantCivCar(int x, int y, int z, int direction, int type)
+{
+	LONGVECTOR startPos;
+	CAR_DATA *cp;
+	CIV_STATE *ai;
+	int carId, rand;
+
+	memset(&startPos, 0, sizeof(startPos));
+	startPos[0] = x;
+	startPos[1] = y;
+	startPos[2] = z;
+	carId = AddCivilianCar();
+	if (carId == -1)
+		return -1;
+
+	ai = &civilian_ai_data[carId];
+	cp = &car_data[carId + 1];
+	memset(ai, 0, sizeof(CIV_STATE));
+	memset(cp, 0, sizeof(CAR_DATA));
+	cp->id = carId + 1;
+	ai->id = carId;
+	ai->parked = 0;
+	ai->turning = 0;
+	ai->wrecked = 0;
+	ai->currentRoad = -1;
+	rand = Random(carId);
+	if ((rand & 1) != 0 && type == 0)
+		ai->parked = 1;
+	ai->pingOutTimer = 0;
+	ai->parkedTimer = -1;
+	cp->location.vx = x;
+	cp->location.vy = y;
+	cp->location.vz = z;
+	cp->direction = direction;
+	InitPingedCar(cp);
+	startPos[1] = cp->location.vy;
+	ai->targetZ = 0x7FFFFFFF;
+	ai->targetX = 0x7FFFFFFF;
+	ai->speed = 0;
+	if (type != 0)
+	{
+		if (gUseCopModel != 0)
+		{
+			ai->model = 1;
+			ai->palette = 1;
+		}
+		else
+		{
+			rand = Random(carId);
+			ai->model = rand % 2 + 2;
+			ai->palette = rand % 4 + 1;
+		}
+		ai->ctrlState = CIVSTATE_BLOCKING;
+		ai->wrecked = 1;
+		ai->maxSpeed = 0;
+		cp->handbrake = 1;
+	}
+	else
+	{
+		rand = Random(carId);
+		ai->model = rand % 2 + 2;
+		ai->palette = rand % 4 + 1;
+		ai->maxSpeed = CIV_MAX_SPEED;
+		ai->ctrlState = CIVSTATE_PARKED;
+	}
+	cp->model = ai->model;
+	ai->IsCopCar = 0;
+	CreateDentableCar(carId + 1, ai->model);
+	InitCarPhysics(cp, startPos);
+	TempBuildHandlingMatrix(cp, 0);
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
+	return carId;
+}
+
 // [0x16CE4] [D]
 BOOL InitialiseAI(void)
 {
@@ -1462,7 +1722,7 @@ BOOL InitialiseAI(void)
 	lastRemovedCarSlot = 99;
 	num_civilian_ai_cars = 0;
 
-	for (i = 0; i < 22; i++)
+	for (i = 0; i < MAX_CIV_CARS; i++)
 	{
 		civilian_slots[i] = i;
 		civilian_ai_data[i].turning = 0;
@@ -1526,7 +1786,7 @@ int SelectNextRoad(CIV_STATE *ai, CIV_ROUTE_DATA *pRouteData)
 		}
 	}
 
-	ai->maxSpeed = 130;
+	ai->maxSpeed = CIV_MAX_SPEED;
 	ai->driving = 0;
 	ai->trafficLightPhaseId = JunctionLightsChanged + 1;
 
@@ -1545,7 +1805,7 @@ int SelectNextRoad(CIV_STATE *ai, CIV_ROUTE_DATA *pRouteData)
 		if ((entry[side].JunctionFlags & 2) || viaRoad[side] == -1 || viaRoad[side] == ai->currentRoad)
 			continue;
 
-		if ((unsigned char)Roads[viaRoad[side]].IsOneWay == ((side + 2) & 3) + 128 || allowed[side] == 0)
+		if ((unsigned char)Roads[viaRoad[side]].IsOneWay == ((side + 2) & 3) + ISONEWAY_SPECIAL || allowed[side] == 0)
 			continue;
 
 		exits[count++] = side;
@@ -1564,7 +1824,7 @@ int SelectNextRoad(CIV_STATE *ai, CIV_ROUTE_DATA *pRouteData)
 			if ((entry[side].JunctionFlags & 2) || viaRoad[side] == -1 || viaRoad[side] == ai->currentRoad)
 				continue;
 
-			if ((unsigned char)Roads[viaRoad[side]].IsOneWay != ((side + 2) & 3) + 128)
+			if ((unsigned char)Roads[viaRoad[side]].IsOneWay != ((side + 2) & 3) + ISONEWAY_SPECIAL)
 				exits[count++] = side;
 		}
 
@@ -1698,14 +1958,14 @@ int SteerCarIntoAllignment(CIV_STATE *ai, VECTOR *pos, int *pos_z, char lane)
 // [0x17A50] [D]
 BOOL RoomForMoreCars(void)
 {
-	return num_civilian_ai_cars != 22;
+	return num_civilian_ai_cars != MAX_CIV_CARS;
 }
 
 // [0x17A64] [D]
-// Takes a free traffic slot; -1 when all 22 are used.
+// Takes a free traffic slot; -1 when all MAX_CIV_CARS are used.
 int AddCivilianCar(void)
 {
-	if (num_civilian_ai_cars == 22)
+	if (num_civilian_ai_cars == MAX_CIV_CARS)
 		return -1;
 
 	return civilian_slots[num_civilian_ai_cars++];
@@ -1730,7 +1990,7 @@ int EnsureFreeCarSlot(unsigned char type)
 
 	ai = civilian_ai_data;
 	cp = &car_data[1];
-	for (i = 0; cp < &car_data[23]; i++, ai++, cp++)
+	for (i = 0; cp < &car_data[MAX_CIV_CARS + 1]; i++, ai++, cp++)
 	{
 		if (type == 0)
 			match = 1;
@@ -1842,7 +2102,7 @@ void CivilianState_MOVING(CIV_STATE *ai)
 
 	pos = &car_data[ai->id + 1].location;
 
-	if (SetWheelAngle(ai, ai->currentNode << 10) >= 64)
+	if (SetWheelAngle(ai, ai->currentNode << 10) >= TURN_ALIGNED)
 		aligned = 0;
 	else
 		aligned = SteerCarIntoAllignment(ai, pos, &pos->vz, ai->currentNode);
@@ -1903,14 +2163,130 @@ int SetWheelAngle(CIV_STATE *ai, int direction)
 
 	if (current != direction)
 	{
-		if (diff < 0 ? -diff >= 128 : diff >= 128)
-			wheel = (diff >= 0) ? 512 : -512;
+		if (diff < 0 ? -diff >= TURN_STEER_NEAR : diff >= TURN_STEER_NEAR)
+			wheel = (diff >= 0) ? TURN_MAX_STEER : -TURN_MAX_STEER;
 		else
 			wheel = diff / 2;
 	}
 
 	car_data[ai->id + 1].wheel_angle = wheel;
 	return (diff < 0) ? -diff : diff;
+}
+
+// [0x181B4] [D]
+// A car crossing a junction: drives at the target until it is within speed + 700 (field_14
+// set), then steers the wheels to the target node direction; when aligned (64) and off the
+// junction cells (bit 14) it enters the target road as MOVING with fresh route data and lane
+// targets, on the junction cells it steers into the lane alignment.
+int CivilianState_TURNING(CIV_STATE *ai)
+{
+	CIV_ROUTE_DATA routeData;
+	XYPAIR coords;
+	VECTOR *pos;
+	int road, diff, wheel, target, reach;
+
+	if (ai->wrecked == 1)
+		return 1;
+	if (ai->speed == 0)
+		return 0;
+
+	pos = &car_data[ai->id + 1].location;
+	road = ROADS_GetRoadOrJunction(pos->vx, pos->vz);
+	ai->currentRoad = road;
+
+	if (ai->field_14 == 0)
+	{
+		// the approach: nodes 0 and 2 wait for the target z, 1 and 3 for the target x
+		target = (ai->currentNode & 1) ? ai->targetX : ai->targetZ;
+		reach = ai->speed + 700;
+
+		if ((ai->currentNode & 1) != 0)
+		{
+			diff = pos->vx - target;
+			if (diff < 0 ? target - pos->vx >= reach : diff >= reach)
+				return 1;
+		}
+		else
+		{
+			diff = pos->vz - target;
+			if (diff < 0 ? target - pos->vz >= reach : diff >= reach)
+				return 1;
+		}
+
+		ai->field_14 = 1;
+	}
+
+	// the steering phase: the wheel angle toward the target node direction (SetWheelAngle)
+	wheel = 0;
+	diff = (ai->targetNode << 10) - (car_data[ai->id + 1].direction & 0xFFF);
+	target = (diff + 2048) & 0xFFF;
+	reach = target - 2048;
+
+	if ((car_data[ai->id + 1].direction & 0xFFF) != (ai->targetNode << 10))
+	{
+		diff = (reach < 0) ? -reach : reach;
+		if (diff >= TURN_STEER_NEAR)
+			wheel = (reach >= 0) ? TURN_MAX_STEER : -TURN_MAX_STEER;
+		else
+			wheel = reach / 2;
+	}
+	car_data[ai->id + 1].wheel_angle = wheel;
+
+	if ((reach < 0 ? -reach : reach) >= TURN_ALIGNED)
+		return 1;
+
+	if ((road & 0x4000) != 0)
+		return SteerCarIntoAllignment(ai, pos, &pos->vz, ai->targetNode);
+
+	// off the junction and aligned: the turn is done
+	ai->ctrlState = CIVSTATE_MOVING;
+	ai->currentNode = ai->targetNode;
+	ai->currentRoad = ai->targetRoad;
+
+	ROADS_GetNextJunction(pos->vx, pos->vz, ai->currentNode, &routeData);
+	ai->distAhead = routeData.distAhead;
+	ai->distAlongSegment = routeData.distAlongSegment;
+	ai->currentJunction = routeData.junction;
+	ai->pathFlags = routeData.flags;
+
+	if (SelectNextRoad(ai, &routeData) != 0)
+	{
+		GetTargetLaneCoords(ai->currentRoad, ai->currentNode, ai->turnDir, 2, ai->laneOffset, &coords);
+		ai->targetZ = coords.y;
+		ai->targetX = coords.x;
+	}
+
+	return 1;
+}
+
+// [0x18478] [D]
+// Swerves the wheels left for parkedTimer frames (SetWheelAngle keeps the speed), then
+// gives up: the car is parked in for good (wrecked, no more AI).
+int CivilianState_SWERVING_LEFT(CIV_STATE *ai)
+{
+	if (ai->parkedTimer == 0)
+	{
+		ai->ctrlState = CIVSTATE_MOVING;
+		ai->wrecked = 1;
+		return 1;
+	}
+	car_data[ai->id + 1].wheel_angle = -SWERVE_WHEEL_ANGLE;
+	ai->parkedTimer--;
+	return ai->parkedTimer;
+}
+
+// [0x184DC] [D]
+int CivilianState_SWERVING_RIGHT(CIV_STATE *ai)
+{
+	if (ai->parkedTimer == 0)
+	{
+		ai->ctrlState = CIVSTATE_MOVING;
+		ai->wrecked = 1;
+		return 1;
+	}
+	car_data[ai->id + 1].wheel_angle = SWERVE_WHEEL_ANGLE;
+	ai->parkedTimer--;
+	return ai->parkedTimer;
 }
 
 // [0x18540] [D]
@@ -1923,8 +2299,235 @@ void CivilianState_LEADREC(void)
 {
 }
 
+// [0x18550] [D]
+// A roadblock car: stands still (maxSpeed/speed 0, field_15/16 set) until it is damaged;
+// then the cop AI takes the car over (AllocateCopCar) and the roadblock counter runs down.
+int CivilianState_BLOCKING(CIV_STATE *ai)
+{
+	CAR_DATA *cp;
+	COP *cop;
+
+	cp = &car_data[ai->id + 1];
+	if (cp->totalDamage == 0)
+	{
+		ai->maxSpeed = 0;
+		ai->speed = 0;
+		ai->field_15 = 1;
+		ai->field_16 = 1;
+		return 1;
+	}
+
+	cop = AllocateCopCar(ai, cp);
+	if (cop == 0)
+		return 2;
+	ai->ctrlState = CIVSTATE_MOVING;
+	cp->handbrake = 0;
+	cop->justPinged = 0;
+	if (--Roadblock.NumCarsSavedForBlock == 0)
+		return ResetRoadBlock(&Roadblock);
+	return Roadblock.NumCarsSavedForBlock;
+}
+
+// [0x18618] [D]
+// Rolls for a parking spot: on a road with parking (Roads[].Flags != 0), kerb lane only
+// (laneOffset 0), clear road ahead and along the segment, one car in 32 aims at the kerb
+// spot (GetTargetLaneCoords fixed 1) when no other active AI car sits in its cell
+// (within PARK_CELL_CLEAR cells), setting stateFlags to STATEFLAGS_PARKING_IN.
+void TryParkingCar(CIV_STATE *ai)
+{
+	CIV_STATE *o;
+	XYPAIR coords;
+	int i, spotX, spotZ;
+
+	if ((ai->stateFlags & STATEFLAGS_BUSY) != 0)
+		return;
+	if ((Random(ai->id) & PARK_CHANCE_MASK) != ai->id)
+		return;
+	if (Roads[ai->currentRoad].Flags == 0)
+		return;
+	if (ai->laneOffset != 0)
+		return;
+	if (ai->distAhead < PARK_DISTAHEAD_MIN)
+		return;
+	if (ai->distAlongSegment < PARK_ALONG_MIN)
+		return;
+
+	GetTargetLaneCoords(ai->currentRoad, ai->currentNode, 0, 1, 0, &coords);
+	spotX = coords.x / MAP_CELL_SIZE;
+	spotZ = coords.y / MAP_CELL_SIZE;
+
+	// the spot is taken when another active AI car sits in its cell
+	o = civilian_ai_data;
+	for (i = 0; i < MAX_CIV_CARS; i++, o++)
+	{
+		if (o->ctrlState == CIVSTATE_EMPTY || ai->id == o->id)
+			continue;
+
+		if ((ai->currentNode & 1) != 0)
+		{
+			if (o->currentZ != spotZ)
+				continue;
+			if (ABS(ai->currentX - o->currentX) < PARK_CELL_CLEAR)
+				return;
+		}
+		else
+		{
+			if (o->currentX != spotX)
+				continue;
+			if (ABS(ai->currentZ - o->currentZ) < PARK_CELL_CLEAR)
+				return;
+		}
+	}
+
+	// aim at the kerb spot inside the cell
+	if (ai->currentNode == 1)
+		ai->targetZ = coords.y - PARK_SPOT_OFFSET_Z;
+	else if (ai->currentNode == 3)
+		ai->targetZ = coords.y + PARK_SPOT_OFFSET_Z;
+	else if (ai->currentNode == 0)
+		ai->targetX = coords.x + PARK_SPOT_OFFSET_X;
+	else if (ai->currentNode == 2)
+		ai->targetX = coords.x - PARK_SPOT_OFFSET_X;
+
+	ai->stateFlags |= STATEFLAGS_PARKING_IN;
+}
+
+// [0x18900] [D]
+// The inverse of TryParkingCar (CivilianState_PARKED calls it after parkedTimer): targets
+// the lane one over (GetTargetLaneCoords fixed 2, laneOffset 0xFE) and leaves only when
+// no other car of this road stands within LANE_CHANGE_CELL_CLEAR cells in the way; the
+// checks are one-sided, along the pull-out direction of the node.
+int TryUnparkingCar(CIV_STATE *ai)
+{
+	CIV_ROUTE_DATA routeData;
+	XYPAIR coords;
+	CIV_STATE *o;
+	int i, spotX;
+
+	GetTargetLaneCoords(ai->currentRoad, ai->currentNode, 0, 2, 0xFE, &coords);
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
+	spotX = coords.x / MAP_CELL_SIZE;
+
+	o = civilian_ai_data;
+	for (i = 0; i < MAX_CIV_CARS; i++, o++)
+	{
+		if (ai->id == o->id || o->ctrlState == CIVSTATE_EMPTY)
+			continue;
+		if (o->currentRoad != ai->currentRoad)
+			continue;
+
+		if ((ai->currentNode & 1) != 0)
+		{
+			if (o->currentZ != ai->currentZ)
+				continue;
+			if (ai->currentNode == 1)
+			{
+				if (o->currentX >= ai->currentX && o->currentX - ai->currentX < LANE_CHANGE_CELL_CLEAR)
+					return 1;
+			}
+			else
+			{
+				if (ai->currentX >= o->currentX && ai->currentX - o->currentX < LANE_CHANGE_CELL_CLEAR)
+					return 1;
+			}
+		}
+		else
+		{
+			if (o->currentX != spotX)
+				continue;
+			if (ai->currentNode == 0)
+			{
+				if (o->currentZ >= ai->currentZ && o->currentZ - ai->currentZ < LANE_CHANGE_CELL_CLEAR)
+					return 1;
+			}
+			else
+			{
+				if (ai->currentZ >= o->currentZ && ai->currentZ - o->currentZ < LANE_CHANGE_CELL_CLEAR)
+					return 1;
+			}
+		}
+	}
+
+	// the way out is clear: drive off as if the car had just spawned
+	if ((ai->currentNode & 1) != 0)
+	{
+		ai->targetZ = 0x7FFFFFFF;
+		ai->targetX = coords.x;
+	}
+	else
+	{
+		ai->targetX = 0x7FFFFFFF;
+		ai->targetZ = coords.y;
+	}
+	ai->stateFlags = STATEFLAGS_PARKING_OUT;
+	ai->ctrlState = CIVSTATE_MOVING;
+	ai->turning = 1;
+	ai->maxSpeed = CIV_MAX_SPEED;
+	ROADS_GetNextJunction(car_data[ai->id + 1].location.vx, car_data[ai->id + 1].location.vz, ai->currentNode, &routeData);
+	ai->distAhead = routeData.distAhead;
+	return SelectNextRoad(ai, &routeData);
+}
+
+// [0x18C74] [D]
+// Rolls for a lane change: one car in 8, kerb-lane cars only (stateFlags bit set or
+// parking gate blocks), the car exactly one cell from the target column/row, and no other
+// car of the road in the target cell (within LANE_CHANGE_CELL_CLEAR). Sets the new target
+// and STATEFLAGS_NEW_TARGET; the lane change itself happens through the MOVING steering.
+void TryChangingLanes(CIV_STATE *ai)
+{
+	CIV_STATE *o;
+	XYPAIR coords;
+	int i, spotX, spotZ, diff;
+
+	if ((ai->stateFlags & STATEFLAGS_BUSY) != 0)
+		return;
+	if (((Random(ai->id) - ai->id) & LANE_CHANGE_CHANCE_MASK) != 0)
+		return;
+
+	GetTargetLaneCoords(ai->currentRoad, ai->currentNode, 0, 2, 0xFF, &coords);
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
+	spotX = coords.x / MAP_CELL_SIZE;
+	spotZ = coords.y / MAP_CELL_SIZE;
+
+	if ((ai->currentNode & 1) != 0)
+	{
+		// the car must be exactly one cell from the target row
+		diff = ai->currentZ - spotZ;
+		if (diff < 0 ? diff != -1 : diff != 1)
+			return;
+
+		o = civilian_ai_data;
+		for (i = 0; i < MAX_CIV_CARS; i++, o++)
+		{
+			if (ai->id != o->id && o->currentRoad == ai->currentRoad && o->currentZ == spotZ
+				&& ABS(ai->currentX - o->currentX) < LANE_CHANGE_CELL_CLEAR)
+				return;
+		}
+		ai->stateFlags |= STATEFLAGS_NEW_TARGET;
+		ai->targetZ = coords.y;
+	}
+	else
+	{
+		diff = ai->currentX - spotX;
+		if (diff < 0 ? diff != -1 : diff != 1)
+			return;
+
+		o = civilian_ai_data;
+		for (i = 0; i < MAX_CIV_CARS; i++, o++)
+		{
+			if (ai->id != o->id && o->currentRoad == ai->currentRoad && o->currentX == spotX
+				&& ABS(ai->currentZ - o->currentZ) < LANE_CHANGE_CELL_CLEAR)
+				return;
+		}
+		ai->stateFlags |= STATEFLAGS_NEW_TARGET;
+		ai->targetX = coords.x;
+	}
+}
+
 // [0x18F44] [D]
-// The first car on the same road, node and lane ahead of this one (grid 1500, the gap is the
+// The first car on the same road, node and lane ahead of this one (grid MAP_CELL_SIZE, the gap is the
 // cell difference along the node axis; start distance 1000). Type 0 skips parked cars and
 // refreshes the others' cells from their positions first, type 1 counts them. Returns the
 // slot, -1 when none within minDist (or when ai->field_14 is set).
@@ -1937,10 +2540,10 @@ int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 	if (ai->field_14 != 0)
 		return -1;
 
-	ai->currentX = car_data[ai->id + 1].location.vx / 1500;
-	ai->currentZ = car_data[ai->id + 1].location.vz / 1500;
+	ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+	ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
 
-	for (i = 0; i < 22; i++)
+	for (i = 0; i < MAX_CIV_CARS; i++)
 	{
 		o = &civilian_ai_data[i];
 
@@ -1952,8 +2555,8 @@ int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 
 		if (type == 0)
 		{
-			o->currentX = car_data[o->id + 1].location.vx / 1500;
-			o->currentZ = car_data[o->id + 1].location.vz / 1500;
+			o->currentX = car_data[o->id + 1].location.vx / MAP_CELL_SIZE;
+			o->currentZ = car_data[o->id + 1].location.vz / MAP_CELL_SIZE;
 		}
 
 		switch (ai->currentNode)
@@ -1983,10 +2586,402 @@ int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 	return -1;
 }
 
+// [0x192D0] [D]
+// NOTE: invented name - car id is in the roadblock car list.
+int IsRoadblockCar(ROADBLOCK *rb, int carId)
+{
+	char *slotPtr, *slotEnd;
+
+	slotPtr = rb->AI_Slot;
+	slotEnd = &rb->AI_Slot[rb->NumCarsSavedForBlock];
+	while (slotPtr < slotEnd)
+	{
+		if (*slotPtr++ == carId)
+			return 1;
+	}
+	return 0;
+}
+
+// [0x19314] [D]
+// NOTE: PC RequestRoadBlock has only the dir argument; the PSX version fills this ROADBLOCK.
+// The player must be on a plain road (not a junction), long enough, travelling along its
+// axis; the block needs the lane count of both directions of that road.
+int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir)
+{
+	unsigned short roadOrJunction;
+	int road;
+	char lanes;
+
+	if (rb->RoadblockTimer != 0 || rb->RoadToBlock != -1)
+		return 0;
+
+	roadOrJunction = (unsigned short)ROADS_GetRoadOrJunction(car_data[0].location.vx, car_data[0].location.vz);
+	if ((roadOrJunction & 0xC000) != 0)
+		return 0;
+	if (Roads[roadOrJunction].Length < ROADBLOCK_MIN_LENGTH)
+		return 0;
+
+	road = roadOrJunction;
+	if ((dir & 1) != RoadBounds[road].dir)
+		return 0;
+
+	lanes = RoadLaneInfo[road].lanes[dir] + RoadLaneInfo[road].lanes[(dir + 2) & 3];
+	rb->NumCarsNeededForRoad = lanes;
+	if (lanes == 0)
+		return 0;
+
+	rb->NumCarsSavedForBlock = 0;
+	rb->RoadToBlock = roadOrJunction;
+	rb->DirectionToRoadblock = dir;
+	rb->status = 1;
+	return 1;
+}
+
+// [0x1943C] [D]
+// Grows the block while its status is 1: places the block position on the far side of the
+// road from the player, finds the adjacent road for the second wave (and the gap in it),
+// counts the cars needed (at difficulty 1/2 the count roughly doubles, so the block
+// assembles later), frees surplus cars, requests new ones, and calls CreateRoadblock once
+// the saved count matches.
+int SetupRoadBlock(ROADBLOCK *rb)
+{
+	ROADBOUNDS *bounds;
+	CIV_STATE *ai;
+	COP *cop;
+	int adjacent, needed, adjust, dir, slot;
+
+	if (rb->status != 1)
+		return 1;
+
+	dir = rb->DirectionToRoadblock;
+	bounds = &RoadBounds[rb->RoadToBlock];
+
+	if ((dir & 1) != 0)
+	{
+		rb->position.vz = -MAP_CELL_SIZE * bounds->y2;
+		rb->position.vx = car_data[0].location.vx + ((dir == 1) ? ROADBLOCK_PLAYER_OFFSET : -ROADBLOCK_PLAYER_OFFSET);
+	}
+	else
+	{
+		rb->position.vx = MAP_CELL_SIZE * bounds->x1;
+		rb->position.vz = car_data[0].location.vz + ((dir == 0) ? ROADBLOCK_PLAYER_OFFSET : -ROADBLOCK_PLAYER_OFFSET);
+	}
+
+	adjacent = ROADS_FindAdjacentRoad(rb->position.vx, rb->position.vz, dir, &rb->adjacentRoadInfo);
+	rb->AdjacentRoad = adjacent;
+	if (adjacent == -1)
+	{
+		rb->NumCarsNeededForAdjacentRoad = 0;
+		rb->adjacentRoadInfo.gap.clear = 0;
+	}
+	else
+	{
+		rb->NumCarsNeededForAdjacentRoad = RoadLaneInfo[adjacent].lanes[dir]
+			+ RoadLaneInfo[adjacent].lanes[(dir + 2) & 3];
+	}
+
+	needed = rb->NumCarsNeededForRoad + rb->NumCarsNeededForAdjacentRoad + rb->adjacentRoadInfo.gap.clear;
+	if (gDifficulty > 0 && gDifficulty < 3)
+	{
+		adjust = needed - 1;
+		if (rb->adjacentRoadInfo.gap.clear == 0)
+		{
+			adjust = needed - 2;
+			if (adjacent == -1)
+				adjust = needed - 1;
+		}
+		needed += adjust;
+	}
+
+	// free surplus cars
+	while (needed < rb->NumCarsSavedForBlock)
+	{
+		slot = rb->AI_Slot[--rb->NumCarsSavedForBlock];
+		ai = &civilian_ai_data[slot];
+		if (ai->ctrlState != CIVSTATE_EMPTY && gMissionRecording != 0
+			&& (CameraCnt != lastRemovedCarFrame || slot != lastRemovedCarSlot))
+		{
+			lastRemovedCarSlot = slot;
+			lastRemovedCarFrame = CameraCnt;
+		}
+		if (ai->IsCopCar != 0)
+			RemoveCop(&cop_data[ai->IsCopCar - 1]);
+		if (ai->ctrlState == CIVSTATE_BLOCKING)
+			ResetRoadBlock(&Roadblock);
+		ai->ctrlState = CIVSTATE_EMPTY;
+		ai->turning = 0;
+		civilian_slots[--num_civilian_ai_cars] = slot;
+	}
+
+	// request one more car while the block is short
+	if (rb->NumCarsSavedForBlock < needed)
+	{
+		slot = -1;
+		if (num_civilian_ai_cars != MAX_CIV_CARS)
+		{
+			slot = civilian_slots[num_civilian_ai_cars];
+			num_civilian_ai_cars++;
+		}
+		if (slot != -1)
+		{
+			rb->AI_Slot[rb->NumCarsSavedForBlock] = slot;
+			rb->NumCarsSavedForBlock++;
+		}
+	}
+
+	if (rb->NumCarsSavedForBlock != needed)
+		return rb->NumCarsSavedForBlock;
+	if (CreateRoadblock(rb) == 0)
+		return RemoveRoadBlock(rb);
+	return 1;
+}
+
+// [0x197E0] [D]
+// NOTE: D1 roadblock helper. Places numCars civilian cars as a road block at world (vx,vz)
+// on road `road`, stepping one cell per car along `direction` with a lateral spread by
+// difficulty; `flag` skips the second car of a pair when zero and this is the last car.
+// Called by CreateRoadblock. Param names from the call site, types from the decompiled
+// arguments.
+BOOL AddRoadBlockCar(int vx, int vz, int road, int direction, int numCars, char flag)
+{
+	int *alongPtr, *sidePtr;
+	BOOL result;
+	int lateralStep, sideAngle, angle, i, carId, rand;
+	int x, z, prevX, prevZ;
+	char extraCarFlag;
+
+	x = vx;
+	z = vz;
+	extraCarFlag = flag;
+	if ((direction & 1) != 0)
+	{
+		alongPtr = &z;
+		sidePtr = &x;
+	}
+	else
+	{
+		alongPtr = &x;
+		sidePtr = &z;
+	}
+
+	lateralStep = 0;
+	if (gDifficulty == 1)
+		lateralStep = ROADBLOCK_LATERAL_1;
+	else if (gDifficulty == 2)
+		lateralStep = ROADBLOCK_LATERAL_2;
+	if ((unsigned int)(direction - 2) < 2)
+		lateralStep = -lateralStep;
+
+	result = 1;
+	i = 0;
+	if (numCars > 0)
+	{
+		sideAngle = ((((direction - 1) & 3) + 2) & 3) << 10;
+		angle = ((direction + 2) & 3) << 10;
+		do
+		{
+			// NOTE: InstantCivCar can fail (no free slot) and the IDB then indexes
+			// civilian_ai_data[-1] - junk the original writes into felonyData; skipped here.
+			carId = InstantCivCar(x, SPAWN_CAR_Y, z, angle - ((Random(i) & 0x3FF) - ANGLE_JITTER_BASE), 1);
+			if (carId >= 0)
+				civilian_ai_data[carId].currentRoad = road;
+
+			// the second car of the pair is skipped when flag is clear and this is the last
+			if (extraCarFlag == 0 && i >= numCars - 1)
+				goto step;
+
+			if (gDifficulty == 1 || gDifficulty == 2)
+			{
+				prevX = x;
+				prevZ = z;
+				*alongPtr += ROADBLOCK_CAR_SPACING;
+				*sidePtr += lateralStep;
+				carId = InstantCivCar(x, SPAWN_CAR_Y, z, (gDifficulty == 1 ? sideAngle : angle) - ((Random(i) & 0x3FF) - ANGLE_JITTER_BASE), 1);
+				x = prevX;
+				z = prevZ;
+				if (carId >= 0)
+					civilian_ai_data[carId].currentRoad = road;
+			}
+
+step:
+			*alongPtr += MAP_CELL_SIZE;
+			rand = Random(i++);
+			*sidePtr += 128 - rand;
+			result = i < numCars;
+		}
+		while (i < numCars);
+	}
+	return result;
+}
+
+// [0x19AF4] [D]
+// The block is complete: frees the cars saved for it (AddRoadBlockCar re-spawns them as
+// wrecks), spawns the main wave and the adjacent-road wave, and starts the timer.
+int CreateRoadblock(ROADBLOCK *rb)
+{
+	ROADBOUNDS *bounds;
+	CIV_STATE *ai;
+	char *slotPtr, *slotEnd;
+	int vx, vz, adjacent, direction, slot;
+
+	vx = rb->position.vx;
+	vz = rb->position.vz;
+	adjacent = rb->AdjacentRoad;
+	direction = rb->DirectionToRoadblock;
+
+	if (!CanPlaceRoadblock(rb, vx, vz))
+		return 0;
+
+	slotPtr = rb->AI_Slot;
+	slotEnd = &rb->AI_Slot[rb->NumCarsSavedForBlock];
+	while (slotPtr < slotEnd)
+	{
+		slot = *slotPtr++;
+		ai = &civilian_ai_data[slot];
+		if (ai->ctrlState != CIVSTATE_EMPTY && gMissionRecording != 0
+			&& (CameraCnt != lastRemovedCarFrame || slot != lastRemovedCarSlot))
+		{
+			lastRemovedCarSlot = slot;
+			lastRemovedCarFrame = CameraCnt;
+		}
+		if (ai->IsCopCar != 0)
+			RemoveCop(&cop_data[ai->IsCopCar - 1]);
+		if (ai->ctrlState == CIVSTATE_BLOCKING)
+			ResetRoadBlock(&Roadblock);
+		ai->ctrlState = CIVSTATE_EMPTY;
+		ai->turning = 0;
+		civilian_slots[--num_civilian_ai_cars] = slot;
+	}
+
+	AddRoadBlockCar(vx, vz, rb->RoadToBlock, direction, rb->NumCarsNeededForRoad, 0);
+	rb->status = 2;
+	rb->RoadblockTimer = ROADBLOCK_LIFETIME;
+	if (adjacent != -1)
+	{
+		bounds = &RoadBounds[adjacent];
+		if (direction == 1 || direction == 3)
+			vz = -MAP_CELL_SIZE * bounds->y2;
+		else
+			vx = MAP_CELL_SIZE * bounds->x1;
+		AddRoadBlockCar(vx, vz, adjacent, direction, rb->NumCarsNeededForAdjacentRoad + rb->adjacentRoadInfo.gap.clear,
+			rb->adjacentRoadInfo.gap.clear);
+	}
+	return 1;
+}
+
+// [0x19DAC] [D]
+// NOTE: invented name - IsRoadBlockPossible for RoadToBlock and AdjacentRoad (CellEmpty
+// for the gap); inlined in PC CreateRoadblock.
+BOOL CanPlaceRoadblock(ROADBLOCK *rb, int x, int z)
+{
+	VECTOR position;
+
+	if (rb->RoadToBlock == -1 || IsRoadBlockPossible(rb, x, z, rb->RoadToBlock) == 0)
+		return 0;
+	if (rb->AdjacentRoad == -1)
+		return 1;
+	if (rb->adjacentRoadInfo.gap.clear == 0)
+		return IsRoadBlockPossible(rb, x + rb->adjacentRoadInfo.offset.vx, z + rb->adjacentRoadInfo.offset.vy, rb->AdjacentRoad);
+	position.vx = x + rb->adjacentRoadInfo.gap.offset.vx;
+	position.vz = z + rb->adjacentRoadInfo.gap.offset.vy;
+	if (CellEmpty(&position) == 0)
+		return 0;
+	return IsRoadBlockPossible(rb, x + rb->adjacentRoadInfo.offset.vx, z + rb->adjacentRoadInfo.offset.vy, rb->AdjacentRoad);
+}
+
+// [0x19E88] [D]
+// The block spot (x, z) works when it maps to `road`, the road ahead of it is long enough,
+// and no other AI car of that road stands within ROADBLOCK_CELL_CLEAR cells of the spot.
+int IsRoadBlockPossible(ROADBLOCK *rb, int x, int z, int road)
+{
+	CIV_ROUTE_DATA routeData;
+	CIV_STATE *o;
+	int i, cellX, cellZ;
+
+	if (ROADS_GetNextJunction(x, z, rb->DirectionToRoadblock, &routeData) != 0)
+		return 0;
+	if (routeData.road != road)
+		return 0;
+	if (routeData.distAhead < ROADBLOCK_DISTAHEAD_MIN)
+		return 0;
+
+	cellX = x / MAP_CELL_SIZE;
+	cellZ = z / MAP_CELL_SIZE;
+	o = civilian_ai_data;
+	for (i = 0; i < MAX_CIV_CARS; i++, o++)
+	{
+		if (o->currentRoad != road)
+			continue;
+		if ((rb->DirectionToRoadblock & 1) != 0)
+		{
+			if (ABS(cellX - o->currentX) < ROADBLOCK_CELL_CLEAR)
+				return 0;
+		}
+		else
+		{
+			if (ABS(cellZ - o->currentZ) < ROADBLOCK_CELL_CLEAR)
+				return 0;
+		}
+	}
+	return 1;
+}
+
+// [0x19FEC] [D]
+// NOTE: PC ControlRoadBlock role: D1 only counts RoadblockTimer down; placement/removal
+// live in RequestRoadBlock/CreateRoadblock/RemoveRoadBlock.
+void ControlRoadBlock(ROADBLOCK *rb)
+{
+	if (rb->RoadblockTimer != 0)
+		rb->RoadblockTimer--;
+}
+
+// [0x1A008] [D]
+int ResetRoadBlock(ROADBLOCK *rb)
+{
+	rb->status = 0;
+	rb->RoadToBlock = -1;
+	rb->NumCarsNeededForRoad = 0;
+	rb->NumCarsNeededForAdjacentRoad = 0;
+	rb->NumCarsSavedForBlock = 0;
+	return -1;
+}
+
+// [0x1A024] [D]
+// Frees every car saved for the block and zeroes it.
+int RemoveRoadBlock(ROADBLOCK *rb)
+{
+	CIV_STATE *ai;
+	char *slotPtr, *slotEnd;
+	int slot;
+
+	slotPtr = rb->AI_Slot;
+	slotEnd = &rb->AI_Slot[rb->NumCarsSavedForBlock];
+	while (slotPtr < slotEnd)
+	{
+		slot = *slotPtr++;
+		ai = &civilian_ai_data[slot];
+		if (ai->ctrlState != CIVSTATE_EMPTY && gMissionRecording != 0
+			&& (CameraCnt != lastRemovedCarFrame || slot != lastRemovedCarSlot))
+		{
+			lastRemovedCarSlot = slot;
+			lastRemovedCarFrame = CameraCnt;
+		}
+		if (ai->IsCopCar != 0)
+			RemoveCop(&cop_data[ai->IsCopCar - 1]);
+		if (ai->ctrlState == CIVSTATE_BLOCKING)
+			ResetRoadBlock(&Roadblock);
+		ai->ctrlState = CIVSTATE_EMPTY;
+		ai->turning = 0;
+		civilian_slots[--num_civilian_ai_cars] = slot;
+	}
+	rb->RoadblockTimer = 0;
+	return ResetRoadBlock(rb);
+}
+
 // [0x1A30C] [D]
-// Runs the traffic: 22 cars (24 while a mission is recorded or replayed, around car 23). A
+// Runs the traffic: MAX_CIV_CARS cars (24 while a mission is recorded or replayed, around car 23). A
 // moving car looks 500 ahead for its state function; cars 27 cells or more away are removed,
-// a parked car that is not hit sleeps after 20 frames. Then refills the traffic up to 22 cars
+// a parked car that is not hit sleeps after 20 frames. Then refills the traffic up to MAX_CIV_CARS cars
 // (18 while recording).
 void ControlAI(void)
 {
@@ -1999,8 +2994,8 @@ void ControlAI(void)
 
 	if (gMissionRecording != 0 || gMissionReplaying != 0)
 	{
-		pingX = car_data[23].location.vx;
-		pingZ = car_data[23].location.vz;
+		pingX = car_data[MISSION_CAR_ID].location.vx;
+		pingZ = car_data[MISSION_CAR_ID].location.vz;
 	}
 	else
 	{
@@ -2010,9 +3005,9 @@ void ControlAI(void)
 
 	GetPingPoints();
 
-	maxTraffic = 24;
+	maxTraffic = MAX_CIV_CARS_MISSION;
 	if (gMissionReplaying == 0 && gMissionRecording == 0)
-		maxTraffic = 22;
+		maxTraffic = MAX_CIV_CARS;
 
 	ai = civilian_ai_data;
 	cp = &car_data[1];
@@ -2036,10 +3031,10 @@ void ControlAI(void)
 			if (dz < 0)
 				dz = pingZ - cp->location.vz;
 
-			if ((dx / 1500) * (dx / 1500) + (dz / 1500) * (dz / 1500) >= 730)
+			if ((dx / MAP_CELL_SIZE) * (dx / MAP_CELL_SIZE) + (dz / MAP_CELL_SIZE) * (dz / MAP_CELL_SIZE) >= 730)
 			{
 				// too far away (RemoveCivilianCar inlined)
-				if (slot < 22)
+				if (slot < MAX_CIV_CARS)
 				{
 					if (ai->ctrlState != CIVSTATE_EMPTY && gMissionRecording != 0 &&
 						(CameraCnt != lastRemovedCarFrame || slot != lastRemovedCarSlot))
@@ -2062,8 +3057,8 @@ void ControlAI(void)
 				continue;
 			}
 
-			ai->currentX = car_data[ai->id + 1].location.vx / 1500;
-			ai->currentZ = car_data[ai->id + 1].location.vz / 1500;
+			ai->currentX = car_data[ai->id + 1].location.vx / MAP_CELL_SIZE;
+			ai->currentZ = car_data[ai->id + 1].location.vz / MAP_CELL_SIZE;
 
 			if (ai->ctrlState == CIVSTATE_PARKED && ai->wrecked == 0 && cp->mayBeColliding == 0)
 			{
@@ -2084,7 +3079,7 @@ void ControlAI(void)
 				else
 					ai->speed = -cp->speed;
 
-				if (slot < 22)
+				if (slot < MAX_CIV_CARS)
 				{
 					ControlSpeed(ai, cp);
 					StepCarPhysics(cp, 0);
@@ -2106,18 +3101,18 @@ void ControlAI(void)
 
 	num_ai_cars_inactive = 0;
 	ai = civilian_ai_data;
-	for (slot = 0; slot < 22; slot++, ai++)
+	for (slot = 0; slot < MAX_CIV_CARS; slot++, ai++)
 	{
 		if (ai->ctrlState == CIVSTATE_EMPTY)
 			num_ai_cars_inactive++;
 	}
 
-	num_ai_cars_active = 22 - num_ai_cars_inactive;
+	num_ai_cars_active = MAX_CIV_CARS - num_ai_cars_inactive;
 
 	if (gMissionReplaying != 0)
 		num_civilian_ai_cars = num_ai_cars_active;
 
-	maxActive = 22;
+	maxActive = MAX_CIV_CARS;
 	if (gMissionRecording != 0)
 		maxActive = 18;
 
@@ -2163,6 +3158,143 @@ BOOL PlayerCloseToCar(CAR_DATA *cp)
 	}
 
 	return 0;
+}
+
+// [0x1AC18] [D]
+// NOTE: PC CheckRedLights role: finds the shared junction between PlayerLastRoad and
+// roadId, compares their entry indices and returns whether the player entered against the
+// active light: the entry axis light must be red (phase 1) and past the grace window.
+int CheckRedLights(int roadId)
+{
+	JENTRY *entry;
+	ROAD *road;
+	int entryIndex, newEntryIndex, junctionId, lightAxis;
+
+	if (PlayerLastRoad == -1)
+		return 0;
+	if (PlayerLastRoad == roadId)
+		return 0;
+
+	road = &Roads[roadId];
+
+	// the junction entry the player came in through: search roadId's two junctions
+	entryIndex = 0;
+	junctionId = -1;
+	for (entryIndex = 0, entry = &Junctions[road->JunctionA].JunctionEntry[0]; entryIndex < MAX_JUNCTION_ENTRIES; entryIndex++, entry++)
+	{
+		if (entry->ViaRoad == PlayerLastRoad)
+		{
+			junctionId = road->JunctionA;
+			break;
+		}
+	}
+	if (junctionId == -1)
+	{
+		if (road->JunctionB == -1)
+			return 0;
+		for (entryIndex = 0, entry = &Junctions[road->JunctionB].JunctionEntry[0]; entryIndex < MAX_JUNCTION_ENTRIES; entryIndex++, entry++)
+		{
+			if (entry->ViaRoad == PlayerLastRoad)
+			{
+				junctionId = road->JunctionB;
+				break;
+			}
+		}
+		if (junctionId == -1)
+			return 0;
+	}
+
+	if (Junctions[junctionId].Type != 1)
+		return 0;
+
+	// the entry the road takes out of that junction (4 when roadId is not an entry)
+	for (newEntryIndex = 0; newEntryIndex < MAX_JUNCTION_ENTRIES; newEntryIndex++)
+	{
+		if (Junctions[junctionId].JunctionEntry[newEntryIndex].ViaRoad == roadId)
+			break;
+	}
+
+	// the light axis of the entry the player came in through; the exit one entry on is
+	// forgiven (a turn right after the entry)
+	if (entryIndex == 1)
+	{
+		lightAxis = 1;
+		if (newEntryIndex == 0)
+			return 0;
+	}
+	else if (entryIndex >= 2)
+	{
+		if (entryIndex == 2)
+		{
+			lightAxis = 0;
+			if (newEntryIndex == 1)
+				return 0;
+		}
+		else
+		{
+			lightAxis = entryIndex & 1;
+			if (entryIndex == 3)
+			{
+				if (newEntryIndex == 2)
+					return 0;
+				lightAxis = 1;
+			}
+		}
+	}
+	else
+	{
+		lightAxis = entryIndex & 1;
+		if (entryIndex == 0)
+		{
+			lightAxis = 0;
+			if (newEntryIndex == 3)
+				return 0;
+		}
+	}
+
+	if (lightAxis == 0)
+	{
+		if (JunctionLightsNS != 1 || JunctionLightsTimer >= RED_LIGHT_GRACE_TIMER)
+			return 0;
+		return 1;
+	}
+	if (JunctionLightsWE != 1 || JunctionLightsTimer >= RED_LIGHT_GRACE_TIMER)
+		return 0;
+	return 1;
+}
+
+// [0x1AE7C] [D]
+// NOTE: stores rain/snow/night flags into the replay parameter block; D2 StoreGameFlags
+// role. The IDB types ReplayParameterPtr as int *, but the access is a halfword store at
+// byte 0x12 (+9 shorts), between the int fields.
+int StoreGameFlags(void)
+{
+	unsigned short flags;
+
+	flags = gRainCount != 0;
+	if (gSnowCount != 0)
+		flags = (gRainCount != 0) | 2;
+	if (gNight == 1)
+		flags |= 4;
+	*(unsigned short *)((unsigned char *)ReplayParameterPtr + 0x12) = flags;
+	return 1;
+}
+
+// [0x1AECC] [D]
+// NOTE: name invented - reads the weather flags back from the replay parameter block
+// (+0x12) into gRainCount/gSnowCount; counterpart of StoreGameFlags. The night flag is
+// not restored. Returns the snow flag scaled as the original leaves it in the register.
+int RestoreGameFlags(void)
+{
+	unsigned short flags;
+	unsigned char rain, snow;
+
+	flags = *(unsigned short *)((unsigned char *)ReplayParameterPtr + 0x12);
+	rain = (flags & 1) != 0;
+	snow = (flags & 2) != 0;
+	gRainCount = 180 * rain;
+	gSnowCount = 180 * snow;
+	return 180 * snow;
 }
 
 // [0x1AF2C] [D]
@@ -2217,32 +3349,56 @@ int InitCar(int carId, int *pos, int direction, char model, char palette)
 	return cp->location.vz;
 }
 
-/* The rest of the folder, not checked against the IDB yet: these come from stubs.c. The
-   marks keep their IDB prototypes in the header. */
-// [0x14F28] CheckCivilianScenaryCollisions
-// [0x16094] InstantCivilianCar
-// [0x1638C] InstantCopCar
-// [0x16760] InstantCivCar
-// [0x181B4] CivilianState_TURNING
-// [0x18478] CivilianState_SWERVING_LEFT
-// [0x184DC] CivilianState_SWERVING_RIGHT
-// [0x18550] CivilianState_BLOCKING
-// [0x18618] TryParkingCar
-// [0x18900] TryUnparkingCar
-// [0x18C74] TryChangingLanes
-// [0x192D0] IsRoadblockCar
-// [0x19314] RequestRoadBlock
-// [0x1943C] SetupRoadBlock
-// [0x197E0] AddRoadBlockCar
-// [0x19AF4] CreateRoadblock
-// [0x19DAC] CanPlaceRoadblock
-// [0x19E88] IsRoadBlockPossible
-// [0x19FEC] ControlRoadBlock
-// [0x1A008] ResetRoadBlock
-// [0x1A024] RemoveRoadBlock
-// [0x1A1BC] PlayerCloseToCar
-// [0x1AC18] CheckRedLights
-// [0x1AE7C] StoreGameFlags
-// [0x1AECC] RestoreGameFlags
-// [0x1B198] FindOncomingCivilianCar
-// [0x4C8F8] SetLastHitCar
+// [0x1B198] [D]
+// NOTE: corrected invented name; NOT PC CopCanSeePlayer. Returns an active non-cop car
+// outside the player's PVS set when the car is ahead of the player and the player is
+// ahead of the car (both facing dot products positive). Only ControlCopDetection calls
+// it, to choose mission.targetCar while gWaitForTargetCar is set.
+CAR_DATA *FindOncomingCivilianCar(char *pvs, int ccx, int ccz)
+{
+	CIV_STATE *ai;
+	CAR_DATA *cp;
+	char *copFlag;
+	int playerDirection, carDirection;
+
+	cp = &car_data[1];
+	ai = civilian_ai_data;
+	copFlag = (char *)&civilian_ai_data[0].IsCopCar;
+
+	while (ai < &civilian_ai_data[MAX_CIV_CARS])
+	{
+		// copFlag[-4] is the record's ctrlState: the car must be active and not a cop
+		if (copFlag[-4] != 0 && *copFlag == 0 && newPositionVisible(&cp->location, pvs, ccx, ccz) == 0)
+		{
+			playerDirection = car_data[0].direction & 0xFFF;
+			if (car_data[0].wheel_speed < 0)
+				playerDirection = -car_data[0].direction & 0xFFF;
+			// the car is ahead of the player
+			if ((cp->location.vx - car_data[0].location.vx) * rcossin_tbl[2 * playerDirection]
+				+ (cp->location.vz - car_data[0].location.vz) * rcossin_tbl[2 * playerDirection + 1] > 0)
+			{
+				carDirection = cp->direction;
+				if (cp->wheel_speed < 0)
+					carDirection = -carDirection;
+				// and the player is ahead of the car
+				if ((car_data[0].location.vx - cp->location.vx) * rcossin_tbl[2 * (carDirection & 0xFFF)]
+					+ (car_data[0].location.vz - cp->location.vz) * rcossin_tbl[2 * (carDirection & 0xFFF) + 1] > 0)
+					return cp;
+			}
+		}
+		copFlag += sizeof(CIV_STATE);
+		ai++;
+		cp++;
+	}
+	return 0;
+}
+
+// [0x4C8F8] [D]
+// NOTE: invented name. Remembers the id of the last parked AI car the player hit in
+// debugRotation (the IDB name; the IDB has no reader for it).
+int SetLastHitCar(int carId)
+{
+	if (civilian_ai_data[carId - 1].wrecked != 1)
+		debugRotation = carId;
+	return 1;
+}

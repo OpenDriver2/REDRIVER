@@ -182,6 +182,7 @@ VECTOR debrisVelocity = { 0, 40 };	/* 0x10044 TEXT */
 TEXTURE_DETAILS debris_texture;                              /* 0xB9260 DATA */
 int debugCommand;                                            /* 0x9684C TEXT */
 int debugFlag;                                               /* 0x96868 TEXT */
+int debugRotation = -1;	/* 0x96C5C TEXT */
 TEXTURE_DETAILS delcam;                                      /* 0xBABB0 DATA */
 int demo;                                                    /* 0x967D0 TEXT */
 TEXTURE_DETAILS digit_texture;                               /* 0xB9140 DATA */
@@ -377,6 +378,7 @@ int new_area_location;                                       /* 0x97230 DATA */
 unsigned short *newmodels;                                   /* 0x972D0 DATA */
 MATRIX norot;                                                /* 0xB8FE8 DATA */
 int ntpages;                                                 /* 0x97220 DATA */
+int num_active_cops;                                         /* 0x97764 DATA */
 int num_cars_drawn;                                          /* 0x973B4 DATA */
 int num_cell_data;                                           /* 0x97348 DATA */
 int num_cell_objects;                                        /* 0x97384 DATA */

@@ -87,6 +87,20 @@ int InitCar(int carId, int *pos, int direction, char model, char palette);      
 CAR_DATA *FindOncomingCivilianCar(char *pvs, int ccx, int ccz);                 /* 0x1B198 */
 int SetLastHitCar(int carId);                                                   /* 0x4C8F8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+
+/* In the original, the per-car AI records are addressed as
+   &felonyData.reoccurrenceDelay[20 * id + 3]: reoccurrenceDelay sits at 0x2C of the
+   136-byte FELONY_DATA at 0x988C8, and civilian_ai_data (24 x 80 bytes) follows it at
+   0x98950, so the address is felonyData + 0x38 + 80*id - i.e. civilian_ai_data[id - 1]
+   for id >= 1, and felonyData.reoccurrenceDelay[3] for id 0 (the player). The port keeps
+   felonyData and civilian_ai_data as separate globals, so the record is computed from
+   the civilian table directly; use this everywhere the IDB shows the reoccurrenceDelay
+   walk (CarHitByPlayer, SlowCarInWayCheck, cop_ai, InvalidCamera). */
+#define CivRecord(id) \
+	((FELONY_DELAY *)(void *)((id) == 0 \
+		? (void *)&felonyData.reoccurrenceDelay[3] \
+		: (void *)&civilian_ai_data[(id) - 1]))
+
 /* ---- end of hand-written ---- */
 
 #endif

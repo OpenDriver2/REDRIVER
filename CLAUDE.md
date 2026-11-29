@@ -43,6 +43,10 @@ belongs to the other project; do not touch it here.
 - Generated files (`dr_types.h`, `dr_data.c/h`, `stubs.c`, the module headers, `dr_game.h`) are not
   edited by hand; regenerate with `sh psx/tools/regen.sh` (see psx.md). Files in `excluded.txt` are
   out of the build until reviewed.
+- No magic numbers: shared engine limits grounded in the IDB data sizes live in `dr1limits.h`
+  (names mirror ReDriver2's `dr2limits.h`), per-module tuning sits at the top of its module,
+  felony values in `felony.h`. When translating a function, look up the constant that already
+  exists and use it; add a new named constant when a number has a clear role.
 - Every function carries its address and status (`// [0xADDR] [D]`, see "Function status");
   intentional behaviour changes are `[A]` with a `// NOTE:` saying what and why. The agent sets
   only `[D]` and `[A]`.

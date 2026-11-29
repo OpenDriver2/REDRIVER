@@ -35,8 +35,8 @@ int ROADS_GetDirectionOfTravel(int vx, int vz)
 	steps = 0;
 	if (!NumRoads)
 		return -1;
-	cellX = (vx + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - vz) / 1500;
+	cellX = (vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - vz) / MAP_CELL_SIZE;
 	if (cellX < 0)
 		return -1;
 	result = -1;
@@ -44,8 +44,8 @@ int ROADS_GetDirectionOfTravel(int vx, int vz)
 	{
 		if (cellZ >= RoadMapHeight)
 			return -1;
-		roadCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / 60)) & 1)])[(cellX / 60) & 1]
-			[60 * (cellZ % 60) + cellX % 60];
+		roadCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
+			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
 		road = *roadCell;
 		startRoad = (short)road;
 		result = road;
@@ -62,8 +62,8 @@ int ROADS_GetDirectionOfTravel(int vx, int vz)
 				junction = (JUNCTION *)((unsigned char *)junction + 8);
 			}
 			while (entryIndex < 4);
-			while (startRoad == (&RoadMapDataRegions[2 * ((regions_down - (cellZ / 60)) & 1)])[(cellX / 60) & 1]
-				[60 * (cellZ % 60) + cellX % 60])
+			while (startRoad == (&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
+				[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS])
 			{
 				++steps;
 				if (reverse)
@@ -92,8 +92,8 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 	VECTOR position;
 	int origin[4], scratchPos[4];
 
-	cellX = (x + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - z) / 1500;
+	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
 	if (cellX < 0)
 		return -1;
 	result = -1;
@@ -101,8 +101,8 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 		return result;
 	if (cellZ < RoadMapHeight)
 	{
-		mapCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / 60)) & 1)])[(cellX / 60) & 1]
-			[60 * (cellZ % 60) + cellX % 60];
+		mapCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
+			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
 		result = -1;
 		if (*mapCell == -1)
 			return result;
@@ -119,11 +119,11 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 			v13 = 0;
 			do
 			{
-				scan += 60;
-				v13 += 1500;
+				scan += MAP_REGION_CELLS;
+				v13 += MAP_CELL_SIZE;
 			}
 			while (*scan == *mapCell);
-			v14 = (unsigned short)scan[60];
+			v14 = (unsigned short)scan[MAP_REGION_CELLS];
 			if (v14 >= 0x3C00)
 			{
 				v14 = 0xFFFF;
@@ -132,7 +132,7 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 			{
 				position.vz += v13;
 				info->offset.vx = 0;
-				info->offset.vy = v13 + 1500;
+				info->offset.vy = v13 + MAP_CELL_SIZE;
 				if (CellEmpty(&position))
 				{
 					info->gap.clear = 1;
@@ -151,16 +151,16 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 				v16 = 0;
 				do
 				{
-					back -= 60;
-					v16 -= 1500;
+					back -= MAP_REGION_CELLS;
+					v16 -= MAP_CELL_SIZE;
 				}
 				while (*back == *mapCell);
-				v17 = (unsigned short)back[-60];
+				v17 = (unsigned short)back[-MAP_REGION_CELLS];
 				if (v17 < 0x3C00)
 				{
 					position.vz += v16;
 					info->offset.vx = 0;
-					info->offset.vy = v16 - 1500;
+					info->offset.vy = v16 - MAP_CELL_SIZE;
 					if (!CellEmpty(&position))
 					{
 						info->gap.clear = 0;
@@ -182,7 +182,7 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 			do
 			{
 				--scan;
-				v19 -= 1500;
+				v19 -= MAP_CELL_SIZE;
 			}
 			while (*scan == *mapCell);
 			v20 = (unsigned short)scan[-1];
@@ -193,7 +193,7 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 			else
 			{
 				position.vx += v19;
-				info->offset.vx = v19 - 1500;
+				info->offset.vx = v19 - MAP_CELL_SIZE;
 				info->offset.vy = 0;
 				if (CellEmpty(&position))
 				{
@@ -214,14 +214,14 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 				do
 				{
 					++forward;
-					v22 += 1500;
+					v22 += MAP_CELL_SIZE;
 				}
 				while (*forward == *mapCell);
 				v17 = (unsigned short)forward[1];
 				if (v17 < 0x3C00)
 				{
 					position.vx += v22;
-					info->offset.vx = v22 + 1500;
+					info->offset.vx = v22 + MAP_CELL_SIZE;
 					info->offset.vy = 0;
 					if (!CellEmpty(&position))
 					{
@@ -349,16 +349,16 @@ int ROADS_GetRoadOrJunction(int x, int z)
 {
 	int cellX, cellZ;
 
-	cellX = (x + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - z) / 1500;
+	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
 	if (cellX < 0)
 		return -1;
 	if (cellX < RoadMapWidth && cellZ >= 0)
 	{
 		if (cellZ >= RoadMapHeight)
 			return -1;
-		return (&RoadMapDataRegions[2 * ((regions_down - (cellZ / 60)) & 1)])[(cellX / 60) & 1]
-			[60 * (cellZ % 60) + cellX % 60];
+		return (&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
+			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
 	}
 	return -1;
 }
@@ -368,16 +368,16 @@ int ROADS_GetMapInfo(int x, int z)
 {
 	int cellX, cellZ;
 
-	cellX = (x + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - z) / 1500;
+	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
 	if (cellX < 0)
 		return 0;
 	if (cellX < RoadMapWidth && cellZ >= 0)
 	{
 		if (cellZ >= RoadMapHeight)
 			return 0;
-		return (&RoadMapInfoRegions[2 * ((regions_down - (cellZ / 60)) & 1)])[(cellX / 60) & 1]
-			[60 * (cellZ % 60) + cellX % 60];
+		return (&RoadMapInfoRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
+			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
 	}
 	return 0;
 }
@@ -414,8 +414,8 @@ int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 	pRouteData->road = -1;
 	pRouteData->field_12 = 0;
 	pRouteData->flags = 0;
-	cellX = (x + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - z) / 1500;
+	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
 	if (cellX < 0)
 		return -1;
 	result = -1;
@@ -423,8 +423,8 @@ int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 	{
 		if (cellZ >= RoadMapHeight)
 			return -1;
-		cellIndex = 60 * (cellZ % 60) + cellX % 60;
-		regionIndex = ((cellX / 60) & 1) + 2 * ((regions_down - (cellZ / 60)) & 1);
+		cellIndex = MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS;
+		regionIndex = ((cellX / MAP_REGION_CELLS) & 1) + 2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1);
 		roadCell = RoadMapDataRegions[regionIndex][cellIndex];
 		mapInfo = RoadMapInfoRegions[regionIndex][cellIndex];
 		pRouteData->distAlongSegment = 0x7FFFFFFF;
@@ -453,13 +453,13 @@ int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 		bounds = &RoadBounds[roadCell];
 		if (lane == 1)
 		{
-			distance = 1500 * (bounds->x2 + 1) - 750 - x;
+			distance = MAP_CELL_SIZE * (bounds->x2 + 1) - MAP_HALF_CELL - x;
 		}
 		else if (lane >= 2)
 		{
 			if (lane == 2)
 			{
-				distance = 1500 * (bounds->y2 + 1) - 750 + z;
+				distance = MAP_CELL_SIZE * (bounds->y2 + 1) - MAP_HALF_CELL + z;
 			}
 			else if (lane != 3)
 			{
@@ -468,22 +468,22 @@ int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 			}
 			else
 			{
-				distance = x - (1500 * bounds->x1 - 750);
+				distance = x - (MAP_CELL_SIZE * bounds->x1 - MAP_HALF_CELL);
 			}
 		}
 		else if (lane != 0)
 		{
 			pRouteData->distAhead = 0;
 		done:
-			pRouteData->distAlongSegment = 1500 * road->Length - distance;
+			pRouteData->distAlongSegment = MAP_CELL_SIZE * road->Length - distance;
 			return 0;
 		}
 		else
 		{
-			distance = -(1500 * bounds->y1 - 750 + z);
+			distance = -(MAP_CELL_SIZE * bounds->y1 - MAP_HALF_CELL + z);
 		}
 		pRouteData->distAhead = distance;
-		pRouteData->distAlongSegment = 1500 * road->Length - distance;
+		pRouteData->distAlongSegment = MAP_CELL_SIZE * road->Length - distance;
 		return 0;
 	}
 	return result;
@@ -492,7 +492,7 @@ int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 // [0x21BEC] [D]
 void ROADS_InitTrafficLights(void)
 {
-	JunctionLightsTimer = 300;
+	JunctionLightsTimer = LIGHT_LONG_PERIOD;
 	JunctionLightsNS = 1;
 	JunctionLightsWE = 3;
 	JunctionLightsChanged = 0;
@@ -505,13 +505,13 @@ void ROADS_ControlTrafficLights(void)
 
 	if (--JunctionLightsTimer == 0)
 	{
-		if (++JunctionLightsNS >= 5)
+		if (++JunctionLightsNS > TRAFFIC_LIGHT_PHASES)
 			JunctionLightsNS = 1;
-		if (++JunctionLightsWE >= 5)
+		if (++JunctionLightsWE > TRAFFIC_LIGHT_PHASES)
 			JunctionLightsWE = 1;
-		v0 = 100;
+		v0 = LIGHT_SHORT_PERIOD;
 		if (JunctionLightsNS == 1 || JunctionLightsNS == 3)
-			v0 = 300;
+			v0 = LIGHT_LONG_PERIOD;
 		JunctionLightsTimer = v0;
 	}
 	++JunctionLightsChanged;

@@ -1336,7 +1336,7 @@ int InvalidCamera(int carNum)
 	{
 		if (!carNum)
 			return 0;
-		if (!HIBYTE(felonyData.reoccurrenceDelay[20 * carNum + 3].current))
+		if (!HIBYTE(CivRecord(carNum)->current))
 		{
 			CameraCar = 0;
 			CameraPos.vy = -300;

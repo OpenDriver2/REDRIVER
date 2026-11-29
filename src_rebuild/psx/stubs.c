@@ -155,13 +155,7 @@ void setup_guitar(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 void AddGroundDebris(void) { UNIMPLEMENTED(); }
 int AddLeaf(VECTOR *position, int numLeaves, int type) { UNIMPLEMENTED(); return 0; }
 int AddWater(int id, short height, int lastSplash) { UNIMPLEMENTED(); return 0; }
-void CheckCivilianScenaryCollisions(void) { UNIMPLEMENTED(); }
 void CheckMissionBuildingHit(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-int CheckRedLights(int roadId) { UNIMPLEMENTED(); return 0; }
-int CivilianState_BLOCKING(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int CivilianState_SWERVING_LEFT(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int CivilianState_SWERVING_RIGHT(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int CivilianState_TURNING(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 int CreateBirds(VECTOR *position, int count) { UNIMPLEMENTED(); return 0; }
 void DoWeather(void) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
@@ -175,7 +169,6 @@ int FormatTimeString(char *buffer, int time, char hundredths) { UNIMPLEMENTED();
 void GetSmokeDrift(VECTOR *Wind) { UNIMPLEMENTED(); }
 void HandleDebris(void) { UNIMPLEMENTED(); }
 void InitDebris(void) { UNIMPLEMENTED(); }
-int IsRoadblockCar(ROADBLOCK *rb, int carId) { UNIMPLEMENTED(); return 0; }
 void MissionHandler(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull0(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull1(void) { UNIMPLEMENTED(); }
@@ -188,29 +181,20 @@ void MotelSfxVolumeUp(void) { UNIMPLEMENTED(); }
 int PlacePoolForCar(int id, CVECTOR *col, int front) { UNIMPLEMENTED(); return 0; }
 void PreLampStreak(void) { UNIMPLEMENTED(); }
 void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias) { UNIMPLEMENTED(); }
-int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir) { UNIMPLEMENTED(); return 0; }
 void ResetMotelMenuItem(int item) { UNIMPLEMENTED(); }
-int ResetRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
 void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data) { UNIMPLEMENTED(); }
-int RestoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
 void RoundShadow(VECTOR *position, CVECTOR *colour, short size) { UNIMPLEMENTED(); }
-int SetLastHitCar(int carId) { UNIMPLEMENTED(); return 0; }
 void SetOptionsMotelControls(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelDetail(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelOptions(void) { UNIMPLEMENTED(); }
 void SetupMotelControls(void) { UNIMPLEMENTED(); }
 void SetupMotelOptions(void) { UNIMPLEMENTED(); }
-int SetupRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
 void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type) { UNIMPLEMENTED(); }
 void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust) { UNIMPLEMENTED(); }
 void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType) { UNIMPLEMENTED(); }
 void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag) { UNIMPLEMENTED(); }
 void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
 void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }
-int StoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
 void SwirlLeaves(int id) { UNIMPLEMENTED(); }
-void TryChangingLanes(CIV_STATE *ai) { UNIMPLEMENTED(); }
-void TryParkingCar(CIV_STATE *ai) { UNIMPLEMENTED(); }
-int TryUnparkingCar(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }

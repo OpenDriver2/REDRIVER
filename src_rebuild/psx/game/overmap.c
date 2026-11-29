@@ -191,7 +191,7 @@ void DrawOverheadMap(void)
 	map_dot_flash++;
 
 	// cop blips; a cop chasing the player flashes
-	for (cop = cop_data; cop < &cop_data[4]; cop++)
+	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
 	{
 		if (cop->active == 0)
 			continue;
@@ -209,7 +209,7 @@ void DrawOverheadMap(void)
 	DrawMapDot((VECTOR *)car_data[0].where.t, 0xFFFFFF);
 	DrawTargetBlip((VECTOR *)car_data[0].where.t, 1, (char *)map_blip_grey, 2, 0, 0x40);
 
-	for (cop = cop_data; cop < &cop_data[4]; cop++)
+	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
 	{
 		if (cop->active != 0 && cop->dying == 0)
 			DrawSightCone(&copSightData, (VECTOR *)cop->pCarData->where.t, cop->pCarData->direction);

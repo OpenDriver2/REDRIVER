@@ -20,8 +20,10 @@
 
 
 // [0x13B80] [D]
-// NOTE: the IDB's 11-entry reoccurrenceDelay array is indexed well past its
-// nominal bound: the real data is a flat 80-byte-per-car table (see report).
+// The per-car records are taken with CivRecord (see ai.h): the IDB types them as
+// &felonyData.reoccurrenceDelay[20 * id + 3], which is civilian_ai_data[id - 1] for
+// id >= 1 - the record bytes are the CIV_STATE fields id/ctrlState/wrecked/driving,
+// trafficLightPhaseId/IsCopCar/ping_slot/parked/turning, ...
 void CarHitByPlayer(int id0, int id1, int howHard)
 {
 	FELONY_DELAY *v5;
@@ -30,9 +32,9 @@ void CarHitByPlayer(int id0, int id1, int howHard)
 	unsigned char type;
 	short scale;
 
-	v5 = &felonyData.reoccurrenceDelay[20 * id0 + 3];
-	v6 = &felonyData.reoccurrenceDelay[20 * id1 + 3];
-	if (ReplayMode == 3 && ((id0 == 0 && id1 == 23) || (id1 == 0 && id0 == 23)))
+	v5 = CivRecord(id0);
+	v6 = CivRecord(id1);
+	if (ReplayMode == 3 && ((id0 == 0 && id1 == MISSION_CAR_ID) || (id1 == 0 && id0 == MISSION_CAR_ID)))
 	{
 		mission.ChaseHitDelay = 15;
 		return;
@@ -74,9 +76,9 @@ void CarHitByPlayer(int id0, int id1, int howHard)
 	{
 		if (HIBYTE(v5->current) == 4)
 			return;
-		if (howHard >= 16)
+		if (howHard >= FELONY_HARD_HIT_COP)
 		{
-			NoteFelony(&felonyData, 5, 4096);
+			NoteFelony(&felonyData, 5, FELONY_SCALE);
 			return;
 		}
 		type = 5;
@@ -85,9 +87,9 @@ void CarHitByPlayer(int id0, int id1, int howHard)
 	}
 	else
 	{
-		if (howHard >= 32)
+		if (howHard >= FELONY_HARD_HIT_CIV)
 		{
-			NoteFelony(&felonyData, 4, 4096);
+			NoteFelony(&felonyData, 4, FELONY_SCALE);
 			return;
 		}
 		type = 4;
@@ -130,7 +132,7 @@ void CheckPlayerMiscFelonies(void)
 			if (roadIndex != PlayerLastRoad)
 			{
 				if (CheckRedLights(roadIndex))
-					NoteFelony(&felonyData, 3, 4096);
+					NoteFelony(&felonyData, 3, FELONY_SCALE);
 				PlayerLastRoad = roadValue;
 			}
 		}
@@ -148,9 +150,9 @@ void CheckPlayerMiscFelonies(void)
 		if (car_data[0].speed >= 121)
 			gPlayerWrongWayFast = 1;
 	}
-	NoteFelony(&felonyData, 8, 4096);
+	NoteFelony(&felonyData, 8, FELONY_SCALE);
 	if (gNight && car_data[0].damage[0] >= 1001 && car_data[0].damage[1] >= 1001)
-		NoteFelony(&felonyData, 9, 4096);
+		NoteFelony(&felonyData, 9, FELONY_SCALE);
 	if (car_data[0].wheelspin)
 		goto LABEL_24;
 	absRearVelocity = car_data[0].rear_vel;
@@ -169,7 +171,7 @@ void CheckPlayerMiscFelonies(void)
 
 	// speeding
 	if (car_data[0].speed >= 181)
-		NoteFelony(&felonyData, 2, 4096);
+		NoteFelony(&felonyData, 2, FELONY_SCALE);
 }
 
 // [0x4C9EC] [D]
@@ -217,14 +219,14 @@ void NoteFelony(FELONY_DATA *pFelonyData, unsigned char type, short scale)
 			&& felonyEntry->reoccurrenceDelay[0].current == 0)
 		{
 			felonyEntry->reoccurrenceDelay[0].current = felonyEntry->reoccurrenceDelay[0].maximum;
-			if (FelonyRating < 659)
+			if (FelonyRating < FELONY_PURSUIT_MIN_VALUE)
 				placid = felonyEntry->value[0].placid;
 			else
 				placid = (felonyEntry->value[0].angry * pFelonyData->pursuitFelonyScale) >> 12;
 			FelonyRating += (placid * scale) >> 12;
 			offenseType = type;
-			if (FelonyRating >= 4097)
-				FelonyRating = 4096;
+			if (FelonyRating > FELONY_MAX_VALUE)
+				FelonyRating = FELONY_MAX_VALUE;
 			if (type == 4)
 				PlaySpeech(&gSpeechQueue, 7);
 			if (offenseType == 3)
@@ -244,7 +246,7 @@ void AdjustFelony(FELONY_DATA *pFelonyData)
 	int speechIds[2];
 
 	delay = pFelonyData->reoccurrenceDelay;
-	if (FelonyRating != 0 && FelonyRating < 659)
+	if (FelonyRating != 0 && FelonyRating < FELONY_PURSUIT_MIN_VALUE)
 	{
 		if (FelonyDecreaseTimer == FelonyDecreaseTime)
 		{
@@ -258,7 +260,7 @@ void AdjustFelony(FELONY_DATA *pFelonyData)
 	}
 	else
 	{
-		if (CopsCanSeePlayer && FelonyRating >= 659)
+		if (CopsCanSeePlayer && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 		{
 			if (TimeSinceLastSpeech >= 241 && car_data[0].speed >= 21)
 			{
@@ -285,8 +287,8 @@ void AdjustFelony(FELONY_DATA *pFelonyData)
 			}
 			if (FelonyIncreaseTimer == FelonyIncreaseTime)
 			{
-				if (++FelonyRating >= 4097)
-					FelonyRating = 4096;
+				if (++FelonyRating > FELONY_MAX_VALUE)
+					FelonyRating = FELONY_MAX_VALUE;
 				FelonyIncreaseTimer = 0;
 			}
 			else
