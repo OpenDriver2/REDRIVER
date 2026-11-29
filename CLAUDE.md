@@ -28,6 +28,7 @@ now is verifying it against the original and fixing differences.
 | [docs/architecture.md](docs/architecture.md) | How the game fits together: main flow, Glide pointer table, CPU-drawn frontend, input/timing, data blocks per file |
 | [docs/building.md](docs/building.md) | premake build, running from `data\`, dgVoodoo, DirectInput |
 | [docs/psx.md](docs/psx.md) | PSX port (`src_rebuild/psx`): IDB-generated types/headers/data, primitives, memory map, file I/O, REDRIVER2 rules |
+| [docs/psx_agents.md](docs/psx_agents.md) | PSX port workflow for agents: IDA tools, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, crash dumps, current state and open tasks |
 | [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) | commit message format and the review-before-commit procedure |
 
 ## Key rules

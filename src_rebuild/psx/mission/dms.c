@@ -15,85 +15,84 @@
 extern void _break(unsigned int code, unsigned int info);
 
 
-/* NOTE: read-only data of this folder, dumped from the IDB. The data pointers
-   are original PSX absolute addresses; convert them to symbols if the global
-   they point at is translated. */
+/* The mission variables a script can set (by index), with their defaults; set by
+   InitMissionVariables. Type 1 entries are text: data is set to default_str. */
 
-static DMSVariable DmsVars[73] =
+DMSVariable DmsVars[73] =
 {
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00097708, NULL, 5 },
-	{ 3, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x000C7008, NULL, 0 },
-	{ 3, (void *)0x00000000, NULL, 0 },
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00097760, NULL, 0 },
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00096774, NULL, 0 },
-	{ 3, (void *)0x00096770, NULL, 1 },
-	{ 3, (void *)0x00096E7C, NULL, 22000 },
-	{ 3, (void *)0x000C7004, NULL, 0 },
-	{ 3, (void *)0x000977B0, NULL, 4096 },
-	{ 3, (void *)0x00097794, NULL, 0 },
-	{ 3, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00096E64, NULL, 300 },
-	{ 3, (void *)0x00097790, NULL, 0 },
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x00097794, NULL, 0 },
-	{ 1, (void *)0x00000000, "Lose the tail!", 0 },
-	{ 1, (void *)0x00000000, "You`ve wrecked your car!", 0 },
-	{ 1, (void *)0x00000000, "You lost your target!", 0 },
-	{ 1, (void *)0x00000000, "Man, he got away.", 0 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x00000000, NULL, -1 },
-	{ 3, (void *)0x0009686C, NULL, 0 },
-	{ 3, (void *)0x00096E78, NULL, 100 },
-	{ 3, (void *)0x000C71C4, NULL, 0 },
-	{ 3, (void *)0x000C71C8, NULL, 0 },
-	{ 3, (void *)0x000C71CC, NULL, 0 },
-	{ 3, (void *)0x000C71C0, NULL, 0 },
-	{ 1, (void *)0x00000000, "Slow down", 0 },
-	{ 3, (void *)0x000971DC, NULL, 0 },
-	{ 3, (void *)0x000C71D0, NULL, 0 },
-	{ 3, (void *)0x00096854, NULL, 0 },
-	{ 3, (void *)0x00096858, NULL, 0 },
-	{ 3, (void *)0x000C71D4, NULL, 0 },
-	{ 3, (void *)0x00097740, NULL, 4096 },
-	{ 3, (void *)0x00097700, NULL, 4096 },
-	{ 3, (void *)0x00096E68, NULL, 0 },
-	{ 3, (void *)0x000C71D8, NULL, 1 },
-	{ 3, (void *)0x00097714, NULL, 0 },
-	{ 3, (void *)0x000C4C7C, NULL, 819 },
-	{ 3, (void *)0x000C4C80, NULL, 819 },
-	{ 3, (void *)0x000C4C84, NULL, 2048 },
-	{ 3, (void *)0x00099140, NULL, 0 },
-	{ 3, (void *)0x000C4C88, NULL, 3072 },
-	{ 3, (void *)0x000975EC, NULL, 1 },
-	{ 3, (void *)0x000C4C8C, NULL, 0 },
-	{ 3, (void *)0x0009894C, NULL, 2048 },
-	{ 3, (void *)0x000C6FD8, NULL, 0 },
-	{ 3, (void *)0x000BE9DC, NULL, 0 },
-	{ 3, (void *)0x000C4C90, NULL, 1638 },
-	{ 3, (void *)0x000C6FD4, NULL, 0 },
-	{ 3, (void *)0x000C6F58, NULL, 0 },
-	{ 3, (void *)0x000C6F4C, NULL, 120 },
-	{ 3, (void *)0x000C6F50, NULL, 150 },
-	{ 3, (void *)0x000C6FE4, NULL, 0 },
-	{ 3, (void *)0x000C6FE8, NULL, 0 },
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 1, (void *)0x00000000, NULL, 0 },
-	{ 3, (void *)0x000BE9B0, NULL, 1 },
-	{ 3, (void *)0x00096E60, NULL, 0 },
-	{ 3, (void *)0x000C4C94, NULL, 512 },
-	{ 3, (void *)0x0009779C, NULL, 0 },
-	{ 3, (void *)0x00097798, NULL, 6000 },
-	{ 3, (void *)0x000C700C, NULL, 0 },
-	{ 3, (void *)0x000C71DC, NULL, 23 }
+	{ 1, NULL, NULL, 0 },
+	{ 3, &FelonyRating, NULL, 5 },
+	{ 3, NULL, NULL, 0 },
+	{ 3, &mission.objective, NULL, 0 },
+	{ 3, NULL, NULL, 0 },
+	{ 1, NULL, NULL, 0 },
+	{ 3, &max_active_cops, NULL, 0 },
+	{ 1, NULL, NULL, 0 },
+	{ 3, &gUseBadGuyModel, NULL, 0 },
+	{ 3, &gUseCopModel, NULL, 1 },
+	{ 3, &MaxPlayerDamage, NULL, 22000 },
+	{ 3, &mission.id, NULL, 0 },
+	{ 3, &player_damage_factor, NULL, 4096 },
+	{ 3, &gNeedToLoseTail, NULL, 0 },
+	{ 3, NULL, NULL, 0 },
+	{ 3, &gCopRespawnTime, NULL, 300 },
+	{ 3, &scare_target, NULL, 0 },
+	{ 1, NULL, NULL, 0 },
+	{ 3, NULL, NULL, 0 },
+	{ 3, &gNeedToLoseTail, NULL, 0 },
+	{ 1, NULL, "Lose the tail!", 0 },
+	{ 1, NULL, "You`ve wrecked your car!", 0 },
+	{ 1, NULL, "You lost your target!", 0 },
+	{ 1, NULL, "Man, he got away.", 0 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, NULL, NULL, -1 },
+	{ 3, &gChaseHQMode, NULL, 0 },
+	{ 3, &gChaseModeHitsRequired, NULL, 100 },
+	{ 3, &mission.maxSpeedEnable, NULL, 0 },
+	{ 3, &mission.max_speed, NULL, 0 },
+	{ 3, &mission.field_2C8, NULL, 0 },
+	{ 3, &mission.show_all_targets, NULL, 0 },
+	{ 1, NULL, "Slow down", 0 },
+	{ 3, &EventTrigger, NULL, 0 },
+	{ 3, &mission.target_timeout, NULL, 0 },
+	{ 3, &gDoInterview, NULL, 0 },
+	{ 3, &gDoTraining, NULL, 0 },
+	{ 3, &mission.target_mode, NULL, 0 },
+	{ 3, &gCopsSpeedScale, NULL, 4096 },
+	{ 3, &gCopsPowerScale, NULL, 4096 },
+	{ 3, &gBatterPlayer, NULL, 0 },
+	{ 3, &mission.multiple_commands, NULL, 1 },
+	{ 3, &gMinimumCops, NULL, 0 },
+	{ 3, &gCopData.autoMaxPowerScaleLimit, NULL, 819 },
+	{ 3, &gCopData.autoDesiredSpeedScaleLimit, NULL, 819 },
+	{ 3, &gCopData.autoRespawnScaleLimit, NULL, 2048 },
+	{ 3, &Roadblock.copRespawnTime, NULL, 0 },
+	{ 3, &gCopData.autoBatterPlayerTrigger, NULL, 3072 },
+	{ 3, &showMissionTarget, NULL, 1 },
+	{ 3, &gCopData.immortal, NULL, 0 },
+	{ 3, &felonyData.pursuitFelonyScale, NULL, 2048 },
+	{ 3, &mission.total, NULL, 0 },
+	{ 3, &DamageBar.active, NULL, 0 },
+	{ 3, &gCopData.roadblockTrigger, NULL, 1638 },
+	{ 3, &mission.count, NULL, 0 },
+	{ 3, &mission.speech_flags, NULL, 0 },
+	{ 3, &mission.speech_delay, NULL, 120 },
+	{ 3, &mission.speech_delay_range, NULL, 150 },
+	{ 3, &mission.num_laps, NULL, 0 },
+	{ 3, &mission.lap_count, NULL, 0 },
+	{ 1, NULL, NULL, 0 },
+	{ 1, NULL, NULL, 0 },
+	{ 3, &FelonyBar.active, NULL, 1 },
+	{ 3, &gPuppyDogCop, NULL, 0 },
+	{ 3, &gCopData.cutOffPowerScale, NULL, 512 },
+	{ 3, &gMissionSfxOn, NULL, 0 },
+	{ 3, &gMissionSfxPitch, NULL, 6000 },
+	{ 3, &mission.field_108, NULL, 0 },
+	{ 3, &mission.targetCarId, NULL, 23 }
 };
 
 static const signed char DmsCommandSize[115] =
@@ -131,6 +130,68 @@ void SetupMissionMalloc(void)
 {
 	MissionMallocPtr = mallocptr;
 	mallocptr += 3072;
+}
+
+/* [0x68384] [D] */
+/* Clears the mission state, keeping end_data, start_data, saved_car and the record
+   times; resets the targets and every mission variable to its default. */
+void InitialiseMissionDefaults(MISSION_PSX *mission)
+{
+	SAVED_PLAYER_POS_PSX start_data;
+	SAVED_PLAYER_POS_PSX end_data;
+	SAVED_CAR_POS_PSX saved_car;
+	int record_time, best_lap, record_lap, record_count;
+	MISSION_TARGET_PSX *target;
+	int i;
+
+	start_data = mission->start_data;
+	end_data = mission->end_data;
+	record_time = mission->record_time;
+	best_lap = mission->best_lap;
+	record_lap = mission->record_lap;
+	record_count = mission->record_count;
+	saved_car = mission->saved_car;
+
+	memset(mission, 0, sizeof(MISSION_PSX));
+
+	mission->saved_car = saved_car;
+	mission->end_data = end_data;
+	mission->start_data = start_data;
+	mission->record_time = record_time;
+	mission->best_lap = best_lap;
+	mission->record_lap = record_lap;
+	mission->record_count = record_count;
+
+	gPlayerCarModelType = 0;
+	gDoCrates = 0;
+
+	/* NOTE: the original resets the targets of the global mission, not of the argument
+	   (the only callers pass &mission). */
+	target = mission->targets;
+
+	for ( i = 0; i < 6; i++, target++ )
+	{
+		target->radius = 750;
+		target->outer_radius = 24000;
+		target->timeout = 450;
+		target->flags = 0;
+		target->position = NULL;
+		target->field_14 = 10;
+		target->field_18 = NULL;
+		target->arrow_height = 1000;
+		target->offset[0] = 0;
+		target->offset[1] = 0;
+		target->offset[2] = 0;
+	}
+
+	InitMissionVariables();
+	InitTaxiSounds((short *)taxiScareFlags);
+	FreakBar.active = 0;
+
+	mission->last_lap = 0x7FFFFFFF;
+	mission->best_lap = 0x7FFFFFFF;
+	mission->active = 1;
+	mission->flags |= 4;
 }
 
 /* [0x686BC] [D] */
@@ -284,13 +345,43 @@ void CompileMissionCommand(int *script, int *end)
 	}
 }
 
+/* [0x68B88] [D] [A] */
+/* Sets every mission variable to its default: text variables point at their default
+   string, the others get default_val; the damage bar maxima follow their variables.
+   NOTE: gChaseModeHitsRequired (DmsVars[31]) is __int16 in the IDB, so it is a short
+   here, but the original stores (and reads) it as a 32-bit word; it is stored as a short
+   here so the store stays inside the variable. The values fit in 16 bits. */
+void InitMissionVariables(void)
+{
+	DMSVariable *var;
+
+	for ( var = DmsVars; var < DmsVars + 73; var++ )
+	{
+		if ( var->type == 1 )
+		{
+			var->data = var->default_str;
+		}
+		else if ( var->data != NULL )
+		{
+			if ( var == &DmsVars[31] )
+				*(short *)var->data = var->default_val;
+			else
+				*(int *)var->data = var->default_val;
+
+			if ( var == &DmsVars[31] )
+				DamageBar.max = var->default_val;
+			else if ( var == &DmsVars[10] )
+				PlayerDamageBar.max = var->default_val;
+		}
+	}
+}
+
 /* The rest of the folder, not checked against the IDB yet: these come from stubs.c. The
    marks keep their IDB prototypes in the header. */
 // [0x68020] AddMissionHitPenalty
 // [0x68054] IsCarInMissionZone
 // [0x6821C] CheckMissionBuildingHit
 // [0x682C0] RestoreCarState
-// [0x68B88] InitMissionVariables
 // [0x68C6C] ExecuteMissionScript
 // [0x69D08] HandleMissionTarget
 // [0x6A178] HandleChaseHQTarget

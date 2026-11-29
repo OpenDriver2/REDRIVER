@@ -45,8 +45,8 @@ static int compassOffsets[14] =
 	9, 18,
 	9, 18,
 };
-static PERCENTAGE_BAR FreakBar;			/* 0xBE774 */
-static PERCENTAGE_BAR FelonyBar;			/* 0xBE998 */
+PERCENTAGE_BAR FreakBar;			/* 0xBE774 */
+PERCENTAGE_BAR FelonyBar;			/* 0xBE998 */
 unsigned char OverlayFlashValue;	/* 0x975E0 */
 unsigned short MapClut;			/* 0x975FC */
 

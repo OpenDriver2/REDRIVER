@@ -2,6 +2,7 @@
 #ifndef DR_MISSION_DMS_H
 #define DR_MISSION_DMS_H
 
+extern DMSVariable DmsVars[73];                                                 /* 0x8BD58 */
 extern char gWaitForTargetCar;                                                  /* 0x96FBC */
 extern int mission_target_set;                                                  /* 0x975DC */
 extern int showMissionTarget;                                                   /* 0x975EC */
@@ -17,6 +18,7 @@ int IsCarInMissionZone(MISSION_PSX *mission, VECTOR *position);                 
 void CheckMissionBuildingHit(MISSION_PSX *mission);                             /* 0x6821C */
 void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data);                 /* 0x682C0 */
 void SetupMissionMalloc(void);                                                  /* 0x68360 */
+void InitialiseMissionDefaults(MISSION_PSX *mission);                           /* 0x68384 */
 void LoadMission(int missionnum);                                               /* 0x686BC */
 int *GetNextMissionCommand(int *cmd);                                           /* 0x687D4 */
 void CompileMissionCommand(int *script, int *end);                              /* 0x68928 */

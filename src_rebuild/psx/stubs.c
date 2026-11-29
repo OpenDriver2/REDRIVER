@@ -103,7 +103,6 @@ void InitShadow(void) { UNIMPLEMENTED(); }
 void InitTrainingCar(void) { UNIMPLEMENTED(); }
 void InitTrainingMode(void) { UNIMPLEMENTED(); }
 void InitTyreTracks(void) { UNIMPLEMENTED(); }
-void InitialiseMissionDefaults(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound) { UNIMPLEMENTED(); }
 BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }

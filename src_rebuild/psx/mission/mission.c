@@ -8,7 +8,6 @@
 /* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
    shared MISSION_PSX / CAR_DATA / VECTOR / POLY_G* types to a common header. */
 /* Only primptr/ot/primptr/id matter here (DRAWENV/DISPENV follow in IDA). */
-extern DMSVariable DmsVars[];
 extern void _break(unsigned int code, unsigned int info);
 
 /* NOTE: the D1 mission state (0xC6F04), owned here per psx/names/data.tsv. */
@@ -211,66 +210,6 @@ void GetTargetPosition(MISSION_TARGET_PSX *target, VECTOR *pos)
 	else
 		y = position->vy;
 	pos->vy = y;
-}
-
-/* [0x68384] [D] */
-// NOTE: clears the MISSION_PSX but keeps end_data, start_data, saved_car,
-// record_time..record_count; resets the targets and player damage state.
-void InitialiseMissionDefaults(MISSION_PSX *mission)
-{
-	int start_data[11];
-	int end_data[11];
-	int saved_car[8];
-	int records[4];
-	int i;
-	unsigned int flags;
-
-	for (i = 0; i < 11; i++)
-	{
-		start_data[i] = ((int *)&mission->start_data)[i];
-		end_data[i] = ((int *)&mission->end_data)[i];
-	}
-	for (i = 0; i < 8; i++)
-		saved_car[i] = ((int *)&mission->saved_car)[i];
-	records[0] = mission->record_time;
-	records[1] = mission->best_lap;
-	records[2] = mission->record_lap;
-	records[3] = mission->record_count;
-	memset(mission, 0, sizeof(MISSION_PSX));
-	for (i = 0; i < 8; i++)
-		((int *)&mission->saved_car)[i] = saved_car[i];
-	for (i = 0; i < 11; i++)
-		((int *)&mission->end_data)[i] = end_data[i];
-	for (i = 0; i < 11; i++)
-		((int *)&mission->start_data)[i] = start_data[i];
-	mission->record_time = records[0];
-	mission->best_lap = records[1];
-	mission->record_lap = records[2];
-	mission->record_count = records[3];
-	gPlayerCarModelType = 0;
-	gDoCrates = 0;
-	for (i = 0; i < 6; i++)
-	{
-		mission->targets[i].radius = 750;
-		mission->targets[i].outer_radius = 24000;
-		mission->targets[i].timeout = 450;
-		mission->targets[i].field_14 = 10;
-		mission->targets[i].field_18 = 0;
-		mission->targets[i].arrow_height = 1000;
-		mission->targets[i].flags = 0;
-		mission->targets[i].position = 0;
-		mission->targets[i].offset[0] = 0;
-		mission->targets[i].offset[1] = 0;
-		mission->targets[i].offset[2] = 0;
-	}
-	InitMissionVariables();
-	InitTaxiSounds((short *)taxiScareFlags);
-	FreakBar.active = 0;
-	flags = (unsigned int)mission->flags;
-	mission->last_lap = 0x7FFFFFFF;
-	mission->best_lap = 0x7FFFFFFF;
-	mission->active = 1;
-	mission->flags = (int)(flags | 4);
 }
 
 /* [0x6AF48] [D] */

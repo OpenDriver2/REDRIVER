@@ -4,6 +4,8 @@
 
 extern unsigned char OverlayFlashValue;                                         /* 0x975E0 */
 extern unsigned short MapClut;                                                  /* 0x975FC */
+extern PERCENTAGE_BAR FreakBar;                                                 /* 0xBE774 */
+extern PERCENTAGE_BAR FelonyBar;                                                /* 0xBE998 */
 
 BOOL DrawN(VECTOR *position, int drawImmediate);                                /* 0x53C88 */
 void DrawCompass(void);                                                         /* 0x53E54 */

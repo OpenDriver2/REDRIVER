@@ -211,6 +211,7 @@ RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 TEXT */
 TEXTURE_DETAILS frameadv;                                    /* 0xB81B8 DATA */
 int frictionLimit[6] = { 5898240, 35389440, 5898240, 29491200, 176947200, 29491200 };	/* 0x866F8 TEXT */
 MATRIX frustrum_matrix;                                      /* 0xA5E1C DATA */
+int gBatterPlayer;                                           /* 0x96E68 TEXT */
 int gCameraAngle = 2048;	/* 0x96A6C TEXT */
 int gCameraDistance = 1600;	/* 0x96A60 TEXT */
 int gCameraMaxDistance = 1600;	/* 0x96A64 TEXT */
@@ -221,9 +222,13 @@ DENT_ZONE_VERTS *gCarDamageZoneVerts;                        /* 0x973E0 DATA */
 int gCarPalette;                                             /* 0x96990 TEXT */
 SAVE_DATA gCardBuffer;                                       /* 0xA083C DATA */
 int gCardLoadOk;                                             /* 0x967F0 TEXT */
+int gChaseHQMode = 1;	/* 0x9686C TEXT */
 short gChaseModeHitsRequired = 20000;	/* 0x96E78 TEXT */
 CHEATS gCheatFlags;                                          /* 0x9D8DC DATA */
 COP_DATA gCopData;                                           /* 0xC4C7C DATA */
+int gCopRespawnTime = 60;	/* 0x96E64 TEXT */
+int gCopsPowerScale;                                         /* 0x97700 DATA */
+int gCopsSpeedScale;                                         /* 0x97740 DATA */
 TEXTURE_DETAILS gCrossTexture;                               /* 0xB91D0 DATA */
 int gCurrentMissionNumber = -1;	/* 0x96808 TEXT */
 int gDifficulty = 1;	/* 0x96870 TEXT */
@@ -256,12 +261,14 @@ int gLightsOn;                                               /* 0x970E8 DATA */
 TEXTURE_DETAILS gLineTexture;                                /* 0xB90E0 DATA */
 int gLoadedReplay;                                           /* 0x967E4 TEXT */
 int gMasterVolume;                                           /* 0x96C94 TEXT */
+int gMinimumCops;                                            /* 0x97714 DATA */
 int gMissionCompleted;                                       /* 0x970A8 DATA */
 int gMissionRecording;                                       /* 0x9677C TEXT */
 int gMissionReplaying;                                       /* 0x96780 TEXT */
 int gMissionSfxOn;                                           /* 0x9779C DATA */
 int gMissionSfxPitch;                                        /* 0x97798 DATA */
 int gMusicVolume = -5000;	/* 0x96C90 TEXT */
+int gNeedToLoseTail;                                         /* 0x97794 DATA */
 int gNight;                                                  /* 0x96850 TEXT */
 int gNumCitiesOpen = 2;	/* 0x967E0 TEXT */
 short gPlayerCar0ShinyFaces[38] = { 23, 0, 1, 2, 3, 20, 21, 22, 23, 36, 37, 38, 39, 48, 49, 50, 51, 64, 65, 66, 67, 70, 71, 74, 75, 104, 105, 116, 117, 118, 119, 120, 121, 166, 176, 188, 192, -1 };	/* 0x8A910 TEXT */
@@ -276,6 +283,7 @@ char gPlayerOnGrass;                                         /* 0x97028 DATA */
 int gPlayerUpsideDown;                                       /* 0x96920 TEXT */
 char gPlayerWrongWayFast;                                    /* 0xC6F02 DATA */
 int gPracticeMode;                                           /* 0x967D4 TEXT */
+int gPuppyDogCop;                                            /* 0x96E60 TEXT */
 unsigned char gRaceIndex;                                    /* 0x977BC DATA */
 unsigned char gRainCount;                                    /* 0x96AA8 TEXT */
 int gRenderToPlay = -1;	/* 0x967F8 TEXT */
@@ -302,6 +310,7 @@ int gTrainingDemo;                                           /* 0x96874 TEXT */
 int gTrainingLesson;                                         /* 0x96810 TEXT */
 int gTrainingMode = 1;	/* 0x96784 TEXT */
 TEXTURE_DETAILS gTyreTexture;                                /* 0xBBE44 DATA */
+int gUseBadGuyModel;                                         /* 0x96774 TEXT */
 int gUseCopModel;                                            /* 0x96770 TEXT */
 int gVibration = 1;	/* 0x967EC TEXT */
 int gameinit;                                                /* 0x967B8 TEXT */
@@ -338,6 +347,7 @@ unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C TEXT */
 VECTOR map_translate = { 448, 190 };	/* 0x10C84 TEXT */
 int mapstuff;                                                /* 0x9767C DATA */
 MATRIX matrixtable[64];                                      /* 0xA6E8C DATA */
+int max_active_cops;                                         /* 0x97760 DATA */
 int maxcopcount;                                             /* 0x96C50 TEXT */
 int maxrevdrop = 1440;	/* 0x96C68 TEXT */
 int maxrevrise = 1600;	/* 0x96C6C TEXT */
@@ -409,6 +419,7 @@ int sample_chunk;                                            /* 0x97274 DATA */
 TEXTURE_DETAILS save2card;                                   /* 0xBBA50 DATA */
 unsigned int savedSP;                                        /* 0x973AC DATA */
 int *savemapinfo;                                            /* 0x967A0 TEXT */
+int scare_target;                                            /* 0x97790 DATA */
 TEXTURE_DETAILS sea_texture;                                 /* 0xB9200 DATA */
 int sectors_this_chunk;                                      /* 0x971FC DATA */
 int sectors_to_read;                                         /* 0x971F8 DATA */
