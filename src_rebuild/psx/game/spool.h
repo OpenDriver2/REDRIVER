@@ -10,7 +10,7 @@ void UpdateSpool(void);                                                         
 void InitSpooling(void);                                                        /* 0x337D4 */
 void SendTPage(void);                                                           /* 0x33870 */
 void SpoolSYNC(void);                                                           /* 0x33AF8 */
-int LoadInAreaTSets(int area);                                                  /* 0x33B10 */
+void LoadInAreaTSets(int area);                                                 /* 0x33B10 */
 void SendSBK(void);                                                             /* 0x33D18 */
 void init_spooled_models(void);                                                 /* 0x33E54 */
 void SetupModels(void);                                                         /* 0x33F5C */

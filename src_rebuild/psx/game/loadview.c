@@ -18,8 +18,13 @@ DRAWENV load_draw;						/* 0xBDF24 */
 DISPENV load_disp;						/* 0xBDF80 */
 POLY_G4 fade_poly;						/* 0xBDEC0 */
 POLY_GT4 fade_tpage_poly;				/* 0xBDEF0 */
+/* [A] REDRIVER2: "fastLoadingScreens" in config.ini; loading screens and fades
+   skip their VSync waits. */
+int gFastLoadingScreens = 0;
 
-// [0x505E0] [D]
+// [0x505E0] [D] [A]
+// NOTE: [A] with gFastLoadingScreens the two VSync(0) waits are skipped (REDRIVER2
+// fast loading); each call cost two frames, about 96 calls while the motel loads.
 void ShowLoading(void)
 {
 	int value;
@@ -52,12 +57,14 @@ void ShowLoading(void)
 		p.x3 = width + 32;
 		p.y3 = 461;
 		DrawPrim(&p);
-		VSync(0);
+		if ( gFastLoadingScreens == 0 )
+			VSync(0);
 		DrawSync(0);
 		PutDrawEnv(&load_draw);
 		PutDispEnv(&load_disp);
 		DrawPrim(&p);
-		VSync(0);
+		if ( gFastLoadingScreens == 0 )
+			VSync(0);
 		DrawSync(0);
 		PutDrawEnv(&load_draw);
 		PutDispEnv(&load_disp);
@@ -107,7 +114,9 @@ void FadeGameScreen(int flag, int speed)
 	}
 }
 
-// [0x508B0] [D]
+// [0x508B0] [D] [A]
+// NOTE: [A] with gFastLoadingScreens the fade runs without VSync and with the swap
+// interval off (REDRIVER2); the swap interval is restored at the end.
 // NOTE: D2 ShowLoadingScreen. D1 takes no loading_steps argument: load_steps is
 // derived from gInFrontend/gInMotel at the end.
 void ShowLoadingScreen(char *screen_name, int effect)
@@ -128,6 +137,10 @@ void ShowLoadingScreen(char *screen_name, int effect)
 
 	if ( effect == 1 )
 		SetDispMask(0);
+
+#ifndef PSX
+	PsyX_EnableSwapInterval(gFastLoadingScreens == 0);
+#endif
 
 	SetDefDrawEnv(&load_draw, 0, 0, 320, 480);
 	SetDefDispEnv(&load_disp, 0, 0, 320, 480);
@@ -220,7 +233,8 @@ void ShowLoadingScreen(char *screen_name, int effect)
 		}
 
 		DrawSync(0);
-		VSync(0);
+		if ( gFastLoadingScreens == 0 )
+			VSync(0);
 		PutDispEnv(&load_disp);
 		PutDrawEnv(&load_draw);
 #ifndef PSX
@@ -240,6 +254,10 @@ void ShowLoadingScreen(char *screen_name, int effect)
 		}
 	}
 	while ( done == 0 );
+
+#ifndef PSX
+	PsyX_EnableSwapInterval(1);
+#endif
 
 	loading_bar_pos = 0;
 	if ( gInFrontend != 0 )

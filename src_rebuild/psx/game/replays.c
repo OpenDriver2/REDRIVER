@@ -9,49 +9,41 @@
 #include "../dr_types.h"
 
 /* NOTE: file-local layouts from the IDB. */
-extern int gReplaySize;					/* 0x? */
 
 
 
 /* Global state owned by GAME\REPLAYS.C, in address order. */
 char _AnalogueUnpack[16] = { 0, -51, -63, -75, -87, -99, -111, -123,
                              0, 51, 63, 75, 87, 99, 111, 123 };	/* 0x8B6C8, IDA name _AnalogueUnpack */
-static char replayBlockIndices[20] =
+char replayBlockIndices[20] =
 {
 	7, 12, 25, 28, 36, 41, 110, 111, 112, 113,
 	114, 115, 116, 117, -86, -85, -84, -83, -82, -81
 };										/* 0x8B6D8 */
-static char _ChaseCarType = 2;			/* 0x967BF, IDA name _ChaseCarType */
+char _ChaseCarType = 2;			/* 0x967BF, IDA name _ChaseCarType */
 int gAttractReplay;						/* 0x96DE4 */
-static int PlayMode;					/* 0x97618 */
-static int menuactive;					/* 0x9761C */
-static int way_distance;				/* 0x97620 */
-static int CursorX;						/* 0x97624 */
-static int TimeToWay;					/* 0x9762C */
-static short PlayerWaypoints;			/* 0x97634 */
-static int AutoDirect;					/* 0x97648 */
-static unsigned char playbackrun[3];	/* 0x97654 */
-static PLAYBACKCAMERA *PlaybackCamera;	/* 0x97608 */
-static int dword_97614;					/* 0x97614 */
-static char *PingBuffer;				/* 0x? */
-static int PingBufferPos;				/* 0x? */
-static char CameraChanged;				/* 0x97660 */
-static int maxpad;						/* 0x97664 */
-static PADRECORD *gChaseStreamStart;	/* 0x9766C */
-static SXYPAIR *PlayerWayRecordPtr;		/* 0x9765C */
-static PADRECORD *PadRecordBufferEnd[3];	/* 0xBEEE0 */
+int PlayMode;					/* 0x97618 */
+int menuactive;					/* 0x9761C */
+int way_distance;				/* 0x97620 */
+int CursorX;						/* 0x97624 */
+int TimeToWay;					/* 0x9762C */
+short PlayerWaypoints;			/* 0x97634 */
+int AutoDirect;					/* 0x97648 */
+unsigned char playbackrun[3];	/* 0x97654 */
+PLAYBACKCAMERA *PlaybackCamera;	/* 0x97608 */
+int dword_97614;					/* 0x97614 */
+void *PingBuffer;				/* 0x? */
+int PingBufferPos;				/* 0x? */
+char CameraChanged;				/* 0x97660 */
+int maxpad;						/* 0x97664 */
+PADRECORD *gChaseStreamStart;	/* 0x9766C */
+SXYPAIR *PlayerWayRecordPtr;		/* 0x9765C */
+PADRECORD *PadRecordBufferEnd[3];	/* 0xBEEE0 */
 char GreyIcons[24];				/* 0xBEEBC */
-static PLAYBACKCAMERA *LastChange;		/* 0x? */
-static PLAYBACKCAMERA *ThisChange;		/* 0x? */
-static int gChaseStreamSize;			/* 0x? */
+PLAYBACKCAMERA *LastChange;		/* 0x? */
+PLAYBACKCAMERA *ThisChange;		/* 0x? */
+int gChaseStreamSize;			/* 0x? */
 
-extern char unk_1AB774[];
-extern char unk_1AC32C[];
-extern char unk_1ACEE4[];
-extern char unk_1AD524[];
-extern char unk_1AD538[];
-extern char unk_1AD790[];
-extern char unk_1AE000[];
 
 // [0x1A94C] [D]
 void ControlCars(void)
@@ -60,8 +52,8 @@ void ControlCars(void)
 
 	for ( slot = 0; slot < 22; ++slot )
 	{
-		if ( civilian_ai_data[slot][1] != 0 )
-			StepCarPhysics(car_data[slot + 1], 0);
+		if ( civilian_ai_data[slot].ctrlState != 0 )
+			StepCarPhysics(&car_data[slot + 1], 0);
 	}
 }
 
@@ -118,7 +110,7 @@ void InitPadRecording(void)
 	padRecordingActive[0] = 1;
 	replayBuffer = replay_buffer;
 	dword_97614 = 0;
-	ReplayStreams[0] = replay_buffer;
+	ReplayStreams[0] = (PADRECORD *)replay_buffer;
 	if ( ReplayMode - 6 < 2 )
 		maxpad = 1000;
 	v0 = 3000;
@@ -128,9 +120,9 @@ void InitPadRecording(void)
 	i = 0;
 	end = PadRecordBufferEnd;
 	stream = (PADRECORD **)ReplayStreams;
-	ReplayStreams[1] = unk_1AC32C;
-	gChaseStreamStart = (PADRECORD *)unk_1AC32C;
-	ReplayStreams[2] = unk_1AB774;
+	ReplayStreams[1] = (PADRECORD *)&replay_buffer[0x1770];
+	gChaseStreamStart = (PADRECORD *)&replay_buffer[0x1770];
+	ReplayStreams[2] = (PADRECORD *)&replay_buffer[0xBB8];
 	do
 	{
 		PADRECORD *record = *stream++;
@@ -138,14 +130,14 @@ void InitPadRecording(void)
 		playbackrun[i++] = 0;
 	}
 	while ( i < 3 );
-	PingBuffer = unk_1ACEE4;
-	ReplayParameterPtr = (int *)unk_1AD524;
-	PlayerWayRecordPtr = (SXYPAIR *)unk_1AD538;
-	PlaybackCamera = (PLAYBACKCAMERA *)unk_1AD790;
+	PingBuffer = &replay_buffer[0x2328];
+	ReplayParameterPtr = (int *)&replay_buffer[0x2968];
+	PlayerWayRecordPtr = (SXYPAIR *)&replay_buffer[0x297C];
+	PlaybackCamera = (PLAYBACKCAMERA *)&replay_buffer[0x2BD4];
 	PingBufferPos = 0;
 	PlayMode = 0;
-	gChaseStreamSize = unk_1AD790 - (char *)ReplayStreams[1];
-	gReplaySize = unk_1AE000 - replayBuffer;
+	gChaseStreamSize = &replay_buffer[0x2BD4] - (char *)ReplayStreams[1];
+	ReplaySize = &replay_buffer[0x3444] - replayBuffer;
 	CameraChanged = NoPlayerControl != 0;
 	ClearCameras = 0;
 	EditMode = 0;
@@ -340,8 +332,8 @@ void cjpRecord(int stream, unsigned int *ppad, char *psteer, char *ptype)
 	}
 	else if ( PlayerWaypoints < 150 )
 	{
-		vx = *(int *)(car_data[PlayerCar] + 0xC8);
-		vz = *(int *)(car_data[PlayerCar] + 0xD0);
+		vx = car_data[PlayerCar].location.vx;
+		vz = car_data[PlayerCar].location.vz;
 		value = (vx + 512) >> 10;
 		if ( vx + 512 < 0 )
 			value = (vx + 1535) >> 10;
@@ -475,8 +467,8 @@ SXYPAIR *TrainingAutoDirect(void)
 		cameraview = 1;
 		if ( CameraCnt + way_distance >= *ReplayParameterPtr )
 		{
-			camera_position.vx = *(int *)(car_data[23] + 0xC8);
-			camera_position.vz = *(int *)(car_data[23] + 0xD0);
+			camera_position.vx = car_data[23].location.vx;
+			camera_position.vz = car_data[23].location.vz;
 		}
 		else
 		{

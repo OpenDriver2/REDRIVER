@@ -31,9 +31,6 @@ extern char aLoadingScreen[];
 /* NOTE: file-local shims for names resolved in other folders. */
 static int gSavedSp;					/* 0x97068 */
 static int gTrainingDemoShown;			/* 0x97110 */
-static char *packed_cell_pointers_;		/* 0x9724C, IDA _packed_cell_pointers */
-static void **cell_list_buffer_;		/* 0x974A4 */
-static int wetness_;					/* 0x97424, IDA _wetness */
 static int gTrainingLessonPassed_;		/* 0x? */
 static int dword_96778;					/* 0x96778 */
 static int gMissionCompletionState;		/* 0x? */
@@ -73,7 +70,7 @@ void GameInit(void)
 	gCameraYawOffset = 0;
 	if ( NewLevel != 0 )
 	{
-		packed_cell_pointers_ = scratch_buffer_4k;
+		packed_cell_pointers = (char *)scratch_buffer_4k;
 		mallocptr = malloctab;
 		ShowLoading();
 	}
@@ -214,9 +211,9 @@ void GameInit(void)
 	SetupRain();
 	if ( NewLevel != 0 )
 	{
-		tile_overflow_buffer = (unsigned int *)mallocptr;
-		cell_list_buffer_ = (void **)mallocptr;
-		transparent_buffer = (void **)(mallocptr + 2048);
+		tile_overflow_buffer = (CELL_OBJECT **)mallocptr;
+		cell_list_buffer = (CELL_OBJECT **)mallocptr;
+		transparent_buffer = (CELL_OBJECT **)(mallocptr + 2048);
 		mallocptr += 2304;
 	}
 	if ( NoPlayerControl != 0 )
@@ -233,7 +230,7 @@ void GameInit(void)
 	FrAng = frAng;
 	if ( gDoCrates != 0 )
 		InitCrate();
-	wetness_ = (gRainCount != 0 || gSnowCount != 0) ? 7000 : 0;
+	wetness = (gRainCount != 0 || gSnowCount != 0) ? 7000 : 0;
 	if ( mission.restore_player != 0 && GameLevel != 4 )
 	{
 		RestoreCarState(car_data, &mission.start_data);

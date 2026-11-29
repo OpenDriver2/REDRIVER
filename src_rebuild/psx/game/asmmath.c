@@ -28,9 +28,6 @@
 #ifndef gte_ldtr
 #define gte_ldtr(x, y, z)	((void)((x), (y), (z)))
 #endif
-#ifndef gte_ldfcdir
-#define gte_ldfcdir(x, y, z)	((void)((x), (y), (z)))
-#endif
 #ifndef gte_ldlvl
 #define gte_ldlvl(v)		((void)(v))
 #endif
@@ -141,10 +138,10 @@ int Apply_InvCameraMatrixSetTrans(VECTOR *pos)
 
 // [0x2C53C] [D]
 // NOTE: the original writes camera_position into the GTE far-colour registers
-// with ctc2 21/22/23; gte_ldfcdir is the equivalent PsyQ macro.
+// with ctc2 21/22/23 (gte_ldfc); FrustrumCheck reads them back with gte_stfc.
 void SetCameraVector(void)
 {
-	gte_ldfcdir(camera_position.vx, camera_position.vy, camera_position.vz);
+	gte_ldfc(&camera_position);
 }
 
 // [0x2C564] [D]

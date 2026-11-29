@@ -8,9 +8,6 @@
 
 /* NOTE: file-local copy of the pad-state layout from psx/types/pad.h (IDB
    0xA8014, one pad). Propose moving PAD_PSX to dr_types.h as a shared type. */
-/* NOTE: file-local copy of the IDB callback type MOTEL_SLIDERFUNC
-   (psx/types/game.h). Propose adding it to dr_types.h when shared. */
-typedef void (*MOTEL_SLIDERFUNC)(void);
 
 /* Data owned by other files. */
 
@@ -137,24 +134,18 @@ static FE_TEXT moteloptions_textitems[11] =
 	{ -1, -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
-static FE_BUTTON moteloptions_buttons[5] =
+static FE_BUTTON moteloptions_buttons[9] =
 {
 	{ moteloptions__musicvolume_selfunc, moteloptions__musicvolume_unselfunc, moteloptions__musicvolume_choosefunc, 7, 8, 4, 1 },
 	{ moteloptions__sfxvolume_selfunc, moteloptions__sfxvolume_unselfunc, moteloptions__sfxvolume_choosefunc, 5, 6, 0, 2 },
 	{ moteloptions__autobrake_selfunc, moteloptions__autobrake_unselfunc, moteloptions__autobrake_choosefunc, 2, 2, 1, 3 },
 	{ moteloptions__vibration_selfunc, moteloptions__vibration_unselfunc, moteloptions__vibration_choosefunc, 3, 3, 2, 4 },
 	{ moteloptions__accept_selfunc, moteloptions__accept_unselfunc, moteloptions__accept_choosefunc, 4, 4, 3, 0 },
-};
-
-/* NOTE: the IDB names this MOTEL_SLIDERFUNC[4] (16 bytes), but the four
-   callbacks are 16 bytes apart (0x1cf810/20/30/40). Kept as four rows of
-   four pointers to preserve the observed 64-byte layout. */
-MOTEL_SLIDERFUNC moteloptions_sliderfuncs[4][4] =
-{
-	{ MotelSfxVolumeDown, 0, 0, 0 },
-	{ MotelSfxVolumeUp, 0, 0, 0 },
-	{ MotelMusicVolumeDown, 0, 0, 0 },
-	{ MotelMusicVolumeUp, 0, 0, 0 },
+	/* the slider steps: the l / r of the slider items index these, selfunc steps the value */
+	{ (void (*)(int))MotelSfxVolumeDown, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelSfxVolumeUp, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelMusicVolumeDown, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelMusicVolumeUp, 0, 0, 0, 0, 0, 0 },
 };
 
 static int moteloptions_selected = 0;

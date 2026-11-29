@@ -81,7 +81,10 @@ void ProcessLumps(char *lump_ptr)
 	{
 		int type = *(int *)lump;
 		int size = *(int *)(lump + 4);
-		SEATED_PEDESTRIANS *data = (SEATED_PEDESTRIANS *)(lump + 8);
+		SEATED_PEDESTRIANS *data;
+
+		lump += 8;							/* the data follows the type and the size */
+		data = (SEATED_PEDESTRIANS *)lump;
 
 		switch (type)
 		{
@@ -359,6 +362,11 @@ void nullsub_12(void)
 #endif
 #endif
 
+#ifndef PSX
+// [A] set by "-motel" on the command line (redriver2_psxpc.cpp): start straight in the motel room
+int gStartInMotel = 0;
+#endif
+
 #ifdef PSX
 int main(void)
 #else
@@ -418,6 +426,22 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	CheckMemoryCards();
+
+#ifndef PSX
+	// NOTE: [A] -motel: the motel room without the mission ladder, as RunLadderRoom calls it,
+	// with an empty room (no answerphone messages); for testing
+	if (gStartInMotel)
+	{
+		MLADDER_ROOM_PSX room;
+
+		memset(&room, 0, sizeof(room));
+		ReInitSystem();
+		GameLevel = 0;
+		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+		LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+		DoFlat(&room);
+	}
+#endif
 
 	sp = GetSp();
 	gRenderToPlay = 0;
@@ -542,13 +566,14 @@ void RenderGame(void)
 	DrawAllTheCars();
 }
 
-// [0x25c04] [D]
+// [0x25c04] [D] [A]
+// NOTE: [A] with gFastLoadingScreens the fade step is 128 instead of 8 (REDRIVER2 FadeScreen).
 int DrawGame(void)
 {
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
-	FadeGameScreen(0, 8);
+	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
 	VSync(0);
 	DrawSync(0);
 	return ++FrameCnt;

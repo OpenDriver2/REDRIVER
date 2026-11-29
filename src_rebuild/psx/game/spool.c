@@ -1,187 +1,197 @@
 #include "driver.h"
-/* Driver 1 PSX - CD spooling: region/texture/soundbank queues and callbacks.
-   IDA folder: GAME\SPOOL.C, addresses 0x32DEC-0x357F8.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* IDA folder: GAME\SPOOL.C, addresses 0x32DEC-0x357B4.
+   Driver 1 PSX - CD spooling: the queue of region, texture page, sound bank and model
+   reads, their CD callbacks and the unpacking of the spooled region data.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. The layout follows
+   REDRIVER2's spool.c where D1 matches it.
+   NOTE: the MSVC division guards (_break 6/7) of the IDA output are omitted.
+   Spool types: 0 regions, 1 texture pages, 2 sound bank, 3 misc (area models). */
 
 #include <stdio.h>
 #include <string.h>
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   SPOOLQ/SPL_REGIONINFO_D1/AreaDataStr/MODEL to a shared PSX type header. */
-
-
-
-
-
-
-
-#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
-#define HIBYTE_L(x)	(((unsigned char *)&(x))[1])
-
-/* Other-file data (addresses from the IDB). */
-extern char __param[8], __result[8];		/* 0x971E0, 0x971E8 */
-extern CdlLOC pos_dummy;
-extern int DVECTOR_dummy;
-
-#define CB(f)	((void *)(f))
-extern void *CdReadyCallbackGet(void);
-extern void SelectDataCallback(int type);
+#ifndef PSX
+// [A] the PC reads the queue at once (UpdateSpoolPC); REDRIVER2 SIMPLE_SPOOL
+int UpdateSpoolPC(void);
+#endif
 
 // [0x32DEC] [D]
 void test_changemode(void)
 {
 	SPOOLQ *current;
-	char *addr;
-	int type;
 
 	current = &spooldata[spoolpos_reading];
+
 	if (spoolpos_reading == spoolcounter)
 	{
 		switch_spooltype = 0;
-		CdReadyCallback(0);
-		CdControlF(9, 0);
+		CdReadyCallback(NULL);
+		CdControlF(CdlPause, NULL);
 	}
 	else if (current_sector == current->sector)
 	{
-		addr = current->addr;
+		target_address = current->addr;
 		switch_spooltype = 1;
-		target_address = addr;
-		type = current->type;
-		if (type == 1)
+
+		if (current->type == 0)
+		{
+			sectors_this_chunk = current->nsectors;
+			sectors_to_read = spool_regioninfo[spool_regionpos + 1].nsectors;
+			CdReadyCallback(ready_cb_regions);
+		}
+		else if (current->type == 1)
 		{
 			nTPchunks_reading = 0;
 			nTPchunks_writing = 0;
 			sectors_to_read = 17;
 			sectors_this_chunk = 1;
 			ntpages = tsetcounter;
-			target_address = addr + 0x4000;
-			CdReadyCallback(CB(ready_cb_textures));
+			target_address = current->addr + 0x4000;
+			CdReadyCallback(ready_cb_textures);
 		}
-		else if (type >= 2)
+		else if (current->type == 2)
 		{
-			if (type == 2)
-			{
-				sample_chunk = 0;
-				nTPchunks_reading = 0;
-				nTPchunks_writing = 0;
-				sectors_this_chunk = 2;
-				sectors_to_read = current->nsectors;
-				send_bank = current->data;
-				target_address = &addr[4096 * (loadbank_read & 1)];
-				CdReadyCallback(CB(ready_cb_soundbank));
-			}
-			else if (type == 3)
-			{
-				sectors_to_read = current->nsectors;
-				CdReadyCallback(CB(ready_cb_misc));
-			}
+			sample_chunk = 0;
+			nTPchunks_reading = 0;
+			nTPchunks_writing = 0;
+			sectors_this_chunk = 2;
+			sectors_to_read = current->nsectors;
+			target_address = current->addr + 4096 * (loadbank_read & 1);
+			send_bank = current->data;
+			CdReadyCallback(ready_cb_soundbank);
 		}
-		else if (type == 0)
+		else if (current->type == 3)
 		{
-			sectors_this_chunk = current->nsectors;
-			sectors_to_read = spool_regioninfo[spool_regionpos + 1].nsectors;
-			CdReadyCallback(CB(ready_cb_regions));
+			sectors_to_read = current->nsectors;
+			CdReadyCallback(ready_cb_misc);
 		}
 	}
 	else
 	{
 		switch_spooltype = 0;
-		CdReadyCallback(0);
+		CdReadyCallback(NULL);
 	}
 }
 
 // [0x32F98] [D]
+// Counts the neighbour regions still loading near a region edge, plus 1 when an area
+// is loading and the player is near its border.
 int check_regions_present(void)
 {
-	int offsets[4][2];
-	int count;
+	AREA_LOAD_INFO regions_to_unpack[3];
+	int leftright_unpack;
+	int topbottom_unpack;
+	int num_regions_to_unpack;
+	int x, z;
 	int i;
-	int dx, dz;
-	int found;
+	int sector;
+	int barrel;
+	int retval;
 
-	count = 0;
-	dx = 0;
-	dz = 0;
+	leftright_unpack = 0;
+	topbottom_unpack = 0;
+	num_regions_to_unpack = 0;
+
 	if (current_barrel_region_xcell < 9)
 	{
-		int xdir = -1;
-		if (!region_x) goto z_axis;
-		dx = 1;
-		offsets[0][0] = -1;
-		offsets[0][1] = 0;
-		count = 1;
-		goto z_axis;
-	}
-	if (region_size - 9 < current_barrel_region_xcell)
-	{
-		if (!region_size) _break(7, 0);
-		if (region_size == -1 && cells_across == 0x80000000) _break(6, 0);
-		if (region_x < cells_across / region_size)
+		if (region_x != 0)
 		{
-			dx = 2;
-			offsets[0][0] = 1;
-			offsets[0][1] = 0;
-			count = 1;
+			leftright_unpack = 1;
+			num_regions_to_unpack = 1;
+			regions_to_unpack[0].xoffset = -1;
+			regions_to_unpack[0].zoffset = 0;
 		}
 	}
-z_axis:
+	else if (region_size - 9 < current_barrel_region_xcell)
+	{
+		if (region_x < cells_across / region_size)
+		{
+			leftright_unpack = 2;
+			num_regions_to_unpack = 1;
+			regions_to_unpack[0].xoffset = 1;
+			regions_to_unpack[0].zoffset = 0;
+		}
+	}
+
 	if (current_barrel_region_zcell < 9)
 	{
-		if (region_z)
+		if (region_z != 0)
 		{
-			offsets[count][0] = 0;
-			offsets[count][1] = -1;
-			++count;
+			topbottom_unpack = 1;
+			regions_to_unpack[num_regions_to_unpack].xoffset = 0;
+			regions_to_unpack[num_regions_to_unpack].zoffset = -1;
+			num_regions_to_unpack++;
 		}
 	}
 	else if (region_size - 9 < current_barrel_region_zcell)
 	{
-		if (region_z)
+		if (region_z != 0)
 		{
-			offsets[count][0] = 0;
-			offsets[count][1] = 1;
-			++count;
+			topbottom_unpack = 2;
+			regions_to_unpack[num_regions_to_unpack].xoffset = 0;
+			regions_to_unpack[num_regions_to_unpack].zoffset = 1;
+			num_regions_to_unpack++;
 		}
 	}
-	found = 0;
-	for (i = 0; i < count; i++)
+
+	if (num_regions_to_unpack == 2)
 	{
-		int region = current_region + offsets[i][0] + offsets[i][1] * (cells_across / region_size);
-		int barrel = 2 * ((region_z + offsets[i][1]) & 1) + ((region_x + offsets[i][0]) & 1);
-		if (loading_region[barrel] != -1 && spoolinfo_offsets[region] != 0xFFFF
-			&& loading_region[barrel] == region)
-			++found;
+		regions_to_unpack[2].xoffset = leftright_unpack == 1 ? -1 : 1;
+		regions_to_unpack[2].zoffset = topbottom_unpack == 1 ? -1 : 1;
+		num_regions_to_unpack = 3;
 	}
-	if (!LoadingArea)
-		return found;
+
+	retval = 0;
+
+	for (i = 0; i < num_regions_to_unpack; i++)
+	{
+		x = regions_to_unpack[i].xoffset;
+		z = regions_to_unpack[i].zoffset;
+
+		barrel = ((region_x + x) & 1) + ((region_z + z) & 1) * 2;
+		sector = current_region + x + z * (cells_across / region_size);
+
+		if (loading_region[barrel] != -1 && spoolinfo_offsets[sector] != 0xFFFF && loading_region[barrel] == sector)
+			retval++;
+	}
+
+	if (LoadingArea == 0)
+		return retval;
+
 	if (new_area_location == 1)
 	{
 		if (current_barrel_region_xcell >= 25)
-			++found;
-		return found;
+			retval++;
 	}
-	if (new_area_location >= 2)
+	else if (new_area_location == 2)
 	{
-		if (new_area_location == 2)
-		{
-			if (GameLevel == 1 && current_region == 223 && current_barrel_region_xcell < 10)
-				return found;
-			if (current_barrel_region_zcell < 6)
-				return found;
-		}
-		else if (new_area_location == 3)
-		{
-			int near = (GameLevel == 5 && current_region == 72)
-				? current_barrel_region_xcell < 5 : current_barrel_region_xcell < 6;
-			if (near) return found;
-		}
-		return found + 1;
+		if (GameLevel == 1 && current_region == 223 && current_barrel_region_xcell < 10)
+			return retval;
+
+		if (current_barrel_region_zcell < 6)
+			retval++;
 	}
-	if (!new_area_location && current_barrel_region_zcell >= 25)
-		++found;
-	return found;
+	else if (new_area_location == 3)
+	{
+		if (GameLevel == 5 && current_region == 72)
+		{
+			if (current_barrel_region_xcell < 5)
+				retval++;
+		}
+		else if (current_barrel_region_xcell < 6)
+		{
+			retval++;
+		}
+	}
+	else if (new_area_location == 0)
+	{
+		if (current_barrel_region_zcell >= 25)
+			retval++;
+	}
+
+	return retval;
 }
 
 // [0x3336C] [D]
@@ -191,56 +201,79 @@ void FEInitCdIcon(void)
 	RECT16 rect;
 
 	for (i = 0; i < 14; i++)
-		cd_icon[10 + i] &= (unsigned short)~0x8000;
+		cd_icon[10 + i] &= ~0x8000;
+
 	cd_icon[10] = 0;
-	rect.x = 960; rect.y = 427; rect.w = 8; rect.h = 32;
+
+	rect.x = 960;
+	rect.y = 427;
+	rect.w = 8;
+	rect.h = 32;
+
 	cd_icon[24] |= 0x8000;
 	cd_icon[25] |= 0x8000;
-	LoadImage(&rect, &cd_icon[24]);
-	HIBYTE_L(cd_sprite.tag) = 9;
-	cd_sprite.code = 46;
-	cd_sprite.r0 = cd_sprite.g0 = cd_sprite.b0 = 0x80;
-	cd_sprite.v0 = cd_sprite.v1 = (unsigned char)-84;
-	cd_sprite.u0 = 0; cd_sprite.u1 = 32; cd_sprite.u2 = 0;
-	cd_sprite.v2 = (unsigned char)-52; cd_sprite.u3 = 32; cd_sprite.v3 = (unsigned char)-52;
+
+	LoadImage(&rect, (u_long *)&cd_icon[24]);
+
+	setPolyFT4(&cd_sprite);
+	setRGB0(&cd_sprite, 128, 128, 128);
+
+	setUV4(&cd_sprite, 0, 172, 32, 172, 0, 204, 32, 204);
+
 	cd_sprite.clut = GetClut(960, 426);
 	cd_sprite.tpage = GetTPage(0, 0, 960, 256);
-	cd_sprite.y0 = cd_sprite.y1 = 128;
-	cd_sprite.x0 = cd_sprite.x2 = 432;
-	cd_sprite.x1 = cd_sprite.x3 = 470;
-	cd_sprite.y2 = cd_sprite.y3 = 149;
+
+	setXY4(&cd_sprite, 432, 128, 470, 128, 432, 149, 470, 149);
+}
+
+// [A] the CD icon palette cycle shared by CheckValidSpoolData and stopgame (inlined in the original)
+static void CycleCdIcon(void)
+{
+	unsigned short first;
+	int i;
+	RECT16 rect;
+
+	first = cd_icon[11];
+
+	for (i = 1; i < 13; i++)
+		cd_icon[10 + i] = cd_icon[11 + i];
+
+	cd_icon[23] = first;
+
+	rect.x = 960;
+	rect.y = 426;
+	rect.w = 16;
+	rect.h = 1;
+
+	LoadImage(&rect, (u_long *)&cd_icon[10]);
+	DrawPrim(&cd_sprite);
+	DrawSync(0);
+	VSync(0);
 }
 
 // [0x334B4] [D]
 void CheckValidSpoolData(void)
 {
-	unsigned short first;
-	int i;
-	unsigned short *slot;
-	RECT16 rect;
-
-	if (models_ready)
+	if (models_ready != 0)
 		init_spooled_models();
-	if (spoolactive && check_regions_present())
+
+	if (spoolactive != 0 && check_regions_present() != 0)
 	{
 		StopPadVibration();
 		PauseSFX();
+
 		DrawSync(0);
-		PutDrawEnv((char *)&last->draw + 0);
-		while (spoolactive)
+		PutDrawEnv(&last->draw);
+
+		while (spoolactive != 0)
 		{
-			first = cd_icon[11];
-			slot = &cd_icon[11];
-			for (i = 1; i < 13; i++, slot++)
-				*slot = slot[1];
-			cd_icon[i + 10] = first;
-			rect.x = 960; rect.y = 426; rect.w = 16; rect.h = 1;
-			LoadImage(&rect, &cd_icon[10]);
-			DrawPrim(&cd_sprite);
-			DrawSync(0);
-			VSync(0);
+			CycleCdIcon();
 		}
-		PutDrawEnv((char *)&current->draw + 0);
+
+		/* NOTE: the original does both twice */
+		PutDrawEnv(&current->draw);
+		UnPauseSFX();
+		PutDrawEnv(&current->draw);
 		UnPauseSFX();
 	}
 }
@@ -248,15 +281,27 @@ void CheckValidSpoolData(void)
 // [0x33604] [D]
 void UpdateSpool(void)
 {
-	SPOOLQ *currentQ;
-	int type;
-	int sector;
+	SPOOLQ *current;
 	CdlLOC pos;
 
-	currentQ = &spooldata[spoolpos_reading];
-	target_address = currentQ->addr;
-	type = currentQ->type;
-	if (type == 1)
+#ifndef PSX
+	// [A]
+	if (UpdateSpoolPC())
+		return;
+#endif
+
+	current = &spooldata[spoolpos_reading];
+	target_address = current->addr;
+
+	if (current->type == 0)
+	{
+		spoolseek = 5;
+		sectors_this_chunk = current->nsectors;
+		sectors_to_read = spool_regioninfo[spool_regionpos].nsectors;
+		CdDataCallback(data_cb_regions);
+		CdReadyCallback(ready_cb_regions);
+	}
+	else if (current->type == 1)
 	{
 		spoolseek = 5;
 		nTPchunks_reading = 0;
@@ -264,47 +309,37 @@ void UpdateSpool(void)
 		sectors_to_read = 17;
 		sectors_this_chunk = 1;
 		ntpages = tsetcounter;
-		CdDataCallback(CB(data_cb_textures));
-		CdReadyCallback(CB(ready_cb_textures));
+		CdDataCallback(data_cb_textures);
+		CdReadyCallback(ready_cb_textures);
 		target_address += 0x4000;
 	}
-	else if (type >= 2)
-	{
-		if (type == 2)
-		{
-			spoolseek = 5;
-			sample_chunk = 0;
-			nTPchunks_reading = 0;
-			nTPchunks_writing = 0;
-			sectors_this_chunk = 2;
-			sectors_to_read = currentQ->nsectors;
-			send_bank = currentQ->data;
-			CdDataCallback(CB(data_cb_soundbank));
-			CdReadyCallback(CB(ready_cb_soundbank));
-			target_address += 4096 * (loadbank_read & 1);
-		}
-		else if (type == 3)
-		{
-			spoolseek = 5;
-			sectors_to_read = currentQ->nsectors;
-			CdDataCallback(CB(data_cb_misc));
-			CdReadyCallback(CB(ready_cb_misc));
-		}
-	}
-	else if (type == 0)
+	else if (current->type == 2)
 	{
 		spoolseek = 5;
-		sectors_this_chunk = currentQ->nsectors;
-		sectors_to_read = spool_regioninfo[spool_regionpos].nsectors;
-		CdDataCallback(CB(data_cb_regions));
-		CdReadyCallback(CB(ready_cb_regions));
+		sample_chunk = 0;
+		nTPchunks_reading = 0;
+		nTPchunks_writing = 0;
+		sectors_this_chunk = 2;
+		sectors_to_read = current->nsectors;
+		send_bank = current->data;
+		CdDataCallback(data_cb_soundbank);
+		CdReadyCallback(ready_cb_soundbank);
+		target_address += 4096 * (loadbank_read & 1);
 	}
-	sector = currentQ->sector;
+	else if (current->type == 3)
+	{
+		spoolseek = 5;
+		sectors_to_read = current->nsectors;
+		CdDataCallback(data_cb_misc);
+		CdReadyCallback(ready_cb_misc);
+	}
+
 	endchunk = 0;
 	switch_spooltype = 0;
-	current_sector = sector;
-	CdIntToPos(sector, &pos);
-	CdControlF(0x1B, &pos);
+	current_sector = current->sector;
+
+	CdIntToPos(current_sector, &pos);
+	CdControlF(CdlReadS, (u_char *)&pos);
 }
 
 // [0x337D4] [D]
@@ -317,10 +352,12 @@ void InitSpooling(void)
 		loading_region[i] = -1;
 		ClearRegion(i);
 	}
+
 	spoolactive = 0;
 	spoolpos = 0;
 	loadbank_write = 0;
 	loadbank_read = 0;
+	tsetcounter = 0;
 	tsetpos = 0;
 	spool_regioncounter = 0;
 	spool_regionpos = 0;
@@ -333,223 +370,254 @@ void InitSpooling(void)
 	spoolcounter = 0;
 }
 
-// [0x33870] [D]
+// [0x33870] [D] [A]
+// The texture page buffer at model_spool_buffer + 0xA000: chunk 0 (the CLUTs, read to
+// +0x4000) then four 4-sector chunks of the page in the 0x2000-byte double buffer.
 void SendTPage(void)
 {
-	int *tset;
-	int tpage;
+	int tpage2send;
 	int slot;
-	int oldSlot;
-	unsigned short *clutPtr;
-	int i;
-	RECT16 cluts;
+	int old;
 	int npalettes;
+	int i;
+	char *tpagebuf;
+	u_int *clutptr;
+	RECT16 cluts;
 
-	tset = (int *)&tsetinfo[2 * tsetpos];
-	tpage = tset[0];
-	slot = tset[1];
-	if (nTPchunks)
+	tpagebuf = model_spool_buffer + 0xA000;
+
+	tpage2send = tsetinfo[tsetpos * 2];
+	slot = tsetinfo[tsetpos * 2 + 1];
+
+	if (nTPchunks == 0)
 	{
-		if (slot != tpageloaded[tpage] - 1)
+		if (slot != tpageloaded[tpage2send] - 1)
 		{
-			LoadImage(&tpage_send, &model_spool_buffer[0x2000 * (loadbank_write & 1) + 40960]);
+			npalettes = *(int *)(tpagebuf + 0x4000);
+
+			tpage_send.x = slot_tpagepos[slot].vx;
+			tpage_send.y = slot_tpagepos[slot].vy;
+			tpage_send.w = 64;
+			tpage_send.h = 64;
+
+			cluts.x = slot_clutpos[slot].vx;
+			cluts.y = slot_clutpos[slot].vy;
+			cluts.w = 64;
+			cluts.h = npalettes / 4 + 1;
+
+			LoadImage(&cluts, (u_long *)(tpagebuf + 0x4004));
+
+			clutptr = (u_int *)texture_cluts[tpage2send];
+
+			for (i = 0; i < npalettes; i += 4)
+			{
+				clutptr[0] = getClut(cluts.x + 16, cluts.y) << 16 | getClut(cluts.x, cluts.y);
+				clutptr[1] = getClut(cluts.x + 48, cluts.y) << 16 | getClut(cluts.x + 32, cluts.y);
+				clutptr += 2;
+
+				cluts.y++;
+			}
+
+			texture_pages[tpage2send] = getTPage(0, 0, tpage_send.x, tpage_send.y);
+		}
+	}
+	else
+	{
+		if (slot != tpageloaded[tpage2send] - 1)
+		{
+			LoadImage(&tpage_send, (u_long *)(tpagebuf + 0x2000 * (loadbank_write & 1)));
 			tpage_send.y += tpage_send.h;
 		}
+
 		if (nTPchunks == 4)
 		{
-			oldSlot = tpageslots[slot];
-			tpageslots[slot] = tpage;
-			tpageloaded[oldSlot] = 0;
-			tpageloaded[tpage] = slot + 1;
-			if (++tsetpos == tsetcounter)
+			old = tpageslots[slot];
+			tpageslots[slot] = tpage2send;
+
+			/* NOTE: [A] a free slot holds 0xFF; the original then clears tpageloaded[255],
+			   a byte past the array */
+			if (old != 0xFF)
+				tpageloaded[old] = 0;
+
+			tpageloaded[tpage2send] = slot + 1;
+
+			tsetpos++;
+
+			if (tsetpos == tsetcounter)
 			{
 				tsetcounter = 0;
 				tsetpos = 0;
 			}
 		}
 	}
-	else if (slot != tpageloaded[tpage] - 1)
-	{
-		DVECTOR *pos = &slot_tpagepos[slot];
-		npalettes = *(int *)(model_spool_buffer + 0x3800);
-		tpage_send.x = pos->vx;
-		tpage_send.w = 64;
-		tpage_send.h = 64;
-		tpage_send.y = pos->vy;
-		cluts.x = slot_clutpos[slot].vx;
-		cluts.w = 64;
-		cluts.y = slot_clutpos[slot].vy;
-		cluts.h = npalettes / 4 + 1;
-		LoadImage(&cluts, model_spool_buffer + 0x3801);
-		clutPtr = texture_cluts[tpage];
-		for (i = 0; i < npalettes; i += 4, clutPtr += 2)
-		{
-			*clutPtr = ((unsigned)(cluts.y << 6) | ((cluts.x + 16) >> 4) & 0x3F) << 16
-				| (cluts.y << 6) | ((cluts.x >> 4) & 0x3F);
-			clutPtr[1] = ((unsigned)(cluts.y << 6) | ((cluts.x + 48) >> 4) & 0x3F) << 16
-				| (cluts.y << 6) | (((cluts.x + 32) >> 4) & 0x3F);
-			++cluts.y;
-		}
-		texture_pages[tpage] = ((tpage_send.y & 0x100) >> 4)
-			| ((tpage_send.x & 0x3FF) >> 6) | (4 * (tpage_send.y & 0x200));
-	}
 }
 
 // [0x33AF8] [D]
 void SpoolSYNC(void)
 {
-	while (spoolactive)
+	while (spoolactive != 0)
 		;
 }
 
 // [0x33B10] [D]
-int LoadInAreaTSets(int area)
+void LoadInAreaTSets(int area)
 {
-	int slot;
-	int numTpages;
-	int freeSlots[16];
-	int freeCount;
+	unsigned char *tpages;
+	int ntpages_to_load;
 	int i, j;
-	int loaded;
-	SPOOLQ *entry;
-	int sector;
+	int slot;
+	int offset;
+	int availableslots[16];
+	int navailable;
+	SPOOLQ *next;
 
-	slot = slotsused;
-	numTpages = AreaData[area].num_tpages;
-	freeCount = 0;
-	if (slotsused < 15)
+	tpages = AreaTPages + area * 16;
+	ntpages_to_load = AreaData[area].num_tpages;
+	navailable = 0;
+
+	/* the slots that are free or hold a page this area does not use */
+	for (i = slotsused; i < 15; i++)
 	{
-		for (i = slotsused; i < 15; i++)
+		if (tpageslots[i] != 0xFF)
 		{
-			unsigned char tpage = AreaTPages[16 * area + i - slotsused];
-			int used = 0;
-			for (j = 0; j < numTpages; j++)
+			for (j = 0; j < ntpages_to_load; j++)
 			{
-				if (tpageslots[i] == AreaTPages[16 * area + j])
-				{
-					used = 1;
+				if (tpageslots[i] == tpages[j])
 					break;
-				}
 			}
-			if (tpageslots[i] == 255 || !used)
-				freeSlots[freeCount++] = i;
+
+			if (j != ntpages_to_load)
+				continue;
 		}
+
+		availableslots[navailable++] = i;
 	}
-	for (i = 0; i < numTpages; i++)
+
+	offset = AreaData[area].gfx_offset;
+
+	for (i = 0; i < ntpages_to_load; i++)
 	{
-		int tpage = AreaTPages[16 * area + i];
-		loaded = tpageloaded[tpage];
-		if (loaded)
-			tsetinfo[2 * tsetcounter + 1] = loaded - 1;
+		if (tpageloaded[*tpages] != 0)
+		{
+			slot = tpageloaded[*tpages] - 1;
+		}
 		else
 		{
-			if (freeCount <= 0)
-				return tpage;
-			--freeCount;
-			tsetinfo[2 * tsetcounter + 1] = freeSlots[freeCount];
+			if (navailable <= 0)
+				return;
+
+			slot = availableslots[--navailable];
 		}
-		entry = &spooldata[spoolcounter];
-		sector = citylumps[GameLevel][3].x / 2048 + AreaData[area].gfx_offset + 17 * i;
-		entry->type = 1;
-		entry->sector = sector;
-		entry->nsectors = 17;
-		entry->addr = model_spool_buffer + 0xA000;
-		entry->func = SendTPage;
-		++spoolcounter;
-		tsetinfo[2 * tsetcounter] = tpage;
-		++tsetcounter;
+
+		tsetinfo[tsetcounter * 2 + 1] = slot;
+
+		next = &spooldata[spoolcounter++];
+		next->type = 1;
+		next->data = 0;
+		next->sector = citylumps[GameLevel][3].x / CDSECTOR_SIZE + offset;
+		next->nsectors = 17;
+		next->addr = model_spool_buffer + 0xA000;
+		next->func = SendTPage;
+
+		offset += 17;
+
+		tsetinfo[tsetcounter * 2] = *tpages++;
+		tsetcounter++;
 	}
-	return numTpages;
 }
 
 // [0x33D18] [D]
+// One 4096-byte chunk of a spooled sound bank to SPU RAM; chunk 0 starts with
+// num_samples and the sample table.
 void SendSBK(void)
 {
-	unsigned char *address;
+	char *address;
 	int *source;
-	int i;
-	int num;
-	SAMPLE_DATA *dest;
-	unsigned int slength;
+	int slength;
 
-	address = (unsigned char *)&model_spool_buffer[4096 * (loadbank_write & 1) + 0x8000];
-	if (sample_chunk)
+	address = model_spool_buffer + 0x8000 + 4096 * (loadbank_write & 1);
+
+	if (sample_chunk == 0)
 	{
-		slength = 4096;
-	}
-	else
-	{
-		source = (int *)&model_spool_buffer[4096 * (loadbank_write & 1) + 32772];
+		source = (int *)(address + 4);
+
 		if (Song_ID != -1)
 		{
 			StopXM();
 			FreeXM();
 		}
-		num_samples = *source;
-		num = 4 * num_samples;
-		dest = samples[2];
-		for (i = 0; i < num; i++)
-		{
-			dest->address = *++source;
-			dest++;
-		}
-		address = (unsigned char *)(source + 1);
+
+		num_samples = *source++;
+		memcpy(samples[2], source, num_samples * sizeof(SAMPLE_DATA));
+
+		address = (char *)(source + num_samples * 4);
 		spuaddress = bankaddr[send_bank];
-		slength = 4088 - 16 * num_samples;
+
+		slength = 4088 - num_samples * sizeof(SAMPLE_DATA);
 	}
-	SpuSetTransferMode(0);
+	else
+	{
+		slength = 4096;
+	}
+
+	SpuSetTransferMode(SPU_TRANSFER_BY_DMA);
 	SpuSetTransferStartAddr(spuaddress);
-	SpuWrite(address, (slength + 63) & 0xFFFFFFC0);
-	++sample_chunk;
+	SpuWrite((unsigned char *)address, (slength + 63) & ~63);
+
+	sample_chunk++;
 	spuaddress += slength;
 }
 
 // [0x33E54] [D]
+// The area models spooled to model_spool_buffer: each is a size word and the MODEL;
+// newmodels (the last sector) holds the count and the model numbers.
 void init_spooled_models(void)
 {
-	char *cursor;
-	int count;
-	unsigned short *index;
+	char *addr;
+	int nmodels;
 	int i;
+	int size;
 	MODEL *model;
-	int instance;
-	MODEL *other;
-	int value;
+	MODEL *parent;
 
-	cursor = model_spool_buffer;
+	addr = model_spool_buffer;
 	models_ready = 0;
-	count = *newmodels;
-	index = newmodels + 1;
-	for (i = 0; i < count; i++)
+
+	nmodels = *newmodels++;
+
+	for (i = 0; i < nmodels; i++)
 	{
-		value = *(int *)cursor;
-		model = (MODEL *)(cursor + 4);
-		modelpointers[index[i]] = model;
-		instance = model->instance_number;
-		other = model;
-		if (instance == -1)
+		size = *(int *)addr;
+		model = (MODEL *)(addr + 4);
+
+		modelpointers[newmodels[i]] = model;
+
+		if (model->instance_number == -1)
 		{
-			int collision = model->collision_block;
-			if (collision)
-				model->collision_block = (int)((char *)model + collision);
+			if (model->collision_block != 0)
+				model->collision_block += (int)model;
+
 			model->vertices += (int)model;
-			int pointNormals = model->point_normals;
-			int normals = model->normals;
-			model->point_normals = (int)((char *)model + pointNormals);
-			model->normals = (int)((char *)model + normals);
+			model->point_normals += (int)model;
+			model->normals += (int)model;
 		}
 		else
 		{
-			other = modelpointers[instance];
-			if (other->collision_block)
-				model->collision_block = other->collision_block;
-			model->vertices = other->vertices;
-			model->normals = other->normals;
-			model->point_normals = other->point_normals;
+			parent = modelpointers[model->instance_number];
+
+			if (parent->collision_block != 0)
+				model->collision_block = parent->collision_block;
+
+			model->vertices = parent->vertices;
+			model->normals = parent->normals;
+			model->point_normals = parent->point_normals;
 		}
+
 		model->poly_block += (int)model;
-		cursor = (char *)model + value;
+
+		addr = (char *)model + size;
 	}
+
 	LoadingArea = 0;
 }
 
@@ -563,252 +631,302 @@ void SetupModels(void)
 }
 
 // [0x33F9C] [D]
+// Starts loading the area of the current region, or the connected area whose border
+// the player approaches.
 void CheckLoadAreaData(int cellx, int cellz)
 {
-	char *info;
-	int area;
-	int count;
+	Spool *spoolptr;
 	int i;
-	int edge;
-	int location;
-	int found;
-	int modelSize;
+	int load;
+	int area;
+	int nAreas;
+	int force_load_boundary;
+	SPOOLQ *next;
 
-	info = &RegionSpoolInfo[spoolinfo_offsets[current_region]];
-	if (old_region == -1 && info[8] != 255)
+	load = 0;
+	spoolptr = (Spool *)(RegionSpoolInfo + spoolinfo_offsets[current_region]);
+
+	if (old_region == -1 && spoolptr->super_region != 0xFF)
 	{
-		area = info[8];
-		goto load_area;
+		area = spoolptr->super_region;
 	}
-	count = info[9];
-	if (old_region == -1)
-		LoadedArea = -1;
-	else if (info[8] != 255 || !info[9])
-		return;
-	edge = TheRecordingCar ? 13 : 15;
-	found = 0;
-	for (i = 0; i < count; i++)
+	else
 	{
-		location = info[i + 2] >> 6;
-		if ((info[i + 2] & 0x3F) != LoadedArea)
+		nAreas = spoolptr->num_connected_areas;
+
+		if (old_region == -1)
+			LoadedArea = -1;
+		else if (spoolptr->super_region != 0xFF || nAreas == 0)
+			return;
+
+		force_load_boundary = 13;
+
+		if (TheRecordingCar == 0)
+			force_load_boundary = 15;
+
+		for (i = 0; i < nAreas; i++)
 		{
-			new_area_location = location;
-			int near = 0;
-			if (location == 1)
-				near = region_size - edge < cellx;
-			else if (location >= 2)
+			if (LoadedArea != (spoolptr->connected_areas[i] & 0x3F))
 			{
-				if (location == 2)
-					near = cellz < edge;
-				else if (location == 3)
-					near = cellx < edge;
+				new_area_location = spoolptr->connected_areas[i] >> 6;
+
+				if (new_area_location == 0)
+					load = region_size - force_load_boundary < cellz;
+				else if (new_area_location == 1)
+					load = region_size - force_load_boundary < cellx;
+				else if (new_area_location == 2)
+					load = cellz < force_load_boundary;
+				else if (new_area_location == 3)
+					load = cellx < force_load_boundary;
 			}
-			else if (!location)
-			{
-				near = region_size - edge < cellz;
-			}
-			if (near)
-			{
-				found = 1;
+
+			if (load)
 				break;
-			}
 		}
-	}
-	if (!found)
-	{
-		if (LoadedArea == -1 && initarea != -1)
+
+		if (i != nAreas)
 		{
-			area = initarea;
-			goto load_area;
+			area = spoolptr->connected_areas[i] & 0x3F;
 		}
-		return;
+		else
+		{
+			if (LoadedArea != -1 || initarea == -1)
+				return;
+
+			area = initarea;
+		}
 	}
-	area = info[i + 2] & 0x3F;
-load_area:
+
 	LoadedArea = area;
 	LoadingArea = 1;
+
 	LoadInAreaTSets(area);
-	modelSize = AreaData[LoadedArea].model_size;
-	newmodels = (unsigned short *)&model_spool_buffer[2048 * modelSize - 2048];
-	{
-		SPOOLQ *entry = &spooldata[spoolcounter];
-		entry->type = 3;
-		entry->data = 0;
-		entry->sector = citylumps[GameLevel][3].x / 2048 + AreaData[LoadedArea].model_offset;
-		entry->nsectors = modelSize;
-		entry->addr = model_spool_buffer;
-		entry->func = SetupModels;
-		++spoolcounter;
-	}
+
+	newmodels = (unsigned short *)(model_spool_buffer + (AreaData[LoadedArea].model_size - 1) * CDSECTOR_SIZE);
+
+	next = &spooldata[spoolcounter++];
+	next->type = 3;
+	next->data = 0;
+	next->sector = citylumps[GameLevel][3].x / CDSECTOR_SIZE + AreaData[LoadedArea].model_offset;
+	next->nsectors = AreaData[LoadedArea].model_size;
+	next->addr = model_spool_buffer;
+	next->func = SetupModels;
 }
 
 // [0x34204] [D]
 void ClearRegion(int target_region)
 {
-	short *data;
-	int *info;
-	int count;
 	int i;
-	char *pvs;
+	unsigned short *cellptr;
+	short *roadm;
+	int *roadi;
+	int *pvs;
 
-	data = RoadMapDataRegions[target_region];
-	info = RoadMapInfoRegions[target_region];
-	count = region_size * region_size;
-	for (i = 0; i < count; i++)
-		((short *)cell_ptrs)[2 * target_region * count + i] = -1;
-	for (i = 0; i < 3600; i++)
+	roadm = RoadMapDataRegions[target_region];
+	roadi = RoadMapInfoRegions[target_region];
+
+	cellptr = cell_ptrs + target_region * region_size * region_size;
+
+	for (i = region_size * region_size; i != 0; i--)
+		*cellptr++ = 0xFFFF;
+
+	for (i = 3600; i != 0; i--)
 	{
-		*data++ = -1;
-		*info++ = 939524096;
+		*roadm++ = -1;
+		*roadi++ = 0x38000000;
 	}
-	pvs = PVS_Buffers[target_region];
-	for (i = 0; i < 900; i++)
-	{
-		*pvs = 0;
-		pvs += 4;
-	}
+
+	pvs = (int *)PVS_Buffers[target_region];
+
+	for (i = 900; i != 0; i--)
+		*pvs++ = 0;
 }
 
 // [0x342D4] [D]
-int LoadRegionData(int region, int targetRegion)
+// Queues a region: road map, road info, packed cell pointers, cells, cell objects and
+// the PVS, in their order on the CD.
+int LoadRegionData(int region, int target_region)
 {
+	Spool *spoolptr;
+	int base;
+	int offset;
+	char *roadmap_buffer;
+	SPOOLQ *next;
 	SPL_REGIONINFO_D1 *info;
-	char *regionInfo;
-	int baseSector;
-	int sector;
-	SPOOLQ *entry;
-	int i;
 
-	loading_region[targetRegion] = region;
-	regionInfo = &RegionSpoolInfo[spoolinfo_offsets[region]];
-	baseSector = citylumps[GameLevel][3].x / 2048 + *(int *)regionInfo;
-	sector = baseSector;
-	for (i = 0; i < 6; i++)
-	{
-		int nsectors = *(int *)&regionInfo[8 + 2 * i];
-		char *addr;
-		void (*func)(void);
-		entry = &spooldata[spoolcounter];
-		entry->type = 0;
-		entry->data = 0;
-		entry->sector = sector;
-		entry->nsectors = nsectors;
-		switch (i)
-		{
-		case 0: addr = PVS_Buffers[targetRegion]; func = GotRoadMapDataRegion; break;
-		case 1: addr = PVS_Buffers[targetRegion] + 4096; func = GotRoadMapInfoRegion; break;
-		case 2: addr = packed_cell_pointers; func = 0; break;
-		case 3: addr = cells + 4 * cell_slots_add[targetRegion]; func = 0; break;
-		case 4: addr = cell_objects + 16 * num_straddlers + 16 * cell_objects_add[targetRegion]; func = 0; break;
-		default: addr = PVS_Buffers[targetRegion]; func = GotRegion; break;
-		}
-		entry->addr = addr;
-		entry->func = func;
-		sector += nsectors;
-		++spoolcounter;
-	}
+	loading_region[target_region] = region;
+
+	spoolptr = (Spool *)(RegionSpoolInfo + spoolinfo_offsets[region]);
+	roadmap_buffer = PVS_Buffers[target_region];
+
+	base = citylumps[GameLevel][3].x / CDSECTOR_SIZE;
+	offset = spoolptr->offset;
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->roadm_size;
+	next->addr = roadmap_buffer;
+	next->func = GotRoadMapDataRegion;
+	offset += spoolptr->roadm_size;
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->roadh_size;
+	next->addr = roadmap_buffer + 4096;
+	next->func = GotRoadMapInfoRegion;
+	offset += spoolptr->roadh_size;
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->cell_data_size[1];
+	next->addr = packed_cell_pointers;
+	next->func = NULL;
+	offset += spoolptr->cell_data_size[1];
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->cell_data_size[0];
+	next->addr = (char *)(cells + cell_slots_add[target_region]);
+	next->func = NULL;
+	offset += spoolptr->cell_data_size[0];
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->cell_data_size[2];
+	next->addr = cell_objects + sizeof(CELL_OBJECT) * (num_straddlers + cell_objects_add[target_region]);
+	next->func = NULL;
+	offset += spoolptr->cell_data_size[2];
+
+	next = &spooldata[spoolcounter++];
+	next->type = 0;
+	next->data = 0;
+	next->sector = base + offset;
+	next->nsectors = spoolptr->pvs_size;
+	next->addr = PVS_Buffers[target_region];
+	next->func = GotRegion;
+	offset += spoolptr->pvs_size;
+
 	info = &spool_regioninfo[spool_regioncounter];
 	info->region_to_unpack = region;
-	info->target_barrel_region = targetRegion;
+	info->target_barrel_region = target_region;
 	info->cell_addr = packed_cell_pointers;
-	info->roadm_addr = PVS_Buffers[targetRegion];
-	info->roadi_addr = PVS_Buffers[targetRegion] + 4096;
-	info->nsectors = sector - baseSector;
+	info->roadm_addr = roadmap_buffer;
+	info->roadi_addr = roadmap_buffer + 4096;
+	info->nsectors = offset - spoolptr->offset;
+
 	return 1;
 }
 
 // [0x346C8] [D]
+// Lump layout (ints): model buffer sectors, the music/ambient table, the areas
+// (AreaDataStr[n], tpages[n][16]), the 4 barrel regions' cell slots, cell objects
+// and PVS sizes, the region offsets (ushort[n]), then the region spool info.
 char *ProcessSpoolInfoLump(SXYPAIR *lumpData)
 {
+	int *lump;
+	char *ptr;
+	char *pvs;
 	int size;
 	int i;
-	char *pvsBase;
-	char *cursor;
-	int count;
-	int cellsCount;
-	int slotsCount;
+	int slots_count;
+	int objects_count;
+	int *sizes;
 
-	size = lumpData->x << 11;
+	lump = (int *)lumpData;
+
+	size = lump[0] * CDSECTOR_SIZE;
+
+	if (size < 0x10000)
+		size = 0x10000;
+
 	model_spool_buffer = mallocptr;
-	cursor = (char *)(lumpData + 1);
-	if (size <= 0xFFFF) size = 0x10000;
-	pvsBase = mallocptr + size;
-	mallocptr += size;
-	{
-		SXYPAIR first = *(SXYPAIR *)((char *)(lumpData + 1) + 4 + 0);
-		Music_And_AmbientOffsets = lumpData + 2;
-	}
-	{
-		char *p = (char *)(lumpData + 2);
-		count = *(int *)(p + 4);
-		AreaData = (AreaDataStr *)(p + 8);
-		AreaTPages = (unsigned char *)(p + 8 + 16 * count);
-		cursor = (char *)(AreaTPages + 16 * count);
-	}
-	NumAreas = count;
-	cellsCount = 0;
-	slotsCount = 0;
+	pvs = mallocptr + size;
+	mallocptr = pvs;
+
+	ptr = (char *)(lump + 1);
+
+	Music_And_AmbientOffsets = (SXYPAIR *)(ptr + 4);
+	ptr += *(int *)ptr + 4;
+
+	NumAreas = *(int *)ptr;
+	AreaData = (AreaDataStr *)(ptr + 4);
+	AreaTPages = (u_char *)(ptr + 4 + NumAreas * sizeof(AreaDataStr));
+	ptr = (char *)AreaTPages + NumAreas * 16;
+
+	sizes = (int *)ptr;
+	slots_count = 0;
+	objects_count = 0;
+
 	for (i = 0; i < 4; i++)
 	{
-		PVS_Buffers[i] = pvsBase;
+		PVS_Buffers[i] = pvs;
 		regions_unpacked[i] = -1;
-		cell_slots_add[i] = slotsCount;
-		cell_objects_add[i] = cellsCount;
-		{
-			int *entry = (int *)cursor;
-			slotsCount += entry[0];
-			cellsCount += entry[1];
-			pvsBase += (entry[2] + 2047) & 0xFFFFF800;
-			cursor += 16;
-		}
+		cell_slots_add[i] = slots_count;
+		cell_objects_add[i] = objects_count;
+
+		slots_count += sizes[i];
+		objects_count += sizes[i + 4];
+		pvs += (sizes[i + 8] + 2047) & ~2047;
 	}
-	cell_slots_add[4] = slotsCount;
-	cell_objects_add[4] = cellsCount;
-	mallocptr = pvsBase;
-	spoolinfo_offsets = (unsigned short *)(cursor + 4);
-	return cursor + 2 * *(int *)cursor + 8;
+
+	ptr += 48;
+
+	cell_slots_add[4] = slots_count;
+	cell_objects_add[4] = objects_count;
+
+	mallocptr = pvs;
+
+	spoolinfo_offsets = (unsigned short *)(ptr + 4);
+	ptr += *(int *)ptr * 2 + 4;
+
+	RegionSpoolInfo = ptr + 4;
+
+	return RegionSpoolInfo;
 }
 
 // [0x34808] [D]
+// Waits for the CD lid to close (REDRIVER2 stopgame + WaitCloseLid).
 void stopgame(void)
 {
-	void (*oldCallback)(void);
-	unsigned short first;
-	int i;
-	unsigned short *slot;
-	RECT16 rect;
+	CdlCB old;
 
-	oldCallback = (void (*)(void))CdReadyCallback(0);
+	old = CdReadyCallback(NULL);
+
 	StopPadVibration();
 	PauseSFX();
+
 	DrawSync(0);
-	PutDrawEnv((char *)&last->draw + 0);
-	while (CdDiskReady(1) != 2)
-	{
-		first = cd_icon[11];
-		slot = &cd_icon[11];
-		for (i = 1; i < 13; i++, slot++)
-			*slot = slot[1];
-		cd_icon[i + 10] = first;
-		rect.x = 960; rect.y = 426; rect.w = 16; rect.h = 1;
-		LoadImage(&rect, &cd_icon[10]);
-		DrawPrim(&cd_sprite);
-		DrawSync(0);
-		VSync(0);
-	}
-	PutDrawEnv((char *)&current->draw + 0);
+	PutDrawEnv(&last->draw);
+
+	while (CdDiskReady(1) != CdlComplete)
+		CycleCdIcon();
+
+	PutDrawEnv(&current->draw);
 	UnPauseSFX();
-	CdReadyCallback(oldCallback);
+
+	CdReadyCallback(old);
 }
 
 // [0x3490C] [D]
 void GotRegion(void)
 {
-	int barrel;
+	int target_barrel_region;
 
 	Unpack_CellPtrs();
-	barrel = spool_regioninfo[spool_regionpos++].target_barrel_region;
-	loading_region[barrel] = -1;
+
+	target_barrel_region = spool_regioninfo[spool_regionpos++].target_barrel_region;
+	loading_region[target_barrel_region] = -1;
+
 	if (spool_regionpos == spool_regioncounter)
 	{
 		spool_regioncounter = 0;
@@ -816,283 +934,32 @@ void GotRegion(void)
 	}
 }
 
-// [0x3497C] [D]
-void data_cb_textures(void)
+// [A] the chain at the end of a data callback (inlined in the four originals): the next
+// queue entry of another type, or the next read, or the end of spooling
+static void NextDataCallback(void)
 {
-	int type;
+	SPOOLQ *next;
 
-	if (!chunk_complete) return;
-	chunk_complete = 0;
-	nTPchunks = nTPchunks_writing;
-	SendTPage();
-	if (nTPchunks) ++loadbank_write;
-	if (++nTPchunks_writing == 5)
-	{
-		nTPchunks_writing = 0;
-		++spoolpos_writing;
-		if (!ntpages)
-		{
-			if (switch_spooltype)
-			{
-				switch_spooltype = 0;
-				endchunk = 0;
-				type = spooldata[spoolpos_writing].type;
-				SelectDataCallback(type);
-			}
-			else
-			{
-				CdDataCallback(0);
-				if (spoolpos_writing == spoolcounter)
-				{
-					spoolcounter = 0;
-					spoolpos_writing = 0;
-					spoolpos_reading = 0;
-					spoolactive = 0;
-				}
-				else
-				{
-					UpdateSpool();
-				}
-			}
-		}
-	}
-}
-
-// [A]
-// NOTE: helper factored from the identical callback-selection blocks in the
-// four data_cb_* functions; no behaviour change.
-static void SelectDataCallback(int type)
-{
-	if (type == 1)
-		CdDataCallback(CB(data_cb_textures));
-	else if (type == 2)
-		CdDataCallback(CB(data_cb_soundbank));
-	else if (type == 3)
-		CdDataCallback(CB(data_cb_misc));
-	else if (type == 0)
-		CdDataCallback(CB(data_cb_regions));
-}
-
-// [0x34B18] [D]
-void ready_cb_textures(unsigned char intr, unsigned char *result)
-{
-	int remaining;
-	int sector;
-
-	if (intr == 1)
-	{
-		CdGetSector(target_address, 512);
-		target_address += 2048;
-		remaining = sectors_to_read - 1;
-		--sectors_this_chunk;
-		--sectors_to_read;
-		++current_sector;
-		if (!sectors_this_chunk)
-		{
-			if (nTPchunks_reading) ++loadbank_read;
-			chunk_complete = 1;
-			++nTPchunks_reading;
-			if (remaining)
-			{
-				sectors_this_chunk = 4;
-				target_address = spooldata[spoolpos_reading].addr + 0x2000 * (loadbank_read & 1);
-			}
-			else
-			{
-				--ntpages;
-				++spoolpos_reading;
-				if (ntpages)
-				{
-					sector = spooldata[spoolpos_reading].sector;
-					nTPchunks_reading = 0;
-					sectors_to_read = 17;
-					sectors_this_chunk = 1;
-					target_address = sector + 0x4000;
-				}
-				else
-				{
-					test_changemode();
-				}
-			}
-		}
-	}
-	else
-	{
-		if ((*result & 0x10)) stopgame();
-		spoolerror = 60;
-		CdIntToPos(current_sector, &pos_dummy);
-		CdControlF(0x1B, &pos_dummy);
-	}
-}
-
-// [0x34C74] [D]
-void ready_cb_regions(unsigned char intr, unsigned char *result)
-{
-	int remaining;
-
-	if (intr == 1)
-	{
-		CdGetSector(target_address, 512);
-		target_address += 2048;
-		remaining = sectors_to_read - 1;
-		--sectors_this_chunk;
-		--sectors_to_read;
-		++current_sector;
-		if (!sectors_this_chunk)
-		{
-			chunk_complete = 1;
-			++spoolpos_reading;
-			if (remaining)
-			{
-				target_address = spooldata[spoolpos_reading].addr;
-				sectors_this_chunk = spooldata[spoolpos_reading].nsectors;
-			}
-			else
-			{
-				endchunk = 1;
-				test_changemode();
-			}
-		}
-	}
-	else
-	{
-		if ((*result & 0x10)) stopgame();
-		spoolerror = 60;
-		CdIntToPos(current_sector, &pos_dummy);
-		CdControlF(0x1B, &pos_dummy);
-	}
-}
-
-// [0x34D74] [D]
-void data_cb_regions(void)
-{
-	void (*func)(void);
-
-	if (!chunk_complete) return;
-	func = spooldata[spoolpos_writing].func;
-	chunk_complete = 0;
-	if (func) func();
-	++spoolpos_writing;
-	if (endchunk)
-	{
-		if (switch_spooltype)
-		{
-			switch_spooltype = 0;
-			endchunk = 0;
-			SelectDataCallback(spooldata[spoolpos_writing].type);
-		}
-		else
-		{
-			CdDataCallback(0);
-			if (spoolpos_writing == spoolcounter)
-			{
-				spoolcounter = 0;
-				spoolpos_writing = 0;
-				spoolpos_reading = 0;
-				spoolactive = 0;
-			}
-			else
-			{
-				UpdateSpool();
-			}
-		}
-	}
-}
-
-// [0x34EE4] [D]
-void data_cb_soundbank(void)
-{
-	if (!chunk_complete) return;
-	chunk_complete = 0;
-	SendSBK();
-	++loadbank_write;
-	if (endchunk)
-	{
-		++spoolpos_writing;
-		if (switch_spooltype)
-		{
-			switch_spooltype = 0;
-			endchunk = 0;
-			SelectDataCallback(spooldata[spoolpos_writing].type);
-		}
-		else
-		{
-			CdDataCallback(0);
-			if (spoolpos_writing == spoolcounter)
-			{
-				spoolcounter = 0;
-				spoolpos_writing = 0;
-				spoolpos_reading = 0;
-				spoolactive = 0;
-			}
-			else
-			{
-				UpdateSpool();
-			}
-		}
-	}
-}
-
-// [0x35044] [D]
-void ready_cb_soundbank(unsigned char intr, unsigned char *result)
-{
-	int remaining;
-	int bank;
-
-	if (intr == 1)
-	{
-		CdGetSector(target_address, 512);
-		target_address += 2048;
-		remaining = sectors_to_read - 1;
-		--sectors_this_chunk;
-		--sectors_to_read;
-		++current_sector;
-		if (!sectors_this_chunk)
-		{
-			chunk_complete = 1;
-			bank = ++loadbank_read;
-			++nTPchunks_reading;
-			if (remaining)
-			{
-				sectors_this_chunk = (remaining < 2) ? remaining : 2;
-				target_address = spooldata[spoolpos_reading].addr + 4096 * (bank & 1);
-			}
-			else
-			{
-				endchunk = 1;
-				++spoolpos_reading;
-				test_changemode();
-			}
-		}
-	}
-	else
-	{
-		if ((*result & 0x10)) stopgame();
-		spoolerror = 60;
-		CdIntToPos(current_sector, &pos_dummy);
-		CdControlF(0x1B, &pos_dummy);
-	}
-}
-
-// [0x35174] [D]
-void data_cb_misc(void)
-{
-	void (*func)(void);
-
-	if (!chunk_complete) return;
-	func = spooldata[spoolpos_writing].func;
-	chunk_complete = 0;
-	if (func) func();
-	++spoolpos_writing;
-	if (switch_spooltype)
+	if (switch_spooltype != 0)
 	{
 		switch_spooltype = 0;
 		endchunk = 0;
-		SelectDataCallback(spooldata[spoolpos_writing].type);
+
+		next = &spooldata[spoolpos_writing];
+
+		if (next->type == 0)
+			CdDataCallback(data_cb_regions);
+		else if (next->type == 1)
+			CdDataCallback(data_cb_textures);
+		else if (next->type == 2)
+			CdDataCallback(data_cb_soundbank);
+		else if (next->type == 3)
+			CdDataCallback(data_cb_misc);
 	}
 	else
 	{
-		CdDataCallback(0);
+		CdDataCallback(NULL);
+
 		if (spoolpos_writing == spoolcounter)
 		{
 			spoolcounter = 0;
@@ -1107,178 +974,512 @@ void data_cb_misc(void)
 	}
 }
 
-// [0x352D4] [D]
-void ready_cb_misc(unsigned char intr, unsigned char *result)
+// [0x3497C] [D]
+void data_cb_textures(void)
 {
-	if (intr == 1)
+	if (chunk_complete == 0)
+		return;
+
+	chunk_complete = 0;
+
+	nTPchunks = nTPchunks_writing;
+	SendTPage();
+
+	if (nTPchunks != 0)
+		loadbank_write++;
+
+	if (++nTPchunks_writing == 5)
+	{
+		nTPchunks_writing = 0;
+		spoolpos_writing++;
+
+		if (ntpages == 0)
+			NextDataCallback();
+	}
+}
+
+// [0x34B18] [D]
+void ready_cb_textures(u_char intr, u_char *result)
+{
+	CdlLOC pos;
+
+	if (intr == CdlDataReady)
 	{
 		CdGetSector(target_address, 512);
-		target_address += 2048;
-		--sectors_to_read;
-		++current_sector;
-		if (!sectors_to_read)
+		target_address += CDSECTOR_SIZE;
+
+		sectors_this_chunk--;
+		sectors_to_read--;
+		current_sector++;
+
+		if (sectors_this_chunk == 0)
+		{
+			if (nTPchunks_reading != 0)
+				loadbank_read++;
+
+			chunk_complete = 1;
+			nTPchunks_reading++;
+
+			if (sectors_to_read != 0)
+			{
+				sectors_this_chunk = 4;
+				target_address = spooldata[spoolpos_reading].addr + 0x2000 * (loadbank_read & 1);
+			}
+			else
+			{
+				ntpages--;
+				spoolpos_reading++;
+
+				if (ntpages != 0)
+				{
+					nTPchunks_reading = 0;
+					sectors_to_read = 17;
+					sectors_this_chunk = 1;
+					target_address = spooldata[spoolpos_reading].addr + 0x4000;
+				}
+				else
+				{
+					test_changemode();
+				}
+			}
+		}
+	}
+	else
+	{
+		if (*result & CdlStatShellOpen)
+			stopgame();
+
+		spoolerror = 60;
+
+		CdIntToPos(current_sector, &pos);
+		CdControlF(CdlReadS, (u_char *)&pos);
+	}
+}
+
+// [0x34C74] [D]
+void ready_cb_regions(u_char intr, u_char *result)
+{
+	CdlLOC pos;
+
+	if (intr == CdlDataReady)
+	{
+		CdGetSector(target_address, 512);
+		target_address += CDSECTOR_SIZE;
+
+		sectors_this_chunk--;
+		sectors_to_read--;
+		current_sector++;
+
+		if (sectors_this_chunk == 0)
 		{
 			chunk_complete = 1;
-			++spoolpos_reading;
+			spoolpos_reading++;
+
+			if (sectors_to_read != 0)
+			{
+				target_address = spooldata[spoolpos_reading].addr;
+				sectors_this_chunk = spooldata[spoolpos_reading].nsectors;
+			}
+			else
+			{
+				endchunk = 1;
+				test_changemode();
+			}
+		}
+	}
+	else
+	{
+		if (*result & CdlStatShellOpen)
+			stopgame();
+
+		spoolerror = 60;
+
+		CdIntToPos(current_sector, &pos);
+		CdControlF(CdlReadS, (u_char *)&pos);
+	}
+}
+
+// [0x34D74] [D]
+void data_cb_regions(void)
+{
+	if (chunk_complete == 0)
+		return;
+
+	chunk_complete = 0;
+
+	if (spooldata[spoolpos_writing].func != NULL)
+		spooldata[spoolpos_writing].func();
+
+	spoolpos_writing++;
+
+	if (endchunk != 0)
+		NextDataCallback();
+}
+
+// [0x34EE4] [D]
+void data_cb_soundbank(void)
+{
+	if (chunk_complete == 0)
+		return;
+
+	chunk_complete = 0;
+
+	SendSBK();
+	loadbank_write++;
+
+	if (endchunk != 0)
+	{
+		spoolpos_writing++;
+		NextDataCallback();
+	}
+}
+
+// [0x35044] [D]
+void ready_cb_soundbank(u_char intr, u_char *result)
+{
+	CdlLOC pos;
+
+	if (intr == CdlDataReady)
+	{
+		CdGetSector(target_address, 512);
+		target_address += CDSECTOR_SIZE;
+
+		sectors_this_chunk--;
+		sectors_to_read--;
+		current_sector++;
+
+		if (sectors_this_chunk == 0)
+		{
+			chunk_complete = 1;
+			loadbank_read++;
+			nTPchunks_reading++;
+
+			if (sectors_to_read != 0)
+			{
+				sectors_this_chunk = sectors_to_read < 2 ? sectors_to_read : 2;
+				target_address = spooldata[spoolpos_reading].addr + 4096 * (loadbank_read & 1);
+			}
+			else
+			{
+				endchunk = 1;
+				spoolpos_reading++;
+				test_changemode();
+			}
+		}
+	}
+	else
+	{
+		if (*result & CdlStatShellOpen)
+			stopgame();
+
+		spoolerror = 60;
+
+		CdIntToPos(current_sector, &pos);
+		CdControlF(CdlReadS, (u_char *)&pos);
+	}
+}
+
+// [0x35174] [D]
+void data_cb_misc(void)
+{
+	if (chunk_complete == 0)
+		return;
+
+	chunk_complete = 0;
+
+	if (spooldata[spoolpos_writing].func != NULL)
+		spooldata[spoolpos_writing].func();
+
+	spoolpos_writing++;
+
+	NextDataCallback();
+}
+
+// [0x352D4] [D]
+void ready_cb_misc(u_char intr, u_char *result)
+{
+	CdlLOC pos;
+
+	if (intr == CdlDataReady)
+	{
+		CdGetSector(target_address, 512);
+		target_address += CDSECTOR_SIZE;
+
+		sectors_to_read--;
+		current_sector++;
+
+		if (sectors_to_read == 0)
+		{
+			chunk_complete = 1;
+			spoolpos_reading++;
 			test_changemode();
 		}
 	}
 	else
 	{
-		if ((*result & 0x10)) stopgame();
+		if (*result & CdlStatShellOpen)
+			stopgame();
+
 		spoolerror = 60;
-		CdIntToPos(current_sector, &pos_dummy);
-		CdControlF(0x1B, &pos_dummy);
+
+		CdIntToPos(current_sector, &pos);
+		CdControlF(CdlReadS, (u_char *)&pos);
 	}
 }
 
 // [0x35394] [D]
 void StartSpooling(void)
 {
-	int i;
+	/* NOTE: the IDB names these "$_param" / "$_result" (file statics at 0x971E0 / 0x971E8) */
+	static u_char param[8];
+	static u_char result[8];
 
-	if (spoolcounter && !spoolactive)
-	{
-		__param[0] = 0x80;
-		CdControlB(0x0E, __param, __result);
-		if (__result[0] & 0x15)
-			stopgame();
-		spoolactive = 1;
-		UpdateSpool();
-		for (i = FastForward; i; i = spoolactive)
-			;
-	}
+	if (spoolcounter == 0 || spoolactive != 0)
+		return;
+
+	param[0] = CdlModeSpeed;
+	CdControlB(CdlSetmode, param, result);
+
+	if (result[0] & 0x15)		/* error, seek error, shell open */
+		stopgame();
+
+	spoolactive = 1;
+	UpdateSpool();
+
+	if (FastForward != 0)
+		SpoolSYNC();
 }
 
 // [0x3542C] [D]
+// The road map of the region being unpacked: (count, value) shorts runs; -1 first = empty.
 void GotRoadMapDataRegion(void)
 {
 	SPL_REGIONINFO_D1 *spool;
-	short *dest, *src;
+	short *src;
+	short *dest;
 	int count;
+	int run;
+	short value;
 
 	unpack_roadmap_flag = 0;
+
 	spool = &spool_regioninfo[spool_regionpos];
+
 	dest = RoadMapDataRegions[spool->target_barrel_region];
 	src = (short *)spool->roadm_addr;
+
 	unpack_roadm_src = src;
 	unpack_roadm_dest = dest;
+
 	count = 3600;
+
 	if (*src == -1)
 	{
-		while (count--)
+		while (count-- != 0)
 			*dest++ = -1;
-	}
-	else
-	{
-		while (count > 0)
-		{
-			int run = *src++;
-			short value = *src++;
-			count -= run;
-			while (run-- > 0)
-				*dest++ = value;
-		}
-	}
-}
 
-// [0x354D8] [D]
-void GotRoadMapInfoRegion(void)
-{
-	SPL_REGIONINFO_D1 *spool;
-	int *src, *dest;
-	int count;
+		return;
+	}
 
-	spool = &spool_regioninfo[spool_regionpos];
-	src = (int *)spool->roadi_addr;
-	dest = RoadMapInfoRegions[spool->target_barrel_region];
-	count = 3600;
-	unpack_roadinfo_flag = 0;
-	unpack_roadi_src = src;
-	unpack_roadi_dest = dest;
 	do
 	{
-		int run = *src++;
-		int value = *src++;
+		run = *src++;
+		value = *src++;
 		count -= run;
+
 		while (run-- > 0)
 			*dest++ = value;
 	}
-	while (count);
+	while (count > 0);
+}
+
+// [0x354D8] [D]
+// The road info of the region being unpacked: (count, value) int runs.
+void GotRoadMapInfoRegion(void)
+{
+	SPL_REGIONINFO_D1 *spool;
+	int *src;
+	int *dest;
+	int count;
+	int run;
+	int value;
+
+	spool = &spool_regioninfo[spool_regionpos];
+
+	src = (int *)spool->roadi_addr;
+	dest = RoadMapInfoRegions[spool->target_barrel_region];
+
+	count = 3600;
+	unpack_roadinfo_flag = 0;
+
+	unpack_roadi_src = src;
+	unpack_roadi_dest = dest;
+
+	do
+	{
+		run = *src++;
+		value = *src++;
+		count -= run;
+
+		while (run-- != 0)
+			*dest++ = value;
+	}
+	while (count != 0);
 }
 
 // [0x35558] [D]
+// Packed cell pointers: int region, int mode, then mode 0 none, 1 a ushort per cell,
+// 2 a 16-bit presence mask per 16 cells followed by the present cells' ushorts.
 int unpack_cellpointers(void)
 {
 	int mode;
-	int barrel;
-	int *table;
-	int count;
+	int target_barrel_region;
+	int num_cells;
 	int i;
-	int result;
+	unsigned short *dest;
+	unsigned short *src;
+	unsigned short ptr;
+	unsigned int bitpos;
+	unsigned int pcode;
 
 	unpack_cellptr_flag = 0;
-	mode = unpack_cellptr_tbl[0 + 4];
-	barrel = unpack_cellptr_tbl[1];
-	table = (int *)unpack_cellptr_tbl[2];
-	count = region_size * region_size;
-	result = count;
-	if (!mode)
+
+	target_barrel_region = unpack_cellptr_tbl[1];
+	mode = *(int *)(unpack_cellptr_tbl[2] + 4);
+	src = (unsigned short *)(unpack_cellptr_tbl[2] + 8);
+
+	num_cells = region_size * region_size;
+	dest = cell_ptrs + target_barrel_region * num_cells;
+
+	if (mode == 0)
 	{
-		for (i = 0; i < count; i++)
-			((short *)cell_ptrs)[2 * (barrel * count + i)] = -1;
-		return result;
+		for (i = 0; i < num_cells; i++)
+			dest[i] = 0xFFFF;
 	}
-	if (mode == 1)
+	else if (mode == 1)
 	{
-		for (i = 0; i < count; i++)
+		for (i = 0; i < num_cells; i++)
 		{
-			int value = ((unsigned short *)table)[i];
-			if (value != 0xFFFF)
-				value = (short)((unsigned short)value + cell_slots_add[barrel]);
-			((short *)cell_ptrs)[2 * (barrel * count + i)] = (short)value;
+			ptr = *src++;
+
+			if (ptr != 0xFFFF)
+				ptr += cell_slots_add[target_barrel_region];
+
+			dest[i] = ptr;
 		}
-		result = 1;
 	}
 	else if (mode == 2)
 	{
-		unsigned short mask = 0x8000;
-		unsigned short word = ((unsigned short *)table)[0];
-		int cursor = 1;
-		for (i = 0; i < count; i++)
+		bitpos = 0x8000;
+		pcode = *src++;
+
+		for (i = 0; i < num_cells; i++)
 		{
-			int value;
-			if (word & mask)
-				value = ((unsigned short *)table)[cursor++] + cell_slots_add[barrel];
+			if (pcode & bitpos)
+				ptr = *src++ + cell_slots_add[target_barrel_region];
 			else
-				value = -1;
-			mask >>= 1;
-			if (!mask)
+				ptr = 0xFFFF;
+
+			bitpos >>= 1;
+			dest[i] = ptr;
+
+			if (bitpos == 0)
 			{
-				mask = 0x8000;
-				word = ((unsigned short *)table)[cursor++];
+				bitpos = 0x8000;
+				pcode = *src++;
 			}
-			((short *)cell_ptrs)[2 * (barrel * count + i)] = (short)value;
 		}
-		result = 2;
 	}
 	else
 	{
-		printf("Ulp!!! error\n");
-		result = FrameCnt;
-		if (FrameCnt != 2019902241) _break(1, 0);
+		printError("Ulp!!! error\n");
+
+		if (FrameCnt != 0x78654321)
+			trap(0x400);
 	}
-	return result;
+
+	/* NOTE: the original returns a leftover register; no caller uses it */
+	return mode;
 }
 
 // [0x3575C] [D]
 void Unpack_CellPtrs(void)
 {
-	SPL_REGIONINFO_D1 *info = &spool_regioninfo[spool_regionpos];
+	SPL_REGIONINFO_D1 *spool;
 
-	unpack_cellptr_tbl[0] = info->region_to_unpack;
-	unpack_cellptr_tbl[1] = info->target_barrel_region;
-	unpack_cellptr_tbl[2] = (int)info->cell_addr;
+	spool = &spool_regioninfo[spool_regionpos];
+
+	unpack_cellptr_tbl[0] = spool->region_to_unpack;
+	unpack_cellptr_tbl[1] = spool->target_barrel_region;
+	unpack_cellptr_tbl[2] = (int)spool->cell_addr;
+
 	unpack_cellpointers();
 }
 
+#ifndef PSX
+// [A] REDRIVER2 SIMPLE_SPOOL: the PC reads the whole queue at once with loadsectors (the
+// level file), running the same buffer steps as the CD callbacks.
+int UpdateSpoolPC(void)
+{
+	SPOOLQ *current;
+	int sector;
+	int left;
+	int n;
+
+	for (; spoolpos_reading < spoolcounter; spoolpos_reading++)
+	{
+		current = &spooldata[spoolpos_reading];
+		sector = current->sector;
+
+		switch (current->type)
+		{
+			case 0:		// regions
+			case 3:		// misc
+				loadsectors(current->addr, sector, current->nsectors);
+
+				if (current->func != NULL)
+					current->func();
+				break;
+			case 1:		// a texture page: the CLUT sector, then 4 chunks of 4 sectors
+				nTPchunks = 0;
+				loadsectors(current->addr + 0x4000, sector, 1);
+				sector++;
+				SendTPage();
+
+				for (nTPchunks = 1; nTPchunks < 5; nTPchunks++)
+				{
+					loadsectors(current->addr + 0x2000 * (loadbank_write & 1), sector, 4);
+					sector += 4;
+					SendTPage();
+
+					loadbank_write++;
+					loadbank_read++;
+				}
+				break;
+			case 2:		// a sound bank in 2-sector chunks
+				sample_chunk = 0;
+				send_bank = current->data;
+
+				for (left = current->nsectors; left > 0; left -= n)
+				{
+					n = left < 2 ? left : 2;
+
+					loadsectors(current->addr + 4096 * (loadbank_write & 1), sector, n);
+					sector += n;
+					SendSBK();
+
+					loadbank_write++;
+					loadbank_read++;
+				}
+				break;
+		}
+	}
+
+	spoolcounter = 0;
+	spoolpos_reading = 0;
+	spoolpos_writing = 0;
+	spoolactive = 0;
+
+	return 1;
+}
+#endif

@@ -17,6 +17,8 @@
 
 extern "C" int driver_main(void);
 extern "C" void InitMemoryMap(void);
+extern "C" int gStartInMotel;
+extern "C" int gFastLoadingScreens;
 
 extern "C" char gDataFolder[64];
 extern "C" void StubLog(const char *name)
@@ -191,6 +193,11 @@ int main(int argc, char** argv)
 			i++;
 			cdImageFileName = argv[i];
 		}
+		else if (!strcmp(argv[i], "-motel"))
+		{
+			// [A] start straight in the motel room (DoFlat), for testing
+			gStartInMotel = 1;
+		}
 	}
 
 	config = ini_load(configFilename);
@@ -224,6 +231,9 @@ int main(int argc, char** argv)
 		ini_sget(config, "render", "pgxpTextureMapping", "%d", &g_cfg_pgxpTextureCorrection);
 		ini_sget(config, "render", "pgxpZbuffer", "%d", &g_cfg_pgxpZBuffer);
 		ini_sget(config, "render", "bilinearFiltering", "%d", &g_cfg_bilinearFiltering);
+
+		// [A] REDRIVER2: fast loading screens and fades
+		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
 
 		if (dataFolderStr)
 		{

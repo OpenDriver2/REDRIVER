@@ -6,10 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* NOTE: file-local copy of the IDB callback type MOTEL_SLIDERFUNC
-   (psx/types/game.h). Propose adding it to dr_types.h when shared; options.c
-   uses the same layout for moteloptions_sliderfuncs. */
-typedef void (*MOTEL_SLIDERFUNC)(void);
 
 /* Data owned by other files. */
 
@@ -82,7 +78,7 @@ static FE_TEXT moteldetail_textitems[22] =
 	{ -1, -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
-static FE_BUTTON moteldetail_buttons[11] =
+static FE_BUTTON moteldetail_buttons[15] =
 {
 	{ moteldetail__shadows_selfunc, moteldetail__shadows_unselfunc, moteldetail__shadows_choosefunc, 0, 0, 10, 1 },
 	{ moteldetail__smoke_selfunc, moteldetail__smoke_unselfunc, moteldetail__smoke_choosefunc, 1, 1, 0, 2 },
@@ -95,17 +91,11 @@ static FE_BUTTON moteldetail_buttons[11] =
 	{ moteldetail__overlaymap_selfunc, moteldetail__overlaymap_unselfunc, moteldetail__overlaymap_choosefunc, 8, 8, 7, 9 },
 	{ moteldetail__peddensity_selfunc, moteldetail__peddensity_unselfunc, moteldetail__peddensity_choosefunc, 11, 12, 8, 10 },
 	{ moteldetail__viewdistance_selfunc, moteldetail__viewdistance_unselfunc, moteldetail__viewdistance_choosefunc, 13, 14, 9, 0 },
-};
-
-/* NOTE: the IDB names this MOTEL_SLIDERFUNC[4] (16 bytes), but the four
-   callbacks are 16 bytes apart (0x1cf678/88/98/A8). Kept as four rows of
-   four pointers to preserve the observed 64-byte layout. */
-static MOTEL_SLIDERFUNC moteldetail_sliderfuncs[4][4] =
-{
-	{ MotelDetailSliderNull0, 0, 0, 0 },
-	{ MotelDetailSliderNull1, 0, 0, 0 },
-	{ MotelDetailSliderNull2, 0, 0, 0 },
-	{ MotelDetailSliderNull3, 0, 0, 0 },
+	/* the slider steps: the l / r of the slider items index these, selfunc steps the value */
+	{ (void (*)(int))MotelDetailSliderNull0, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelDetailSliderNull1, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelDetailSliderNull2, 0, 0, 0, 0, 0, 0 },
+	{ (void (*)(int))MotelDetailSliderNull3, 0, 0, 0, 0, 0, 0 },
 };
 
 static int moteldetail_tyretracks = 0;

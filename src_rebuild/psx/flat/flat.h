@@ -24,7 +24,7 @@ extern MOTEL_VERTEX *motel_verts;                                               
 extern DVECTOR *motel_sxy;                                                      /* 0x1CF31C */
 extern DVECTOR *motel_sxy_alias;                                                /* 0x1CF320 */
 extern unsigned int *motel_sz;                                                  /* 0x1CF324 */
-extern MOTEL_POLYFUNC *motel_polyfuncs;                                         /* 0x1CF328 */
+extern MOTEL_POLYFUNC motel_polyfuncs[4];                                       /* 0x1CF328 */
 extern unsigned char motel_polyidx_init[4];                                     /* 0x1CF338 */
 extern unsigned char motel_edgeidx_init[12];                                    /* 0x1CF33C */
 extern signed char motel_subquadidx_init[28];                                   /* 0x1CF348 */

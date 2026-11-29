@@ -732,7 +732,11 @@ int CalcCardChecksum(unsigned char *data, unsigned int size)
 	return sum;
 }
 
-// [0xEC89C] [D]
+// [0xEC89C] [D] [A]
+// NOTE: [A] host build: gMemCardBootCheck is cleared at the end. It lives in the MCARD
+// overlay data, so the original gets 0 back each time MCARD.BIN is reloaded; the host
+// build does not reload overlay data. The swap interval CardFlipBuffers turned off for
+// fast loading is turned back on here.
 void CheckMemoryCards(void)
 {
 	int frame;
@@ -954,4 +958,8 @@ void CheckMemoryCards(void)
 
 	SetDispMask(0);
 	MemCardStop();
+#ifndef PSX
+	gMemCardBootCheck = 0;
+	PsyX_EnableSwapInterval(1);
+#endif
 }

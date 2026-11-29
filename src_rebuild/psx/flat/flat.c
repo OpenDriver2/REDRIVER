@@ -6,14 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* NOTE: PsyQ's gte_ldtr(r0,r1,r2) loads the GTE translation registers (ctc2
-   5,6,7). libgte.h provides it in the PsyQ/PsyCross build; this local
-   placeholder keeps the Windows syntax build compiling until the GTE layer
-   is wired in. */
-#ifndef gte_ldtr
-#define gte_ldtr(x, y, z)	((void)((x), (y), (z)))
-#endif
-
 /* Extra types needed only by this file (proposed for a shared PSX type header). */
 
 
@@ -27,7 +19,6 @@
 /* NOTE: only primptr/ot/id are read by this file. */
 
 
-typedef void (*MOTEL_POLYFUNC)(unsigned char *poly);
 
 /* GTE/LIBGPU macros: declared here until the shared PsyQ headers are available.
    NOTE: the original source used the PsyQ GTE/LIBGPU macros listed on each function. */
@@ -68,13 +59,14 @@ int motel_fade_active = 0;
 int motel_fade_step = 2;
 int motel_fade_intensity = 255;
 int motel_model_flags = 0;
-unsigned char *motel_polyidx = (unsigned char *)0x1F800010;
-unsigned char *motel_edgeidx = (unsigned char *)0x1F800014;
-signed char *motel_subquadidx = (signed char *)0x1F800024;
-MOTEL_VERTEX *motel_verts = (MOTEL_VERTEX *)0x1F800044;
-DVECTOR *motel_sxy = (DVECTOR *)0x1F800244;
-DVECTOR *motel_sxy_alias = (DVECTOR *)0x1F800244;
-unsigned int *motel_sz = (unsigned int *)0x1F800264;
+/* the plot tables of DrawMotelModel live in the scratchpad (MOTEL_PLOT) */
+unsigned char *motel_polyidx = scratchpad.motel.polyidx;			/* 0x1F800010 */
+unsigned char *motel_edgeidx = scratchpad.motel.edgeidx;			/* 0x1F800014 */
+signed char *motel_subquadidx = scratchpad.motel.subquadidx;		/* 0x1F800024 */
+MOTEL_VERTEX *motel_verts = scratchpad.motel.verts;				/* 0x1F800044 */
+DVECTOR *motel_sxy = scratchpad.motel.sxy;						/* 0x1F800244 */
+DVECTOR *motel_sxy_alias = scratchpad.motel.sxy;					/* 0x1F800244 */
+unsigned int *motel_sz = scratchpad.motel.sz;						/* 0x1F800264 */
 /* NOTE: the table is copied into the scratchpad on every DrawMotelModel call. */
 MOTEL_POLYFUNC motel_polyfuncs[4] =
 {
@@ -87,7 +79,6 @@ signed char motel_subquadidx_init[28] =
 	0, -2, -1, -5, -5, -1, -4, 3, -2, 1, -3, -1, -1, -3,
 	2, -4, 0, -3, -1, -3, -2, 1, -3, -1, -2, 2, 2, -2,
 };
-static unsigned int unk_1CF364 = 0;
 
 /* Second data block, 0x1D30F0..0x1D329C. */
 TEXTURE_DETAILS motel_left_arrow_texture;	/* used by flat/frontend.c */
@@ -262,7 +253,7 @@ int DoMotelSelect(void)
 			DrawSync(0);
 			LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 			SetupMemCardScreen(1);
-			CallMemoryCard(4, gSaveData, 0x1E00);
+			CallMemoryCard(4, &gSaveData, 0x1E00);
 			SetDispMask(0);
 			GameLevel = 4;
 			current = MPBuff;
@@ -526,10 +517,10 @@ void AddMotelTri(unsigned char *indices)
 		/* NOTE: packed u/clut and u/tpage writes expanded to individual fields. */
 		primptr->u0 = motel_verts[indices[0]].u;
 		primptr->v0 = motel_verts[indices[0]].v;
-		primptr->clut = motel_poly_clut;
+		primptr->clut = motel_poly_clut >> 16;	/* the high half of the uv0 word */
 		primptr->u1 = motel_verts[indices[1]].u;
 		primptr->v1 = motel_verts[indices[1]].v;
-		primptr->tpage = motel_poly_tpage;
+		primptr->tpage = motel_poly_tpage >> 16;	/* the high half of the uv1 word */
 		primptr->u2 = motel_verts[indices[2]].u;
 		primptr->v2 = motel_verts[indices[2]].v;
 		if ( motel_model_flags == 2 )
@@ -583,7 +574,7 @@ void DrawMotelPolyFT3(unsigned char *poly)
 		++vertex_indices;
 	}
 	while ( i < 3 );
-	motel_poly_clut = texture_cluts[poly[1]][poly[1]] << 16;
+	motel_poly_clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)] << 16;
 	texture_page = poly[1];
 	motel_num_verts = 3;
 	motel_subdivision_depth = 0;
@@ -838,10 +829,10 @@ drawing:
 			primptr->y3 = motel_sxy[2].vy;
 			primptr->u0 = motel_verts[indices[0]].u;
 			primptr->v0 = motel_verts[indices[0]].v;
-			primptr->clut = motel_poly_clut;
+			primptr->clut = motel_poly_clut >> 16;	/* the high half of the uv0 word */
 			primptr->u1 = motel_verts[indices[1]].u;
 			primptr->v1 = motel_verts[indices[1]].v;
-			primptr->tpage = motel_poly_tpage;
+			primptr->tpage = motel_poly_tpage >> 16;	/* the high half of the uv1 word */
 			primptr->u2 = motel_verts[indices[3]].u;
 			primptr->v2 = motel_verts[indices[3]].v;
 			primptr->u3 = motel_verts[indices[2]].u;
@@ -889,7 +880,7 @@ void DrawMotelPolyFT4(unsigned char *poly)
 		++vertex_indices;
 	}
 	while ( i < 4 );
-	motel_poly_clut = texture_cluts[poly[1]][poly[1]] << 16;
+	motel_poly_clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)] << 16;
 	texture_page = poly[1];
 	motel_num_verts = 4;
 	motel_subdivision_depth = 0;
@@ -918,23 +909,17 @@ void DrawMotelModel(CELL_OBJECT **list, int count)
 	POLY_GT4 *draw_mode;
 	DB *db2;
 	VECTOR position;
-	int n;
-	unsigned int *src4;
 
 	last_yang = -1;
+	/* the tables are copied word by word into the scratchpad */
 	for ( i = 0; i < 4; ++i )
 		motel_polyidx[i] = motel_polyidx_init[i];
-	for ( i = 0; i < 16; ++i )
-		((unsigned char *)0x1F800000)[i] = ((unsigned char *)motel_edgeidx_init)[i];
+	for ( i = 0; i < 4; ++i )
+		scratchpad.motel.polyfunc[i] = motel_polyfuncs[i];
 	for ( i = 0; i < 12; ++i )
 		motel_edgeidx[i] = motel_edgeidx_init[i];
-	src4 = &unk_1CF364;
-	for ( n = 0; n < 7; ++n )
-		((unsigned int *)(motel_subquadidx + 28))[n] = src4[n];
-	((void (**)(unsigned char *))0x1F800000)[0] = motel_polyfuncs[0];
-	((void (**)(unsigned char *))0x1F800000)[1] = motel_polyfuncs[1];
-	((void (**)(unsigned char *))0x1F800000)[2] = motel_polyfuncs[2];
-	((void (**)(unsigned char *))0x1F800000)[3] = motel_polyfuncs[3];
+	for ( i = 0; i < 28; ++i )
+		motel_subquadidx[i] = motel_subquadidx_init[i];
 	for ( i = 0; i < count; ++i )
 	{
 		object = *list++;
@@ -966,7 +951,7 @@ void DrawMotelModel(CELL_OBJECT **list, int count)
 			{
 				++poly_index;
 				poly_size = *poly_block & 0x1F;
-				((void (**)(unsigned char *))0x1F800000)[*poly_block & 3](poly_block);
+				scratchpad.motel.polyfunc[*poly_block & 3](poly_block);
 				poly_block += PolySizes[poly_size];
 			}
 			while ( poly_index < model->num_polys );

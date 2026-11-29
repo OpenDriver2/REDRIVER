@@ -311,9 +311,11 @@ void LoadPermanentTPages(int *sector)
 		tpageslots[slotsused] = tp;
 		tpageloaded[tp] = slotsused;
 		slot_tpagepos[slotsused].vx = tpage.x;
-		tpagebuffer += tpagesize;
 		slot_tpagepos[slotsused].vy = tpage.y;
+		/* NOTE: $a3 is loaded before the buffer advances (0x51D94); Hex-Rays shows
+		   the add first, which would load each page from the next page's data. */
 		LoadTPageAndCluts(&tpage, &clutpos, tp, tpagebuffer);
+		tpagebuffer += tpagesize;
 	}
 
 	tpagebuffer = mallocptr;

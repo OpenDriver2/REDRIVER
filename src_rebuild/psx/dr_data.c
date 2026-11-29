@@ -4,15 +4,17 @@
 #include "driver.h"
 
 int ActiveMenuItem = 1;	/* 0x96F08 TEXT */
+AreaDataStr *AreaData;                                       /* 0x97294 DATA */
+u_char *AreaTPages;                                          /* 0x97270 DATA */
 int AttractMode;                                             /* 0x96844 TEXT */
-int AutoDirect;                                              /* 0x97648 DATA */
 int CameraCar;                                               /* 0x9688C TEXT */
-char CameraChanged;                                          /* 0x97660 DATA */
 VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC TEXT */
 int CheatCodes[6][14] = { { 0, 1, 2, 3, 0, 2, 3, 1, 2, 3, 0, 1, 2, -1 }, { 1, 1, 3, 3, 1, 3, 1, 0, 3, 2, 1, 0, 0, -1 }, { 0, 1, 2, 2, 2, 2, 1, 1, 2, 2, 0, 0, 3, -1 }, { 2, 2, 2, 3, 1, 2, 3, 1, 0, 3, 2, 1, 0, -1 }, { 2, 3, 2, 3, 0, 1, 2, 3, 0, 2, 1, 1, 1, -1 }, { 3, 1, 2, 3, 1, 0, 3, 3, 1, 1, 0, 3, 2, -1 } };	/* 0x8671C TEXT */
+int ClearCameras;                                            /* 0x96DD8 TEXT */
+MATRIX2 CompoundMatrix[64];                                  /* 0xA5E3C DATA */
 int CopsCanSeePlayer;                                        /* 0x97704 DATA */
 int CurrentGameMode = 5;	/* 0x96F80 TEXT */
-int CursorX;                                                 /* 0x97624 DATA */
+char CurrentPVS[7996];                                       /* 0xA80C4 DATA */
 int CursorY;                                                 /* 0x97628 DATA */
 PERCENTAGE_BAR DamageBar;                                    /* 0xBE9C4 DATA */
 char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", 0, "MISSIONS\\MISSION.BLK" };	/* 0x8AAFC TEXT */
@@ -44,56 +46,77 @@ int FelonyRating;                                            /* 0x97708 DATA */
 int FrAng;                                                   /* 0x971B4 DATA */
 int GameLevel;                                               /* 0x96834 TEXT */
 enum GAME_TYPE GameType = 32;	/* 0x967F4 TEXT */
-char GreyIcons[24];                                          /* 0xBEEBC DATA */
 unsigned char High_shake_data[20] = { 255, 255, 200, 80, 80, 80, 80, 80, 70, 70, 70, 70, 70, 10, 10, 10, 10, 10, 10 };	/* 0x89EE4 TEXT */
 char IconsLoaded;                                            /* 0x967BE TEXT */
 char InWater;                                                /* 0x970F8 DATA */
+char JunctionLightsChanged;                                  /* 0x97038 DATA */
+unsigned char JunctionLightsNS;                              /* 0x97054 DATA */
+int JunctionLightsTimer;                                     /* 0x97058 DATA */
+unsigned char JunctionLightsWE;                              /* 0x97050 DATA */
+XYPAIR *JunctionPositions;                                   /* 0x9703C DATA */
+JUNCTION *Junctions;                                         /* 0x97040 DATA */
 char *LanguageFileName = "DATA\\LANG.ENG";	/* 0x96E30 TEXT */
-PLAYBACKCAMERA *LastChange;                                  /* 0x96DB4 TEXT */
 int LastHeading;                                             /* 0x97728 DATA */
 char LeftLight;                                              /* 0x97458 DATA */
 PATH_EVENT **LevelEvents[8] = { (PATH_EVENT **)&EventsLevel0, (PATH_EVENT **)&EventsLevel1, (PATH_EVENT **)&EventsLevel2, (PATH_EVENT **)&EventsLevel3, (PATH_EVENT **)&EventsLevel4, (PATH_EVENT **)&EventsLevel5, (PATH_EVENT **)&EventsLevel6, (PATH_EVENT **)&EventsLevel7 };	/* 0x89E84 TEXT */
 char *LevelFiles[8] = { "LEVELS\\MIAMI.LEV", "LEVELS\\FRISCO.LEV", "LEVELS\\IVIEW.LEV", "LEVELS\\LA.LEV", "LEVELS\\FLAT.LEV", "LEVELS\\NEWYORK.LEV", "LEVELS\\TRAIN.LEV", "LEVELS\\CREDITS.LEV" };	/* 0x86EC0 TEXT */
+int LoadedArea;                                              /* 0x972C0 DATA */
 unsigned char LoadedLevel = 255;	/* 0x967BD TEXT */
+int LoadingArea;                                             /* 0x969E8 TEXT */
 unsigned char Low_shake_data[8] = { 160, 160, 70, 70, 10, 10, 10, 10 };	/* 0x89F04 TEXT */
 unsigned short MapClut;                                      /* 0x975FC DATA */
 int MaxPlayerDamage = 8000;	/* 0x96E7C TEXT */
 unsigned char Med_shake_data[12] = { 200, 200, 100, 70, 70, 70, 70, 70, 10, 10, 10 };	/* 0x89EF8 TEXT */
 int MenuOffset;                                              /* 0x97650 DATA */
+SXYPAIR *Music_And_AmbientOffsets;                           /* 0x9723C DATA */
 unsigned char NewLevel = 1;	/* 0x967BC TEXT */
 PLAYBACKCAMERA *NextChange;                                  /* 0x96DAC TEXT */
 int NightAmbient;                                            /* 0x97128 DATA */
 unsigned char NoPlayerControl;                               /* 0x96899 TEXT */
+int NumAreas;                                                /* 0x97264 DATA */
 int NumCheats = 8;	/* 0x967D8 TEXT */
+int NumJunctions;                                            /* 0x967AC TEXT */
+int NumRoads;                                                /* 0x967A8 TEXT */
+char *OrigSurfaceData;                                       /* 0x97048 DATA */
 unsigned char OverlayFlashValue;                             /* 0x975E0 DATA */
-int PlayMode;                                                /* 0x97618 DATA */
-PLAYBACKCAMERA *PlaybackCamera;                              /* 0x97608 DATA */
+char *PVS_Buffers[4];                                        /* 0xAA7E8 DATA */
 int PlayerCar;                                               /* 0x96888 TEXT */
 PERCENTAGE_BAR PlayerDamageBar;                              /* 0xBE9E0 DATA */
 short PlayerLastRoad;                                        /* 0x96FE8 DATA */
-SXYPAIR *PlayerWayRecordPtr;                                 /* 0x9765C DATA */
 int PolySizes[56] = { 8, 12, 16, 24, 20, 20, 28, 32, 8, 12, 16, 16, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 16, 24, 20, 20, 28, 32, 0, 0, 0, 0, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24 };	/* 0x89F1C TEXT */
+char *RegionSpoolInfo;                                       /* 0x97254 DATA */
 int ReplayContinue;                                          /* 0x97678 DATA */
 unsigned char ReplayMode;                                    /* 0x96898 TEXT */
+int ReplaySize;                                              /* 0x96DDC TEXT */
+PADRECORD *ReplayStreams[3];                                 /* 0xBEED4 DATA */
 char RightLight;                                             /* 0x97460 DATA */
+ROADBOUNDS *RoadBounds;                                      /* 0x9704C DATA */
+ROAD_LANE_INFO RoadLaneInfo;                                 /* 0x9E744 DATA */
+short *RoadMapDataRegions[4];                                /* 0x9E724 DATA */
 int RoadMapHeight;                                           /* 0x9E718 DATA */
+int *RoadMapInfoRegions[4];                                  /* 0x9D8F4 DATA */
 unsigned int RoadMapRegions[4];                              /* 0x9E734 DATA */
 int RoadMapUnitXMid;                                         /* 0x9E71C DATA */
 int RoadMapUnitZMid;                                         /* 0x9E720 DATA */
 int RoadMapWidth;                                            /* 0x9E714 DATA */
 ROADBLOCK Roadblock;                                         /* 0x99120 DATA */
+ROAD *Roads;                                                 /* 0x97044 DATA */
 int SetFastForward;                                          /* 0x96DA4 TEXT */
 int Song_ID = -1;	/* 0x96C88 TEXT */
 VECTOR StartPositions[8] = { { 134000, 3000, 420740 }, { -101503, 999, 132631 }, { -10500, 3000, -22144 }, { -511645, 0, -200225 }, { 148808, 6163, -112000 }, { -170000, 6163, 361000 }, { -10500, -6163, -22144 }, { -8995, -6163, 63655 } };	/* 0x8531C TEXT */
+SURFACEINFO *SurfacePtrs[900];                               /* 0x9D904 DATA */
 int TargetCar;                                               /* 0x96890 TEXT */
 int TheRecordingCar;                                         /* 0x96884 TEXT */
-PLAYBACKCAMERA *ThisChange;                                  /* 0x96DB0 TEXT */
-int TimeToWay;                                               /* 0x9762C DATA */
 SVECTOR TramSparkOffsets[4] = { { -600, -40, 350 }, { 600, -40, -350 }, { -600, -40, 350 }, { 600, -40, 350 } };	/* 0x89EC4 TEXT */
 int VABID = -1;	/* 0x96C8C TEXT */
 TEXTURE_DETAILS addcam;                                      /* 0xBBA70 DATA */
+int alleycount;                                              /* 0x96984 TEXT */
+CELL_OBJECT *anim_obj_buffer[20];                            /* 0xA663C DATA */
 MATRIX aspect = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8AA38 TEXT */
 TEXTURE_DETAILS autocam;                                     /* 0xB9038 DATA */
+int barrelRegionOrigins[5][2];                               /* 0x99158 DATA */
+unsigned char barrel_region_x;                               /* 0x97310 DATA */
+unsigned char barrel_region_z;                               /* 0x97318 DATA */
 BOUND_BOX bbox[25];                                          /* 0x9ACAC DATA */
 int building_far_dist;                                       /* 0x97144 DATA */
 int building_near_dist;                                      /* 0x97148 DATA */
@@ -107,13 +130,23 @@ int carTpages[8][8] = { { 30, 62, 27, 3, -1, -1, -1, -1 }, { 27, 6, 27, 67, -1, 
 CAR_COSMETICS car_cosmetics[4];                              /* 0x9AF04 DATA */
 CAR_DATA car_data[25];                                       /* 0x9B0A4 DATA */
 CDATA2D cd[2];                                               /* 0xB70C4 DATA */
+unsigned short cd_icon[288] = { 16, 0, 8, 0, 44, 0, 0, 480, 16, 1, 29727, 10405, 11529, 13582, 18797, 23075, 7822, 11990, 24146, 21999, 18828, 15690, 12519, 10405, 10570, 15855, 524, 0, 0, 0, 8, 32, 0, 0, 65024, 30583, 63351, 14, 0, 0, 0, 0, 26222, 30583, 34679, 3720, 0, 0, 0, 24064, 26214, 30582, 34935, 39048, 14, 0, 0, 21984, 26214, 30582, 34935, 39304, 233, 0, 0, 21854, 26213, 30582, 34935, 39304, 3737, 0, 57344, 21844, 26213, 30582, 34935, 39320, 60073, 0, 19968, 21828, 26197, 30566, 34935, 39320, 43690, 14, 17408, 21572, 26197, 30566, 34935, 39321, 43690, 11, 17376, 17476, 25941, 30566, 34951, 43417, 47786, 235, 13104, 17475, 25941, 30566, 34951, 43673, 48042, 187, 13118, 17459, 21844, 30566, 39047, 43689, 48059, 3771, 13102, 17203, 21828, 65526, 39423, 47786, 48059, 3787, 8738, 13106, 21571, 65535, 45055, 48042, 52155, 3276, 8738, 8738, 62515, 61183, 65534, 52154, 52428, 3276, 8465, 8738, 61986, 239, 65504, 52428, 52428, 3549, 4369, 4369, 61713, 239, 65504, 56797, 56797, 3549, 56797, 56797, 64989, 239, 65504, 4369, 4369, 273, 52701, 52428, 64716, 239, 65504, 8738, 8738, 273, 52428, 52428, 64187, 61183, 65534, 9012, 8738, 546, 52428, 48059, 43691, 65535, 20479, 13124, 9011, 546, 48078, 48059, 39594, 65529, 22015, 13380, 13107, 3635, 48062, 43963, 39338, 30600, 22119, 17477, 13107, 3635, 48048, 43691, 35226, 30600, 22119, 17477, 13124, 51, 48096, 43690, 35225, 30600, 26215, 17493, 13380, 227, 43776, 39594, 35225, 30584, 26231, 17749, 17476, 3, 44544, 39594, 34969, 30584, 26231, 17749, 17476, 14, 57344, 39338, 34969, 30584, 26231, 21846, 58436, 0, 0, 39326, 34953, 30584, 26231, 21846, 3653, 0, 0, 39392, 34953, 30584, 26231, 21862, 229, 0, 0, 40448, 34952, 30584, 26231, 21862, 14, 0, 0, 0, 34958, 30583, 26487, 3686, 0, 0, 0, 0, 65024, 30583, 63351, 14 };	/* 0x89104 TEXT */
+POLY_FT4 cd_sprite;                                          /* 0xA7B3C DATA */
+char *cell_header;                                           /* 0x9708C DATA */
 char *cell_objects;                                          /* 0x97108 DATA */
+int cell_objects_add[5];                                     /* 0xAB040 DATA */
 unsigned short *cell_ptrs;                                   /* 0x970E0 DATA */
+int cell_size = 2;	/* 0x96A2C TEXT */
+int cell_slots_add[5];                                       /* 0xAA7D4 DATA */
 CELL_DATA *cells;                                            /* 0x970D4 DATA */
 int cells_across = 1000;	/* 0x96A24 TEXT */
+int cells_across_halved;                                     /* 0x97394 DATA */
+int cells_down = 1000;	/* 0x96A28 TEXT */
+int cells_down_halved;                                       /* 0x9736C DATA */
 TEXTURE_DETAILS chasecar;                                    /* 0xBBC20 DATA */
 int cheats_unused = 3;	/* 0x8686C TEXT */
 TEXTURE_DETAILS choosecar;                                   /* 0xB7F2C DATA */
+int chunk_complete;                                          /* 0x97200 DATA */
 XYPAIR citylumps[8][4];                                      /* 0xBE0A4 DATA */
 unsigned short civ_clut[600];                                /* 0xBE9FC DATA */
 CIV_STATE civilian_ai_data[24];                              /* 0x98950 DATA */
@@ -125,6 +158,13 @@ TEXTURE_DETAILS cop_texture;                                 /* 0xB9210 DATA */
 TEXTURE_DETAILS credits_dlogo_tex;                           /* 0x1A3850 CRED */
 TEXTURE_DETAILS credits_gt_tex;                              /* 0x1A3836 CRED */
 TEXTURE_DETAILS credits_reflec_tex;                          /* 0x1A3828 CRED */
+int current_barrel_region_xcell;                             /* 0x97320 DATA */
+int current_barrel_region_zcell;                             /* 0x9731C DATA */
+int current_cell_x;                                          /* 0x972FC DATA */
+int current_cell_z;                                          /* 0x97300 DATA */
+int current_object_computed_value;                           /* 0x9707C DATA */
+int current_region;                                          /* 0x9732C DATA */
+int current_sector;                                          /* 0x971F4 DATA */
 int debugCommand;                                            /* 0x9684C TEXT */
 int debugFlag;                                               /* 0x96868 TEXT */
 TEXTURE_DETAILS delcam;                                      /* 0xBABB0 DATA */
@@ -137,6 +177,7 @@ VECTOR dummy;                                                /* 0x8909C TEXT */
 TEXTURE_DETAILS editcam;                                     /* 0xB90C0 DATA */
 int editing_existing_camera;                                 /* 0x96DC0 TEXT */
 int effectsSliderActive = 1;	/* 0x96C9C TEXT */
+int endchunk;                                                /* 0x97224 DATA */
 MATRIX face_camera;                                          /* 0xAF9C0 DATA */
 MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A1EC TEXT */
 FELONY_DATA felonyData;                                      /* 0x988C8 DATA */
@@ -146,7 +187,7 @@ RECT16 fontclutpos;                                          /* 0x976A4 DATA */
 int frame_advance_count;                                     /* 0x9764C DATA */
 RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 TEXT */
 TEXTURE_DETAILS frameadv;                                    /* 0xB81B8 DATA */
-int gAttractReplay = 2;	/* 0x96DE4 TEXT */
+MATRIX frustrum_matrix;                                      /* 0xA5E1C DATA */
 int gCameraAngle = 2048;	/* 0x96A6C TEXT */
 int gCameraDistance = 1600;	/* 0x96A60 TEXT */
 int gCameraMaxDistance = 1600;	/* 0x96A64 TEXT */
@@ -219,12 +260,21 @@ int gVibration = 1;	/* 0x967EC TEXT */
 int gameinit;                                                /* 0x967B8 TEXT */
 int gcar_num;                                                /* 0x9740C DATA */
 int ghost_mode;                                              /* 0x96880 TEXT */
+CELL_OBJECT **groundDebrisPtr = (CELL_OBJECT **)&ground_debris;	/* 0x9697C TEXT */
+CELL_OBJECT *ground_debris[16];                              /* 0xA5DCC DATA */
+unsigned char headings[4] = { 2, 3, 0, 1 };	/* 0x967B4 TEXT */
 TEXTURE_DETAILS incar;                                       /* 0xB8FD8 DATA */
+int initarea;                                                /* 0x97344 DATA */
 MATRIX inv_camera_matrix;                                    /* 0xBBE84 DATA */
+MATRIX inv_matrixtable[64];                                  /* 0xA668C DATA */
+unsigned char lanes[9] = { 0, 1, 3, 7, 15, 31, 63, 127, 255 };	/* 0x86710 TEXT */
 VECTOR leadcar_pos;                                          /* 0xA1AF0 DATA */
 TEXTURE_DETAILS lenschan;                                    /* 0xBABA0 DATA */
 TEXTURE_DETAILS light_texture;                               /* 0xB9170 DATA */
 int lightning;                                               /* 0x96980 TEXT */
+int loadbank_read;                                           /* 0x97268 DATA */
+int loadbank_write;                                          /* 0x97244 DATA */
+short loading_region[4];                                     /* 0x9728C DATA */
 TEXTURE_DETAILS lookcar;                                     /* 0xBBDC0 DATA */
 int main_cop_light_pos;                                      /* 0x97488 DATA */
 unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C TEXT */
@@ -242,29 +292,39 @@ unsigned char menu3[4] = { 14, 255 };	/* 0x8B6B0 TEXT */
 unsigned char menu4[4] = { 19, 255 };	/* 0x8B6B4 TEXT */
 unsigned char menu5[8] = { 15, 16, 17, 18, 255 };	/* 0x8B6B8 TEXT */
 unsigned char menu6[8] = { 10, 11, 12, 21, 6, 22, 255 };	/* 0x8B6C0 TEXT */
-int menuactive;                                              /* 0x9761C DATA */
 MISSION_PSX mission;                                         /* 0xC6F04 DATA */
 VECTOR mission_target_pos;                                   /* 0xBE9B4 DATA */
 int mission_target_set;                                      /* 0x975DC DATA */
 MLADDER_CMD *mladder_command;                                /* 0x977EC DATA */
 int mladder_flags;                                           /* 0x977E8 DATA */
 int mladder_level;                                           /* 0x96F90 TEXT */
+CELL_OBJECT *model_object_ptrs[256];                         /* 0xA76AC DATA */
+char *model_spool_buffer;                                    /* 0x97238 DATA */
 MODEL *modelpointers[804];                                   /* 0xA0E20 DATA */
-MATRIX motel_base_matrix = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x1CF2D8 FRONTEND */
+int models_ready;                                            /* 0x97248 DATA */
 int motel_camera_basis[9];                                   /* 0x1D3120 FRONTEND */
 int motel_camera_basis_10;                                   /* 0x1D3148 FRONTEND */
 int motel_camera_basis_9;                                    /* 0x1D3144 FRONTEND */
-int motel_camera_moving;                                     /* 0x1CEF88 FRONTEND */
-int motel_camera_option;                                     /* 0x1CEF84 FRONTEND */
-TEXTURE_DETAILS motel_left_arrow_texture;                    /* 0x1D30F0 FRONTEND */
-int motel_result = -1;	/* 0x1CF28C FRONTEND */
-TEXTURE_DETAILS motel_right_arrow_texture;                   /* 0x1D3100 FRONTEND */
-MLADDER_ROOM_PSX *motel_room;                                /* 0x1CEF58 FRONTEND */
+unsigned char *motel_subquad = (unsigned char *)((char *)&scratchpad + 32);	/* 0x1CF310 FRONTEND */
 TEXTURE_DETAILS movecam;                                     /* 0xBBDB0 DATA */
 TEXTURE_DETAILS movecampos;                                  /* 0xB7EB8 DATA */
 int musicSliderActive = 1;	/* 0x96C98 TEXT */
+int nTPchunks;                                               /* 0x97208 DATA */
+int nTPchunks_reading;                                       /* 0x9720C DATA */
+int nTPchunks_writing;                                       /* 0x97210 DATA */
+int new_area_location;                                       /* 0x97230 DATA */
+unsigned short *newmodels;                                   /* 0x972D0 DATA */
 MATRIX norot;                                                /* 0xB8FE8 DATA */
+int ntpages;                                                 /* 0x97220 DATA */
+int num_cell_data;                                           /* 0x97348 DATA */
+int num_cell_objects;                                        /* 0x97384 DATA */
+int num_regions;                                             /* 0x97304 DATA */
+int num_samples;                                             /* 0x97228 DATA */
+int num_straddlers;                                          /* 0x97350 DATA */
 TEXTURE_DETAILS ok;                                          /* 0xB736C DATA */
+int old_region;                                              /* 0x97324 DATA */
+char *packed_cell_pointers;                                  /* 0x9724C DATA */
+char padRecordingActive[4];                                  /* 0x96DA0 TEXT */
 int pad_connected = 1;	/* 0x96A08 TEXT */
 TEXTURE_DETAILS pause;                                       /* 0xB9290 DATA */
 int pauseflag;                                               /* 0x9687C TEXT */
@@ -272,8 +332,12 @@ TEXTURE_DETAILS playcam;                                     /* 0xB737C DATA */
 int player_position_known;                                   /* 0x9770C DATA */
 int playerghost;                                             /* 0x96798 TEXT */
 TEXTURE_DETAILS playpause;                                   /* 0xBBA60 DATA */
+int pvs_square;                                              /* 0x97364 DATA */
+int pvs_square_sq;                                           /* 0x973A8 DATA */
 int quick_replay;                                            /* 0x9763C DATA */
 int region_size;                                             /* 0x9733C DATA */
+int region_x;                                                /* 0x9730C DATA */
+int region_z;                                                /* 0x97314 DATA */
 int regions_down;                                            /* 0x97374 DATA */
 int regions_unpacked[4];                                     /* 0xAAF90 DATA */
 char *replayBuffer;                                          /* 0x97670 DATA */
@@ -282,30 +346,63 @@ TEXTURE_DETAILS restart;                                     /* 0xB7EA8 DATA */
 int revsvolDrop = 4000;	/* 0x96C60 TEXT */
 int revsvolIdleMin = 2000;	/* 0x96C64 TEXT */
 int road_region_size;                                        /* 0x9737C DATA */
+int sample_chunk;                                            /* 0x97274 DATA */
 TEXTURE_DETAILS save2card;                                   /* 0xBBA50 DATA */
 int *savemapinfo;                                            /* 0x967A0 TEXT */
+int sectors_this_chunk;                                      /* 0x971FC DATA */
+int sectors_to_read;                                         /* 0x971F8 DATA */
+int send_bank;                                               /* 0x97280 DATA */
 unsigned char shake_request;                                 /* 0x972DC DATA */
 int shinyCarsOption = 1;	/* 0x96A88 TEXT */
 int showMissionTarget;                                       /* 0x975EC DATA */
 RECT16 skyclutpos;                                           /* 0x974E0 DATA */
 unsigned int slu[4] = { 1, 3, 2, 4 };	/* 0x8BBC8 TEXT */
 SMOKE smoke[80];                                             /* 0xB92A0 DATA */
+int spool_regioncounter;                                     /* 0x9727C DATA */
+SPL_REGIONINFO_D1 spool_regioninfo[8];                       /* 0xA7EA4 DATA */
+int spool_regionpos;                                         /* 0x972BC DATA */
+int spoolactive;                                             /* 0x972D4 DATA */
+int spoolcounter;                                            /* 0x972B0 DATA */
+SPOOLQ spooldata[48];                                        /* 0xA7BA4 DATA */
+int spoolerror;                                              /* 0x972D8 DATA */
+unsigned short *spoolinfo_offsets;                           /* 0x972AC DATA */
+int spoolpos;                                                /* 0x97234 DATA */
+int spoolpos_reading;                                        /* 0x969EC TEXT */
+int spoolpos_writing;                                        /* 0x969F0 TEXT */
+int spoolseek;                                               /* 0x97260 DATA */
+unsigned int spuaddress;                                     /* 0x9729C DATA */
 VECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 }, { 500, 0, -500 } };	/* 0x10C94 TEXT */
+int switch_spooltype;                                        /* 0x97204 DATA */
+char *target_address;                                        /* 0x971F0 DATA */
+unsigned char target_barrel_region;                          /* 0x97328 DATA */
 unsigned short texture_cluts[128][32];                       /* 0x87030 TEXT */
 int texture_is_icon;                                         /* 0x96CD0 TEXT */
 unsigned short texture_pages[128];                           /* 0x86F30 TEXT */
 char *(*tileDrawFunc)(void);                                 /* 0x89494 TEXT */
-unsigned int *tile_overflow_buffer;                          /* 0x9715C DATA */
+CELL_OBJECT **tile_overflow_buffer;                          /* 0x9715C DATA */
 int time_taken;                                              /* 0x9760C DATA */
 RigidBodyState tp[25];                                       /* 0x99CE8 DATA */
+RECT16 tpage_send;                                           /* 0x97218 DATA */
 unsigned char tracking_car;                                  /* 0x97658 DATA */
 int transparent;                                             /* 0x96978 TEXT */
 CELL_OBJECT **transparent_buffer;                            /* 0x9719C DATA */
+int treecount;                                               /* 0x96998 TEXT */
+int tsetcounter;                                             /* 0x972B4 DATA */
+int tsetinfo[32];                                            /* 0xA7F50 DATA */
+int tsetpos;                                                 /* 0x97250 DATA */
 int units_across_halved;                                     /* 0x97398 DATA */
 int units_down_halved;                                       /* 0x97368 DATA */
+int unpack_cellptr_flag;                                     /* 0x972A0 DATA */
+int unpack_cellptr_tbl[3];                                   /* 0xA7F44 DATA */
+int *unpack_roadi_dest;                                      /* 0x972C8 DATA */
+int *unpack_roadi_src;                                       /* 0x972CC DATA */
+int unpack_roadinfo_flag;                                    /* 0x972A8 DATA */
+short *unpack_roadm_dest;                                    /* 0x97258 DATA */
+short *unpack_roadm_src;                                     /* 0x9725C DATA */
+int unpack_roadmap_flag;                                     /* 0x972A4 DATA */
 int variable_weather;                                        /* 0x96AB0 TEXT */
 int vblcounter;                                              /* 0x97540 DATA */
-int way_distance;                                            /* 0x97620 DATA */
+int view_dist;                                               /* 0x9735C DATA */
 int wetness;                                                 /* 0x97424 DATA */
 VECTOR x;                                                    /* 0xC6CD8 DATA */
 unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 TEXT */

@@ -103,8 +103,12 @@ void StartMotelCameraMove(int direction)
 			if ( --motel_camera_option < 0 )
 				motel_camera_option = 4;
 			path_index = motel_camera_index;
-			motel_cam_frame = motel_cam_frames[path_index];
 		}
+		else
+		{
+			path_index = motel_camera_destination;
+		}
+		motel_cam_frame = motel_cam_frames[path_index];
 	}
 	motel_camera_destination = motel_camera_option;
 	motel_camera_index = motel_camera_option;

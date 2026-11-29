@@ -2,8 +2,6 @@
 #ifndef DR_FLAT_OPTIONS_H
 #define DR_FLAT_OPTIONS_H
 
-extern MOTEL_SLIDERFUNC moteloptions_sliderfuncs[4];                            /* 0x1CF810 */
-
 int DoMotelControls(void);                                                      /* 0x1CCD58 */
 void SetupMotelControls(void);                                                  /* 0x1CCDF4 */
 void SetOptionsMotelControls(void);                                             /* 0x1CCE18 */

@@ -27,7 +27,11 @@ CVECTOR CardHighlightColour = { 16, 16, 16, 0 };
 
 /* Local helpers. */
 
-// [0xE90D8] [D]
+// [0xE90D8] [D] [A]
+// NOTE: [A] host build: with gFastLoadingScreens, during the boot check (gMemCardBootCheck)
+// the VSync(0) wait is skipped and the swap interval (vblank wait) is off
+// (REDRIVER2 fast loading), so the 52-frame "Checking MEMORY CARDS" screen passes at once.
+// Other memory card screens keep their timing.
 void CardFlipBuffers(void)
 {
 	if ( (CardFrameCount & 1) != 0 )
@@ -47,10 +51,16 @@ void CardFlipBuffers(void)
 	DrawOTag(last->ot + 13);
 	ClearOTagR(current->ot, 14);
 	DrawSync(0);
-	VSync(0);
+#ifndef PSX
+	if ( gFastLoadingScreens == 0 || gMemCardBootCheck == 0 )
+#endif
+		VSync(0);
 	++CardFrameCount;
 
 #ifndef PSX
+	// PsyX_BeginScene applies the swap interval, so it stays off until CheckMemoryCards
+	// clears gMemCardBootCheck and turns it back on.
+	PsyX_EnableSwapInterval(gFastLoadingScreens == 0 || gMemCardBootCheck == 0);
 	PsyX_EndScene();
 #endif
 }

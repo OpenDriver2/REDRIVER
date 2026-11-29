@@ -4,9 +4,6 @@
 
 void SetupDrawMap(void);                                                        /* 0x2D79C */
 void ProcessMapLump(char *lump_ptr);                                            /* 0x2DFEC */
-int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);                  /* 0x2E6B8 */
-void DrawShinyObjects(int count);                                               /* 0x2EB94 */
-DB *DrawLevel5FixedMesh(void);                                                  /* 0x2F444 */
 int CheckRegionAhead(void);                                                     /* 0x30198 */
 int UnpackRegion(int region_to_unpack, int target_barrel_region);               /* 0x34638 */
 int NewProcessRoadMapLump(int *roadMapInfo, char *lumpFile);                    /* 0x39450 */

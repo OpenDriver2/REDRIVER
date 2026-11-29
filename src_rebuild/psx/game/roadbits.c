@@ -33,7 +33,7 @@ int ROADS_GetDirectionOfTravel(int vx, int vz)
 
 	reverse = 0;
 	steps = 0;
-	if (!*NumRoads)
+	if (!NumRoads)
 		return -1;
 	cellX = (vx + RoadMapUnitXMid) / 1500;
 	cellZ = (RoadMapUnitZMid + 750 - vz) / 1500;
@@ -242,39 +242,38 @@ int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 	return -1;
 }
 
-// [0x212F0] [D]
+// [0x212F0] [D] [A]
+// NOTE: the original loops while &RoadMapInfoRegions[i] < SurfacePtrs (the array that
+// follows it in the PSX data); the PC has no such layout, so it loops over the 4 regions.
 int ROADS_InitRoadMapRegions(void)
 {
-	int **regionInfo;
-	short **regionData;
 	char *ptr;
-	int *region;
-	char *fill;
-	char *info;
-	int result;
+	short *fill;
+	int i;
 
-	regionInfo = RoadMapInfoRegions;
-	regionData = RoadMapDataRegions;
 	ptr = mallocptr;
-	region = RoadMapRegions;
-	do
+
+	for (i = 0; i < 4; i++)
 	{
-		*region = -1;
-		*regionData = (short *)ptr;
-		for (fill = ptr; fill < ptr + 7200; fill += 2)
-			*(short *)fill = 0x4000;
-		info = ptr + 7200;
-		*regionInfo = (int *)info;
-		ClearMem(info, 14400);
-		ptr = info + 14400;
-		++regionInfo;
-		++regionData;
-		result = regionInfo < (int **)SurfacePtrs;
-		++region;
+		RoadMapRegions[i] = -1;
+
+		RoadMapDataRegions[i] = (short *)ptr;
+
+		for (fill = (short *)ptr; fill < (short *)(ptr + 7200); fill++)
+			*fill = 0x4000;
+
+		ptr += 7200;
+
+		RoadMapInfoRegions[i] = (int *)ptr;
+		ClearMem(ptr, 14400);
+
+		ptr += 14400;
 	}
-	while (regionInfo < (int **)SurfacePtrs);
+
 	mallocptr = ptr;
-	return result;
+
+	/* NOTE: the original returns its loop flag (0); no caller uses it */
+	return 0;
 }
 
 // [0x213C8] [D]
@@ -544,7 +543,7 @@ void ROADS_CalculateBends(void)
 	int count;
 
 	i = 0;
-	if (*NumJunctions > 0)
+	if (NumJunctions > 0)
 	{
 		entry = &Junctions->JWH;
 		do
@@ -557,7 +556,7 @@ void ROADS_CalculateBends(void)
 			++i;
 			entry += 44;
 		}
-		while (i < *NumJunctions);
+		while (i < NumJunctions);
 	}
 }
 
@@ -574,7 +573,7 @@ void ROADS_InitOneWayRoads(void)
 	ROAD *road;
 
 	i = 0;
-	if (*NumRoads <= 0)
+	if (NumRoads <= 0)
 		return;
 	roadIndex = 0;
 	packed = 0;
@@ -595,7 +594,7 @@ void ROADS_InitOneWayRoads(void)
 		packed += 0x10000;
 		++i;
 		++roadIndex;
-		if (i >= *NumRoads)
+		if (i >= NumRoads)
 			return;
 	}
 	if ((Roads[roadIndex].LaneDirs & mask) != mask)
@@ -635,7 +634,7 @@ void ROADS_InitLaneLookup(void)
 
 	info = &RoadLaneInfo;
 	road = 0;
-	if (*NumRoads > 0)
+	if (NumRoads > 0)
 	{
 		p_y = &RoadLaneInfo.bounds[3].y;
 		do
@@ -664,6 +663,6 @@ void ROADS_InitLaneLookup(void)
 			*p_y = -v8;
 			p_y += 10;
 		}
-		while (road < *NumRoads);
+		while (road < NumRoads);
 	}
 }

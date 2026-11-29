@@ -160,6 +160,9 @@ original D1 code). `loadsectors` reads `g_CurrentLevelFileName` on the PC (`load
 - `ReadInput` calls `SwitchMappings(gInFrontend || gInMotel || pauseflag)` under `#ifndef PSX`,
   the D1 counterpart of D2's `UpdatePadData`: menu mapping in the frontend, the flat and the pause
   menu, game mapping otherwise.
+- `-motel` on the command line ([A], `gStartInMotel`) starts straight in the motel room: after the
+  memory card check `driver_main` calls `DoFlat` with an empty room, without the frontend and the
+  mission ladder; for testing.
 - PsyCross fills the pad buffers only in `PsyX_UpdateInput()`, which `ReadControllers` calls first
   under `#ifndef PSX` (as REDRIVER2 does).
 

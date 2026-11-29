@@ -2,8 +2,27 @@
 #ifndef DR_GAME_REPLAYS_H
 #define DR_GAME_REPLAYS_H
 
+extern char replayBlockIndices[20];                                             /* 0x8B6D8 */
+extern PLAYBACKCAMERA *ThisChange;                                              /* 0x96DB0 */
+extern PLAYBACKCAMERA *LastChange;                                              /* 0x96DB4 */
+extern void *PingBuffer;                                                        /* 0x96DC8 */
+extern int PingBufferPos;                                                       /* 0x96DCC */
+extern int gChaseStreamSize;                                                    /* 0x96DE0 */
 extern int gAttractReplay;                                                      /* 0x96DE4 */
+extern PLAYBACKCAMERA *PlaybackCamera;                                          /* 0x97608 */
+extern int PlayMode;                                                            /* 0x97618 */
+extern int menuactive;                                                          /* 0x9761C */
+extern int way_distance;                                                        /* 0x97620 */
+extern int CursorX;                                                             /* 0x97624 */
+extern int TimeToWay;                                                           /* 0x9762C */
+extern int AutoDirect;                                                          /* 0x97648 */
+extern unsigned char playbackrun[3];                                            /* 0x97654 */
+extern SXYPAIR *PlayerWayRecordPtr;                                             /* 0x9765C */
+extern char CameraChanged;                                                      /* 0x97660 */
+extern int maxpad;                                                              /* 0x97664 */
+extern PADRECORD *gChaseStreamStart;                                            /* 0x9766C */
 extern char GreyIcons[24];                                                      /* 0xBEEBC */
+extern PADRECORD *PadRecordBufferEnd[3];                                        /* 0xBEEE0 */
 
 void ControlCars(void);                                                         /* 0x1A94C */
 int InitMissionReplay(void);                                                    /* 0x244B8 */
