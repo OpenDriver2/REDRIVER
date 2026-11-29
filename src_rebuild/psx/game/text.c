@@ -197,7 +197,7 @@ void LoadFont(void)
 	rect.w = 64;
 	rect.h = 53;
 	fonttpage = GetTPage(0, 0, 960, 459);
-	LoadImage(&rect, clutData + 8);
+	LoadImage(&rect, (u_long *)(clutData + 16));	/* the image follows the 16-colour clut */
 	DrawSync(0);
 }
 

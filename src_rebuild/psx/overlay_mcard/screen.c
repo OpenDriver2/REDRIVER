@@ -1510,12 +1510,15 @@ void ResetCardHighlight(void)
 	CardHighlightColour.b = 16;
 }
 
-// [0xEC280] [D]
+// [0xEC280] [D] [A]
+// NOTE: [A] the frontend cluts come from FRNT\TPDATA.DAT instead of fixed numbers, see below.
 void SetupMemCardScreen(int noEnvSetup)
 {
 	int i;
 	u_long *clut;
 	int x;
+	int clutLeft;
+	int clutRight;
 
 	SetDispMask(0);
 	SetTextColour(0xD6, 0x5C, 0);
@@ -1545,20 +1548,22 @@ void SetupMemCardScreen(int noEnvSetup)
 		i = 15;
 	}
 	LoadFrontendTPage(i, 18);
+	/* the left half (page i - 1) uses the clut at 944,511, the right half (page i) 928,511 */
+	clutLeft = feTPages[i - 1].textures[0].clutid;
+	clutRight = feTPages[i].textures[0].clutid;
 	Loadfile("frnt\\feclut.clt", (char *)_other_buffer);
 	clut = (u_long *)&_other_buffer[4];
-	x = 944;
 	for ( i = 0; i < *(u_long *)_other_buffer; ++i )
 	{
 		if ( *(short *)clut == 128 )		/* the first colour (lh/sh) */
 			*(short *)clut = -1;
-		/* NOTE: cluts 21 and 22 in this build (SLUS_00842); other builds take 41 and 42,
-		   as their FRNT\TPDATA.DAT says, so data from another build shows wrong colours. */
-		if ( (unsigned int)(i - 21) < 2 )
+		/* NOTE: [A] the original loads cluts 21 and 22 (SLUS_00842) for both screens; other
+		   builds' FRNT\TPDATA.DAT name other cluts (41/42, 0/2), so take them from there. */
+		if ( i == clutLeft || i == clutRight )
 		{
+			x = (i == clutLeft) ? 944 : 928;
 			LoadClut2(clut, x, 511);
 			DrawSync(0);
-			x -= 16;
 		}
 		clut += 8;							/* 16 colours, 32 bytes */
 	}
