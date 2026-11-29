@@ -7,7 +7,6 @@ extern CELL_OBJECT **cell_list_buffer;                                          
 
 void AddManhole(CELL_OBJECT *cop);                                              /* 0x4A718 */
 char *AddBurningDrum(CELL_OBJECT *cop);                                         /* 0x4A83C */
-int MergeCellObjectLists(int a, int b, int dst);                                /* 0x4AC88 */
 char *InitAnimatingObjects(void);                                               /* 0x52A78 */
 void int_garage_door(void);                                                     /* 0x52C04 */
 void DrawAnimatingObject(MODEL *model, CELL_OBJECT *cop);                       /* 0x52C10 */

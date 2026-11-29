@@ -17,4 +17,3 @@ mission/mladder.c
 game/smashable.c
 game/pathfind.c
 game/effects.c
-game/bcollide.c

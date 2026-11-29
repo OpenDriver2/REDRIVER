@@ -5,11 +5,14 @@
 #include "reversing.h"
 
 void AddGroundDebris(void);
+int AddLeaf(VECTOR *position, int numLeaves, int type);
 int AddWater(int id, short height, int lastSplash);
 int BuildJunctionPingInfo(void);
 void CheckCivilianScenaryCollisions(void);
+void CheckMissionBuildingHit(MISSION_PSX *mission);
 int CheckRedLights(int roadId);
 void ControlAI(void);
+int CreateBirds(VECTOR *position, int count);
 void DoWeather(void);
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);
 void DrawLensFlare(void);

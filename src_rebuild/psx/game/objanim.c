@@ -125,57 +125,6 @@ char *AddBurningDrum(CELL_OBJECT *cop)
 	return ShowGroundLight(&pos, &colour, (tint & 0x7F) + 500);
 }
 
-// [0x4AC88] [D]
-int MergeCellObjectLists(int a, int b, int dst)
-{
-	int ia, ib, out;
-	int na, nb;
-	CELL_OBJECT *ca, *cb;
-	CELL_OBJECT **v;
-
-	ia = cell_list_start[a];
-	ib = cell_list_start[b];
-	out = cell_list_start[dst];
-	na = cell_list_count[a];
-	nb = cell_list_count[b];
-	if ( out < 299 )
-	{
-		v = cell_list_buffer + out;
-		for ( ;; )
-		{
-			ca = na != 0 ? cell_list_buffer[ia] : (CELL_OBJECT *)-8;
-			if ( na == 0 && nb == 0 )
-				break;
-			cb = nb != 0 ? cell_list_buffer[ib] : (CELL_OBJECT *)-8;
-			if ( ca == cb )
-			{
-				++ia;
-				--na;
-				++ib;
-				--nb;
-				*v++ = cb;
-			}
-			else if ( ca >= cb )
-			{
-				++ib;
-				--nb;
-				*v++ = cb;
-			}
-			else
-			{
-				++ia;
-				--na;
-				*v++ = ca;
-			}
-			if ( ++out >= 299 )
-				break;
-		}
-	}
-	out -= cell_list_start[dst];
-	cell_list_count[dst] = out;
-	return out;
-}
-
 // [0x52A78] [D]
 char *InitAnimatingObjects(void)
 {

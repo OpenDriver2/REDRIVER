@@ -191,8 +191,10 @@ MATRIX *BuildWorldMatrix(void)
 		inv_camera_matrix.m[0][2] = -inv_camera_matrix.m[0][2];
 	}
 
-	memset(&face_camera_work, 0, sizeof(face_camera_work));
+	/* only the Y rotation part: m[1][1] keeps 4096 from the data (sprites need it) */
 	face_camera_work.m[0][0] = 4096;
+	face_camera_work.m[0][2] = 0;
+	face_camera_work.m[2][0] = 0;
 	face_camera_work.m[2][2] = 4096;
 	camera_matrix.m[0][0] = inv_camera_matrix.m[0][0];
 	camera_matrix.m[0][1] = inv_camera_matrix.m[1][0];

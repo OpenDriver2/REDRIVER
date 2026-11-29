@@ -14,6 +14,7 @@ extern int cell_list_count[5];                                                  
 extern int cell_list_start[5];                                                  /* 0xBC798 */
 
 int CellEmpty(VECTOR *position);                                                /* 0x4A9F4 */
+int MergeCellObjectLists(int a, int b, int dst);                                /* 0x4AC88 */
 void CheckScenaryCollisions(int id);                                            /* 0x4AD94 */
 int MergeAllBoxes(BUILDING_BOX *bbox, int a, int b, int id);                    /* 0x4BD48 */
 void DoScenaryCollisions(void);                                                 /* 0x4C15C */

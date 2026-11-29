@@ -1,19 +1,14 @@
 #include "driver.h"
 /* IDA folder: GAME\OBJCOLL.C, addresses 0x4A9F4-0x4C21C.
    Driver 1 PSX - scenery cell lookup, building boxes and camera collision.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+   CheckScenaryCollisions collects the cell objects of the 2x2 cells around the car (four sorted
+   lists merged into one), turns the collision packets of the near ones into building boxes,
+   merges boxes that touch (so the car can't catch the seam) and collides the car with them
+   (bcollide.c). For the camera (car 25) the boxes pull the camera in towards the player car,
+   and with no hit it moves back out to gCameraMaxDistance. */
 
 #include "../dr_types.h"
-
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA sizes/offsets (CAR_DATA 0x18C, CELL_OBJECT 16,
-   COLLISION_PACKET 20, BUILDING_BOX 32). See psx/agents_game1/report.md. */
-
-
-
-
-
-
 
 /* Data in address order. Globals whose main user is this file are defined here;
    the rest belong to the map/model/game subsystems and stay extern. */
@@ -28,11 +23,8 @@ BUILDING_BOX pbbox[60];					/* 0xbc004 */
 int cell_list_count[5];					/* 0xbc784 */
 int cell_list_start[5];					/* 0xbc798 */
 
-/* Other globals used here. */
-
-/* Called externals. */
-
-#define GT_DIRTTRACK 22
+#define MAX_BBOXES			60
+#define MIN_CAMERA_DIST		260
 
 // [0x4a9f4] [D]
 int CellEmpty(VECTOR *position)
@@ -85,150 +77,196 @@ int CellEmpty(VECTOR *position)
 	return result;
 }
 
-// [0x4ad94] [D]
+// [0x4AC88] [D]
+int MergeCellObjectLists(int a, int b, int dst)
+{
+	int ia, ib, out;
+	int na, nb;
+	CELL_OBJECT *ca, *cb;
+	CELL_OBJECT **v;
+
+	// two lists sorted by address into one, without the objects that are in both
+	ia = cell_list_start[a];
+	ib = cell_list_start[b];
+	out = cell_list_start[dst];
+	na = cell_list_count[a];
+	nb = cell_list_count[b];
+
+	if (out < 299)
+	{
+		v = cell_list_buffer + out;
+
+		for (;;)
+		{
+			ca = na != 0 ? cell_list_buffer[ia] : (CELL_OBJECT *)-8;
+
+			if (na == 0 && nb == 0)
+				break;
+
+			cb = nb != 0 ? cell_list_buffer[ib] : (CELL_OBJECT *)-8;
+
+			if (ca == cb)
+			{
+				ia++;
+				na--;
+				ib++;
+				nb--;
+				*v++ = cb;
+			}
+			else if (ca >= cb)
+			{
+				ib++;
+				nb--;
+				*v++ = cb;
+			}
+			else
+			{
+				ia++;
+				na--;
+				*v++ = ca;
+			}
+
+			if (++out >= 299)
+				break;
+		}
+	}
+
+	out -= cell_list_start[dst];
+	cell_list_count[dst] = out;
+
+	return out;
+}
+
+// [0x4ad94] [D] [A]
 void CheckScenaryCollisions(int id)
 {
-	BUILDING_BOX *bb;
 	CAR_DATA *cp;
-	int count;
-	int deltaX;
-	int *start;
-	int cellx;
-	int cellz;
-	int regionX;
-	int regionZ;
-	int barrel;
-	int cell;
-	CELL_OBJECT **pcl;
-	unsigned short *entry;
-	int num;
-	int k;
 	CELL_OBJECT *cop;
 	MODEL *model;
-	int radius;
-	int collisionBlock;
-	int num_cb;
-	int n;
-	short *cbsize;
-	short *rot;
-	int rotVx;
-	int rotVz;
-	short yang;
-	int zsize;
-	int theta;
-	int height;
-	int tries;
-	CAR_DATA *ccp;
-	int v48;
-	int direction;
-	int bi;
-	int bj;
-	int bk;
-	BUILDING_BOX *kbox;
-	CELL_OBJECT **kcop;
-	int tries2;
-	int distance;
-	int oldX;
-	int oldZ;
-	int expand;
-	int m;
-	BUILDING_BOX *mbox;
-	CELL_OBJECT **mcop;
-	int m2;
-	BUILDING_BOX *m2box;
 	COLLISION_PACKET *collide;
-	VECTOR pos;
 	BUILDING_BOX building;
+	BUILDING_BOX *bbox;
+	CELL_OBJECT **pcl;
+	CELL_DATA *cdp;
+	MATRIX *m;
+	VECTOR pos;
 	VECTOR offset;
-	int playerX;
-	int playerZ;
+	int playerX, playerZ;
+	int oldX, oldZ;
+	int cellx, cellz;
+	int regionX, regionZ;
+	int barrel;
+	int cell;
+	int count;
+	int num;
+	int num_cb;
+	int radius;
+	int dx, dz;
+	int yang;
+	int tries;
+	int expand;
+	int speed;
+	int i, j, k, n;
 
 	playerX = car_data[0].where.t[0];
 	playerZ = car_data[0].where.t[2];
-	if (ghost_mode != 0 || (id == 0 && playerghost != 0))
+
+	if (ghost_mode || (id == 0 && playerghost))
 		return;
 
 	cp = &car_data[id];
+
 	copcount = 0;
 	gCameraBoxOverlap = -1;
-	for (bb = pbbox; bb < &pbbox[60]; bb++)
-		bb->xsize = 0;
 
-	count = 0;
-	deltaX = 0;
-	start = cell_list_start;
+	for (i = 0; i < MAX_BBOXES; i++)
+		pbbox[i].xsize = 0;
+
 	pos.vx = cp->where.t[0];
 	pos.vy = cp->where.t[1];
 	pos.vz = cp->where.t[2];
+
+	// the objects of the 2x2 cells around the car, one list per cell
+	count = 0;
+	n = 0;
+
 	cellx = (pos.vx + units_across_halved - 1500) / 3000;
-	do
+
+	for (i = 0; i < 2; i++, cellx++)
 	{
-		int deltaZ = 0;
 		cellz = (pos.vz + units_down_halved - 1500) / 3000;
-		do
+
+		for (j = 0; j < 2; j++, cellz++)
 		{
 			regionX = cellx / region_size;
 			regionZ = cellz / region_size;
-			barrel = (regionX & 1) + 2 * (regionZ & 1);
-			cell = *(short *)(2 * (barrel * region_size * region_size
-				+ cellx % region_size + (cellz % region_size) * region_size)
-				+ (char *)cell_ptrs);
-			*start = count;
-			if (RoadMapRegions[barrel] == regionX + regionZ * (cells_across / region_size)
-				&& cell != 0xFFFF)
-			{
-				char *objectBase = cell_objects;
-				pcl = &cell_list_buffer[count];
-				do
-				{
-					if (count >= 296)
-						break;
-					entry = (unsigned short *)((char *)cells + 4 * cell);
-					count++;
-					*pcl = (CELL_OBJECT *)&objectBase[16 * *entry];
-					cell = entry[1];
-					pcl++;
-				}
-				while (cell != 0xFFFF);
-			}
-			start++;
-			deltaZ++;
-			cellz++;
-		}
-		while (deltaZ < 2);
-		deltaX++;
-		cellx++;
-	}
-	while (deltaX < 2);
 
+			barrel = (regionX & 1) + 2 * (regionZ & 1);
+			cell = cell_ptrs[barrel * region_size * region_size + cellx % region_size + (cellz % region_size) * region_size];
+
+			cell_list_start[n++] = count;
+
+			if (RoadMapRegions[barrel] == regionX + regionZ * (cells_across / region_size) && cell != 0xFFFF)
+			{
+				pcl = &cell_list_buffer[count];
+
+				while (count < 296)
+				{
+					cdp = &cells[cell];
+
+					count++;
+					*pcl++ = (CELL_OBJECT *)(cell_objects + sizeof(CELL_OBJECT) * cdp->num);
+
+					cell = cdp->next;
+
+					if (cell == 0xFFFF)
+						break;
+				}
+			}
+		}
+	}
+
+	// one list, each object once
 	cell_list_start[4] = count;
 	cell_list_count[4] = 0;
+
 	cell_list_count[0] = cell_list_start[1] - cell_list_start[0];
 	cell_list_count[1] = cell_list_start[2] - cell_list_start[1];
 	cell_list_count[2] = cell_list_start[3] - cell_list_start[2];
 	cell_list_count[3] = count - cell_list_start[3];
+
 	MergeCellObjectLists(0, 1, 4);
 	MergeCellObjectLists(2, 4, 0);
 	MergeCellObjectLists(0, 3, 4);
 
 	num = cell_list_count[4];
-	k = 0;
-	if (cell_list_count[4] + NumEventCellObjects <= 0)
-		goto doneColliders;
 
-nextObject:
-	cop = k < num
-		? cell_list_buffer[cell_list_start[4] + k]
-		: &EventCellObjects[k - num];
-	model = modelpointers[cop->type];
-	if ((id != 23 || GameType != GT_DIRTTRACK || (model->flags2 & MODEL_FLAG_SMASHABLE) == 0)
-		&& model->num_vertices - 3 < 0x12C
-		&& model->num_point_normals < 0x12C
-		&& model->num_polys < 0x12C
-		&& model->collision_block != 0)
+	// NOTE: a packet of another type than a box or a cylinder uses the box of the packet
+	// before it (not initialised in the binary)
+	memset(&building, 0, sizeof(building));
+
+	for (k = 0; k < num + NumEventCellObjects; k++)
 	{
-		if (id == 25
-			&& (model->flags2 & MODEL_FLAG_INDOORS) != 0
+		if (k < num)
+			cop = cell_list_buffer[cell_list_start[4] + k];
+		else
+			cop = &EventCellObjects[k - num];
+
+		model = modelpointers[cop->type];
+
+		if (id == 23 && GameType == GT_DIRTTRACK && (model->flags2 & MODEL_FLAG_SMASHABLE))
+			continue;
+
+		if ((unsigned int)(model->num_vertices - 3) >= 300
+			|| model->num_point_normals >= 300
+			|| model->num_polys >= 300
+			|| model->collision_block == 0)
+		{
+			continue;
+		}
+
+		// the camera indoors stays above the road
+		if (id == 25 && (model->flags2 & MODEL_FLAG_INDOORS)
 			&& (GameLevel == 3
 				|| (GameLevel == 5 && camera_position.vz > -445000)
 				|| (GameLevel == 1 && cp->where.t[2] > 238000)))
@@ -236,264 +274,198 @@ nextObject:
 			pos.vy = MapHeight(&pos) + 500;
 			cp->where.t[1] = pos.vy;
 		}
+
 		radius = model->bounding_sphere + cp->speed + 580;
-		if ((cop->pos.vx - pos.vx) * (cop->pos.vx - pos.vx)
-			+ (cop->pos.vz - pos.vz) * (cop->pos.vz - pos.vz) < radius * radius)
+
+		dx = cop->pos.vx - pos.vx;
+		dz = cop->pos.vz - pos.vz;
+
+		if (dx * dx + dz * dz >= radius * radius)
+			continue;
+
+		num_cb = *(int *)model->collision_block;
+		collide = (COLLISION_PACKET *)(model->collision_block + 4);
+
+		for (i = 0; i < num_cb; i++, collide++)
 		{
-			collisionBlock = model->collision_block;
-			num_cb = *(int *)collisionBlock;
-			collide = (COLLISION_PACKET *)((char *)collisionBlock + 4);
-			cbsize = (short *)((char *)collisionBlock + 20);
-			n = 0;
-			if (num_cb > 0)
-				goto nextPacket;
-		}
-	}
-	k++;
-	if (k >= num + NumEventCellObjects)
-		goto doneColliders;
-	goto nextObject;
-
-nextPacket:
-	/* NOTE: a type 0 packet is a plain box, a type 1 packet has its offset
-	   rotated by the GTE (SetRotMatrix writes ctc2 R11R12..R33 in the binary). */
-	if (collide->type == 1)
-	{
-		offset.vx = cbsize[-7];
-		offset.vy = cbsize[-6];
-		offset.vz = cbsize[-5];
-		SetRotMatrix(&matrixtable[-cop->yang & 0x3F]);
-		gte_ldv0(&offset);
-		MatrixRotate(&offset);
-		building.pos.vx = cop->pos.vx + offset.vx;
-		building.pos.vy = cop->pos.vy + offset.vy;
-		building.pos.vz = cop->pos.vz + offset.vz;
-		building.xsize = (cbsize[-1] + (cbsize[-1] >> 15)) >> 1;
-		building.zsize = (cbsize[-1] + (cbsize[-1] >> 15)) >> 1;
-		yang = cop->yang;
-		goto boxReady;
-	}
-
-	rot = (short *)&matrixtable[-cop->yang & 0x3F];
-	rotVx = cbsize[-7] * rot[0] + cbsize[-5] * rot[6];
-	if (rotVx < 0)
-		rotVx = (rotVx + 4095) >> 12;
-	else
-		rotVx >>= 12;
-	offset.vx = rotVx;
-	rotVz = cbsize[-7] * rot[2] + cbsize[-5] * rot[8];
-	if (rotVz < 0)
-		rotVz = (rotVz + 4095) >> 12;
-	else
-		rotVz >>= 12;
-	offset.vz = rotVz;
-	building.pos.vx = cop->pos.vx + rotVx;
-	building.pos.vy = cop->pos.vy + cbsize[-6];
-	building.pos.vz = cop->pos.vz + rotVz;
-	building.xsize = (cbsize[1] + (cbsize[1] >> 15)) >> 1;
-	building.zsize = (cbsize[-1] + (cbsize[-1] >> 15)) >> 1;
-	yang = cop->yang + cbsize[-3];
-
-boxReady:
-	building.theta = (yang << 6) & 0xFFF;
-	building.height = *cbsize;
-	gLastModelCollisionCheck = cop->type;
-
-	if (id == 25)
-	{
-		if ((modelpointers[cop->type]->flags2 & (MODEL_FLAG_CHAIR | MODEL_FLAG_SMASHABLE)) != 0)
-			goto boxDone;
-		zsize = building.xsize + 100;
-		if (building.xsize < 101)
-		{
-			zsize = building.xsize + 100;
-			if (building.zsize < 101)
-				goto boxDone;
-		}
-		building.xsize = zsize;
-		building.zsize += 100;
-		if (copcount >= 60)
-		{
-			tries = 5;
-			if (gCameraDistance >= 260)
+			if (collide->type == COLLISION_CYLINDER)
 			{
-				ccp = &car_data[id];
-				while (CarBuildingCollision(ccp, &building, coplist[copcount]))
+				offset.vx = collide->xpos;
+				offset.vy = collide->ypos;
+				offset.vz = collide->zpos;
+
+				SetRotMatrix(&matrixtable[-cop->yang & 0x3F]);
+				MatrixRotate(&offset);
+
+				building.pos.vx = cop->pos.vx + offset.vx;
+				building.pos.vy = cop->pos.vy + offset.vy;
+				building.pos.vz = cop->pos.vz + offset.vz;
+
+				building.xsize = collide->xsize / 2;
+				building.zsize = collide->xsize / 2;
+
+				yang = cop->yang;
+			}
+			else if (collide->type == COLLISION_BOX)
+			{
+				m = &matrixtable[-cop->yang & 0x3F];
+
+				offset.vx = (collide->xpos * m->m[0][0] + collide->zpos * m->m[2][0]) / 4096;
+				offset.vz = (collide->xpos * m->m[0][2] + collide->zpos * m->m[2][2]) / 4096;
+
+				building.pos.vx = cop->pos.vx + offset.vx;
+				building.pos.vy = cop->pos.vy + collide->ypos;
+				building.pos.vz = cop->pos.vz + offset.vz;
+
+				building.xsize = collide->zsize / 2;
+				building.zsize = collide->xsize / 2;
+
+				yang = cop->yang + collide->yang;
+			}
+
+			building.theta = (yang << 6) & 0xFFF;
+			building.height = collide->ysize;
+
+			gLastModelCollisionCheck = cop->type;
+
+			if (id == 25)
+			{
+				// the camera: no chairs, smashables or thin objects; the boxes are a bit bigger
+				if ((modelpointers[cop->type]->flags2 & (MODEL_FLAG_CHAIR | MODEL_FLAG_SMASHABLE))
+					|| (building.xsize < 101 && building.zsize < 101))
 				{
-					if (tries <= 0)
-						break;
-					gCameraDistance -= gCameraBoxOverlap;
-					if (gCameraDistance < 260)
-						gCameraDistance = 260;
-					v48 = gCameraDistance;
-					direction = cp->direction;
-					cp->where.t[0] = playerX + ((gCameraDistance * rcossin_tbl[2 * (direction & 0xFFF)] / 2 + 2048) >> 12);
-					tries--;
-					cp->where.t[2] = playerZ + ((v48 * rcossin_tbl[2 * (direction & 0xFFF) + 1] / 2 + 2048) >> 12);
-					if (v48 < 260)
-						break;
+					goto next_packet;
+				}
+
+				building.xsize += 100;
+				building.zsize += 100;
+
+				if (copcount >= MAX_BBOXES)
+				{
+					// NOTE: the binary passes coplist[copcount] (one past the end, the first
+					// word of pbbox); this object is passed instead
+					tries = 5;
+
+					while (gCameraDistance >= MIN_CAMERA_DIST && CarBuildingCollision(cp, &building, cop) && tries > 0)
+					{
+						gCameraDistance -= gCameraBoxOverlap;
+
+						if (gCameraDistance < MIN_CAMERA_DIST)
+							gCameraDistance = MIN_CAMERA_DIST;
+
+						cp->where.t[0] = playerX + ((gCameraDistance * RSIN(cp->direction) / 2 + 2048) >> 12);
+						cp->where.t[2] = playerZ + ((gCameraDistance * RCOS(cp->direction) / 2 + 2048) >> 12);
+
+						tries--;
+					}
+
+					goto next_packet;
 				}
 			}
-			goto boxDone;
+			else if (copcount >= MAX_BBOXES || (modelpointers[cop->type]->flags2 & MODEL_FLAG_SMASHABLE))
+			{
+				if (CarBuildingCollision(cp, &building, cop))
+					cp->needsDenting = 1;
+
+				goto next_packet;
+			}
+
+			pbbox[copcount] = building;
+			coplist[copcount] = cop;
+			copcount++;
+
+		next_packet:
+			if (maxcopcount < copcount)
+				maxcopcount = copcount;
 		}
-		bb = &pbbox[copcount];
-		bb->pos = building.pos;
-		zsize = building.zsize;
-		theta = building.theta;
-		height = building.height;
-		bb->xsize = building.xsize;
-		bb->zsize = zsize;
-		bb->theta = theta;
-		bb->height = height;
 	}
-	else
+
+	for (i = 0; i < copcount; i++)
 	{
-		int slot = copcount;
-		if (copcount >= 60)
-		{
-			if (CarBuildingCollision(&car_data[id], &building, cop))
-				cp->needsDenting = 1;
-			goto boxDone;
-		}
-		if ((modelpointers[cop->type]->flags2 & MODEL_FLAG_SMASHABLE) != 0)
-		{
-			if (CarBuildingCollision(&car_data[id], &building, cop))
-				cp->needsDenting = 1;
-			goto boxDone;
-		}
-		bb = &pbbox[slot];
-		bb->pos = building.pos;
-		zsize = building.zsize;
-		theta = building.theta;
-		height = building.height;
-		bb->xsize = building.xsize;
-		bb->zsize = zsize;
-		bb->theta = theta;
-		bb->height = height;
-	}
-	coplist[copcount] = cop;
-	copcount++;
-
-boxDone:
-	if (maxcopcount < copcount)
-		maxcopcount = copcount;
-	n++;
-	collide++;
-	cbsize += 10;
-	if (n < num_cb)
-		goto nextPacket;
-
-	k++;
-	if (k >= num + NumEventCellObjects)
-		goto doneColliders;
-	goto nextObject;
-
-doneColliders:
-	/* Merge the boxes that touch each other so the car cannot catch the seam. */
-	for (bi = 0; bi < copcount; bi++)
-	{
-		if (pbbox[bi].xsize == 0)
+		if (!pbbox[i].xsize)
 			continue;
-		for (bj = bi + 1; bj < copcount; bj++)
+
+		for (j = i + 1; j < copcount; j++)
 		{
-			if (pbbox[bj].xsize != 0 && MergeAllBoxes(pbbox, bj, bi, id) != 0)
+			if (pbbox[j].xsize && MergeAllBoxes(pbbox, j, i, id))
 				break;
 		}
 	}
 
-	if (id == 25)
+	if (id != 25)
 	{
-		/* NOTE: Hex-Rays indexes kbox through coplist at 8*copcount+52; coplist
-		   is followed immediately by pbbox, so this is &pbbox[copcount]. */
-		bk = copcount - 1;
-		kbox = &pbbox[copcount];
-		if (bk >= 0)
+		for (i = 0; i < copcount; i++)
 		{
-			kcop = &coplist[bk];
-			do
-			{
-				if (kbox->xsize != 0)
-				{
-					tries2 = 5;
-					if (gCameraDistance >= 260)
-					{
-						do
-						{
-							if (!CarBuildingCollision(cp, kbox, *kcop))
-								break;
-							if (tries2 <= 0)
-								break;
-							gCameraDistance -= gCameraBoxOverlap;
-							if (gCameraDistance < 260)
-								gCameraDistance = 260;
-							distance = gCameraDistance;
-							direction = cp->direction;
-							cp->where.t[0] = playerX + ((gCameraDistance * rcossin_tbl[2 * (direction & 0xFFF)] / 2 + 2048) >> 12);
-							tries2--;
-							cp->where.t[2] = playerZ + ((distance * rcossin_tbl[2 * (direction & 0xFFF) + 1] / 2 + 2048) >> 12);
-						}
-						while (distance >= 260);
-					}
-				}
-				kcop--;
-				bk--;
-				kbox--;
-			}
-			while (bk >= 0);
+			if (pbbox[i].xsize && CarBuildingCollision(cp, &pbbox[i], coplist[i]))
+				cp->needsDenting = 1;
 		}
 
-		if (gCameraBoxOverlap == -1
-			&& gCameraDistance < gCameraMaxDistance
-			&& (pauseflag == 0 || NoPlayerControl == 0))
+		return;
+	}
+
+	// the camera: pull it in towards the player car while it is in a box
+	// NOTE: the binary tests box i + 1 with the object i (box 0 is never tested, box copcount
+	// is an empty one); kept, without reading past pbbox when copcount is MAX_BBOXES
+	for (i = copcount - 1; i >= 0; i--)
+	{
+		bbox = &pbbox[i + 1];
+
+		if (i + 1 >= MAX_BBOXES || !bbox->xsize)
+			continue;
+
+		tries = 5;
+
+		if (gCameraDistance < MIN_CAMERA_DIST)
+			continue;
+
+		while (CarBuildingCollision(cp, bbox, coplist[i]) && tries > 0)
 		{
-			int speed = car_data[0].speed;
-			oldX = cp->where.t[0];
-			oldZ = cp->where.t[2];
-			if (car_data[0].speed < 0)
-				speed = -car_data[0].speed;
-			expand = 10;
-			if (speed >= 10 && gCameraMaxDistance >= gCameraDistance + 30)
-				expand = 20;
-			gCameraDistance += expand;
-			if (gCameraMaxDistance < gCameraDistance)
-				gCameraDistance = gCameraMaxDistance;
-			distance = gCameraDistance;
-			rot = (short *)&rcossin_tbl[2 * (cp->direction & 0xFFF)];
-			cp->where.t[0] = car_data[0].where.t[0] + ((gCameraDistance * rot[0] / 2 + 2048) >> 12);
-			cp->where.t[2] = car_data[0].where.t[2] + ((distance * rot[1] / 2 + 2048) >> 12);
-			m = 0;
-			mbox = pbbox;
-			if (copcount > 0)
-			{
-				mcop = coplist;
-				while (mbox->xsize == 0 || !CarBuildingCollision(cp, mbox, *mcop))
-				{
-					mcop++;
-					m++;
-					mbox++;
-					if (m >= copcount)
-						return;
-				}
-				gCameraDistance -= expand;
-				if (gCameraDistance < 260)
-					gCameraDistance = 260;
-				cp->where.t[0] = oldX;
-				cp->where.t[2] = oldZ;
-			}
+			gCameraDistance -= gCameraBoxOverlap;
+
+			if (gCameraDistance < MIN_CAMERA_DIST)
+				gCameraDistance = MIN_CAMERA_DIST;
+
+			cp->where.t[0] = playerX + ((gCameraDistance * RSIN(cp->direction) / 2 + 2048) >> 12);
+			cp->where.t[2] = playerZ + ((gCameraDistance * RCOS(cp->direction) / 2 + 2048) >> 12);
+
+			tries--;
 		}
 	}
-	else
+
+	// no hit: move it back out, unless that puts it in a box
+	if (gCameraBoxOverlap == -1 && gCameraDistance < gCameraMaxDistance && (pauseflag == 0 || NoPlayerControl == 0))
 	{
-		m2 = 0;
-		m2box = pbbox;
-		mcop = coplist;
-		while (m2 < copcount)
+		oldX = cp->where.t[0];
+		oldZ = cp->where.t[2];
+
+		speed = ABS(car_data[0].speed);
+
+		if (speed >= 10 && gCameraMaxDistance >= gCameraDistance + 30)
+			expand = 20;
+		else
+			expand = 10;
+
+		gCameraDistance += expand;
+
+		if (gCameraDistance > gCameraMaxDistance)
+			gCameraDistance = gCameraMaxDistance;
+
+		cp->where.t[0] = car_data[0].where.t[0] + ((gCameraDistance * RSIN(cp->direction) / 2 + 2048) >> 12);
+		cp->where.t[2] = car_data[0].where.t[2] + ((gCameraDistance * RCOS(cp->direction) / 2 + 2048) >> 12);
+
+		for (i = 0; i < copcount; i++)
 		{
-			if (m2box->xsize != 0 && CarBuildingCollision(cp, m2box, *mcop))
-				cp->needsDenting = 1;
-			mcop++;
-			m2++;
-			m2box++;
+			if (pbbox[i].xsize && CarBuildingCollision(cp, &pbbox[i], coplist[i]))
+			{
+				gCameraDistance -= expand;
+
+				if (gCameraDistance < MIN_CAMERA_DIST)
+					gCameraDistance = MIN_CAMERA_DIST;
+
+				cp->where.t[0] = oldX;
+				cp->where.t[2] = oldZ;
+				break;
+			}
 		}
 	}
 }
@@ -501,143 +473,90 @@ doneColliders:
 // [0x4bd48] [D]
 int MergeAllBoxes(BUILDING_BOX *bbox, int a, int b, int id)
 {
-	BUILDING_BOX *boxA = &bbox[a];
-	BUILDING_BOX *boxB = &bbox[b];
-	int theta;
-	int carY;
-	int diff;
-	int xA;
-	int xB;
-	int sizeA;
-	int sizeB;
-	int maxX;
-	int maxZ;
-	int minX;
-	int minZ;
-	int maxY;
-	int minY;
-	int halfA;
-	int halfB;
-	int sideA;
-	int sideB;
-	int mergedX;
-	int result = 0;
+	BUILDING_BOX *bb0, *bb1;
+	int carx, carz;
+	int sign, t;
+	int xmin, xmax, ymin, ymax, zmin, zmax;
 
-	theta = boxA->theta;
-	if ((theta & 0x3FF) != 0)
-		return 0;
-	if ((boxB->theta & 0x3FF) != 0)
+	bb0 = &bbox[a];
+	bb1 = &bbox[b];
+
+	// axis aligned boxes only
+	if ((bb0->theta & 0x3FF) || (bb1->theta & 0x3FF))
 		return 0;
 
-	carY = car_data[id].where.t[1];
-	diff = carY + boxA->pos.vy;
-	if (diff < 0)
-		diff = -diff;
-	if (boxA->height / 2 < diff)
-		return 0;
-	diff = carY + boxB->pos.vy;
-	if (diff < 0)
-		diff = -diff;
-	if (boxB->height / 2 < diff)
+	if (ABS(car_data[id].where.t[1] + bb0->pos.vy) > bb0->height / 2)
 		return 0;
 
-	if ((theta & 0x400) == 0)
+	if (ABS(car_data[id].where.t[1] + bb1->pos.vy) > bb1->height / 2)
+		return 0;
+
+	if (!(bb0->theta & 0x400))
 	{
-		int t = boxA->xsize;
-		boxA->theta = 1024;
-		boxA->xsize = boxA->zsize;
-		boxA->zsize = t;
-	}
-	if ((boxB->theta & 0x400) == 0)
-	{
-		int t = boxB->xsize;
-		boxB->theta = 1024;
-		boxB->xsize = boxB->zsize;
-		boxB->zsize = t;
+		t = bb0->xsize;
+		bb0->xsize = bb0->zsize;
+		bb0->zsize = t;
+		bb0->theta = 1024;
 	}
 
-	xA = boxA->pos.vx;
-	xB = boxB->pos.vx;
-	sizeA = boxA->xsize;
-	sizeB = boxB->xsize;
-	maxX = xA + sizeA;
-	if (maxX < xB + sizeB)
-		maxX = xB + sizeB;
-	maxZ = boxA->pos.vz + boxA->zsize;
-	if (maxZ < boxB->pos.vz + boxB->zsize)
-		maxZ = boxB->pos.vz + boxB->zsize;
-
-	halfA = boxA->height / 2;
-	halfB = boxB->height / 2;
-	maxY = boxA->pos.vy + halfA;
-	if (maxY < boxB->pos.vy + halfB)
-		maxY = boxB->pos.vy + halfB;
-	minX = xA - sizeA;
-	if (xB - sizeB < minX)
-		minX = xB - sizeB;
-	minZ = boxA->pos.vz - boxA->zsize;
-	if (boxB->pos.vz - boxB->zsize < minZ)
-		minZ = boxB->pos.vz - boxB->zsize;
-	minY = boxA->pos.vy - halfA;
-	if (boxB->pos.vy - halfB < minY)
-		minY = boxB->pos.vy - halfB;
-
-	sideA = (car_data[id].where.t[0] - xA > 0) ? 1 : -1;
-	sideB = (car_data[id].where.t[0] - xB > 0) ? 1 : -1;
-	if (sideA == sideB)
+	if (!(bb1->theta & 0x400))
 	{
-		int gap = boxB->zsize + 50;
-		if (xA + sideA * sizeA - xB - sideB * sizeB + 49 < 0x63)
+		t = bb1->xsize;
+		bb1->xsize = bb1->zsize;
+		bb1->zsize = t;
+		bb1->theta = 1024;
+	}
+
+	xmax = MAX(bb0->pos.vx + bb0->xsize, bb1->pos.vx + bb1->xsize);
+	zmax = MAX(bb0->pos.vz + bb0->zsize, bb1->pos.vz + bb1->zsize);
+	ymax = MAX(bb0->pos.vy + bb0->height / 2, bb1->pos.vy + bb1->height / 2);
+
+	xmin = MIN(bb0->pos.vx - bb0->xsize, bb1->pos.vx - bb1->xsize);
+	zmin = MIN(bb0->pos.vz - bb0->zsize, bb1->pos.vz - bb1->zsize);
+	ymin = MIN(bb0->pos.vy - bb0->height / 2, bb1->pos.vy - bb1->height / 2);
+
+	// the faces towards the car in line (closer than 50), along x or else along z
+	carx = car_data[id].where.t[0];
+	sign = (carx - bb0->pos.vx > 0) ? 1 : -1;
+
+	if (sign != ((carx - bb1->pos.vx > 0) ? 1 : -1)
+		|| (unsigned int)(bb0->pos.vx + sign * bb0->xsize - bb1->pos.vx - sign * bb1->xsize + 49) >= 99
+		|| ABS(bb0->pos.vz - bb1->pos.vz) >= bb0->zsize + bb1->zsize + 50)
+	{
+		carz = car_data[id].where.t[2];
+		sign = (carz - bb0->pos.vz > 0) ? 1 : -1;
+
+		if (sign != ((carz - bb1->pos.vz > 0) ? 1 : -1)
+			|| (unsigned int)(bb0->pos.vz + sign * bb0->zsize - bb1->pos.vz - sign * bb1->zsize + 49) >= 99
+			|| ABS(bb0->pos.vx - bb1->pos.vx) >= bb0->xsize + bb1->xsize + 50)
 		{
-			int depth = boxA->zsize + gap;
-			int near = boxA->pos.vz - boxB->pos.vz;
-			int close = near < depth;
-			if (near < 0)
-				close = boxB->pos.vz - boxA->pos.vz < depth;
-			if (close)
-				goto merge;
+			return 0;
 		}
 	}
 
-	sideA = (car_data[id].where.t[2] - boxA->pos.vz > 0) ? 1 : -1;
-	sideB = (car_data[id].where.t[2] - boxB->pos.vz > 0) ? 1 : -1;
-	if (sideA == sideB)
-	{
-		if (boxA->pos.vz + sideA * boxA->zsize - boxB->pos.vz - sideB * boxB->zsize + 49 < 0x63)
-		{
-			int gap = boxA->xsize + boxB->xsize + 50;
-			int delta = boxA->pos.vx - boxB->pos.vx;
-			if (delta >= 0)
-			{
-				if (delta >= gap)
-					return 0;
-				goto merge;
-			}
-			if (boxB->pos.vx - boxA->pos.vx < gap)
-			{
-merge:
-				mergedX = maxX + minX;
-				boxA->pos.vx = mergedX / 2;
-				boxA->pos.vy = (maxY + minY) / 2;
-				boxA->pos.vz = (maxZ + minZ) / 2;
-				boxA->xsize = (maxX - minX) / 2;
-				boxA->zsize = (maxZ - minZ) / 2;
-				boxA->height = maxY - minY;
-				if (maxY - minY < 0)
-					boxA->height = minY - maxY;
-				boxB->xsize = 0;
-				return 1;
-			}
-		}
-	}
-	return result;
+	// bb0 becomes the box around both
+	bb0->pos.vx = (xmax + xmin) / 2;
+	bb0->pos.vy = (ymax + ymin) / 2;
+	bb0->pos.vz = (zmax + zmin) / 2;
+
+	bb0->xsize = (xmax - xmin) / 2;
+	bb0->zsize = (zmax - zmin) / 2;
+
+	bb0->height = ABS(ymax - ymin);
+
+	bb1->xsize = 0;
+
+	return 1;
 }
 
 // [0x4c15c] [D]
 void DoScenaryCollisions(void)
 {
 	CheckScenaryCollisions(0);
+
+	// the recording car of a mission replay
 	if (gMissionRecording != 0 || gMissionReplaying != 0 || ReplayMode == 8)
 		CheckScenaryCollisions(23);
+
 	CheckCivilianScenaryCollisions();
 }

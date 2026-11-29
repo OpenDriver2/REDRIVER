@@ -39,6 +39,10 @@ void CopyFrameBuffer(void);                                                     
 #define ABS(a)				((a) < 0 ? -(a) : (a))
 #endif
 
+#ifndef MAX
+#define MAX(a, b)			((a) > (b) ? (a) : (b))
+#endif
+
 /* sine/cosine table of the GTE library (PsyQ LIBGTE, PsyCross) */
 extern short rcossin_tbl[8192];
 #define RSIN(a)				(rcossin_tbl[((a) & 4095) * 2])		/* as REDRIVER2 dr2math.h */

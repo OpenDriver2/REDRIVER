@@ -13,12 +13,10 @@ void AddToGhostTrail(void) { UNIMPLEMENTED(); }
 void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset) { UNIMPLEMENTED(); }
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
 COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car) { UNIMPLEMENTED(); return 0; }
-void ApplyDamage(CAR_DATA *cp, char region, int value, char fakeDamage) { UNIMPLEMENTED(); }
 void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
 int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target) { UNIMPLEMENTED(); return 0; }
 void CalculatePedestrianInterest(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CalculateRoadRouteToPlayer(COP *cop) { UNIMPLEMENTED(); }
-BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *cop) { UNIMPLEMENTED(); return 0; }
 void CloseToTrail(void) { UNIMPLEMENTED(); }
 int CompleteInterviewTask(int task) { UNIMPLEMENTED(); return 0; }
 void ControlCopDetectModes(CIV_STATE *ai) { UNIMPLEMENTED(); }
@@ -36,7 +34,6 @@ void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position) { UNIMPLEMENTED(); 
 void CorrectPedDirection(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target) { UNIMPLEMENTED(); }
 void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
-int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOtherCar) { UNIMPLEMENTED(); return 0; }
 void DestroyPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 BOOL DestroyPedestrians(void) { UNIMPLEMENTED(); return 0; }
 char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords) { UNIMPLEMENTED(); return 0; }
@@ -121,7 +118,6 @@ void InitialiseMissionDefaults(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound) { UNIMPLEMENTED(); }
 BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
-int MergeCellObjectLists(int a, int b, int dst) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
 void MoveSmashable_object(void) { UNIMPLEMENTED(); }
 void NewTarget(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
@@ -159,9 +155,6 @@ void UpdateAnimObjectLampPolys(void) { UNIMPLEMENTED(); }
 void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex) { UNIMPLEMENTED(); }
 void animate_garage_door(void) { UNIMPLEMENTED(); }
 void animate_object(CELL_OBJECT *cop, int type) { UNIMPLEMENTED(); }
-int bFindCollisionPoint(CDATA2D *body, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
-int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
-int bcollided2d(CDATA2D *body) { UNIMPLEMENTED(); return 0; }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
 BOOL damage_lamp(int lampId) { UNIMPLEMENTED(); return 0; }
@@ -176,11 +169,14 @@ void setup_guitar(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 
 /* functions no source defines (untranslated files) */
 void AddGroundDebris(void) { UNIMPLEMENTED(); }
+int AddLeaf(VECTOR *position, int numLeaves, int type) { UNIMPLEMENTED(); return 0; }
 int AddWater(int id, short height, int lastSplash) { UNIMPLEMENTED(); return 0; }
 int BuildJunctionPingInfo(void) { UNIMPLEMENTED(); return 0; }
 void CheckCivilianScenaryCollisions(void) { UNIMPLEMENTED(); }
+void CheckMissionBuildingHit(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 int CheckRedLights(int roadId) { UNIMPLEMENTED(); return 0; }
 void ControlAI(void) { UNIMPLEMENTED(); }
+int CreateBirds(VECTOR *position, int count) { UNIMPLEMENTED(); return 0; }
 void DoWeather(void) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
 void DrawLensFlare(void) { UNIMPLEMENTED(); }

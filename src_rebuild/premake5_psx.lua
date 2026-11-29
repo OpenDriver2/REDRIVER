@@ -31,7 +31,7 @@ workspace "OpenDriver1PSX"
 	staticruntime "On"
 
 	filter "configurations:Debug"
-		defines { "_DEBUG" }
+		defines { "_DEBUG", "COLLISION_DEBUG" }	-- [A] REDRIVER2 collision boxes (key 2)
 		optimize "Off"
 
 	filter "configurations:Release"

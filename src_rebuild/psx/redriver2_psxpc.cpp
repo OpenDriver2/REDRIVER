@@ -13,6 +13,9 @@
 
 #include "PsyX/PsyX_public.h"
 #include "PsyX/PsyX_globals.h"
+
+#include <libgte.h>
+#include <SDL_scancode.h>
 #endif
 
 extern "C" int driver_main(void);
@@ -177,6 +180,107 @@ extern "C" void SwitchMappings(int menu)
 	}
 }
 
+#ifndef PSX
+// [A] REDRIVER2 debug keys and free camera (utils/debugoverlay.c)
+extern "C" int g_FreeCameraEnabled;
+extern "C" int g_FreeCameraControls;
+extern "C" SVECTOR g_FreeCameraRotation;
+extern "C" int gShowCollisionDebug;
+extern "C" int FastForward;
+extern "C" int CameraCar;
+extern "C" void Debug_PrintPosition(void);
+
+// [A]
+void FreeCameraMouseHandler(int x, int y, int dx, int dy)
+{
+	PsyX_SetCursorRelative(g_FreeCameraEnabled);
+	if (g_FreeCameraEnabled)
+	{
+		int width, height;
+		PsyX_GetScreenSize(&width, &height);
+
+		PsyX_SetCursorPosition(width / 2, height / 2);
+
+		g_FreeCameraRotation.vy -= dx;
+		g_FreeCameraRotation.vx += dy;
+	}
+}
+
+// [A]
+// W/S/A/D fly the free camera, F7 switches it
+void FreeCameraKeyboardHandler(int nKey, char down)
+{
+	if (g_FreeCameraEnabled)
+	{
+		int bit = 0;
+
+		if (nKey == SDL_SCANCODE_W)
+			bit = 0x1;
+		else if (nKey == SDL_SCANCODE_S)
+			bit = 0x2;
+		else if (nKey == SDL_SCANCODE_A)
+			bit = 0x4;
+		else if (nKey == SDL_SCANCODE_D)
+			bit = 0x8;
+
+		if (down)
+			g_FreeCameraControls |= bit;
+		else
+			g_FreeCameraControls &= ~bit;
+	}
+
+	if (!down)
+		return;
+
+	if (nKey == SDL_SCANCODE_F7)
+	{
+		g_FreeCameraEnabled ^= 1;
+		g_FreeCameraControls = 0;
+		PsyX_Log_Info("Free camera: %s\n", g_FreeCameraEnabled ? "ON" : "OFF");
+	}
+}
+
+#ifdef _DEBUG
+// [A]
+// 1 - positions to the log, 2 - collision boxes, Backspace - replay fast forward,
+// PageUp/PageDown - the car of the in-car cameras
+void GameDebugKeys(int nKey, char down)
+{
+	FreeCameraKeyboardHandler(nKey, down);
+
+	if (!down)
+		return;
+
+	if (nKey == SDL_SCANCODE_1)
+	{
+		Debug_PrintPosition();
+	}
+	else if (nKey == SDL_SCANCODE_2)
+	{
+		// NOTE: REDRIVER2 has modes 1..4; only 1 (car vs building boxes) exists here
+		gShowCollisionDebug ^= 1;
+		PsyX_Log_Info("Collision debug: %d\n", gShowCollisionDebug);
+	}
+	else if (nKey == SDL_SCANCODE_BACKSPACE)
+	{
+		FastForward = 1;
+	}
+	else if (nKey == SDL_SCANCODE_PAGEUP)
+	{
+		if (CameraCar < 25)
+			CameraCar++;
+		PsyX_Log_Info("Car on camera: %d\n", CameraCar);
+	}
+	else if (nKey == SDL_SCANCODE_PAGEDOWN)
+	{
+		if (CameraCar > 0)
+			CameraCar--;
+		PsyX_Log_Info("Car on camera: %d\n", CameraCar);
+	}
+}
+#endif
+#endif
+
 int main(int argc, char** argv)
 {
 	ini_t* config;
@@ -265,6 +369,16 @@ int main(int argc, char** argv)
 			}
 		}
 	}
+
+#ifndef PSX
+	// [A] REDRIVER2 debug keys; the release build has only the free camera
+#ifdef _DEBUG
+	g_dbg_gameDebugKeys = GameDebugKeys;
+#else
+	g_dbg_gameDebugKeys = FreeCameraKeyboardHandler;
+#endif
+	g_dbg_gameDebugMouse = FreeCameraMouseHandler;
+#endif
 
 	PsyX_Initialise("DRIVER", fullScreen ? screenWidth : windowWidth, fullScreen ? screenHeight : windowHeight, fullScreen);
 

@@ -29,6 +29,16 @@ enum ModelShapeFlags
 	SHAPE_FLAG_SPRITE			= 0x4000,
 };
 
+/* COLLISION_PACKET type, as REDRIVER2 engine/mdl.h; D1 tests 0 (box) and 1 (cylinder) */
+#define COLLISION_BOX		0
+#define COLLISION_CYLINDER	1
+#define COLLISION_CONE		2
+#define COLLISION_SPHERE	3
+#define COLLISION_INDOORS	4
+
+/* CELL_OBJECT pos.vx of a knocked down smashable, as REDRIVER2 debris.h */
+#define OBJECT_SMASHED_MARK	0xFD46FEC0
+
 enum ModelFlags2
 {
 	MODEL_FLAG_MEDIAN			= 0x20,

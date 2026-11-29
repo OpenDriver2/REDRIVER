@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "../utils/debugoverlay.h"
 
 /* NOTE: the PSX tree has no shared header for game structs yet. These are minimal
    file-local layouts: the fields used here sit at the verified IDA offsets; the
@@ -483,7 +484,8 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	return 0;
 }
 
-// [0x25748] [D]
+// [0x25748] [D] [A]
+// NOTE: [A] the PC build draws the debug lines (utils/debugoverlay.c) after the cars.
 void RenderGame(void)
 {
 	int i;
@@ -592,6 +594,11 @@ void RenderGame(void)
 		DrawMission(&mission);
 	}
 	DrawAllTheCars();
+
+#ifndef PSX
+	// [A] REDRIVER2: debug lines (collision boxes), PC build only
+	DrawDebugOverlays();
+#endif
 }
 
 // [0x25c04] [D] [A]

@@ -1,204 +1,219 @@
 #include "driver.h"
 /* IDA folder: GAME\BCOLLIDE.C, addresses 0x3F2E0-0x402D4.
-   Driver 1 PSX - 2D car/building collision, collision time and point, car damage.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+   Driver 1 PSX - car to building collisions and car damage.
+
+   A building box (BUILDING_BOX, from objcoll.c) and the car are tested as two rectangles on the
+   ground (CDATA2D, separating axes). On a hit the car is moved back to the time of the hit
+   (bFindCollisionTime, binary search over the frame's movement), pushed out along the normal of
+   the face it hit and given an impulse; smashable objects are knocked over instead.
+   Damage goes to one of six zones of the car (by the hit position against the car's axes).
+   The camera (car 25) is a box of the camera distance; bcollided2d gives its overlap. */
 
 #include <stdlib.h>
 #include <string.h>
 
 #include "../dr_types.h"
-
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA sizes/offsets (CDATA2D 96, CRET2D 40,
-   BUILDING_BOX 32, CAR_DATA 0x18C). See psx/agents_game1/report.md. */
-
-
-
-
-
-
-
+#include "../stubs.h"
+#include "../utils/debugoverlay.h"
 
 /* Data in address order. */
 CDATA2D cd[2];							/* 0xb70c4 */
 CRET2D collisionResult;					/* 0xb7184 */
 char gPlayerCarDamaged;					/* 0xc6f00 */
 
-/* Other globals used by the collision response. */
-extern void *unk_8AE8C[];
-extern void *unk_8AEB4[];
-
-/* Called externals. */
-extern void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type);
-extern void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char sparkType);
-extern int AddLeaf(VECTOR *position, int numLeaves, int type);
-extern int CreateBirds(VECTOR *position, int count);
-extern void _break(unsigned code, int subcode);
+/* NOTE: objanim.c data (0x8AE8C, IDA unk_8AE8C; the IDB name animObjectNameTable at 0x8AE90
+   is smashable[0].name). Named and typed as REDRIVER2 smashable[]; D1 keeps the MODEL pointer
+   in the first field (InitAnimatingObjects fills it), the IDB type has int modelIdx.
+   Defined here while objanim.c is out of the build. */
+SMASHABLE_OBJECT smashable[] =
+{
+	{ 0, "CONE_TASTIC", 11, 0, 800 },
+	{ 0, "BOX_TASTIC", 10, 4000, 4096 },
+	{ 0, "CONE1_TASTIC", 11, 0, 800 },
+	{ 0, "CONE2_TASTIC", 11, 0, 800 },
+	{ 0, "BIN_TASTIC", 13, -6500, 3200 },
+	{ 0, "BARRIER_TASTIC", 13, -6500, 3200 },
+	{ 0, "BARREL_TASTIC", 12, -3300, 2400 },
+	{ 0, "TABLE_TASTIC", 13, -6500, 3200 },
+	{ 0, "CHAIR_TASTIC", 13, -6500, 3200 },
+	{ 0, "UMBRELLA_TASTIC", 13, -6500, 3200 },
+	{ 0, "UMBRELLA1_TASTIC", 13, -6500, 3200 },
+	{ 0, "PHONE_TASTIC", 12, -3300, 2400 },
+	{ 0, "PHONE1_TASTIC", 12, -3300, 2400 },
+	{ 0, "SIGN00_TASTIC", 13, -6500, 3200 },
+	{ 0, "NEWS_TASTIC", 13, -6500, 3200 },
+	{ 0, "PARKING_TASTIC", 12, -7500, 9000 },
+	{ 0, "FENCE_TASTIC", 13, -6500, 3200 },
+	{ 0, "CONE_TASTIC1", 11, 0, 800 },
+	{ 0, "CONE_TASTIC2", 11, 0, 800 },
+	{ 0, "CONE_TASTIC3", 11, 0, 800 },
+	{ 0, "CONE_TASTIC4", 11, 0, 800 },
+	{ 0, "TRAININGCONES1", 11, 0, 800 },
+	{ 0, "TRAININGCONES2", 11, 0, 800 },
+	{ 0, "TRAININGCONES3", 11, 0, 800 },
+	{ 0, NULL, 0, 0, 0 },
+};
 
 // [0x3f2e0] [D]
 int bcollided2d(CDATA2D *body)
 {
+	int ac, as;
 	int dtheta;
-	int ac;
-	int as;
-	int deltaX;
-	int deltaZ;
-	int i;
-	int j;
-	int k;
-	int restoreLength;
-	int overlap1;
-	int overlap2;
-	int diff;
-	int dot;
-	int result;
+	int isCamera;
+	int xover, zover;
+	int FE, tmp;
+	VECTOR delta;
+	int i, j, k;
 
-	dtheta = body[1].theta - body[0].theta;
-	ac = rcossin_tbl[2 * ((dtheta + 1024) & 0x7FF)];
-	as = rcossin_tbl[2 * (dtheta & 0x7FF)];
+	dtheta = (short)(body[1].theta - body[0].theta);
 
-	restoreLength = 0;
+	ac = RSIN((dtheta + 1024) & 0x7FF);
+	as = RSIN(dtheta & 0x7FF);
+
+	// the camera box has a negative width: give it a thin one and work out the overlap
+	isCamera = 0;
+
 	if (body[0].length[1] < 0)
 	{
-		restoreLength = 1;
+		isCamera = 1;
 		body[0].length[1] = 5;
 	}
 
-	for (i = 1; i >= 0; i--)
+	i = 2;
+	while (i--)
 	{
-		body[i].axis[0].vx = rcossin_tbl[2 * (body[i].theta & 0xFFF)];
-		body[i].axis[0].vz = rcossin_tbl[2 * (body[i].theta & 0xFFF) + 1];
+		body[i].axis[0].vx = RSIN(body[i].theta);
+		body[i].axis[0].vz = RCOS(body[i].theta);
 		body[i].axis[1].vx = body[i].axis[0].vz;
 		body[i].axis[1].vz = -body[i].axis[0].vx;
 	}
 
-	deltaX = body[0].x.vx - body[1].x.vx;
-	deltaZ = body[0].x.vz - body[1].x.vz;
+	delta.vx = body[0].x.vx - body[1].x.vx;
+	delta.vz = body[0].x.vz - body[1].x.vz;
 
-	for (i = 1; i >= 0; i--)
+	// separating axes of each body, against the extent of the other one (j)
+	i = 2;
+	for (;;)
 	{
 		j = i & 1;
-		for (k = 1; k >= 0; k--)
+
+		if (!i--)
+			break;
+
+		k = 2;
+		while (k--)
 		{
-			body[i].dist[k] = (deltaX * body[i].axis[k].vx + deltaZ * body[i].axis[k].vz + 2048) >> 12;
+			body[i].dist[k] = (delta.vx * body[i].axis[k].vx + delta.vz * body[i].axis[k].vz + 2048) >> 12;
 			body[i].limit[k] = ((ac * body[j].length[k] + as * body[j].length[1 - k] + 2048) >> 12) + body[i].length[k];
+
 			if (body[i].dist[k] > body[i].limit[k] || body[i].dist[k] < -body[i].limit[k])
 				return 0;
 		}
 	}
 
-	result = 1;
-	if (restoreLength)
+	if (isCamera)
 	{
-		int a = body[1].dist[0] < 0 ? -body[1].dist[0] : body[1].dist[0];
-		int b = body[1].limit[0] < 0 ? -body[1].limit[0] : body[1].limit[0];
-		diff = a - b;
-		if (diff < 0)
-			diff = b - a;
-		diff <<= 12;
+		FE = ABS(ABS(body[1].dist[0]) - ABS(body[1].limit[0])) << 12;
 
-		dot = (body[0].axis[0].vx * body[1].axis[0].vx
-			+ body[0].axis[0].vz * body[1].axis[0].vz + 2048) >> 12;
-		if (dot < 0)
-			dot = -dot;
-		overlap1 = -1;
-		if (dot >= 11)
-			overlap1 = diff / dot;
+		tmp = (body[0].axis[0].vx * body[1].axis[0].vx + body[0].axis[0].vz * body[1].axis[0].vz + 2048) >> 12;
+		tmp = ABS(tmp);
 
-		a = body[1].dist[1] < 0 ? -body[1].dist[1] : body[1].dist[1];
-		b = body[1].limit[1] < 0 ? -body[1].limit[1] : body[1].limit[1];
-		diff = a - b;
-		if (diff < 0)
-			diff = b - a;
-		dot = (body[0].axis[0].vx * body[1].axis[1].vx
-			+ body[0].axis[0].vz * body[1].axis[1].vz + 2048) >> 12;
-		if (dot < 0)
-			dot = -dot;
-		diff <<= 12;
-		if (dot < 11)
-			overlap2 = overlap1;
+		if (tmp > 10)
+			xover = FE / tmp;
 		else
-			overlap2 = diff / dot;
+			xover = -1;
 
-		if (overlap1 < 0)
-		{
-			gCameraBoxOverlap = overlap2;
-			return 1;
-		}
-		gCameraBoxOverlap = overlap1;
+		FE = ABS(ABS(body[1].dist[1]) - ABS(body[1].limit[1])) << 12;
+
+		tmp = (body[0].axis[0].vx * body[1].axis[1].vx + body[0].axis[0].vz * body[1].axis[1].vz + 2048) >> 12;
+		tmp = ABS(tmp);
+
+		if (tmp > 10)
+			zover = FE / tmp;
+		else
+			zover = xover;
+
+		if (xover < 0 || zover < xover)
+			gCameraBoxOverlap = zover;
+		else
+			gCameraBoxOverlap = xover;
 	}
-	return result;
+
+	return 1;
 }
 
 // [0x3f658] [D]
 int bFindCollisionPoint(CDATA2D *body, CRET2D *collisionResult)
 {
 	int smallest;
-	int besti;
-	int bestk;
-	int sign;
-	int sign0;
-	int sign1;
-	int i;
-	int k;
-	int j;
-	VECTOR *axis;
+	int besti, bestk;
+	int sign, sign0, sign1;
+	int i, j, k;
 
-	/* NOTE: besti, bestk and sign are not initialised by the original. */
 	besti = 0;
 	bestk = 0;
 	sign = 0;
 
 	smallest = body[0].limit[0] + 1;
-	for (i = 1; i >= 0; i--)
+
+	i = 2;
+	while (i--)
 	{
-		for (k = 1; k >= 0; k--)
+		k = 2;
+		while (k--)
 		{
-			int lower = body[i].limit[k] - body[i].dist[k];
-			int upper = body[i].limit[k] + body[i].dist[k];
-			if (lower < smallest)
+			if (body[i].limit[k] - body[i].dist[k] < smallest)
 			{
-				smallest = lower;
+				smallest = body[i].limit[k] - body[i].dist[k];
 				besti = i;
 				bestk = k;
 				sign = (i == 1) ? 1 : -1;
 			}
-			if (upper < smallest)
+
+			if (body[i].limit[k] + body[i].dist[k] < smallest)
 			{
-				smallest = upper;
+				smallest = body[i].limit[k] + body[i].dist[k];
 				besti = i;
 				bestk = k;
-				sign = (i == 1) ? -1 : 1;
+				sign = (i != 1) ? 1 : -1;
 			}
 		}
 	}
 
 	j = besti ^ 1;
-	axis = &body[besti].axis[bestk];
 
-	sign0 = sign;
-	if ((axis->vx * body[j].axis[0].vx + axis->vz * body[j].axis[0].vz + 2048) >= 0)
+	// NOTE: the sign tests have no >> 12 in the binary, unlike PC
+	if (body[besti].axis[bestk].vx * body[j].axis[0].vx + body[besti].axis[bestk].vz * body[j].axis[0].vz + 2048 >= 0)
 		sign0 = -sign;
-	sign1 = sign;
-	if ((axis->vx * body[j].axis[1].vx + axis->vz * body[j].axis[1].vz + 2048) >= 0)
-		sign1 = -sign;
+	else
+		sign0 = sign;
 
-	collisionResult->hit.vx = body[j].x.vx
-		+ ((sign0 * body[j].length[0] * body[j].axis[0].vx
-			+ sign1 * body[j].length[1] * body[j].axis[1].vx + 2048) >> 12);
+	if (body[besti].axis[bestk].vx * body[j].axis[1].vx + body[besti].axis[bestk].vz * body[j].axis[1].vz + 2048 >= 0)
+		sign1 = -sign;
+	else
+		sign1 = sign;
+
+	collisionResult->hit.vx = ((sign0 * body[j].length[0] * body[j].axis[0].vx
+		+ sign1 * body[j].length[1] * body[j].axis[1].vx
+		+ 2048) >> 12)
+		+ body[j].x.vx;
+
+	collisionResult->hit.vz = ((sign0 * body[j].length[0] * body[j].axis[0].vz
+		+ sign1 * body[j].length[1] * body[j].axis[1].vz
+		+ 2048) >> 12)
+		+ body[j].x.vz;
+
 	collisionResult->penetration = smallest;
-	collisionResult->hit.vz = body[j].x.vz
-		+ ((body[j].axis[0].vz * sign0 * body[j].length[0]
-			+ body[j].axis[1].vz * sign1 * body[j].length[1] + 2048) >> 12);
 
 	if (besti != 0)
 		sign = -sign;
-	collisionResult->surfNormal.vy = 0;
-	collisionResult->surfNormal.vx = sign * axis->vx;
-	collisionResult->surfNormal.vz = sign * axis->vz;
 
-	/* NOTE: Hex-Rays returns axis->vx here; callers ignore the return value. */
-	return axis->vx;
+	collisionResult->surfNormal.vx = sign * body[besti].axis[bestk].vx;
+	collisionResult->surfNormal.vy = 0;
+	collisionResult->surfNormal.vz = sign * body[besti].axis[bestk].vz;
+
+	// NOTE: the binary leaves the normal's axis vz in v0; the callers don't use it
+	return body[besti].axis[bestk].vz;
 }
 
 // [0x3f88c] [D]
@@ -207,38 +222,41 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 	CDATA2D original[2];
 	int hit;
 	int neverfree;
-	int time;
-	int step;
-	int q;
-	int i;
+	int time, step;
+	int i, q;
 
 	hit = 1;
 	neverfree = 1;
 	time = 4096;
 	step = 2048;
 
-	i = 1;
-	do
+	i = 2;
+	while (i--)
 	{
 		original[i].x.vx = cd[i].x.vx;
 		original[i].x.vz = cd[i].x.vz;
 		original[i].theta = cd[i].theta;
-		original[i].limit[1] = cd[i].limit[1];
-		original[i].dist[1] = cd[i].dist[1];
-		original[i].limit[0] = cd[i].limit[0];
-		original[i].dist[0] = cd[i].dist[0];
-	}
-	while (--i != -1);
 
-	for (q = 7; q >= 0; q--)
-	{
-		for (i = 1; i >= 0; i--)
+		q = 2;
+		while (q--)
 		{
-			int avel = cd[i].avel;
-			int vz = cd[i].vel.vz;
+			original[i].limit[q] = cd[i].limit[q];
+			original[i].dist[q] = cd[i].dist[q];
+		}
+	}
+
+	// binary search for the time of the hit: halve the frame's movement each step, back while
+	// they overlap, forward while they don't
+	q = 8;
+	while (q--)
+	{
+		i = 2;
+		while (i--)
+		{
 			cd[i].vel.vx >>= 1;
-			cd[i].avel = avel >> 1;
-			cd[i].vel.vz = vz >> 1;
+			cd[i].vel.vz >>= 1;
+			cd[i].avel >>= 1;
+
 			if (hit)
 			{
 				cd[i].x.vx -= cd[i].vel.vx;
@@ -254,7 +272,9 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 		}
 
 		if (hit)
+		{
 			time -= step;
+		}
 		else
 		{
 			time += step;
@@ -262,7 +282,8 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 		}
 
 		hit = bcollided2d(cd);
-		if (q != 0)
+
+		if (q)
 			step >>= 1;
 	}
 
@@ -270,93 +291,101 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 	{
 		if (neverfree)
 		{
-			for (i = 1; i >= 0; i--)
+			i = 2;
+			while (i--)
 			{
 				cd[i].x.vx = original[i].x.vx;
 				cd[i].x.vz = original[i].x.vz;
 				cd[i].theta = original[i].theta;
+
 				bcollided2d(cd);
 			}
+
 			time = 4096;
 		}
 	}
 	else
 	{
-		for (i = 1; i >= 0; i--)
+		i = 2;
+		while (i--)
 		{
-			int vz = cd[i].vel.vz;
-			int avel = cd[i].avel;
 			cd[i].x.vx += cd[i].vel.vx;
-			cd[i].x.vz += vz;
-			cd[i].theta += avel;
+			cd[i].x.vz += cd[i].vel.vz;
+			cd[i].theta += cd[i].avel;
 		}
+
 		time += step;
 		bcollided2d(cd);
 	}
 
 	collisionResult->neverfree = neverfree;
+
 	return time;
 }
 
 // [0x3fae8] [D]
 void ApplyDamage(CAR_DATA *cp, char region, int value, char fakeDamage)
 {
-	int *pDamage = &cp->damage[(int)region];
-	int scaled;
+	int *pRegion;
 	int symRegion;
 	int half;
 
-	if (cp == car_data)
+	pRegion = &cp->damage[region];
+
+	if (cp == &car_data[0])
 	{
 		gPlayerCarDamaged = 1;
 		value = (value * player_damage_factor + 2048) >> 12;
 	}
 
+	// NOTE: fourWheelDrive 1 is a cop car (D2 tests CONTROL_TYPE_PURSUER_AI)
 	if (cp->fourWheelDrive == 1)
 	{
 		if (gDifficulty == 1)
-			scaled = 12 * value;
+			value = value * 12 / 16;
 		else if (gDifficulty == 2)
-			scaled = 7 * value;
-		else
-			scaled = 0;
-		if (gDifficulty == 1 || gDifficulty == 2)
-		{
-			value = scaled >> 4;
-			if (scaled < 0)
-				value = (scaled + 15) >> 4;
-		}
+			value = value * 7 / 16;
 	}
 
-	if (fakeDamage == 0)
+	if (!fakeDamage)
 		cp->totalDamage += value;
 
-	*pDamage += value;
-	if (*pDamage >= 4096)
-		*pDamage = 4095;
+	*pRegion += value;
 
-	/* NOTE: Hex-Rays sign-extends the char region through <<24 >>24; the
-	   region values used by the game are 0..5, so the plain value is enough. */
-	if ((int)region == 1)
-		symRegion = 0;
-	else if ((int)region < 2)
-		symRegion = ((int)region != 0) ? -1 : 1;
-	else if ((int)region == 3)
-		symRegion = 4;
-	else if ((int)region == 4)
-		symRegion = 3;
-	else
-		symRegion = -1;
+	if (*pRegion > 4095)
+		*pRegion = 4095;
+
+	// the region on the other side of the car gets at least half
+	switch (region)
+	{
+		case 0:
+			symRegion = 1;
+			break;
+		case 1:
+			symRegion = 0;
+			break;
+		case 3:
+			symRegion = 4;
+			break;
+		case 4:
+			symRegion = 3;
+			break;
+		default:
+			symRegion = -1;
+			break;
+	}
 
 	if (symRegion != -1)
 	{
-		int *pSymDamage = &cp->damage[symRegion];
+		pRegion = &cp->damage[symRegion];
 		half = value >> 1;
-		if (*pSymDamage < half)
+
+		if (*pRegion < half)
 		{
-			if (fakeDamage == 0)
-				cp->totalDamage += half - *pSymDamage;
-			*pSymDamage = half;
+			if (!fakeDamage)
+				cp->totalDamage += half - *pRegion;
+
+			*pRegion = half;
 		}
 	}
 
@@ -365,116 +394,107 @@ void ApplyDamage(CAR_DATA *cp, char region, int value, char fakeDamage)
 }
 
 // [0x3fc98] [D]
-int DamageCar3D(CAR_DATA *cp, int *delta, int strikeVel, CAR_DATA *pOtherCar)
+int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOtherCar)
 {
-	int nose;
-	char region;
+	int nose, door;
+	int region;
 	int value;
-	int v;
 	char fakeDamage;
 
 	if (strikeVel < 4096)
 		return 0;
 
-	nose = (cp->where.m[0][2] * delta[0] + cp->where.m[1][2] * delta[1]
-		+ cp->where.m[2][2] * delta[2] + 2048) >> 12;
+	nose = ((*delta)[0] * cp->where.m[0][2] + (*delta)[1] * cp->where.m[1][2] + (*delta)[2] * cp->where.m[2][2] + 2048) >> 12;
+	door = ((*delta)[0] * cp->where.m[0][0] + (*delta)[1] * cp->where.m[1][0] + (*delta)[2] * cp->where.m[2][0] + 2048) >> 12;
 
-	if ((cp->where.m[0][0] * delta[0] + cp->where.m[1][0] * delta[1]
-		+ cp->where.m[2][0] * delta[2] + 2048) >> 12 <= 0)
+	// the car box is 520 long: front / back thirds at +-260
+	if (door <= 0)
 	{
-		if (nose >= 261)
+		if (nose > 260)
 			region = 0;
 		else
-			region = (nose >= -259) ? 5 : 4;
+			region = (nose > -260) ? 5 : 4;
 	}
 	else
 	{
-		if (nose >= 261)
+		if (nose > 260)
 			region = 1;
 		else
-			region = (nose >= -259) ? 2 : 3;
+			region = (nose > -260) ? 2 : 3;
 	}
 
-	if (cp->id != 0)
+	if (cp->id == 0)
 	{
-		v = 7 * (strikeVel / 400 + 1024);
-		value = v >> 3;
-		if (v < 0)
-			value = (v + 7) >> 3;
+		value = (strikeVel / 350 + 512) * 3 / 8;
+
+		if (value > 1143)
+			value = 1143;
 	}
 	else
 	{
-		v = 3 * (strikeVel / 350 + 512);
-		value = v >> 3;
-		if (v < 0)
-			value = (v + 7) >> 3;
-		if (value >= 1144)
-			value = 1143;
+		value = (strikeVel / 400 + 1024) * 7 / 8;
 	}
 
+	// two cop cars hitting each other don't count; the recording car only for the player
 	fakeDamage = 1;
+
 	if (cp->id == 23)
 	{
-		fakeDamage = pOtherCar->id != 0;
+		fakeDamage = (pOtherCar->id != 0);
 	}
-	else if (cp->id == 0
-		|| pOtherCar->id == 0
-		|| civilian_ai_data[cp->id - 1].IsCopCar == 0
-		|| civilian_ai_data[pOtherCar->id - 1].IsCopCar == 0)
+	else if (cp->id == 0 || pOtherCar->id == 0
+		|| !civilian_ai_data[cp->id - 1].IsCopCar
+		|| !civilian_ai_data[pOtherCar->id - 1].IsCopCar)
 	{
 		fakeDamage = 0;
 	}
 
 	ApplyDamage(cp, region, value, fakeDamage);
+
 	return 1;
 }
 
 // [0x3ff0c] [D]
-BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *cop)
+BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop)
 {
-	int v6;
 	MODEL *model;
-	BOOL result = 0;
-	int zsize;
 	int hit;
-	int savedX;
-	int savedZ;
-	VECTOR ispeed;
-	VECTOR position;
-	VECTOR zero;
-	int dx;
-	int dy;
-	int dz;
+	int oldx, oldz;
+	int lever[3], reaction[3], pointVel[3];
+	int dot, denom;
 	int strikeVel;
-	int denom;
-	int impulse;
-	int vx;
-	int vy;
-	int vz;
-	int normalX;
+	int nose, door;
+	int region;
 	int damage;
-	VECTOR *soundEntry;
-	int i;
+	int rnd;
+	VECTOR velocity;
+	VECTOR LeafPosition;
+	VECTOR lamp_velocity;
+	SMASHABLE_OBJECT *sip, *match;
 
-	v6 = car->where.t[1] + building->pos.vy;
-	if (v6 < 0)
-		v6 = -v6;
 	model = modelpointers[cop->type];
-	if (building->height / 2 < v6)
-		return 0;
-	if (cop->pos.vx == 0xFD46FEC0)
-		return 0;
-	if ((model->shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0)
+
+	if (ABS(cp->where.t[1] + building->pos.vy) > building->height / 2)
 		return 0;
 
-	savedX = car->where.t[0];
-	savedZ = car->where.t[2];
-	cd[0].x.vx = savedX;
-	cd[0].x.vz = savedZ;
-	cd[0].theta = car->direction;
+	if (cop->pos.vx == OBJECT_SMASHED_MARK)
+		return 0;
 
-	if (car->id == 25)
+	if (model->shape_flags & SHAPE_FLAG_NOCOLLIDE)
+		return 0;
+
+	oldx = cp->where.t[0];
+	oldz = cp->where.t[2];
+
+	// NOTE: the body starts where the car is, the car is moved to the end of the frame (PC
+	// starts the body at the end of the frame)
+	cd[0].x.vx = oldx;
+	cd[0].x.vz = oldz;
+	cd[0].theta = cp->direction;
+
+	if (cp->id == 25)
 	{
+		// the camera: a box from the camera to the car, the negative width asks for the overlap
 		cd[0].vel.vx = 0;
 		cd[0].vel.vz = 0;
 		cd[0].length[1] = -1;
@@ -482,228 +502,267 @@ BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *co
 	}
 	else
 	{
-		cd[0].vel.vx = (car->st.v[7] + 2048) >> 12;
-		cd[0].vel.vz = (car->st.v[9] + 2048) >> 12;
-		car->where.t[0] += cd[0].vel.vx;
-		car->where.t[2] += cd[0].vel.vz;
+		cd[0].vel.vx = (cp->st.n.linearVelocity[0] + 2048) >> 12;
+		cd[0].vel.vz = (cp->st.n.linearVelocity[2] + 2048) >> 12;
+
+		cp->where.t[0] += cd[0].vel.vx;
+		cp->where.t[2] += cd[0].vel.vz;
+
 		cd[0].length[0] = 520;
-		cd[0].length[1] = (car->fourWheelDrive == 1) ? 138 : 169;
+
+		if (cp->fourWheelDrive == 1)
+			cd[0].length[1] = 138;
+		else
+			cd[0].length[1] = 169;
 	}
-	cd[0].avel = (5 * ((car->st.v[11] + 2048) >> 12)) >> 5;
+
+	cd[0].avel = (5 * ((cp->st.n.angularVelocity[1] + 2048) >> 12)) >> 5;
 
 	cd[1].x.vx = building->pos.vx;
 	cd[1].x.vz = building->pos.vz;
+
 	cd[1].theta = building->theta;
 	cd[1].length[0] = building->xsize;
-	zsize = building->zsize;
+	cd[1].length[1] = building->zsize;
+
 	cd[1].vel.vx = 0;
 	cd[1].vel.vz = 0;
+
 	cd[1].avel = 0;
-	cd[1].length[1] = zsize;
 
 	hit = bcollided2d(cd);
-	result = hit != 0;
-	if (car->id == 25)
-		return result;
-	if (hit == 0)
-		goto noHit;
+
+#if defined(COLLISION_DEBUG) && !defined(PSX)
+	// [A] REDRIVER2: the car (blue) and the building box (red on a hit, else yellow)
+	if (gShowCollisionDebug == 1)
+	{
+		static CVECTOR bbcv = { 0, 0, 250 };
+		static CVECTOR rrcv = { 250, 0, 0 };
+		static CVECTOR yycv = { 250, 250, 0 };
+
+		Debug_AddBox2D(&cd[0], cp->where.t[1], &bbcv);
+		Debug_AddBox2D(&cd[1], cp->where.t[1], hit ? &rrcv : &yycv);
+	}
+#endif
+
+	if (cp->id == 25)
+		return hit != 0;
+
+	if (!hit)
+	{
+		cp->where.t[0] -= (cp->st.n.linearVelocity[0] + 2048) >> 12;
+		cp->where.t[2] -= (cp->st.n.linearVelocity[2] + 2048) >> 12;
+		return 0;
+	}
 
 	bFindCollisionTime(cd, &collisionResult);
 	bFindCollisionPoint(cd, &collisionResult);
 
-	/* NOTE: Hex-Rays negates the surface normal here and restores it below;
-	   keep the exact sequence as it also feeds the penetration push-out. */
-	normalX = -collisionResult.surfNormal.vx;
+	collisionResult.surfNormal.vx = -collisionResult.surfNormal.vx;
 	collisionResult.surfNormal.vy = 0;
-	collisionResult.hit.vy = car->where.t[1] + 60;
 	collisionResult.surfNormal.vz = -collisionResult.surfNormal.vz;
-	car->where.t[0] += (collisionResult.penetration * -collisionResult.surfNormal.vx + 2048) >> 12;
-	dx = collisionResult.hit.vx - car->where.t[0];
-	car->where.t[2] += (collisionResult.penetration * collisionResult.surfNormal.vz + 2048) >> 12;
-	dy = collisionResult.hit.vy - car->where.t[1];
-	dz = collisionResult.hit.vz - car->where.t[2];
 
-	vy = (car->st.v[11] * dz - car->st.v[12] * dy + 2048) >> 12;
-	vz = (car->st.v[12] * dx - car->st.v[10] * dz + 2048) >> 12;
-	vx = (car->st.v[10] * dy - car->st.v[11] * dx + 2048) >> 12;
-	vx += car->st.v[7];
-	vy += car->st.v[8];
-	vz += car->st.v[9];
-	collisionResult.surfNormal.vx = normalX;
+	collisionResult.hit.vy = cp->where.t[1] + 60;
 
-	i = vx / 256 * (collisionResult.surfNormal.vx / 16)
-		+ vy / 256 * (collisionResult.surfNormal.vy / 16)
-		+ vz / 256 * (collisionResult.surfNormal.vz / 16);
-	strikeVel = -i;
-	result = 1;
-	if (i >= 0)
-		goto noHit;
+	// out of the building
+	cp->where.t[0] += (collisionResult.surfNormal.vx * collisionResult.penetration + 2048) >> 12;
+	cp->where.t[2] += (collisionResult.surfNormal.vz * collisionResult.penetration + 2048) >> 12;
 
-	if (car->id == 0)
+	lever[0] = collisionResult.hit.vx - cp->where.t[0];
+	lever[1] = collisionResult.hit.vy - cp->where.t[1];
+	lever[2] = collisionResult.hit.vz - cp->where.t[2];
+
+	reaction[0] = (lever[2] * cp->st.n.angularVelocity[1] - lever[1] * cp->st.n.angularVelocity[2] + 2048) >> 12;
+	reaction[1] = (lever[0] * cp->st.n.angularVelocity[2] - lever[2] * cp->st.n.angularVelocity[0] + 2048) >> 12;
+	reaction[2] = (lever[1] * cp->st.n.angularVelocity[0] - lever[0] * cp->st.n.angularVelocity[1] + 2048) >> 12;
+
+	reaction[0] += cp->st.n.linearVelocity[0];
+	reaction[1] += cp->st.n.linearVelocity[1];
+	reaction[2] += cp->st.n.linearVelocity[2];
+
+	strikeVel = -(reaction[0] / 256 * (collisionResult.surfNormal.vx / 16)
+		+ reaction[1] / 256 * (collisionResult.surfNormal.vy / 16)
+		+ reaction[2] / 256 * (collisionResult.surfNormal.vz / 16));
+
+	if (strikeVel > 0)
 	{
-		short scale = -128 * i;
-		if (strikeVel >= 32)
-			scale = 4096;
-		NoteFelony(felonyData, (model->flags2 & MODEL_FLAG_SMASHABLE) ? 7 : 6, scale);
-	}
-
-	collisionResult.hit.vy = -collisionResult.hit.vy;
-	ispeed.vx = car->st.v[7] / 4096;
-	ispeed.vy = -17;
-	ispeed.vz = car->st.v[9] / 4096;
-
-	if ((model->flags2 & MODEL_FLAG_SMASHABLE) == 0)
-	{
-		if (strikeVel >= 20481 && car->wheel_speed + 16000 >= 0x7D01)
+		if (cp->id == 0)
 		{
-			if ((model->flags2 & MODEL_FLAG_TREE) != 0)
+			NoteFelony(&felonyData,
+				(model->flags2 & MODEL_FLAG_SMASHABLE) ? 7 : 6,
+				(strikeVel >= 32) ? 4096 : strikeVel * 128);
+		}
+
+		collisionResult.hit.vy = -collisionResult.hit.vy;
+
+		velocity.vx = cp->st.n.linearVelocity[0] / 4096;
+		velocity.vy = -17;
+		velocity.vz = cp->st.n.linearVelocity[2] / 4096;
+
+		if (model->flags2 & MODEL_FLAG_SMASHABLE)
+		{
+			damage_object(cop, &velocity);
+			CheckMissionBuildingHit(&mission);
+
+			if (model->shape_flags & SHAPE_FLAG_TRANS)
 			{
-				int r = rand();
-				position.vx = collisionResult.hit.vx;
-				position.vy = -collisionResult.hit.vy - ((r & 0xFE) + 600);
-				position.vz = collisionResult.hit.vz;
-				AddLeaf(&position, 3, 1);
-				if ((r & 0xF) == 0)
+				Start3DSound(2, 0, 0, collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz);
+			}
+			else
+			{
+				match = NULL;
+
+				for (sip = smashable; sip->name; sip++)
 				{
-					position.vy += 100;
-					CreateBirds(&position, (r >> 8) & 3);
+					// NOTE: modelIdx holds the MODEL pointer in D1
+					if ((MODEL *)sip->modelIdx == model)
+					{
+						match = sip;
+						break;
+					}
+				}
+
+				// NOTE: the default is smashable[2] (CONE1_TASTIC) in the binary
+				if (!match)
+					match = &smashable[2];
+
+				Start3DSoundVolPitch(-1, 0, match->sound,
+					collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz,
+					match->volume, match->pitch);
+			}
+
+			// the car goes on through it
+			cp->where.t[0] = oldx;
+			cp->where.t[2] = oldz;
+
+			collisionResult.hit.vy += 30;
+
+			Setup_Sparks(&collisionResult.hit, &velocity, 10, 0);
+			Setup_Debris(&collisionResult.hit, &velocity, 5, 0);
+			Setup_Debris(&collisionResult.hit, &velocity, 5, 0x10000);
+
+			if (cp->id == 0)
+				SetPadVibration(3);
+
+			return 0;
+		}
+
+		if (strikeVel > 0x5000 && (unsigned int)(cp->wheel_speed + 16000) > 32000)
+		{
+			if (model->flags2 & MODEL_FLAG_TREE)
+			{
+				rnd = rand();
+
+				LeafPosition.vx = collisionResult.hit.vx;
+				LeafPosition.vy = -collisionResult.hit.vy - ((rnd & 0xFE) + 600);
+				LeafPosition.vz = collisionResult.hit.vz;
+
+				AddLeaf(&LeafPosition, 3, 1);
+
+				if ((rnd & 0xF) == 0)
+				{
+					LeafPosition.vy += 100;
+					CreateBirds(&LeafPosition, (rnd >> 8) & 3);
 				}
 			}
 			else
 			{
-				if (gNight != 0
-					&& (modelpointers[gLastModelCollisionCheck]->flags2 & MODEL_FLAG_LAMP) != 0
+				// NOTE: damage_lamp gets the CELL_OBJECT pointer as the lamp id; the sparks
+				// leave hit.vy at 730, as in the binary
+				if (gNight
+					&& (modelpointers[gLastModelCollisionCheck]->flags2 & MODEL_FLAG_LAMP)
 					&& damage_lamp((int)cop))
 				{
-					memset(&zero, 0, sizeof(zero));
+					memset(&lamp_velocity, 0, sizeof(lamp_velocity));
+
 					collisionResult.hit.vy = -730;
-					Setup_Sparks(&collisionResult.hit, &zero, 20, 0);
+					Setup_Sparks(&collisionResult.hit, &lamp_velocity, 20, 0);
 					collisionResult.hit.vy = 730;
 				}
-				ispeed.vy -= 20;
+
+				velocity.vy -= 20;
 				collisionResult.hit.vy += 30;
-				Setup_Sparks(&collisionResult.hit, &ispeed, 4, 0);
+
+				Setup_Sparks(&collisionResult.hit, &velocity, 4, 0);
+
 				collisionResult.hit.vy -= 30;
-				ispeed.vy += 20;
+				velocity.vy += 20;
 			}
+
 			if (strikeVel > 0x28000)
 			{
-				Setup_Debris(&collisionResult.hit, &ispeed, 6, (car->id + 1) << 16);
-				if (car->id == 0)
+				Setup_Debris(&collisionResult.hit, &velocity, 6, (cp->id + 1) << 16);
+
+				if (cp->id == 0)
 					SetPadVibration(1);
 			}
+
 			Start3DSound(2, 0, 0, collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz);
 		}
 
-		if (strikeVel >= 0 && car->id != 23 && car->speed >= 10)
+		// DamageCar, inlined
+		if (cp->id != 23 && cp->speed >= 10)
 		{
-			int region;
-			int nose;
-			zero.vx = collisionResult.hit.vx - cd[0].x.vx;
-			zero.vz = collisionResult.hit.vz - cd[0].x.vz;
-			nose = (cd[0].axis[0].vx * (collisionResult.hit.vx - cd[0].x.vx)
-				+ cd[0].axis[0].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12;
-			if ((cd[0].axis[1].vx * (collisionResult.hit.vx - cd[0].x.vx)
-				+ cd[0].axis[1].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12 <= 0)
+			nose = (cd[0].axis[0].vx * (collisionResult.hit.vx - cd[0].x.vx) + cd[0].axis[0].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12;
+			door = (cd[0].axis[1].vx * (collisionResult.hit.vx - cd[0].x.vx) + cd[0].axis[1].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12;
+
+			if (door <= 0)
 			{
-				if (nose >= 261)
+				if (nose > 260)
 					region = 0;
 				else
-					region = (nose >= -259) ? 5 : 4;
+					region = (nose > -260) ? 5 : 4;
 			}
 			else
 			{
-				if (nose >= 261)
+				if (nose > 260)
 					region = 1;
 				else
-					region = (nose >= -259) ? 2 : 3;
+					region = (nose > -260) ? 2 : 3;
 			}
+
 			damage = strikeVel / 300;
-			if (damage >= 2049)
+
+			if (damage > 2048)
 				damage = 2048;
-			ApplyDamage(car, region, damage - ((damage * car->damage[region]) >> 13), car->id == 0x17);
+
+			ApplyDamage(cp, region, damage - ((damage * cp->damage[region]) >> 13), cp->id == 23);
 		}
 
-		denom = (dx * collisionResult.surfNormal.vx
-			+ dy * collisionResult.surfNormal.vy
-			+ dz * collisionResult.surfNormal.vz + 2048) >> 12;
-		denom = (110 * (dx * dx + dz * dz - denom * denom) + 2048) >> 12;
-		denom += 4096;
-		if (strikeVel <= 0x7F000)
-		{
-			if (denom == -4096)
-				_break(7, 0);
-			if (denom == -4097 && (strikeVel << 12) == (int)0x80000000)
-				_break(6, 0);
-			impulse = (strikeVel << 12) / denom;
-		}
+		// the impulse along the normal
+		dot = (collisionResult.surfNormal.vx * lever[0]
+			+ collisionResult.surfNormal.vy * lever[1]
+			+ collisionResult.surfNormal.vz * lever[2]
+			+ 2048) >> 12;
+
+		denom = ((110 * (lever[0] * lever[0] + lever[2] * lever[2] - dot * dot) + 2048) >> 12) + 4096;
+
+		if (strikeVel > 0x7F000)
+			strikeVel = (strikeVel / denom) << 12;
 		else
-		{
-			if (denom == -4096)
-				_break(7, 0);
-			if (denom == -4097 && strikeVel == (int)0x80000000)
-				_break(6, 0);
-			impulse = (strikeVel / denom) << 12;
-		}
-		vx = impulse / 64 * (collisionResult.surfNormal.vx / 64);
-		vy = impulse / 64 * (collisionResult.surfNormal.vy / 64);
-		vz = impulse / 64 * (collisionResult.surfNormal.vz / 64);
-		car->aacc[0] += (dy * vz + 2048) >> 12;
-		car->aacc[0] -= (dz * vy + 2048) >> 12;
-		car->aacc[1] += (dz * vx + 2048) >> 12;
-		car->aacc[1] -= (dx * vz + 2048) >> 12;
-		car->aacc[2] += (dx * vy + 2048) >> 12;
-		car->aacc[2] -= (dy * vx + 2048) >> 12;
-		car->st.v[7] += vx;
-		car->st.v[8] += vy;
-		car->st.v[9] += vz;
-		goto noHit;
+			strikeVel = (strikeVel << 12) / denom;
+
+		pointVel[0] = strikeVel / 64 * (collisionResult.surfNormal.vx / 64);
+		pointVel[1] = strikeVel / 64 * (collisionResult.surfNormal.vy / 64);
+		pointVel[2] = strikeVel / 64 * (collisionResult.surfNormal.vz / 64);
+
+		cp->aacc[0] += (lever[1] * pointVel[2] + 2048) >> 12;
+		cp->aacc[0] -= (lever[2] * pointVel[1] + 2048) >> 12;
+
+		cp->aacc[1] += (lever[2] * pointVel[0] + 2048) >> 12;
+		cp->aacc[1] -= (lever[0] * pointVel[2] + 2048) >> 12;
+
+		cp->aacc[2] += (lever[0] * pointVel[1] + 2048) >> 12;
+		cp->aacc[2] -= (lever[1] * pointVel[0] + 2048) >> 12;
+
+		cp->st.n.linearVelocity[0] += pointVel[0];
+		cp->st.n.linearVelocity[1] += pointVel[1];
+		cp->st.n.linearVelocity[2] += pointVel[2];
 	}
 
-	damage_object(cop, &ispeed);
-	CheckMissionBuildingHit(&mission);
-	if ((model->shape_flags & SHAPE_FLAG_TRANS) != 0)
-	{
-		Start3DSound(2, 0, 0, collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz);
-	}
-	else
-	{
-		soundEntry = (VECTOR *)&unk_8AE8C;
-		VECTOR *found = 0;
-		if (animObjectNameTable != 0)
-		{
-			while (*((MODEL **)soundEntry) != model)
-			{
-				soundEntry = (VECTOR *)((char *)soundEntry + 5 * sizeof(void *));
-				if (((MODEL **)soundEntry)[1] == 0)
-					break;
-			}
-			if (*((MODEL **)soundEntry) == model)
-				found = soundEntry;
-		}
-		if (found == 0)
-			found = (VECTOR *)&unk_8AEB4;
-		Start3DSoundVolPitch(-1, 0, ((int *)found)[2],
-			collisionResult.hit.vx, -collisionResult.hit.vy, collisionResult.hit.vz,
-			((int *)found)[3], ((int *)found)[4]);
-	}
+	// back to the start of the frame: the time step moves the car
+	cp->where.t[0] -= (cp->st.n.linearVelocity[0] + 2048) >> 12;
+	cp->where.t[2] -= (cp->st.n.linearVelocity[2] + 2048) >> 12;
 
-	car->where.t[0] = savedX;
-	car->where.t[2] = savedZ;
-	collisionResult.hit.vy += 30;
-	Setup_Sparks(&collisionResult.hit, &ispeed, 10, 0);
-	Setup_Debris(&collisionResult.hit, &ispeed, 5, 0);
-	Setup_Debris(&collisionResult.hit, &ispeed, 5, 0x10000);
-	result = 0;
-	if (car->id == 0)
-	{
-		SetPadVibration(3);
-		return 0;
-	}
-	return result;
-
-noHit:
-	car->where.t[0] -= (car->st.v[7] + 2048) >> 12;
-	car->where.t[2] -= (car->st.v[9] + 2048) >> 12;
-	return result;
+	return 1;
 }

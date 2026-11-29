@@ -9,6 +9,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "../utils/debugoverlay.h"
 
 extern int gPlayerCopCarType;
 extern DB drawBuffersUnused;
@@ -259,6 +260,8 @@ static void FadeOutWithDrawGame(int *oldPause)
 // [0x2360C] [D] [A]
 // NOTE: [A] host build, as REDRIVER2 GameLoop: CloseShutters steps 16 lines a frame instead of 2,
 // PsyCross presents each step, so 2 takes over 2 seconds.
+// NOTE: [A] the PC build replaces the placed camera with the REDRIVER2 free camera when it is on
+// (DoFreeCamera, utils/debugoverlay.c).
 void GameLoop(void)
 {
 	static int frame = 0;			// IDB $_frame
@@ -366,6 +369,9 @@ void GameLoop(void)
 				goto frameSetup;
 		}
 frameSetup:
+#ifndef PSX
+		DoFreeCamera();	// [A] REDRIVER2 free camera (F7), PC build only
+#endif
 		lis_pos = camera_position;
 		building_near_dist = 7000;
 		building_far_dist = 9000;
