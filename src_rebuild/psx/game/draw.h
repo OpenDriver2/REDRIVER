@@ -67,6 +67,7 @@ void SkipDrawPOLY(void);                                                        
 void DrawPOLYGT3_CAR(void);                                                     /* 0x38DA4 */
 void DrawPOLYGT4_CAR(void);                                                     /* 0x390C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern void (*PolygonDrawFunction[56])(void);						/* 0x89FFC */
 /* ---- end of hand-written ---- */
 
 #endif

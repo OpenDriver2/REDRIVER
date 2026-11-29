@@ -34,12 +34,12 @@ int ThisMotion;					/* 0x976AC */
 static int gPlayerCarModelType_;		/* 0x9683C */
 static int gLoadedReplay_;				/* 0x? */
 static char gPlayerCarModelTypeLocal;
-/* 0x8B1A4: green at 0, red at 3686, blue at 16 (flash marker, flags 2). */
+/* 0x8B1A4: green at 0, red at 3686, flashing to black at 4096. */
 static COLOUR_BAND playerDamageColour[3] =
 {
 	{ 0, 255, 0, 0, 0, 0 },
 	{ 255, 0, 0, 0, 3686, 0 },
-	{ 0, 0, 255, 0, 16, 2 },
+	{ 0, 0, 0, 0, 4096, 2 },
 };
 
 // [0x22818] [D]
@@ -53,7 +53,7 @@ void GameInit(void)
 	gameinit = 1;
 	InitPadRecording();
 	InitSpeechQueue(&gSpeechQueue);
-	if ( AttractMode != 0 && (gDoCredits == 1 || (gCurrentMissionNumber - 180) < 4) )
+	if ( AttractMode != 0 && (gDoCredits == 1 || (unsigned int)(gCurrentMissionNumber - 180) < 4) )
 	{
 		LoadAttractReplay();
 		AttractMode = 1;

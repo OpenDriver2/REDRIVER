@@ -40,6 +40,7 @@
 #include "game/convert.h"
 #include "game/cop_ai.h"
 #include "game/cosmetic.h"
+#include "game/debris.h"
 #include "game/debug.h"
 #include "game/denting.h"
 #include "game/director.h"

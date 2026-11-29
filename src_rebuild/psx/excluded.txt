@@ -2,7 +2,6 @@
 # Read by premake5_psx.lua (removefiles), psx/tools/need_data.py (their data goes to dr_data.c)
 # and psx/tools/gen_stubs.py (their functions become stubs in stubs.c). Remove a line once the
 # file compiles and is checked against the IDB.
-game/overlay.c
 cred/credits.c
 iview/interview.c
 game/pedest.c
@@ -14,6 +13,5 @@ game/job_fx.c
 game/motion_c.c
 game/minicut.c
 mission/mladder.c
-game/smashable.c
 game/pathfind.c
 game/effects.c

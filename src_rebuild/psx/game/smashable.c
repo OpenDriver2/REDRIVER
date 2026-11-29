@@ -7,207 +7,204 @@
 
 #include "../dr_types.h"
 
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA offsets (DAMAGED_OBJECT 24, MODEL 40,
-   MATRIX 32, SCRATCHPAD.plot.colours at 0x1F0). See psx/agents_game1/report.md. */
-
-
-
-
-
-
-
 /* Data in address order. */
-int model_draw_flag;					/* 0x971c0 */
-int NextDamagedPmeter;					/* 0x9741c */
-int giSmashablesHit;					/* 0x9745c */
+MATRIX smashableFaceCamera = { { { 0x1000, 0, 0 }, { 0, 0x1000, 0 }, { 0, 0, 0x1000 } }, { 0, 0, 0 } };	/* 0x1064C */
+int model_draw_flag;					/* 0x971C0 */
+int NextDamagedPmeter;					/* 0x9741C */
+int giSmashablesHit;					/* 0x9745C */
 int damagedLampIndex;					/* 0x97478 */
-/* NOTE: IDA data at 0x1064C, 32 bytes; the three ints after m[3][3] are zero
-   in the database except for the last word, which looks like the next string. */
-MATRIX smashableFaceCamera = { { { 0x1000, 0, 0 }, { 0, 0x1000, 0 }, { 0, 0, 0x1000 } }, { 0, 0, 0 } };
-DAMAGED_OBJECT damaged_object[8];		/* 0xb7f3c */
-unsigned char unk_B8190[5 * 8];			/* 0xb8190, five 8-byte lamp entries */
+DAMAGED_OBJECT damaged_object[8];		/* 0xB7F3C */
+/* NOTE: unnamed in the IDB (unk_B8190); named after D2. Five 8-byte entries, the lamp
+   object and its hit count; also used by InitDebris and AddSmallStreetLight. */
+DAMAGED_LAMP damaged_lamp[5];			/* 0xB8190 */
 
-/* Other globals used here. */
-
-#define GT_DIRTTRACK 22
-
-/* Called externals. */
-
-// [0x4287c] [D]
+// [0x4287C] [D] [A]
+/* NOTE: the original skips a slot unless 0 < cop <= 0x1FFFFFF (an address in PSX RAM);
+   here the slot is used when cop is not NULL, as host pointers are above that. */
 void DrawSmashable_sprites(void)
 {
 	DAMAGED_OBJECT *dam;
 	int count;
 	CELL_OBJECT *cop;
 	MODEL *model;
-	int vx;
-	int vz;
-	int colour;
 	VECTOR v;
 	MATRIX m;
 
 	dam = damaged_object;
-	count = 0;
-	do
+
+	for ( count = 0; count < 8; count++, dam++ )
 	{
 		cop = dam->cop;
-		if (cop != 0 && cop <= (CELL_OBJECT *)0x1FFFFFF)
+
+		if ( cop == NULL )
+			continue;
+
+		m = smashableFaceCamera;
+		model = modelpointers[cop->type];
+
+		if ( (model->shape_flags & SHAPE_FLAG_SPRITE) == 0 )
+			RotMatrixY((3 * (short)dam->rot_speed * dam->damage) & 0xFFF, &m);
+
+		RotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
+
+		model_draw_flag = 0;
+		v.vx = dam->vx - camera_position.vx;
+		v.vy = cop->pos.vy - camera_position.vy;
+		v.vz = cop->pos.vz - camera_position.vz;
+
+		/* 1.5 times wider */
+		m.m[0][0] = (3 * m.m[0][0]) >> 1;
+		m.m[0][1] = (3 * m.m[0][1]) >> 1;
+		m.m[0][2] = (3 * m.m[0][2]) >> 1;
+
+		Apply_Inv_CameraMatrix(&v);
+		SetRotMatrix(&m);
+		gte_ldtr(v.vx, v.vy, v.vz);
+
+		v.vx = dam->vx;
+		v.vy = cop->pos.vy;
+		v.vz = cop->pos.vz;
+		SetFrustrumMatrix();
+
+		/* FrustrumCheck only reads the position, at the start of both */
+		if ( FrustrumCheck((CELL_OBJECT *)&v, model->bounding_sphere) != -1 )
 		{
-			m = smashableFaceCamera;
-			model = modelpointers[cop->type];
-			if ((model->shape_flags & SHAPE_FLAG_SPRITE) == 0)
-				RotMatrixY((3 * (short)dam->rot_speed * dam->damage) & 0xFFF, &m);
-			RotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
-
-			vx = dam->vx;
-			model_draw_flag = 0;
-			v.vx = vx - camera_position.vx;
-			v.vy = cop->pos.vy - camera_position.vy;
-			vz = cop->pos.vz;
-			m.m[0][0] *= 3;
-			v.vz = vz - camera_position.vz;
-			m.m[0][0] >>= 1;
-			m.m[0][1] = (3 * m.m[0][1]) >> 1;
-			m.m[0][2] = (3 * m.m[0][2]) >> 1;
-			Apply_Inv_CameraMatrix(&v);
-			SetRotMatrix(&m);
-			gte_ldtr(v.vx, v.vy, v.vz);
-
-			v.vx = dam->vx;
-			v.vy = cop->pos.vy;
-			v.vz = cop->pos.vz;
-			SetFrustrumMatrix();
-			if (FrustrumCheck(&v, model->bounding_sphere) != -1)
+			if ( (model->shape_flags & SHAPE_FLAG_SPRITE) != 0 )
 			{
-				if ((model->shape_flags & SHAPE_FLAG_SPRITE) != 0)
-				{
-					if (gRainCount != 0 || gNight != 0)
-						colour = (NightAmbient << 16) | (NightAmbient << 8) | NightAmbient | 0x2C000000;
-					else
-						colour = 746619008;
-					scratchpad.colours[0] = colour;
-					current->primptr = Asm_PlotSprite(model, current->primptr, current->ot, 0);
-				}
+				if ( gRainCount != 0 || gNight != 0 )
+					scratchpad.plot.colours[0] = (NightAmbient << 16) | (NightAmbient << 8) | NightAmbient | 0x2C000000;
 				else
-				{
-					PlotMDL_less_than_128(model);
-				}
+					scratchpad.plot.colours[0] = 0x2C808080;
+
+				current->primptr = Asm_PlotSprite(model, current->primptr, current->ot, 0);
+			}
+			else
+			{
+				PlotMDL_less_than_128(model);
 			}
 		}
-		count++;
-		dam++;
 	}
-	while (count < 8);
 }
 
-// [0x42bd0] [D]
+// [0x42BD0] [D] [A]
+/* NOTE: the cop check is as in DrawSmashable_sprites (cop != NULL instead of a PSX RAM
+   address range). The object falls until its y reaches 50, gravity 10 per frame. */
 void MoveSmashable_object(void)
 {
 	DAMAGED_OBJECT *dam;
 	int count;
 	CELL_OBJECT *cop;
-	int vy;
 
 	dam = damaged_object;
-	count = 0;
-	do
+
+	for ( count = 0; count < 8; count++, dam++ )
 	{
 		cop = dam->cop;
-		if (cop != 0 && cop <= (CELL_OBJECT *)0x1FFFFFF)
+
+		if ( cop == NULL )
+			continue;
+
+		if ( cop->pos.vy >= 50 )
 		{
-			if (cop->pos.vy >= 50)
-			{
-				dam->cop = 0;
-			}
-			else
-			{
-				vy = dam->velocity.vy;
-				dam->vx += dam->velocity.vx;
-				cop->pos.vy += vy;
-				cop->pos.vz += dam->velocity.vz;
-				dam->damage++;
-				dam->velocity.vy = vy + 10;
-			}
+			dam->cop = NULL;
 		}
-		count++;
-		dam++;
+		else
+		{
+			dam->vx += dam->velocity.vx;
+			cop->pos.vy += dam->velocity.vy;
+			cop->pos.vz += dam->velocity.vz;
+			dam->damage++;
+			dam->velocity.vy += 10;
+		}
 	}
-	while (count < 8);
 }
 
-// [0x431cc] [D]
+// [0x431CC] [D]
+/* Counts a hit on a lamp; returns TRUE on the third hit. Only the first four of the
+   five entries are searched (as in the original). */
 BOOL damage_lamp(int lampId)
 {
+	DAMAGED_LAMP *dam;
 	int i;
-	unsigned char *entry;
-	int oldCount;
-	int count;
+	int old;
 
-	entry = unk_B8190;
-	for (i = 1; i < 5; i++)
+	dam = damaged_lamp;
+
+	for ( i = 0; i < 4; i++, dam++ )
 	{
-		if (lampId == *entry)
+		if ( (int)dam->cop == lampId )
 		{
-			oldCount = entry[4];
-			count = oldCount + 1;
-			entry[4] = count;
-			if (oldCount < 3)
-				return count >= 3;
+			old = (unsigned char)dam->damage;
+			dam->damage = old + 1;
+
+			if ( old < 3 )
+				return (unsigned char)dam->damage >= 3;
+
 			return 0;
 		}
-		entry += 8;
 	}
 
-	unk_B8190[8 * damagedLampIndex + 4] = 0;
-	unk_B8190[8 * damagedLampIndex] = lampId;
-	damagedLampIndex++;
-	if (damagedLampIndex >= 5)
+	damaged_lamp[damagedLampIndex].damage = 0;
+	damaged_lamp[damagedLampIndex++].cop = (CELL_OBJECT *)lampId;
+
+	if ( damagedLampIndex >= 5 )
 		damagedLampIndex = 0;
+
 	return 0;
 }
 
 // [0x43270] [D]
+/* Starts a knocked over object; the object itself is moved away (x = -45678912) and drawn
+   by DrawSmashable_sprites at the DAMAGED_OBJECT position. */
 int damage_object(CELL_OBJECT *cop, VECTOR *velocity)
 {
 	DAMAGED_OBJECT *dam;
-	int vx;
-	int vy;
-	int savedIndex;
-	CELL_OBJECT **saved;
+	TRAINING_OBJECT_PSX *saved;
+	int n;
 
-	dam = &damaged_object[NextDamagedPmeter];
-	NextDamagedPmeter++;
+	dam = &damaged_object[NextDamagedPmeter++];
 	dam->cop = cop;
 	giSmashablesHit++;
 	dam->damage = 0;
 	dam->vx = cop->pos.vx;
 	dam->velocity.vx = velocity->vx >> 10;
-	vx = dam->velocity.vx;
 	dam->velocity.vz = velocity->vz >> 10;
-	dam->velocity.vy = (vx >= 0) ? -(short)velocity->vx : (short)velocity->vx;
-	dam->velocity.vy = (dam->velocity.vz >= 0)
-		? dam->velocity.vy - (short)velocity->vz
-		: dam->velocity.vy + (short)velocity->vz;
+
+	if ( dam->velocity.vx >= 0 )
+		dam->velocity.vy = -velocity->vx;
+	else
+		dam->velocity.vy = velocity->vx;
+
+	if ( dam->velocity.vz >= 0 )
+		dam->velocity.vy -= velocity->vz;
+	else
+		dam->velocity.vy += velocity->vz;
+
 	dam->velocity.vy >>= 1;
-	vy = (rand() & 1) != 0 ? dam->velocity.vy : -dam->velocity.vy;
-	dam->rot_speed = vy;
-	if (dam->velocity.vy < -100)
+
+	if ( (rand() & 1) != 0 )
+		dam->rot_speed = dam->velocity.vy;
+	else
+		dam->rot_speed = -dam->velocity.vy;
+
+	if ( dam->velocity.vy < -100 )
 		dam->velocity.vy = -100;
 
-	if (NextDamagedPmeter >= 8)
+	if ( NextDamagedPmeter >= 8 )
 		NextDamagedPmeter = 0;
 
-	if (GameType == GT_DIRTTRACK)
+	/* saved for RestoreTrainingObjects */
+	if ( GameType == GT_DIRTTRACK )
 	{
-		savedIndex = trainingObjectCount;
-		saved = &trainingObjects[savedIndex];
-		*saved = cop;
-		saved[1] = (CELL_OBJECT *)cop->pos.vx;
-		saved[2] = (CELL_OBJECT *)cop->pos.vy;
-		saved[3] = (CELL_OBJECT *)cop->pos.vz;
-		if (savedIndex < 200)
-			trainingObjectCount = savedIndex + 1;
+		n = trainingObjectCount;
+		saved = &trainingObjects[n];
+		saved->cop = cop;
+		saved->vx = cop->pos.vx;
+		saved->vy = cop->pos.vy;
+		saved->vz = cop->pos.vz;
+
+		if ( n < 200 )
+			trainingObjectCount = n + 1;
 	}
 
 	cop->pos.vx = -45678912;

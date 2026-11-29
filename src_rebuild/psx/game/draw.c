@@ -1745,24 +1745,542 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	addPrim(entry, p);
 	return prim + sizeof(POLY_FT4);
 }
-// [0x2DCAC] PlotMDL_less_than_128
+// [0x2DCAC] [D]
+/* Draws a model with the current GTE matrix: the vertices are transformed into
+   scratchpad.model.verts/depth, then each polygon goes to its PolygonDrawFunction handler. */
+void PlotMDL_less_than_128(MODEL *model)
+{
+	SVECTOR *vertices;
+	DVECTOR *verts;
+	short *depth;
+	unsigned char *poly_block;
+	int i, n, type;
+	int z0, z1, z2;
+
+	vertices = (SVECTOR *)model->vertices;
+	verts = scratchpad.model.verts;
+	depth = scratchpad.model.depth;
+	n = model->num_vertices;
+
+	/* three vertices at a time */
+	for ( i = 0; i + 3 <= n; i += 3 )
+	{
+		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
+		gte_rtpt();
+		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
+		gte_stsz3(&z0, &z1, &z2);
+		depth[i] = z0 >> 3;
+		depth[i + 1] = z1 >> 3;
+		depth[i + 2] = z2 >> 3;
+	}
+
+	/* the last one or two */
+	for ( ; i < n; i++ )
+	{
+		gte_ldv0(&vertices[i]);
+		gte_rtps();
+		gte_stsxy(&verts[i]);
+		gte_stsz(&z0);
+		depth[i] = z0 >> 3;
+	}
+
+	poly_block = (unsigned char *)model->poly_block;
+	scratchpad.model.model = model;
+	scratchpad.model.depth_ptr = scratchpad.model.depth;
+
+	for ( i = 0; i < model->num_polys; i++ )
+	{
+		type = *poly_block & 0x1F;
+		scratchpad.model.poly = poly_block;
+		PolygonDrawFunction[type]();
+		poly_block += PolySizes[type];
+	}
+}
+
 // [0x2E230] RenderModel
-// [0x35BC8] DrawPOLYF3_1
-// [0x35DA8] DrawPOLYF4_1
-// [0x35FF4] DrawPOLYG3_1
-// [0x36218] DrawPOLYG4_1
-// [0x36490] DrawPOLYFT3_1
-// [0x36724] DrawPOLYFT4_1
-// [0x36A18] DrawPOLYGT3_1
-// [0x36CB4] DrawPOLYGT4_1
-// [0x36FB4] DrawPOLYF3_2
-// [0x37274] DrawPOLYF4_2
-// [0x374C0] DrawPOLYG3_2
-// [0x3772C] DrawPOLYG4_2
-// [0x37A04] DrawPOLYFT3_2
-// [0x37C9C] DrawPOLYFT4_2
-// [0x37EF8] DrawPOLYGT3_2
-// [0x3811C] DrawPOLYGT4_2
+
+/* The model polygon handlers. They take no arguments: the polygon is scratchpad.model.poly,
+   the screen vertices scratchpad.model.verts and their depths scratchpad.model.depth_ptr
+   (see PlotMDL_less_than_128). Triangles with flat/gouraud colour use vertices poly[1..3],
+   all others poly[4..6] or poly[4..7]; quads are drawn in the vertex order 4, 5, 7, 6.
+   The textured ones take texture set poly[1], texture id u16 at poly + 2 and combointensity. */
+#define MDL_SXY(n)		(*(int *)&scratchpad.model.verts[poly[n]])
+#define MDL_DEPTH3(a, b, c)	((depth_ptr[poly[a]] + depth_ptr[poly[b]] + depth_ptr[poly[c]]) / 3)
+#define MDL_DEPTH4		((depth_ptr[poly[4]] + depth_ptr[poly[5]] + depth_ptr[poly[6]] + depth_ptr[poly[7]]) / 4)
+
+// [0x35BC8] [D]
+void DrawPOLYF3_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_F3 *prim = (POLY_F3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = 0;
+		setPolyF3(prim);
+		*(int *)&prim->x0 = MDL_SXY(1);
+		*(int *)&prim->x1 = MDL_SXY(2);
+		*(int *)&prim->x2 = MDL_SXY(3);
+		ot_index = MDL_DEPTH3(1, 2, 3);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_F3);
+	}
+}
+
+// [0x35DA8] [D]
+void DrawPOLYF4_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_F4 *prim = (POLY_F4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = 0;
+		setPolyF4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_F4);
+	}
+}
+
+// [0x35FF4] [D]
+void DrawPOLYG3_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_G3 *prim = (POLY_G3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
+	{
+		/* a colour per vertex: words 1..3 */
+		*(unsigned int *)&prim->r0 = ((unsigned int *)poly)[1];
+		*(unsigned int *)&prim->r1 = ((unsigned int *)poly)[2];
+		*(unsigned int *)&prim->r2 = ((unsigned int *)poly)[3];
+		setPolyG3(prim);
+		*(int *)&prim->x0 = MDL_SXY(1);
+		*(int *)&prim->x1 = MDL_SXY(2);
+		*(int *)&prim->x2 = MDL_SXY(3);
+		ot_index = MDL_DEPTH3(1, 2, 3);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_G3);
+	}
+}
+
+// [0x36218] [D]
+void DrawPOLYG4_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_G4 *prim = (POLY_G4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		/* a colour per vertex: words 2..5 */
+		*(unsigned int *)&prim->r0 = ((unsigned int *)poly)[2];
+		*(unsigned int *)&prim->r1 = ((unsigned int *)poly)[3];
+		*(unsigned int *)&prim->r2 = ((unsigned int *)poly)[4];
+		*(unsigned int *)&prim->r3 = ((unsigned int *)poly)[5];
+		setPolyG4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_G4);
+	}
+}
+
+// [0x36490] [D]
+void DrawPOLYFT3_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		setPolyFT3(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(6);
+		prim->u0 = poly[8];
+		prim->v0 = poly[9];
+		prim->u1 = poly[10];
+		prim->v1 = poly[11];
+		prim->u2 = poly[12];
+		prim->v2 = poly[13];
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH3(4, 5, 6);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_FT3);
+	}
+}
+
+// [0x36724] [D]
+void DrawPOLYFT4_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		setPolyFT4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		prim->u0 = poly[8];
+		prim->v0 = poly[9];
+		prim->u1 = poly[10];
+		prim->v1 = poly[11];
+		prim->u2 = poly[14];
+		prim->v2 = poly[15];
+		prim->u3 = poly[12];
+		prim->v3 = poly[13];
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_FT4);
+	}
+}
+
+// [0x36A18] [D]
+void DrawPOLYGT3_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		setPolyGT3(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(6);
+		prim->u0 = poly[8];
+		prim->v0 = poly[9];
+		prim->u1 = poly[10];
+		prim->v1 = poly[11];
+		prim->u2 = poly[12];
+		prim->v2 = poly[13];
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH3(4, 5, 6);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT3);
+	}
+}
+
+// [0x36CB4] [D]
+void DrawPOLYGT4_1(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		*(unsigned int *)&prim->r3 = combointensity;
+		setPolyGT4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		prim->u0 = poly[8];
+		prim->v0 = poly[9];
+		prim->u1 = poly[10];
+		prim->v1 = poly[11];
+		prim->u2 = poly[14];
+		prim->v2 = poly[15];
+		prim->u3 = poly[12];
+		prim->v3 = poly[13];
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT4);
+	}
+}
+
+// [0x36FB4] [D]
+void DrawPOLYF3_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_F3 *prim = (POLY_F3 *)current->primptr;
+	POLY_FT3 *null;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = 0;
+		setPolyF3(prim);
+		*(int *)&prim->x0 = MDL_SXY(1);
+		*(int *)&prim->x1 = MDL_SXY(2);
+		*(int *)&prim->x2 = MDL_SXY(3);
+		ot_index = MDL_DEPTH3(1, 2, 3);
+		setSemiTrans(prim, transparent != 0);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_F3);
+
+		if ( transparent != 0 )
+		{
+			/* an off-screen FT3 at the same depth, drawn before the F3: its tpage 0x20
+			   sets the semi-transparency mode (abr 1, additive) the F3 is drawn with */
+			null = (POLY_FT3 *)current->primptr;
+			setPolyFT3(null);
+			null->x0 = -1;
+			null->y0 = -1;
+			null->x1 = -1;
+			null->y1 = -1;
+			null->x2 = -1;
+			null->y2 = -1;
+			null->tpage = 0x20;
+			addPrim(current->ot + ot_index, null);
+			current->primptr += sizeof(POLY_FT3);
+		}
+	}
+}
+
+// [0x37274] [D]
+void DrawPOLYF4_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_F4 *prim = (POLY_F4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = 0;
+		setPolyF4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_F4);
+	}
+}
+
+// [0x374C0] [D]
+void DrawPOLYG3_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_G3 *prim = (POLY_G3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
+	{
+		/* one colour (bytes 8..10) for all vertices */
+		setRGB0(prim, poly[8], poly[9], poly[10]);
+		setRGB1(prim, poly[8], poly[9], poly[10]);
+		setRGB2(prim, poly[8], poly[9], poly[10]);
+		setPolyG3(prim);
+		*(int *)&prim->x0 = MDL_SXY(1);
+		*(int *)&prim->x1 = MDL_SXY(2);
+		*(int *)&prim->x2 = MDL_SXY(3);
+		ot_index = MDL_DEPTH3(1, 2, 3);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_G3);
+	}
+}
+
+// [0x3772C] [D]
+void DrawPOLYG4_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_G4 *prim = (POLY_G4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		/* one colour (bytes 12..14) for all vertices */
+		setRGB0(prim, poly[12], poly[13], poly[14]);
+		setRGB1(prim, poly[12], poly[13], poly[14]);
+		setRGB2(prim, poly[12], poly[13], poly[14]);
+		setRGB3(prim, poly[12], poly[13], poly[14]);
+		setPolyG4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_G4);
+	}
+}
+
+// [0x37A04] [D]
+void DrawPOLYFT3_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		setPolyFT3(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(6);
+		prim->u0 = poly[8];
+		prim->v0 = poly[9];
+		prim->u1 = poly[10];
+		prim->v1 = poly[11];
+		prim->u2 = poly[12];
+		prim->v2 = poly[13];
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH3(4, 5, 6);
+
+		if ( ot_index > 0 )
+		{
+			addPrim(current->ot + ot_index, prim);
+			current->primptr += sizeof(POLY_FT3);
+		}
+	}
+}
+
+// [0x37C9C] [D]
+void DrawPOLYFT4_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		setPolyFT4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 8);
+		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 10);
+		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 14);
+		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 12);
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH4;
+
+		if ( ot_index > 0 )
+		{
+			addPrim(current->ot + ot_index, prim);
+			current->primptr += sizeof(POLY_FT4);
+		}
+	}
+}
+
+// [0x37EF8] [D]
+void DrawPOLYGT3_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		setPolyGT3(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(6);
+		/* uv at bytes 12, 14, 16 */
+		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
+		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
+		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 16);
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH3(4, 5, 6);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT3);
+	}
+}
+
+// [0x3811C] [D]
+void DrawPOLYGT4_2(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
+	int ot_index;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		*(unsigned int *)&prim->r3 = combointensity;
+		setPolyGT4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		/* uv at bytes 12..19 */
+		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
+		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
+		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 18);
+		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 16);
+		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT4);
+	}
+}
+
+/* indexed by the polygon type (poly[0] & 0x1F); types 32..55 repeat 0..23 */
+void (*PolygonDrawFunction[56])(void) = {
+	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYG3_1, DrawPOLYG4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_1, DrawPOLYGT4_1,
+	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, NULL, NULL, NULL, NULL,
+	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_1, DrawPOLYFT4_1, DrawPOLYGT3_2, DrawPOLYGT4_2,
+	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYG3_1, DrawPOLYG4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_1, DrawPOLYGT4_1,
+	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_2, DrawPOLYGT4_2
+};	/* 0x89FFC */
+
+#undef MDL_SXY
+#undef MDL_DEPTH3
+#undef MDL_DEPTH4
+
 // [0x3837C] DrawPOLYGT3_nolight
 // [0x3881C] DrawPOLYGT4_nolight
 // [0x38D9C] SkipDrawPOLY

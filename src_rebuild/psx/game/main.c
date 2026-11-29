@@ -67,7 +67,6 @@ extern void AddGroundDebris(void);
 extern void DoWeather(void);
 extern void DrawLensFlare(void);
 extern void InitDebris(void);
-extern void InitDebrisNames(void);
 extern void SsSetSerialVol(char bvd, short volL, short volR);
 extern void SwirlLeaves(int id);
 

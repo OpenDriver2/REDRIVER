@@ -359,9 +359,14 @@ void default_selfunc(void)
 {
 }
 
-// [0x6BD60] [D]
+// [0x6BD60] [D] [A]
+// NOTE: [A] ShowPauseMenu calls the areyousure_items unselfuncs before any menu text is
+// active; on the first pause ActiveMenuText is NULL and the PSX writes into low RAM.
+// The PC build skips that write.
 void default_unselfunc(void)
 {
+	if ( ActiveMenuText == NULL )
+		return;
 	ActiveMenuText[ActiveMenuItem].r = 255;
 	ActiveMenuText[ActiveMenuItem].g = 255;
 	ActiveMenuText[ActiveMenuItem].b = 255;
@@ -874,23 +879,27 @@ int ShowPauseMenu(int mode)
 		sprintf(MusicVolumeText, "%d", gMusicVolume / 100 + 100);
 		if ( GameType == 22 )
 		{
-			SelectMenu(pausetraining_items, pausetraining_text, 8);
+			BaseMenuNumItems = 8;
+			ActiveMenu = pausetraining_items;
+			BaseMenu = pausetraining_items;
+			ActiveMenuText = pausetraining_text;
+			BaseMenuText = pausetraining_text;
 			pausetraining_text[2].text = RestartText;
 		}
 		else if ( GameType == 3 )
 		{
-			SelectMenu(pausetraining_items, pausetraining_text, 8);
+			BaseMenuNumItems = 8;
+			ActiveMenu = pausetraining_items;
+			BaseMenu = pausetraining_items;
+			ActiveMenuText = pausetraining_text;
+			BaseMenuText = pausetraining_text;
 			pausetraining_text[2].text = gTrainingDemo == 1 ? TryItText : RestartText;
 		}
 		else
 		{
-			ActiveMenu = pause_items;
-			BaseMenu = pause_items;
-			ActiveMenuText = pause_text;
-			BaseMenuText = pause_text;
+			BaseMenuNumItems = 11;
 			if ( gLoadedOverlay != 0 )
 			{
-				BaseMenuNumItems = 11;
 				pause_items[8].d = 9;
 				pause_items[10].u = 9;
 				pause_text[10].y = 203;
@@ -898,20 +907,27 @@ int ShowPauseMenu(int mode)
 			}
 			else
 			{
-				BaseMenuNumItems = 11;
 				pause_items[8].d = 10;
 				pause_items[10].u = 8;
 				pause_text[10].y = 188;
 				pause_text[9].text = EmptyText;
 			}
-			for ( i = 0; i < BaseMenuNumItems; ++i )
-			{
-				ActiveMenuItem = i;
-				pause_items[i].unselfunc();
-			}
-			ActiveMenuItem = 0;
-			pause_items[0].selfunc();
+			ActiveMenu = pause_items;
+			BaseMenu = pause_items;
+			ActiveMenuText = pause_text;
+			BaseMenuText = pause_text;
 		}
+
+		/* the volume values are drawn as their own (left-justified) rows */
+		ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
+		ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
+		for ( i = 0; i < BaseMenuNumItems; ++i )
+		{
+			ActiveMenuItem = i;
+			ActiveMenu[i].unselfunc();
+		}
+		ActiveMenuItem = 0;
+		ActiveMenu[0].selfunc();
 	}
 	ActiveMenuItem = 1;
 	while ( PauseMenuDone == 0 )

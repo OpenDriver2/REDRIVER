@@ -69,7 +69,6 @@ int LoadedArea;                                              /* 0x972C0 DATA */
 unsigned char LoadedLevel = 255;	/* 0x967BD TEXT */
 int LoadingArea;                                             /* 0x969E8 TEXT */
 unsigned char Low_shake_data[8] = { 160, 160, 70, 70, 10, 10, 10, 10 };	/* 0x89F04 TEXT */
-unsigned short MapClut;                                      /* 0x975FC DATA */
 int MaxPlayerDamage = 8000;	/* 0x96E7C TEXT */
 unsigned char Med_shake_data[12] = { 200, 200, 100, 70, 70, 70, 70, 70, 10, 10, 10 };	/* 0x89EF8 TEXT */
 int MenuOffset;                                              /* 0x97650 DATA */
@@ -84,7 +83,6 @@ int NumCheats = 8;	/* 0x967D8 TEXT */
 int NumJunctions;                                            /* 0x967AC TEXT */
 int NumRoads;                                                /* 0x967A8 TEXT */
 char *OrigSurfaceData;                                       /* 0x97048 DATA */
-unsigned char OverlayFlashValue;                             /* 0x975E0 DATA */
 char *PVS_Buffers[4];                                        /* 0xAA7E8 DATA */
 int PlayerCar;                                               /* 0x96888 TEXT */
 PERCENTAGE_BAR PlayerDamageBar;                              /* 0xBE9E0 DATA */
@@ -121,12 +119,15 @@ CAR_DATA *active_car_list[25];                               /* 0x9AC48 DATA */
 TEXTURE_DETAILS addcam;                                      /* 0xBBA70 DATA */
 int alleycount;                                              /* 0x96984 TEXT */
 CELL_OBJECT *anim_obj_buffer[20];                            /* 0xA663C DATA */
+TEXTURE_DETAILS arm1_texture;                                /* 0xB9250 DATA */
 MATRIX aspect = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8AA38 TEXT */
 TEXTURE_DETAILS autocam;                                     /* 0xB9038 DATA */
 int barrelRegionOrigins[5][2];                               /* 0x99158 DATA */
 unsigned char barrel_region_x;                               /* 0x97310 DATA */
 unsigned char barrel_region_z;                               /* 0x97318 DATA */
 BOUND_BOX bbox[25];                                          /* 0x9ACAC DATA */
+TEXTURE_DETAILS bird_texture1;                               /* 0xBBE24 DATA */
+TEXTURE_DETAILS bird_texture2;                               /* 0xBBE34 DATA */
 int building_far_dist;                                       /* 0x97144 DATA */
 int building_near_dist;                                      /* 0x97148 DATA */
 int cameraAngle = 1024;	/* 0x96A58 TEXT */
@@ -157,12 +158,14 @@ int cells_down = 1000;	/* 0x96A28 TEXT */
 int cells_down_halved;                                       /* 0x9736C DATA */
 TEXTURE_DETAILS chasecar;                                    /* 0xBBC20 DATA */
 int cheats_unused = 3;	/* 0x8686C TEXT */
+TEXTURE_DETAILS chest1_texture;                              /* 0xB9220 DATA */
 TEXTURE_DETAILS choosecar;                                   /* 0xB7F2C DATA */
 int chunk_complete;                                          /* 0x97200 DATA */
 XYPAIR citylumps[8][4];                                      /* 0xBE0A4 DATA */
 unsigned short civ_clut[600];                                /* 0xBE9FC DATA */
 CIV_STATE civilian_ai_data[24];                              /* 0x98950 DATA */
 TEXTURE_DETAILS clock;                                       /* 0xB9028 DATA */
+TEXTURE_DETAILS collon_texture;                              /* 0xB9280 DATA */
 int combointensity;                                          /* 0x971A0 DATA */
 char continuous_track;                                       /* 0x9701C DATA */
 COP_SIGHT_DATA copSightData;                                 /* 0x97758 DATA */
@@ -178,7 +181,9 @@ int current_cell_z;                                          /* 0x97300 DATA */
 int current_object_computed_value;                           /* 0x9707C DATA */
 int current_region;                                          /* 0x9732C DATA */
 int current_sector;                                          /* 0x971F4 DATA */
+TEXTURE_DETAILS debrisTextureInfo;                           /* 0xB9180 DATA */
 VECTOR debrisVelocity = { 0, 40 };	/* 0x10044 TEXT */
+TEXTURE_DETAILS debris_texture;                              /* 0xB9260 DATA */
 int debugCommand;                                            /* 0x9684C TEXT */
 int debugFlag;                                               /* 0x96868 TEXT */
 TEXTURE_DETAILS delcam;                                      /* 0xBABB0 DATA */
@@ -187,6 +192,7 @@ TEXTURE_DETAILS digit_texture;                               /* 0xB9140 DATA */
 MATRIX drawCarMat[25];                                       /* 0xAF6A0 DATA */
 DRAW_MODE draw_mode_ntsc = { 0, 8, 0, 8, 512, 240 };	/* 0x8AB9C TEXT */
 DRAW_MODE draw_mode_pal = { 0, 0, 0, 0, 512, 256, 0, 16 };	/* 0x8AB8C TEXT */
+TEXTURE_DETAILS drop_texture;                                /* 0xB90F0 DATA */
 VECTOR dummy;                                                /* 0x8909C TEXT */
 TEXTURE_DETAILS editcam;                                     /* 0xB90C0 DATA */
 int editing_existing_camera;                                 /* 0x96DC0 TEXT */
@@ -199,6 +205,7 @@ int first_paletised_page;                                    /* 0x975CC DATA */
 TEXTURE_DETAILS fixedcam;                                    /* 0xBB520 DATA */
 TEXTURE_DETAILS flare_texture;                               /* 0xB9130 DATA */
 RECT16 fontclutpos;                                          /* 0x976A4 DATA */
+TEXTURE_DETAILS forearm1_texture;                            /* 0xB91A0 DATA */
 int frame_advance_count;                                     /* 0x9764C DATA */
 RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 TEXT */
 TEXTURE_DETAILS frameadv;                                    /* 0xB81B8 DATA */
@@ -214,8 +221,10 @@ DENT_ZONE_VERTS *gCarDamageZoneVerts;                        /* 0x973E0 DATA */
 int gCarPalette;                                             /* 0x96990 TEXT */
 SAVE_DATA gCardBuffer;                                       /* 0xA083C DATA */
 int gCardLoadOk;                                             /* 0x967F0 TEXT */
+short gChaseModeHitsRequired = 20000;	/* 0x96E78 TEXT */
 CHEATS gCheatFlags;                                          /* 0x9D8DC DATA */
 COP_DATA gCopData;                                           /* 0xC4C7C DATA */
+TEXTURE_DETAILS gCrossTexture;                               /* 0xB91D0 DATA */
 int gCurrentMissionNumber = -1;	/* 0x96808 TEXT */
 int gDifficulty = 1;	/* 0x96870 TEXT */
 int gDoCredits;                                              /* 0x96800 TEXT */
@@ -230,6 +239,7 @@ int gExitLadder;                                             /* 0x967C4 TEXT */
 int gFirstFrontendLoad = 1;	/* 0x967C0 TEXT */
 int gFontOTIndex;                                            /* 0x96E34 TEXT */
 int gForceLowDetailCars;                                     /* 0x973B8 DATA */
+TEXTURE_DETAILS gGhostTexture;                               /* 0xB9190 DATA */
 char gHaveStoredData;                                        /* 0x967DC TEXT */
 int gHeadTurn;                                               /* 0x96A78 TEXT */
 int gHeadTurnTarget;                                         /* 0x96A74 TEXT */
@@ -237,11 +247,13 @@ unsigned char gHideHud;                                      /* 0x96896 TEXT */
 int gInFrontend;                                             /* 0x967C8 TEXT */
 int gInMotel;                                                /* 0x96804 TEXT */
 int gInvincibleCar;                                          /* 0x9681C TEXT */
+TEXTURE_DETAILS gJoypadTexture;                              /* 0xB9270 DATA */
 char gKeepReplayCameras;                                     /* 0x96895 TEXT */
 int gLadderState;                                            /* 0x96814 TEXT */
 char *gLangBuffer[164];                                      /* 0xBF7EC DATA */
 int gLastChase;                                              /* 0x96914 TEXT */
 int gLightsOn;                                               /* 0x970E8 DATA */
+TEXTURE_DETAILS gLineTexture;                                /* 0xB90E0 DATA */
 int gLoadedReplay;                                           /* 0x967E4 TEXT */
 int gMasterVolume;                                           /* 0x96C94 TEXT */
 int gMissionCompleted;                                       /* 0x970A8 DATA */
@@ -278,6 +290,8 @@ int gSmokeDetail = 1;	/* 0x96ABC TEXT */
 unsigned char gSnowCount;                                    /* 0x96AA9 TEXT */
 SPEECH_QUEUE gSpeechQueue;                                   /* 0xBC9BC DATA */
 int gStopPadReads;                                           /* 0x96878 TEXT */
+TEXTURE_DETAILS gStopwatchTexture;                           /* 0xB9160 DATA */
+TEXTURE_DETAILS gTasksTexture;                               /* 0xB91F0 DATA */
 DENTUVS *gTempCarUVPtr;                                      /* 0x972F0 DATA */
 SVECTOR gTempCarVertDump[25][128];                           /* 0xB09BC DATA */
 DENTUVS gTempHDCarUVDump[25][150];                           /* 0xAFA10 DATA */
@@ -287,6 +301,7 @@ int gTimeInWater;                                            /* 0x97004 DATA */
 int gTrainingDemo;                                           /* 0x96874 TEXT */
 int gTrainingLesson;                                         /* 0x96810 TEXT */
 int gTrainingMode = 1;	/* 0x96784 TEXT */
+TEXTURE_DETAILS gTyreTexture;                                /* 0xBBE44 DATA */
 int gUseCopModel;                                            /* 0x96770 TEXT */
 int gVibration = 1;	/* 0x967EC TEXT */
 int gameinit;                                                /* 0x967B8 TEXT */
@@ -294,6 +309,7 @@ int gcar_num;                                                /* 0x9740C DATA */
 int ghost_mode;                                              /* 0x96880 TEXT */
 CELL_OBJECT **groundDebrisPtr = (CELL_OBJECT **)&ground_debris;	/* 0x9697C TEXT */
 CELL_OBJECT *ground_debris[16];                              /* 0xA5DCC DATA */
+TEXTURE_DETAILS head1_texture;                               /* 0xB9120 DATA */
 int headTimer;                                               /* 0x96A7C TEXT */
 unsigned char headings[4] = { 2, 3, 0, 1 };	/* 0x967B4 TEXT */
 char inGameCamera[4] = { 1, 0, 2, 1 };	/* 0x968A4 TEXT */
@@ -302,12 +318,17 @@ int incar_camera_dist = 500;	/* 0x96A84 TEXT */
 int initarea;                                                /* 0x97344 DATA */
 MATRIX inv_camera_matrix;                                    /* 0xBBE84 DATA */
 MATRIX inv_matrixtable[64];                                  /* 0xA668C DATA */
+TEXTURE_DETAILS jeans_texture;                               /* 0xB9150 DATA */
 unsigned char lanes[9] = { 0, 1, 3, 7, 15, 31, 63, 127, 255 };	/* 0x86710 TEXT */
 int last_track_state[2] = { -1, -1 };	/* 0x96790 TEXT */
 VECTOR leadcar_pos;                                          /* 0xA1AF0 DATA */
 TEXTURE_DETAILS lenschan;                                    /* 0xBABA0 DATA */
+TEXTURE_DETAILS lensflare_texture;                           /* 0xB9110 DATA */
+TEXTURE_DETAILS light_pool_texture;                          /* 0xB91E0 DATA */
 TEXTURE_DETAILS light_texture;                               /* 0xB9170 DATA */
 int lightning;                                               /* 0x96980 TEXT */
+TEXTURE_DETAILS lightref_texture;                            /* 0xB9230 DATA */
+TEXTURE_DETAILS litter_texture;                              /* 0xB90D0 DATA */
 int loadbank_read;                                           /* 0x97268 DATA */
 int loadbank_write;                                          /* 0x97244 DATA */
 short loading_region[4];                                     /* 0x9728C DATA */
@@ -332,7 +353,6 @@ MISSION_PSX mission;                                         /* 0xC6F04 DATA */
 MLADDER_CMD *mladder_command;                                /* 0x977EC DATA */
 int mladder_flags;                                           /* 0x977E8 DATA */
 int mladder_level;                                           /* 0x96F90 TEXT */
-int model_draw_flag;                                         /* 0x971C0 DATA */
 CELL_OBJECT *model_object_ptrs[256];                         /* 0xA76AC DATA */
 char *model_spool_buffer;                                    /* 0x97238 DATA */
 MODEL *modelpointers[804];                                   /* 0xA0E20 DATA */
@@ -389,6 +409,7 @@ int sample_chunk;                                            /* 0x97274 DATA */
 TEXTURE_DETAILS save2card;                                   /* 0xBBA50 DATA */
 unsigned int savedSP;                                        /* 0x973AC DATA */
 int *savemapinfo;                                            /* 0x967A0 TEXT */
+TEXTURE_DETAILS sea_texture;                                 /* 0xB9200 DATA */
 int sectors_this_chunk;                                      /* 0x971FC DATA */
 int sectors_to_read;                                         /* 0x971F8 DATA */
 int send_bank;                                               /* 0x97280 DATA */
@@ -396,6 +417,7 @@ int shinyCarsOption = 1;	/* 0x96A88 TEXT */
 unsigned int sky_dome_textures[4][4] = { { 1, 0, 2, 3 }, { 2, 3, 1 }, { 1, 0, 2, 3 }, { 1, 0, 2, 3 } };	/* 0x8AABC TEXT */
 unsigned int slu[4] = { 1, 3, 2, 4 };	/* 0x8BBC8 TEXT */
 SMOKE smoke[80];                                             /* 0xB92A0 DATA */
+TEXTURE_DETAILS smoke_texture;                               /* 0xB91B0 DATA */
 VECTOR sparkVelocity = { 0, 50 };	/* 0x10034 TEXT */
 int spool_regioncounter;                                     /* 0x9727C DATA */
 SPL_REGIONINFO_D1 spool_regioninfo[8];                       /* 0xA7EA4 DATA */
@@ -423,6 +445,8 @@ CELL_OBJECT **tile_overflow_buffer;                          /* 0x9715C DATA */
 int time_taken;                                              /* 0x9760C DATA */
 RECT16 tpage_send;                                           /* 0x97218 DATA */
 unsigned char tracking_car;                                  /* 0x97658 DATA */
+int trainingObjectCount;                                     /* 0x1E4038 IVIEW */
+TRAINING_OBJECT_PSX *trainingObjects;                        /* 0x1E40A0 IVIEW */
 int transparent;                                             /* 0x96978 TEXT */
 CELL_OBJECT **transparent_buffer;                            /* 0x9719C DATA */
 int trayoffset = 24;	/* 0x96A3C TEXT */

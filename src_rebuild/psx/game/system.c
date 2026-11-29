@@ -132,165 +132,137 @@ int ClearMem(void *mem, int size)
 // [0x26140] [D]
 int UnpackRNC(const char *src, char *dst)
 {
-	rncUnpackedSize = (unsigned char)src[1];
+	/* the RNC header's unpacked size word, read as is (lw 4($a0)) */
+	rncUnpackedSize = *(int *)(src + 4);
 	Unpack(src, dst);
 	return rncUnpackedSize;
 }
 
-/* RNC bit reader: shifts a 16-bit buffer left, refilling from the next source
-   byte when it empties. The carry out of bit 8 is the next bit. */
-static int rncBit(int *buffer, const unsigned char **src)
+/* RNC method 2 bit stream: 8 bits, most significant first, refilled a byte at a time */
+static unsigned char rncBitStream;	// [A]
+
+// [A]
+static int RncGetBits(const unsigned char **src, int count)
 {
+	int bits;
 	int bit;
 
-	*buffer = (*buffer << 1) & 0xFFFF;
-	bit = (*buffer & 0x100) != 0;
-	if ( *buffer == 0 )
+	bits = 0;
+	while ( count-- )
 	{
-		int byte = **src;
-		++*src;
-		*buffer = (2 * byte + bit) & 0xFFFF;
-		bit = (*buffer & 0x100) != 0;
+		bit = (rncBitStream & 0x80) != 0;
+		rncBitStream <<= 1;
+		if ( rncBitStream == 0 )
+		{
+			rncBitStream = *(*src)++;
+			bit = (rncBitStream & 0x80) != 0;
+			rncBitStream = (rncBitStream << 1) | 1;	/* sentinel */
+		}
+		bits = (bits << 1) + bit;
 	}
-	return bit;
+	return bits;
 }
 
-// [0x26194] [D]
+// [A]
+static int RncGetOffset(const unsigned char **src)
+{
+	int value;
+
+	value = 0;
+	if ( RncGetBits(src, 1) )
+	{
+		value = RncGetBits(src, 1);
+		if ( RncGetBits(src, 1) )
+		{
+			value = value * 2 + 4 + RncGetBits(src, 1);
+			if ( !RncGetBits(src, 1) )
+				value = value * 2 + RncGetBits(src, 1);
+		}
+		else if ( value == 0 )
+			value = RncGetBits(src, 1) + 2;
+	}
+	return (value << 8) + *(*src)++ + 1;
+}
+
+// [0x26194] [D] [A]
+// NOTE: the original is hand-written MIPS asm (RNC method 2: packed data from src + 18,
+// the first two bits skipped, ends on a zero-length match with a 0 bit). This is the
+// REDRIVER2 RNCunpack2 decoder (ASM/rnc_2.c) with the same stream format; like the
+// asm it has no size limits and stops on the end marker.
 void Unpack(const char *src, char *dst)
 {
-	const unsigned char *input;
-	int bits;
+	const unsigned char *in;
+	unsigned char *out;
 	int length;
-	int runLen;
-	int high;
+	int offset;
 	int i;
-	char *back;
-	int distance;
-	int count;
 
-	rncOutputSize = (unsigned char)src[1];
-	bits = 2 * (2 * (unsigned char)src[18] + 1);
+	rncOutputSize = *(int *)(src + 4);
 	rncBitBuffer = 0;
-	input = (const unsigned char *)src + 19;
+
+	in = (const unsigned char *)src + 18;
+	out = (unsigned char *)dst;
+
+	rncBitStream = 0;
+	RncGetBits(&in, 2);
+
 	for ( ;; )
 	{
-		/* literal run: ends when a set bit is read */
-		for ( ;; )
+		if ( !RncGetBits(&in, 1) )
 		{
-			if ( rncBit(&bits, &input) )
-				break;
-			*dst++ = *input++;
-			if ( rncBit(&bits, &input) )
-				break;
-			*dst++ = *input++;
+			/* literal byte */
+			*out++ = *in++;
+			continue;
 		}
 
-		length = 0;
-		runLen = 3;
-		if ( rncBit(&bits, &input) )
-			break;
-		runLen = rncBit(&bits, &input) + 4;
-		if ( !rncBit(&bits, &input) )
-			goto copyBack;
-		runLen = 2 * (runLen - 1) + rncBit(&bits, &input);
-		if ( runLen != 9 )
-			goto copyBack;
-		for ( i = 0; i < 4; ++i )
-			length = (length << 1) | rncBit(&bits, &input);
-		count = length + 2;
-		do
+		length = 2;
+		if ( !RncGetBits(&in, 1) )
 		{
-			dst[0] = input[0];
-			dst[1] = input[1];
-			dst[2] = input[2];
-			dst[3] = input[3];
-			input += 4;
-			dst += 4;
-		}
-		while ( --count >= 0 );
-
-		if ( !rncBit(&bits, &input) )
-			goto copyBack;
-		runLen = 3;
-		if ( rncBit(&bits, &input) )
-		{
-			runLen = *input++ + 8;
-			if ( runLen == 8 )
-				break;
-		}
-		goto nextPacket;
-
-copyBack:
-		high = 0;
-		if ( rncBit(&bits, &input) )
-		{
-			high = rncBit(&bits, &input);
-			if ( rncBit(&bits, &input) )
+			length = 4 + RncGetBits(&in, 1);
+			if ( RncGetBits(&in, 1) )
 			{
-				high = (2 * high + rncBit(&bits, &input)) | 4;
-				if ( rncBit(&bits, &input) )
-					goto doCopy;
+				length = (length - 1) * 2 + RncGetBits(&in, 1);
+				if ( length == 9 )
+				{
+					/* literal run of 12..72 bytes */
+					length = (RncGetBits(&in, 4) + 3) * 4;
+					for ( i = 0; i < length; i++ )
+						*out++ = *in++;
+					continue;
+				}
+			}
+			offset = RncGetOffset(&in);
+		}
+		else if ( RncGetBits(&in, 1) )
+		{
+			if ( RncGetBits(&in, 1) )
+			{
+				length = *in++ + 8;
+				if ( length == 8 )
+				{
+					/* zero length: end of the stream unless the next bit is set */
+					if ( !RncGetBits(&in, 1) )
+						break;
+					continue;
+				}
 			}
 			else
 			{
-				if ( high != 0 )
-					goto doCopy;
-				high = 1;
+				length = 3;
 			}
-			high = 2 * high + rncBit(&bits, &input);
-		}
-doCopy:
-		high = ((high >> 8) | (high << 8)) & 0xFFFF;
-		distance = (high & 0xFF00) | *input++;
-		back = dst - distance - 1;
-		if ( (runLen & 1) != 0 )
-		{
-			*dst++ = *back++;
-		}
-		count = (runLen >> 1) - 1;
-		if ( distance != 0 )
-		{
-			do
-			{
-				back[0] = back[-1];
-				dst[0] = back[0];
-				dst[1] = back[1];
-				back += 2;
-				--count;
-				dst += 2;
-			}
-			while ( count >= 0 );
+			offset = RncGetOffset(&in);
 		}
 		else
 		{
-			unsigned char fill = *back;
-			do
-			{
-				*dst = fill;
-				dst[1] = fill;
-				dst += 2;
-			}
-			while ( --count >= 0 );
+			offset = *in++ + 1;
 		}
 
-nextPacket:
-		if ( !rncBit(&bits, &input) )
-			break;
-	}
-
-	/* NOTE: the decompiler reads a byte stream from the address of the
-	   rncBitBuffer/rncOutputSize globals; rncBitBuffer is zero here, so the
-	   loop is a no-op in practice. */
-	if ( rncBitBuffer != 0 )
-	{
-		unsigned char *tail = (unsigned char *)&rncOutputSize;
-		i = rncBitBuffer;
-		do
+		/* copy the match byte by byte (it may overlap the output) */
+		for ( i = 0; i < length; i++ )
 		{
-			*dst++ = *tail++;
-			--i;
+			*out = *(out - offset);
+			out++;
 		}
-		while ( i != 0 );
 	}
 }
 

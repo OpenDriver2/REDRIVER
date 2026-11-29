@@ -26,7 +26,6 @@ void GetSmokeDrift(VECTOR *Wind);
 void HandleDebris(void);
 int InitCar(int carId, int *pos, int direction, char model, char palette);
 void InitDebris(void);
-void InitDebrisNames(void);
 BOOL InitialiseAI(void);
 void MissionHandler(MISSION_PSX *mission);
 void MotelDetailSliderNull0(void);

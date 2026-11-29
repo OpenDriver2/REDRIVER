@@ -14,6 +14,7 @@ void MoveSmashable_object(void);                                                
 BOOL damage_lamp(int lampId);                                                   /* 0x431CC */
 int damage_object(CELL_OBJECT *cop, VECTOR *velocity);                          /* 0x43270 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern DAMAGED_LAMP damaged_lamp[5];							/* 0xB8190 (unk_B8190) */
 /* ---- end of hand-written ---- */
 
 #endif

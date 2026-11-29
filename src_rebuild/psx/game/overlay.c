@@ -9,36 +9,41 @@
 
 
 
-/* 0x8B180: IDA name _felonyColour. */
+/* 0x8B180 */
 static COLOUR_BAND felonyColour[3] =
 {
-	{ 0, 0, 255, 0, 0, 0 },
-	{ 0, 255, 0, 0, 659, 0 },
-	{ 0, 0, 255, 0, 16, 2 },
+	{ { 0, 0, 255, 0 }, 0, 0 },
+	{ { 255, 0, 0, 0 }, 659, 0 },
+	{ { 0, 0, 255, 0 }, 4096, 2 },
 };
-/* 0x8B1C8: IDA name _damageColour. */
+/* 0x8B1C8 */
 static COLOUR_BAND damageColour[2] =
 {
-	{ 0, 255, 0, 0, 0, 0 },
-	{ 255, 0, 0, 0, 4096, 0 },
+	{ { 0, 255, 0, 0 }, 0, 0 },
+	{ { 255, 0, 0, 0 }, 4096, 0 },
 };
-/* 0x8B1E0: IDA name _freakColour. */
+/* 0x8B1E0 */
 static COLOUR_BAND freakColour[4] =
 {
-	{ 0x80, 0x80, 0xFF, 0, 0, 0 },
-	{ 0, 0xFF, 0, 0, 12, 0 },
-	{ 0xFF, 0xFF, 0, 0, 4095, 2 },
-	{ 0x56, 0x35, 0x0D, 0, 16, 0 },
+	{ { 128, 128, 255, 0 }, 0, 0 },
+	{ { 0, 255, 0, 0 }, 3072, 0 },
+	{ { 255, 255, 0, 0 }, 4095, 2 },
+	{ { 86, 53, 13, 0 }, 4096, 0 },
 };
 /* 0x8B210: drawNBaseU/V plus the three N offsets used by DrawN. */
 static int drawNBaseU = -2;				/* 0x8B210 */
 static int drawNBaseV = 3;				/* 0x8B214 */
 static int drawNOffsets[6] = { -2, -3, 2, 3, 2, -3 }; /* 0x8B218 */
-/* 0x8B230: per-city compass offsets, two dwords per level. */
-static int compassOffsets[16] =
+/* 0x8B230: per-city compass direction (x, z), 7 levels. */
+static int compassOffsets[14] =
 {
-	-20, 0, -3, 20, 2, 3, 2, -3,
-	-20, 0, 20, 6, 0, 19, 20, 0,
+	-20, 0,
+	-3, -20,
+	20, 0,
+	6, 19,
+	20, 0,
+	9, 18,
+	9, 18,
 };
 static PERCENTAGE_BAR FreakBar;			/* 0xBE774 */
 static PERCENTAGE_BAR FelonyBar;			/* 0xBE998 */
@@ -206,7 +211,7 @@ void DisplayOverlays(void)
 		else
 		{
 			FastForward = 0;
-			if ( (GameLevel - 6) >= 2 )
+			if ( (unsigned int)(GameLevel - 6) >= 2 )	/* not the 6/7 levels (sltiu) */
 				DrawOverheadMap();
 			if ( CopsCanSeePlayer != 0 && FelonyRating >= 659 )
 				DrawCopIndicators();
@@ -466,63 +471,54 @@ void DrawPercentageBar(PERCENTAGE_BAR *bar)
 // [0x57AE4] [D]
 void DrawFullscreenMap(void)
 {
-	char *prim;
+	TILE *polys;
+	POLY_GT4 *back;
+	POLY_FT4 *poly;
+	POLY_FT3 *null;
 	OVERMAP *map;
 	int width, height;
-	int position, playerMapZ;
 	int offsetX, offsetY;
-	int stepX, stepY;
-	int x, rowY, tileY;
-	int v41, v43;
-	short x0, x1, y0, y1;
-	char *bgPrim;
-	char *iconPrim;
-	unsigned short clut;
-	unsigned short tpage;
-	int u, v;
 	int swap;
-	int target, targetZ;
-	unsigned char colour;
-	VECTOR playerPos;
-	char *fontPrim;
+	int x, y;
+	int tx, ty;
+	short x0, x1, y0, y1;
+	char colour[3];
+	VECTOR player;
+	VECTOR target;
 
 	FastForward = 1;
-	prim = current->primptr;
-	prim[3] = 3;
-	prim[7] = 96;
-	*(short *)(prim + 12) = 512;
-	prim[4] = prim[5] = prim[6] = 0;
-	*(short *)(prim + 8) = 0;
-	*(short *)(prim + 10) = 0;
-	*(short *)(prim + 14) = 240;
-	DrawPrim(prim);
+
+	/* clear the screen */
+	polys = (TILE *)current->primptr;
+	setTile(polys);
+	polys->w = 512;
+	polys->r0 = 0;
+	polys->g0 = 0;
+	polys->b0 = 0;
+	polys->x0 = 0;
+	polys->y0 = 0;
+	polys->h = 240;
+	DrawPrim(polys);
+
 	map = &overlaidmaps[GameLevel];
 	width = map->width;
 	height = map->height;
-	position = *(int *)(car_data[0] + 0xC8);
+
+	/* WorldToFullscreenMap takes the world x in vx and the world z in vy */
+	player.vx = car_data[0].location.vx;
+	player.vy = car_data[0].location.vz;
 	offsetX = (512 - width) >> 1;
 	offsetY = (240 - height) >> 1;
-	playerMapZ = *(int *)(car_data[0] + 0xD0);
-	{
-		VECTOR p;
-		p.vx = position;
-		p.vy = 0;
-		p.vz = playerMapZ;
-		p.pad = 0;
-		WorldToFullscreenMap(&p);
-		position = p.vx;
-		playerMapZ = p.vz;
-	}
-	stepX = 32;
-	stepY = 32;
+	WorldToFullscreenMap(&player);
+
 	if ( GameLevel == 1 )
 	{
-		if ( playerMapZ < 121 )
+		if ( player.vy < 121 )
 			offsetX = 0;
-		else if ( playerMapZ >= 260 )
+		else if ( player.vy >= 260 )
 			offsetX = -140;
 		else
-			offsetX = 120 - playerMapZ;
+			offsetX = 120 - player.vy;
 		offsetY = (512 - height) >> 1;
 	}
 	else if ( GameLevel == 3 )
@@ -530,223 +526,168 @@ void DrawFullscreenMap(void)
 		offsetX = (240 - width) >> 1;
 		offsetY = (512 - height) >> 1;
 	}
-	x = 0;
-	if ( width >> 5 > 0 )
+
+	/* 32x32 map tiles; every city but Miami (0) and its night version (5) is rotated or mirrored */
+	tx = 0;
+	for ( x = 0; x < width >> 5; x++ )
 	{
-		v43 = 0;
-		v41 = offsetX;
-		for ( ;; )
+		ty = 0;
+		for ( y = 0; y < height >> 5; y++ )
 		{
-			tileY = 0;
-			if ( height >> 5 > 0 )
-				break;
-			v41 += stepX;
-			v43 += stepX;
-			if ( ++x >= width >> 5 )
-				goto tilesDone;
-		}
-		rowY = 0;
-		for ( ;; )
-		{
-			if ( GameLevel != 0 && GameLevel != 5 )
-			{
-				y0 = rowY + offsetY;
-				if ( GameLevel == 1 )
-				{
-					x0 = v43 + offsetX;
-					x1 = v43 + offsetX + stepX;
-					y0 = width - rowY + offsetY;
-					y1 = y0 + stepY;
-				}
-				else
-				{
-					y1 = y0 + stepY;
-					x0 = width - v41;
-					x1 = width - v41 + stepX;
-				}
-			}
-			else
-			{
-				x0 = rowY + offsetY;
-				x1 = rowY + offsetY + stepY;
-				y0 = v43 + offsetX;
-				y1 = v43 + offsetX + stepX;
-			}
-			u = 31;
-			v = 159;
-			bgPrim = current->primptr;
-			bgPrim[3] = 12;
-			bgPrim[7] = 60;
-			bgPrim[16] = bgPrim[17] = bgPrim[18] = 15;
-			bgPrim[28] = bgPrim[29] = bgPrim[30] = 13;
-			bgPrim[12] = (char)(x0 & 0x40);
-			bgPrim[24] = (char)(x0 & 0x40);
-			bgPrim[4] = bgPrim[5] = bgPrim[6] = 14;
-			bgPrim[40] = bgPrim[41] = bgPrim[42] = 14;
-			bgPrim[25] = (char)((y0 & 0x40) + 63);
-			bgPrim[36] = (char)(y0 & 0x40);
-			bgPrim[37] = (char)((x0 & 0x40) + 63);
-			bgPrim[48] = (char)((y0 & 0x40) + 63);
-			bgPrim[49] = (char)((x0 & 0x40) + 63);
-			*(short *)(bgPrim + 8) = y0;
-			*(short *)(bgPrim + 10) = x0;
-			*(short *)(bgPrim + 20) = y1;
-			*(short *)(bgPrim + 22) = x0;
-			*(short *)(bgPrim + 32) = y0;
-			*(short *)(bgPrim + 34) = x1;
-			*(short *)(bgPrim + 44) = y1;
-			*(short *)(bgPrim + 46) = x1;
-			*(unsigned short *)(bgPrim + 14) = texture_cluts[ShinyTexturePage][0];
-			*(unsigned short *)(bgPrim + 26) = texture_pages[ShinyTexturePage] | 0x20;
-			DrawPrim(bgPrim);
-			LoadMapTile(0, x, tileY);
-			iconPrim = current->primptr;
-			iconPrim[7] = 44;
-			iconPrim[3] = 9;
-			iconPrim[4] = iconPrim[5] = iconPrim[6] = 0x80;
-			iconPrim[7] = 46;
-			clut = MapClut;
-			tpage = icon_tpage;
-			*(short *)(iconPrim + 8) = y0;
-			*(short *)(iconPrim + 10) = x0;
-			*(short *)(iconPrim + 16) = y1;
-			*(short *)(iconPrim + 18) = x0;
-			*(short *)(iconPrim + 24) = y0;
-			*(short *)(iconPrim + 26) = x1;
-			*(short *)(iconPrim + 32) = y1;
-			*(short *)(iconPrim + 34) = x1;
-			*(unsigned short *)(iconPrim + 14) = clut;
-			*(unsigned short *)(iconPrim + 26 + 20) = texture_pages[tpage];
 			if ( GameLevel == 0 || GameLevel == 5 )
 			{
-				iconPrim[12] = 128;
-				iconPrim[20] = 128;
-				iconPrim[26] = 0;
-				iconPrim[28] = 128;
-				iconPrim[34] = 128;
+				x0 = tx + offsetX;
+				x1 = x0 + 32;
+				y0 = ty + offsetY;
+				y1 = y0 + 32;
 			}
 			else if ( GameLevel == 1 )
 			{
-				iconPrim[12] = 128;
-				iconPrim[13] = u;
-				iconPrim[20] = 128;
-				iconPrim[28] = v;
-				iconPrim[29] = u;
-				iconPrim[36] = v;
-				iconPrim[37] = 0;
+				x0 = width - ty + offsetY;
+				x1 = x0 + 32;
+				y0 = tx + offsetX;
+				y1 = y0 + 32;
 			}
 			else
 			{
-				iconPrim[12] = u;
-				iconPrim[13] = v;
-				iconPrim[20] = v;
-				iconPrim[26] = 128;
-				iconPrim[28] = 128;
-				iconPrim[34] = v;
-				iconPrim[35] = u;
+				x0 = ty + offsetY;
+				x1 = x0 + 32;
+				y0 = width - (tx + offsetX);
+				y1 = y0 + 32;
 			}
-			DrawPrim(iconPrim);
-			++tileY;
-			stepY = v;
-			stepX = u;
-			rowY += stepY;
-			if ( tileY >= height >> 5 )
-				break;
+
+			/* the background under the tile, from the shiny texture page */
+			back = (POLY_GT4 *)current->primptr;
+			setPolyGT4(back);
+			setRGB0(back, 14, 14, 14);
+			setRGB1(back, 15, 15, 15);
+			setRGB2(back, 13, 13, 13);
+			setRGB3(back, 14, 14, 14);
+			back->u0 = x0 & 0x40;
+			back->v0 = y0 & 0x40;
+			back->u1 = (x0 & 0x40) + 63;
+			back->v1 = y0 & 0x40;
+			back->u2 = x0 & 0x40;
+			back->v2 = (y0 & 0x40) + 63;
+			back->u3 = (x0 & 0x40) + 63;
+			back->v3 = (y0 & 0x40) + 63;
+			back->x0 = x0; back->y0 = y0;
+			back->x1 = x1; back->y1 = y0;
+			back->x2 = x0; back->y2 = y1;
+			back->x3 = x1; back->y3 = y1;
+			back->clut = texture_cluts[ShinyTexturePage][0];
+			back->tpage = texture_pages[ShinyTexturePage] | 0x20;
+			DrawPrim(back);
+
+			/* the map tile, loaded to (128, 0) of the icon page */
+			LoadMapTile(0, x, y);
+			poly = (POLY_FT4 *)current->primptr;
+			setPolyFT4(poly);
+			setRGB0(poly, 128, 128, 128);
+			setSemiTrans(poly, 1);
+			poly->x0 = x0; poly->y0 = y0;
+			poly->x1 = x1; poly->y1 = y0;
+			poly->x2 = x0; poly->y2 = y1;
+			poly->x3 = x1; poly->y3 = y1;
+			poly->clut = MapClut;
+			poly->tpage = texture_pages[icon_tpage];
+
+			if ( GameLevel == 0 || GameLevel == 5 )
+			{
+				setUV4(poly, 128, 0, 159, 0, 128, 31, 159, 31);
+			}
+			else if ( GameLevel == 1 )
+			{
+				setUV4(poly, 128, 31, 128, 0, 159, 31, 159, 0);
+			}
+			else
+			{
+				setUV4(poly, 159, 0, 159, 31, 128, 0, 128, 31);
+			}
+			DrawPrim(poly);
+
+			ty += 32;
 		}
-		v41 += stepX;
-		v43 += stepX;
+		tx += 32;
 	}
-tilesDone:
-	colour = 0x80;
+
+	colour[0] = 128;
+	colour[1] = 128;
+	colour[2] = 128;
 	if ( GameLevel == 1 )
 	{
 		swap = offsetX;
 		offsetX = offsetY;
 		offsetY = swap;
 	}
-	position += offsetX;
-	playerMapZ += offsetY;
-	playerPos.vx = position;
-	playerPos.vy = 0;
-	playerPos.vz = playerMapZ;
-	playerPos.pad = 0;
-	DrawFullscreenBlip((char *)&colour, &playerPos);
-	DrawBigCompass(&playerPos);
+	player.vx += offsetX;
+	player.vy += offsetY;
+	DrawFullscreenBlip(colour, &player);
+	DrawBigCompass(&player);
+
 	if ( showMissionTarget != 0 && mission_target_set != 0 )
 	{
-		colour = 255;
-		{
-			char zero = 0;
-			(void)zero;
-		}
-		target = mission_target_pos.vx;
-		targetZ = mission_target_pos.vz;
-		{
-			VECTOR t;
-			t.vx = target;
-			t.vy = 0;
-			t.vz = targetZ;
-			t.pad = 0;
-			WorldToFullscreenMap(&t);
-			target = t.vx;
-			targetZ = t.vz;
-		}
-		target += offsetX;
-		targetZ += offsetY;
-		{
-			VECTOR t;
-			t.vx = target;
-			t.vy = 0;
-			t.vz = targetZ;
-			t.pad = 0;
-			DrawFullscreenBlip((char *)&colour, &t);
-			DrawFullscreenPlayerArrow(&playerPos, &t);
-		}
+		colour[0] = 255;
+		colour[1] = 0;
+		colour[2] = 0;
+		target.vx = mission_target_pos.vx;
+		target.vy = mission_target_pos.vz;
+		WorldToFullscreenMap(&target);
+		target.vx += offsetX;
+		target.vy += offsetY;
+		DrawFullscreenBlip(colour, &target);
+		DrawFullscreenPlayerArrow(&player, &target);
 	}
+
 	InitOverheadMap();
-	fontPrim = current->primptr;
-	fontPrim[3] = 7;
-	fontPrim[7] = 36;
-	*(short *)(fontPrim + 8) = -1;
-	*(short *)(fontPrim + 10) = -1;
-	*(short *)(fontPrim + 16) = -1;
-	*(short *)(fontPrim + 18) = -1;
-	*(short *)(fontPrim + 24) = -1;
-	*(short *)(fontPrim + 26) = -1;
-	*(unsigned short *)(fontPrim + 22) = fonttpage;
-	DrawPrim(fontPrim);
+
+	/* an off-screen POLY_FT3 that sets the font texture page */
+	null = (POLY_FT3 *)current->primptr;
+	setPolyFT3(null);
+	null->x0 = -1; null->y0 = -1;
+	null->x1 = -1; null->y1 = -1;
+	null->x2 = -1; null->y2 = -1;
+	null->tpage = fonttpage;
+	DrawPrim(null);
+
 	PrintStringCentred("Press Any Button To Return To The Pause Menu", 210);
 }
 
-// [0x6ADFC] [D]
+// [0x6ADFC] [D] [A]
+// NOTE: [A] when value <= pColourBand[0].value the original takes the band before the
+// array (the table in front of it in memory) as the lower band; the factor is then 4096
+// and the result is pColourBand[0].colour. That case returns it directly, so it does not
+// depend on the data layout (and cannot divide by zero).
 void SetColourByValue(COLOUR_BAND *pColourBand, int value, CVECTOR *pOut)
 {
-	COLOUR_BAND *band;
-	int adjusted;
-	COLOUR_BAND *previous;
-	int flags;
-	int low;
-	int span;
-	int scaled;
+	COLOUR_BAND *pPrevColourBand;
+	int scale;
+	int temp;
+	int inv;
 
-	band = pColourBand;
-	adjusted = value;
-	if ( pColourBand->value < value )
+	if ( value <= pColourBand->value )
 	{
-		band = pColourBand + 1;
-		do
-			flags = band[1].value < value, ++band;
-		while ( flags );
-		--band;
+		pOut->r = pColourBand->colour.r;
+		pOut->g = pColourBand->colour.g;
+		pOut->b = pColourBand->colour.b;
+		return;
 	}
-	flags = band->flags;
-	previous = band - 1;
-	if ( flags != 0 && flags == 2 )
-		adjusted = previous->value + OverlayFlashValue * (band->value - previous->value) / 8;
-	low = previous->value;
-	span = band->value - low;
-	scaled = ((adjusted - low) << 12) / span;
-	pOut->r = ((4096 - scaled) * previous->r + scaled * band->r) >> 12;
-	pOut->g = ((4096 - scaled) * previous->g + scaled * band->g) >> 12;
-	pOut->b = ((4096 - scaled) * previous->b + scaled * band->b) >> 12;
+
+	/* the first band at or above value, and the one before it */
+	pColourBand++;
+	while ( pColourBand->value < value )
+		pColourBand++;
+	pPrevColourBand = pColourBand - 1;
+
+	if ( pColourBand->flags == 2 )
+		scale = pPrevColourBand->value + OverlayFlashValue * (pColourBand->value - pPrevColourBand->value) / 8;
+	else
+		scale = value;
+
+	temp = ((scale - pPrevColourBand->value) << 12) / (pColourBand->value - pPrevColourBand->value);
+	inv = 4096 - temp;
+
+	pOut->r = (inv * pPrevColourBand->colour.r + temp * pColourBand->colour.r) >> 12;
+	pOut->g = (inv * pPrevColourBand->colour.g + temp * pColourBand->colour.g) >> 12;
+	pOut->b = (inv * pPrevColourBand->colour.b + temp * pColourBand->colour.b) >> 12;
 }

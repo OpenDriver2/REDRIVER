@@ -90,7 +90,7 @@ void ProcessOverlayLump(char *lump_ptr, int lump_size)
 	memcpy(mallocptr, lump_ptr, lump_size);
 	mallocptr += lump_size;
 
-	LoadImage(&mapclutpos, (u_long *)(MapBitMaps + 82));
+	LoadImage(&mapclutpos, (u_long *)(MapBitMaps + 0x148));
 	MapClut = GetClut(mapclutpos.x, mapclutpos.y);
 }
 
@@ -369,13 +369,13 @@ void DrawOverheadMap(void)
 			spt->b0 = intens;
 
 			spt->x0 = MapMeshO[j][i].vx;
-			spt->y0 = MapMeshO[j][i].vz;
+			spt->y0 = MapMeshO[j][i].vy;
 			spt->x1 = MapMeshO[j + 1][i].vx;
-			spt->y1 = MapMeshO[j + 1][i].vz;
+			spt->y1 = MapMeshO[j + 1][i].vy;
 			spt->x2 = MapMeshO[j][i + 1].vx;
-			spt->y2 = MapMeshO[j][i + 1].vz;
+			spt->y2 = MapMeshO[j][i + 1].vy;
 			spt->x3 = MapMeshO[j + 1][i + 1].vx;
-			spt->y3 = MapMeshO[j + 1][i + 1].vz;
+			spt->y3 = MapMeshO[j + 1][i + 1].vy;
 
 			spt->clut = MapClut;
 			spt->tpage = texture_pages[icon_tpage];
