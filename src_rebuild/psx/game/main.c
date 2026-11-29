@@ -365,6 +365,15 @@ void nullsub_12(void)
 #ifndef PSX
 // [A] set by "-motel" on the command line (redriver2_psxpc.cpp): start straight in the motel room
 int gStartInMotel = 0;
+
+// [A] set by "-mission", "-gametype", "-level" on the command line (redriver2_psxpc.cpp):
+// start straight in that mission, as REDRIVER2 -mission does
+int gStartMission = -1;
+int gStartGameType = -1;
+int gStartLevel = -1;
+
+// [A] the level of each Take a Ride mission (120..126), as the city menu sets it (takearide.c)
+static int takearide_levels[7] = { 0, 0, 1, 1, 3, 5, 5 };
 #endif
 
 #ifdef PSX
@@ -440,6 +449,25 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 		LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 		DoFlat(&room);
+	}
+
+	// NOTE: [A] -mission: start the mission straight from the command line, without the frontend,
+	// as REDRIVER2 -mission does; for testing. Missions 120..126 are Take a Ride (their level is
+	// the city the menu would set), anything else is GT_MISSION unless -gametype says otherwise.
+	// The level of other missions comes from -level (or the mission script LOADMAP).
+	if (gStartMission >= 0)
+	{
+		int takearide = gStartMission >= 120 && gStartMission <= 126;
+
+		ReInitSystem();
+		gCurrentMissionNumber = gStartMission;
+		GameType = gStartGameType >= 0 ? gStartGameType : (takearide ? GT_TAKEARIDE : GT_MISSION);
+		if (gStartLevel >= 0)
+			GameLevel = gStartLevel;
+		else if (takearide)
+			GameLevel = takearide_levels[gStartMission - 120];
+		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+		GameStart();
 	}
 #endif
 

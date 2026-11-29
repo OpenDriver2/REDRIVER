@@ -39,6 +39,7 @@ int LoadReplayFromBlock(int missionId, int chaseNumber);                        
 int LoadIndexedFileBlock(char *filename, int blockIndex, char *buffer, int blockSize);/* 0x5C3D0 */
 SXYPAIR *TrainingAutoDirect(void);                                              /* 0x5C4C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern char _ChaseCarType;														/* 0x967BF, the chase car model (DMS SETLEADCARMODEL) */
 /* ---- end of hand-written ---- */
 
 #endif

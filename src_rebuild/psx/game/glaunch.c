@@ -15,12 +15,6 @@ extern DB drawBuffersUnused;
 
 extern void VSyncWait(void);
 extern void SsSetSerialVol(char a, short b, short c);
-extern void PlaceCameraFollowCar(int id);
-extern void PlaceCameraAtLocation(int id, int zoom);
-extern void PlaceCameraInCar(int id, int bumper);
-extern void PlaceCameraBumper(void);
-extern void ModifyCamera(void);
-extern void RunFlyBy(void);
 extern void HandleDebris(void);
 extern void PreLampStreak(void);
 extern void DrawSyncStub(void);
@@ -38,7 +32,6 @@ static int saved_game_over;				/* 0x? */
 int ThisMotion;					/* 0x976AC */
 static int gPlayerCarModelType_;		/* 0x9683C */
 static int gLoadedReplay_;				/* 0x? */
-static int ChaseCarType;				/* 0x967BF */
 static char gPlayerCarModelTypeLocal;
 /* 0x8B1A4: green at 0, red at 3686, blue at 16 (flash marker, flags 2). */
 static COLOUR_BAND playerDamageColour[3] =
@@ -191,8 +184,8 @@ void GameInit(void)
 	if ( ReplayMode == 3 || ReplayMode == 8 )
 	{
 		if ( ReplayMode == 8 )
-			ChaseCarType = 0;
-		InitCar(23, ReplayParameterPtr + 1, *(ReplayParameterPtr + 8), ChaseCarType, 4);
+			_ChaseCarType = 0;
+		InitCar(23, ReplayParameterPtr + 1, *(ReplayParameterPtr + 8), _ChaseCarType, 4);
 	}
 	gCameraDistance = 1600;
 	gCameraMaxDistance = 1600;
@@ -911,6 +904,10 @@ returnFromStart:
 }
 
 // [0x24F1C] [D]
+// NOTE: the first pass (and every restart) runs GameInit before GameLoop; only a shown
+// training demo goes back to GameLoop through InitTrainingReplay without GameInit.
+// Every game_over case ends in the same tail: NewLevel = 0, then go round again or fade
+// out and return.
 void LaunchGame(void)
 {
 	int again;
@@ -927,13 +924,22 @@ void LaunchGame(void)
 	for ( ;; )
 	{
 		gReplayEnded = 0;
-		if ( gTrainingDemoShown == 0 )
+		if ( gTrainingDemoShown != 0 && gDoTraining != 0 )
 		{
-			if ( gDoTraining != 0 )
-				LoadedLevel = -1;
-		}
-		else if ( gDoTraining != 0 )
 			InitTrainingReplay();
+		}
+		else
+		{
+			if ( gTrainingDemoShown == 0 && gDoTraining != 0 )
+				LoadedLevel = -1;
+			if ( NewLevel == 1 )
+				ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+			SetDispMask(1);
+			GameInit();
+			if ( gDoTraining == 1 )
+				InitInterviewTasks();
+		}
+
 		GameLoop();
 		if ( NoPlayerControl == 1 )
 		{
@@ -969,6 +975,7 @@ void LaunchGame(void)
 					game_over = 3;
 			}
 		}
+
 		switch ( game_over )
 		{
 			case 1:
@@ -976,9 +983,7 @@ void LaunchGame(void)
 				{
 					mode = PM_GAMEOVER;
 					if ( gMissionCompleted == 0 )
-					{
 						gMissionCompletionState = 0;
-					}
 					else
 					{
 						gMissionCompletionState = 1;
@@ -988,13 +993,13 @@ void LaunchGame(void)
 				else if ( gReplayEnded == 0 )
 				{
 					mode = PM_GAMEOVER;
-					if ( mission.objective != 4080 )
+					if ( mission.objective == 4080 )
+						gMissionCompletionState = 0;
+					else
 					{
 						gMissionCompletionState = 1;
 						mode = PM_COMPLETE;
 					}
-					else
-						gMissionCompletionState = 0;
 				}
 				else
 				{
@@ -1010,28 +1015,38 @@ void LaunchGame(void)
 						quick_replay = 0;
 						again = 0;
 						if ( GameType == GT_MISSION )
-							goto exitLadder;
+							mission.objective = 4080;
 						break;
 					case 3:
 						over = game_over;
 						again = 1;
-						goto replayAgain;
+						NoPlayerControl = 1;
+						game_over = 0;
+						saved_game_over = over;
+						break;
 					case 1:
 						if ( GameType >= GT_TRAILBLAZER || GameType == GT_MISSION )
 						{
 							if ( gDoInterview != 0 )
 							{
-								FadeOutWithDrawGame(&oldPause);
 								NoPlayerControl = 0;
-								game_over = gMissionCompleted != 0 ? 1 : 0;
+								FadeOutWithDrawGame(&oldPause);
 								if ( gMissionCompleted != 0 )
+								{
+									game_over = 1;
 									again = 0;
+								}
+								else
+									game_over = 0;
 							}
 							ReplayMode = 0;
+							NoPlayerControl = 0;
 							FadeOutWithDrawGame(&oldPause);
 							game_over = 0;
 						}
-						else if ( gDoTraining != 0 )
+						// NOTE: Hex-Rays prints a long gDoTraining/gDoInterview/gTrainingDemo
+						// condition that reduces to this.
+						else if ( gDoTraining != 0 && gTrainingDemo != 0 )
 						{
 							game_over = 3;
 							again = 0;
@@ -1045,54 +1060,27 @@ void LaunchGame(void)
 					default:
 						break;
 				}
-				NewLevel = 0;
-				if ( again == 1 )
-					continue;
-				if ( game_over != 7 )
-					FadeOutWithDrawGame(&oldPause);
-				gMissionReplaying = 0;
-				gMissionRecording = 0;
-				TheRecordingCar = 0;
-				NoPlayerControl = 0;
-				SetDispMask(0);
-				EnableDisplay();
-				rect.x = 0;
-				rect.y = 0;
-				rect.w = 512;
-				rect.h = 512;
-				ClearImage(&rect, 0, 0, 0);
-				DrawSync(0);
-				SetDispMask(1);
-				return;
+				break;
 			case 2:
 				quick_replay = 0;
 				again = 0;
 				if ( GameType == GT_MISSION || GameType >= GT_TRAILBLAZER )
 				{
 					gExitLadder = -1;
-exitLadder:
 					mission.objective = 4080;
 				}
 				break;
 			case 3:
 				if ( GameType == GT_DIRTTRACK )
 					ReplayMode = 0;
-				oldPause = pauseflag;
 				game_over = 0;
-				pauseflag = 1;
-				SetupScreenFade(0, 255, 8);
-				FadingScreen = 1;
-				do
-					DrawGame();
-				while ( FadingScreen == 1 );
-				SetDispMask(0);
-				FrameCnt = 0;
-				pauseflag = oldPause;
+				FadeOutWithDrawGame(&oldPause);
 				NoPlayerControl = 0;
 				game_over = 0;
 				CameraCnt = 0;
 				break;
 			case 4:
+				// NOTE: as FadeOutWithDrawGame, but FrameCnt is not reset here
 				oldPause = pauseflag;
 				pauseflag = 1;
 				SetupScreenFade(0, 255, 8);
@@ -1101,10 +1089,9 @@ exitLadder:
 					DrawGame();
 				while ( FadingScreen == 1 );
 				SetDispMask(0);
+				pauseflag = oldPause;
 				over = game_over;
 				again = 1;
-				pauseflag = oldPause;
-replayAgain:
 				NoPlayerControl = 1;
 				game_over = 0;
 				saved_game_over = over;
@@ -1123,14 +1110,36 @@ replayAgain:
 				again = 0;
 				break;
 		}
-		if ( again != 0 )
+
+		NewLevel = 0;
+		if ( again == 1 )
 			continue;
-		if ( NewLevel == 1 )
-			ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+		if ( game_over != 7 )
+		{
+			oldPause = pauseflag;
+			pauseflag = 1;
+			SetupScreenFade(0, 255, 8);
+			FadingScreen = 1;
+			do
+				DrawGame();
+			while ( FadingScreen == 1 );
+			SetDispMask(0);
+			pauseflag = oldPause;
+		}
+		gMissionReplaying = 0;
+		gMissionRecording = 0;
+		TheRecordingCar = 0;
+		NoPlayerControl = 0;
+		SetDispMask(0);
+		EnableDisplay();
+		rect.x = 0;
+		rect.y = 0;
+		rect.w = 512;
+		rect.h = 512;
+		ClearImage(&rect, 0, 0, 0);
+		DrawSync(0);
 		SetDispMask(1);
-		GameInit();
-		if ( gDoTraining == 1 )
-			InitInterviewTasks();
+		return;
 	}
 }
 

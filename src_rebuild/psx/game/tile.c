@@ -16,10 +16,6 @@ unsigned short *Low2LowerDetailTable;/* 0x97140 */
 char *SubDivisionArrays;			/* 0x9714C */
 int LowDetailColour2;				/* 0x97150 */
 
-/* NOTE: the register-save slots used by the original sibling asm fragments. */
-extern char *(*tileDrawFunc)(void);	/* 0x89490, saved $ra / dispatch handler */
-extern int dword_89498, dword_8949C, dword_894A0, dword_894A4;
-extern int dword_894A8, dword_894AC, dword_894B0, dword_894B4;
 
 /* Extern functions. */
 
@@ -71,23 +67,17 @@ void ProcessLowDetailTable(unsigned short *lump_ptr)
 }
 
 // [0x30ed0] [D]
-// NOTE: the original saves eight callee-saved registers and $ra into fixed
-// slots for the sibling asm tile handlers; those stores have no C equivalent
-// and are omitted. The visible behaviour is the DrawTile loop and the call
-// through the saved handler pointer.
+// NOTE: the original saves $ra and s0-s7 in a fixed area (0x89494, IDB "tileDrawFunc") because
+// the DrawTile fragments use every register; the final "jr $ra" returns DrawTile's last
+// primptr. The list holds at least one object (the loop tests after the call).
 char *DrawTILES(CELL_OBJECT **list, int count, DB *db)
 {
 	char *primptr = db->primptr;
-	unsigned int *ot = db->ot;
+	OTTYPE *ot = db->ot;
 
-	while (count > 0)
-	{
-		--count;
-		DrawTile(*list, primptr, ot);
-		/* NOTE: Hex-Rays reads the advanced prim pointer from $v0 after
-		   DrawTile (typed void in the IDB). */
-		primptr = current->primptr;
-		++list;
-	}
-	return tileDrawFunc();
+	do
+		primptr = DrawTile(*list++, primptr, ot);
+	while (--count > 0);
+
+	return primptr;
 }

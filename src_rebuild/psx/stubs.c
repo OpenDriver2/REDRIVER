@@ -6,62 +6,29 @@
 
 /* functions of the excluded files */
 char *AddBurningDrum(CELL_OBJECT *cop) { UNIMPLEMENTED(); return 0; }
-void AddCarRelativeToPlayer(void) { UNIMPLEMENTED(); }
-int AddCivilianCar(void) { UNIMPLEMENTED(); return 0; }
 BOOL AddCopCar(COP *cop, CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void AddManhole(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
-void AddMissionHitPenalty(MISSION_PSX *mission, int seconds, char quiet) { UNIMPLEMENTED(); }
-int AddMissionZone(MISSION_PSX *mission, int radius, int x, int z) { UNIMPLEMENTED(); return 0; }
 void AddOtherCarsToOccupancyGrid(COP *cop) { UNIMPLEMENTED(); }
-BOOL AddRoadBlockCar(int vx, int vz, int road, int direction, int numCars, char flag) { UNIMPLEMENTED(); return 0; }
 void AddToGhostTrail(void) { UNIMPLEMENTED(); }
 void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset) { UNIMPLEMENTED(); }
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
-int AllocateAndPlaceCar(int civ_id, int road_id, unsigned char direction, int posX, int posZ) { UNIMPLEMENTED(); return 0; }
 COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car) { UNIMPLEMENTED(); return 0; }
 void ApplyDamage(CAR_DATA *cp, char region, int value, char fakeDamage) { UNIMPLEMENTED(); }
 void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
-int BuildJunctionPingInfo(void) { UNIMPLEMENTED(); return 0; }
-BOOL BuildPreRotatedBoxes(void) { UNIMPLEMENTED(); return 0; }
-void CalcCarRotation(CAR_DATA *car) { UNIMPLEMENTED(); }
 int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target) { UNIMPLEMENTED(); return 0; }
 void CalculatePedestrianInterest(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CalculateRoadRouteToPlayer(COP *cop) { UNIMPLEMENTED(); }
-BOOL CanPlaceRoadblock(ROADBLOCK *rb, int x, int z) { UNIMPLEMENTED(); return 0; }
 BOOL CarBuildingCollision(CAR_DATA *car, BUILDING_BOX *building, CELL_OBJECT *cop) { UNIMPLEMENTED(); return 0; }
-int CarsOnRoads(int road1, int road2, int road3, int road4) { UNIMPLEMENTED(); return 0; }
-void CheckCarEffects(int id) { UNIMPLEMENTED(); }
-void CheckCarToCarCollisions(void) { UNIMPLEMENTED(); }
-void CheckCivilianScenaryCollisions(void) { UNIMPLEMENTED(); }
-void CheckMissionBuildingHit(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-void CheckOtherCarEffects(int id) { UNIMPLEMENTED(); }
-int CheckRedLights(int roadId) { UNIMPLEMENTED(); return 0; }
-int CivilianState_BLOCKING(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-void CivilianState_EMPTY(void) { UNIMPLEMENTED(); }
-void CivilianState_LEADING(void) { UNIMPLEMENTED(); }
-void CivilianState_LEADREC(void) { UNIMPLEMENTED(); }
-void CivilianState_MOVING(CIV_STATE *ai) { UNIMPLEMENTED(); }
-void CivilianState_PARKED(CIV_STATE *ai) { UNIMPLEMENTED(); }
-int CivilianState_SWERVING_LEFT(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int CivilianState_SWERVING_RIGHT(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int CivilianState_TURNING(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void CloseToTrail(void) { UNIMPLEMENTED(); }
-void CompileMissionCommand(int *script, int *end) { UNIMPLEMENTED(); }
 int CompleteInterviewTask(int task) { UNIMPLEMENTED(); return 0; }
-void ComputeCarLightingLevels(int id, unsigned char *normal_out) { UNIMPLEMENTED(); }
-void ControlAI(void) { UNIMPLEMENTED(); }
 void ControlCopDetectModes(CIV_STATE *ai) { UNIMPLEMENTED(); }
 void ControlCopDetection(void) { UNIMPLEMENTED(); }
 int ControlCopTargetting(COP *cop) { UNIMPLEMENTED(); return 0; }
 void ControlCops(void) { UNIMPLEMENTED(); }
 void ControlCrate(void) { UNIMPLEMENTED(); }
 void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer) { UNIMPLEMENTED(); }
-int ControlMaxSpeed(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 int ControlMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); return 0; }
-void ControlRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); }
-void ControlSpeed(CIV_STATE *ai, CAR_DATA *cp) { UNIMPLEMENTED(); }
 void ControlTrainingReplay(void) { UNIMPLEMENTED(); }
-void ConvertTorqueToAngularAcceleration(CAR_DATA *cp, CAR_LOCALS *cl) { UNIMPLEMENTED(); }
 char *CopIndicator(short xpos, int strength) { UNIMPLEMENTED(); return 0; }
 void CopState_PURSUIT(CIV_STATE *ai) { UNIMPLEMENTED(); }
 int CopyRun(int targetX, int targetZ) { UNIMPLEMENTED(); return 0; }
@@ -69,7 +36,6 @@ void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position) { UNIMPLEMENTED(); 
 void CorrectPedDirection(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target) { UNIMPLEMENTED(); }
 void CreateDentableCar(int id, int model) { UNIMPLEMENTED(); }
-int CreateRoadblock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
 void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
 int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOtherCar) { UNIMPLEMENTED(); return 0; }
 void DentCar(int id) { UNIMPLEMENTED(); }
@@ -85,9 +51,6 @@ void DoLightning(void) { UNIMPLEMENTED(); }
 void DrawAllPedestrians(void) { UNIMPLEMENTED(); }
 void DrawAnimatingObject(MODEL *model, CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
-void DrawCar(int id, int slot) { UNIMPLEMENTED(); }
-void DrawCarObject(CAR_MODEL *car, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); }
-void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmeticsIndex) { UNIMPLEMENTED(); }
 void DrawCiv(PEDESTRIAN *pPed, int index) { UNIMPLEMENTED(); }
 void DrawCompass(void) { UNIMPLEMENTED(); }
 void DrawCrate(void) { UNIMPLEMENTED(); }
@@ -105,8 +68,6 @@ void DrawGhostTrail(void) { UNIMPLEMENTED(); }
 void DrawJoypad(int x) { UNIMPLEMENTED(); }
 void DrawMapDot(VECTOR *pos, unsigned int colour) { UNIMPLEMENTED(); }
 void DrawMission(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-int DrawMissionTextItem(MISSION_TEXT_PSX *text) { UNIMPLEMENTED(); return 0; }
-int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count) { UNIMPLEMENTED(); return 0; }
 BOOL DrawN(VECTOR *position, int drawImmediate) { UNIMPLEMENTED(); return 0; }
 char *DrawOverheadTarget(VECTOR *target) { UNIMPLEMENTED(); return 0; }
 void DrawOverheadTargets(MISSION_PSX *mission) { UNIMPLEMENTED(); }
@@ -121,48 +82,28 @@ void DrawTasks(void) { UNIMPLEMENTED(); }
 int DrawTimer(int *missionCounts, short x, short y) { UNIMPLEMENTED(); return 0; }
 void DrawTrainingScore(void) { UNIMPLEMENTED(); }
 void DrawTyreTracks(void) { UNIMPLEMENTED(); }
-void DrawWheelObject(MODEL *model, SVECTOR *verts, int transparent) { UNIMPLEMENTED(); }
 void DrawWorldTarget(MISSION_TARGET_PSX *target) { UNIMPLEMENTED(); }
 void EndOfTrainingReplay(void) { UNIMPLEMENTED(); }
-int EnsureFreeCarSlot(unsigned char type) { UNIMPLEMENTED(); return 0; }
-void ExecuteMissionScript(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 BOOL ExpandRouteNode(COP *cop, int dx, int dz) { UNIMPLEMENTED(); return 0; }
-int FindCarAhead(CIV_STATE *ai, int minDist, int type) { UNIMPLEMENTED(); return 0; }
 CAR_DATA *FindCarHittingPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); return 0; }
 int FindCost(int targetX, int targetZ, int relVelX, int relVelZ) { UNIMPLEMENTED(); return 0; }
-CAR_DATA *FindOncomingCivilianCar(char *pvs, int ccx, int ccz) { UNIMPLEMENTED(); return 0; }
 void FindPointOnPath(COP *cop, int distance, VECTOR *target) { UNIMPLEMENTED(); }
 SEATED_PEDESTRIANS *FindSeated(void) { UNIMPLEMENTED(); return 0; }
-int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id) { UNIMPLEMENTED(); return 0; }
 BOOL FlagTriggered(int flagIndex) { UNIMPLEMENTED(); return 0; }
 void FlashOverheadMap(int r, int g, int b) { UNIMPLEMENTED(); }
-int FormatTimeString(char *buffer, int time, char hundredths) { UNIMPLEMENTED(); return 0; }
 void GenerateOccupancyGrid(int targetX, int targetZ, COP *cop) { UNIMPLEMENTED(); }
 unsigned char GetCarDirectionOfTravel(short direction) { UNIMPLEMENTED(); return 0; }
 int GetCopCarSlot(void) { UNIMPLEMENTED(); return 0; }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
 int GetDistanceAlongRoute(COP *cop) { UNIMPLEMENTED(); return 0; }
-int GetLaneOffset(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-int GetLevelCarCosmeticsBase(void) { UNIMPLEMENTED(); return 0; }
 int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
-int *GetNextMissionCommand(int *cmd) { UNIMPLEMENTED(); return 0; }
-void GetPingPoints(void) { UNIMPLEMENTED(); }
 BOOL GetRouteAStar(COP *cop, int dx, int dz, int offset) { UNIMPLEMENTED(); return 0; }
-int GetTargetLaneCoords(int road, int node, int direction, int fixed, unsigned char laneOffset, XYPAIR *coords) { UNIMPLEMENTED(); return 0; }
 void GetTargetPosition(MISSION_TARGET_PSX *target, VECTOR *pos) { UNIMPLEMENTED(); }
 void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
-void GlobalTimeStep(void) { UNIMPLEMENTED(); }
-void HandleChaseHQTarget(MISSION_PSX *mission, MISSION_TARGET_PSX *target) { UNIMPLEMENTED(); }
 int HandleCrossouts(int task) { UNIMPLEMENTED(); return 0; }
 void HandleInterviewTasks(void) { UNIMPLEMENTED(); }
-void HandleMissionObjective(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-int HandleMissionTarget(MISSION_PSX *mission, MISSION_TARGET_PSX *target) { UNIMPLEMENTED(); return 0; }
 void HandlePedestrians(void) { UNIMPLEMENTED(); }
 char *InitAnimatingObjects(void) { UNIMPLEMENTED(); return 0; }
-int InitCar(int carId, int *pos, int direction, char model, char palette) { UNIMPLEMENTED(); return 0; }
-void InitCarCosmetics(void) { UNIMPLEMENTED(); }
-void InitCarPhysics(CAR_DATA *cp, LONGVECTOR *startpos) { UNIMPLEMENTED(); }
-void InitCopState(CAR_DATA *car, COP *cop) { UNIMPLEMENTED(); }
 void InitCops(void) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
@@ -173,39 +114,23 @@ void InitInterviewTasks(void) { UNIMPLEMENTED(); }
 BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
 int InitMiniCutSceneCamera(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
 int InitMissionLadder(void) { UNIMPLEMENTED(); return 0; }
-void InitMissionVariables(void) { UNIMPLEMENTED(); }
 void InitOverlays(void) { UNIMPLEMENTED(); }
 void InitPedestrianMotion(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 int InitPedestrians(void) { UNIMPLEMENTED(); return 0; }
 void InitPercentageBar(PERCENTAGE_BAR *bar, short size, COLOUR_BAND *pColourBand, char *tag) { UNIMPLEMENTED(); }
-void InitPingedCar(CAR_DATA *car) { UNIMPLEMENTED(); }
-void InitPlayerCarPosition(void) { UNIMPLEMENTED(); }
 void InitShadow(void) { UNIMPLEMENTED(); }
 void InitTrainingCar(void) { UNIMPLEMENTED(); }
 void InitTrainingMode(void) { UNIMPLEMENTED(); }
 void InitTyreTracks(void) { UNIMPLEMENTED(); }
-BOOL InitialiseAI(void) { UNIMPLEMENTED(); return 0; }
-BOOL InitialiseCarHandling(void) { UNIMPLEMENTED(); return 0; }
 void InitialiseDenting(void) { UNIMPLEMENTED(); }
 void InitialiseMissionDefaults(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-int InstantCivCar(int x, int y, int z, int direction, int type) { UNIMPLEMENTED(); return 0; }
-CAR_DATA *InstantCivilianCar(char model, char palette, int direction, int x, int z) { UNIMPLEMENTED(); return 0; }
-CAR_DATA *InstantCopCar(int dir, int x, int z) { UNIMPLEMENTED(); return 0; }
 void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound) { UNIMPLEMENTED(); }
-int IsCarInMissionZone(MISSION_PSX *mission, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
-int IsRoadBlockPossible(ROADBLOCK *rb, int x, int z, int road) { UNIMPLEMENTED(); return 0; }
-int IsRoadblockCar(ROADBLOCK *rb, int carId) { UNIMPLEMENTED(); return 0; }
-void LoadMission(int missionnum) { UNIMPLEMENTED(); }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 void LoadSky(void) { UNIMPLEMENTED(); }
-void LongQuaternion2Matrix(LONGQUATERNION *qua, MATRIX *m) { UNIMPLEMENTED(); }
 void LoseHubcap(int hubcap) { UNIMPLEMENTED(); }
-int MangleWheelModels(void) { UNIMPLEMENTED(); return 0; }
-int MapHeight(VECTOR *pos) { UNIMPLEMENTED(); return 0; }
 int MergeCellObjectLists(int a, int b, int dst) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
-void MissionHandler(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void MoveHubcap(void) { UNIMPLEMENTED(); }
 void MoveSmashable_object(void) { UNIMPLEMENTED(); }
 void NewTarget(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
@@ -216,74 +141,39 @@ void PedestrianRandomAction(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void PingInPedestrians(void) { UNIMPLEMENTED(); }
 void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
-void PlayerCarFX(CAR_DATA *cp, int id) { UNIMPLEMENTED(); }
-BOOL PlayerCloseToCar(CAR_DATA *cp) { UNIMPLEMENTED(); return 0; }
 void PlotHorizonMDL(MODEL *model, int texture_offset) { UNIMPLEMENTED(); }
 int PlotLowerSky(MODEL *model, int horizontaboffset) { UNIMPLEMENTED(); return 0; }
 void PlotSkyPoly(int skytexnum) { UNIMPLEMENTED(); }
 int PointInCollisionBox(VECTOR *pos, CAR_COLLISION_BOX *box) { UNIMPLEMENTED(); return 0; }
 unsigned short *PopRouteNode(void) { UNIMPLEMENTED(); return 0; }
-void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue) { UNIMPLEMENTED(); }
 void ProcessChairLump(SEATED_PEDESTRIANS *chairLump) { UNIMPLEMENTED(); }
 char *ProcessMotionLump(char *lumpPtr, int lumpSize) { UNIMPLEMENTED(); return 0; }
-void RemoveCivilianCar(int id) { UNIMPLEMENTED(); }
 void RemoveCop(COP *cop) { UNIMPLEMENTED(); }
-int RemoveRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
-int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir) { UNIMPLEMENTED(); return 0; }
-HUBCAP *ResetHubcaps(void) { UNIMPLEMENTED(); return 0; }
-void ResetPlayerDenting(void) { UNIMPLEMENTED(); }
-int ResetRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
-void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data) { UNIMPLEMENTED(); }
-int RestoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
 void RestoreTrainingObjects(void) { UNIMPLEMENTED(); }
-int RoadNotSafeToEnter(CIV_STATE *ai, int checkJunction) { UNIMPLEMENTED(); return 0; }
-BOOL RoomForMoreCars(void) { UNIMPLEMENTED(); return 0; }
 BOOL RoomForMoreCops(void) { UNIMPLEMENTED(); return 0; }
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room) { UNIMPLEMENTED(); return 0; }
 void RunMissionLadder(void) { UNIMPLEMENTED(); }
-BOOL SafeToEnterRoadGiveWay(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-BOOL SafeToSpeedUp(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void ScrollCredits(void) { UNIMPLEMENTED(); }
-int SelectNextRoad(CIV_STATE *ai, CIV_ROUTE_DATA *pRouteData) { UNIMPLEMENTED(); return 0; }
 void SetColourByValue(COLOUR_BAND *pColourBand, int value, CVECTOR *pOut) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
-int SetLastHitCar(int carId) { UNIMPLEMENTED(); return 0; }
 int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 void SetPedestrianTurn(PEDESTRIAN *pPed, int turn) { UNIMPLEMENTED(); }
-void SetShadowPoints(CAR_DATA *c0) { UNIMPLEMENTED(); }
 int SetStreetLampPolys(MODEL *model) { UNIMPLEMENTED(); return 0; }
 void SetTrainingModels(int lesson) { UNIMPLEMENTED(); }
 void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
-int SetWheelAngle(CIV_STATE *ai, int direction) { UNIMPLEMENTED(); return 0; }
-void SetupMissionMalloc(void) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
-int SetupRoadBlock(ROADBLOCK *rb) { UNIMPLEMENTED(); return 0; }
-int SlowCarInWayCheck(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void StartMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
-int SteerCarIntoAllignment(CIV_STATE *ai, VECTOR *pos, int *pos_z, char lane) { UNIMPLEMENTED(); return 0; }
-void StepCarPhysics(CAR_DATA *cp, int phys) { UNIMPLEMENTED(); }
-void StepCars(void) { UNIMPLEMENTED(); }
-void StepOneCar(CAR_DATA *cp, int phys) { UNIMPLEMENTED(); }
 void StepPedestrianAnimation(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-int StoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
-void TempBuildHandlingMatrix(CAR_DATA *cp, int init) { UNIMPLEMENTED(); }
 void TrainingHandler(void) { UNIMPLEMENTED(); }
 int TriggerFlag(int flagIndex) { UNIMPLEMENTED(); return 0; }
-void TryChangingLanes(CIV_STATE *ai) { UNIMPLEMENTED(); }
-void TryParkingCar(CIV_STATE *ai) { UNIMPLEMENTED(); }
-int TryUnparkingCar(CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void UpdateAnimObjectLampPolys(void) { UNIMPLEMENTED(); }
-void UpdateMissionSounds(MISSION_PSX *mission) { UNIMPLEMENTED(); }
-void UpdateWheelPoints(void) { UNIMPLEMENTED(); }
 void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex) { UNIMPLEMENTED(); }
 void animate_garage_door(void) { UNIMPLEMENTED(); }
 void animate_object(CELL_OBJECT *cop, int type) { UNIMPLEMENTED(); }
 int bFindCollisionPoint(CDATA2D *body, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
 int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult) { UNIMPLEMENTED(); return 0; }
 int bcollided2d(CDATA2D *body) { UNIMPLEMENTED(); return 0; }
-void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted, int shiny) { UNIMPLEMENTED(); }
-void buildNewCars(void) { UNIMPLEMENTED(); }
 void calc_sky_brightness(void) { UNIMPLEMENTED(); }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
@@ -293,40 +183,41 @@ void draw_garage_door(void) { UNIMPLEMENTED(); }
 void draw_guitar(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
 void int_garage_door(void) { UNIMPLEMENTED(); }
-void jump_debris(CAR_DATA *cp) { UNIMPLEMENTED(); }
-void nose_down(CAR_DATA *cp) { UNIMPLEMENTED(); }
-void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny) { UNIMPLEMENTED(); }
-void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny) { UNIMPLEMENTED(); }
-void plotNewCarModel(CAR_MODEL *car, int ghost) { UNIMPLEMENTED(); }
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3) { UNIMPLEMENTED(); }
 void setup_garage_door(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 void setup_guitar(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 
 /* functions no source defines (untranslated files) */
 void AddGroundDebris(void) { UNIMPLEMENTED(); }
-char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode0(void) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode1(void) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode2(void) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode3(void) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode4(void) { UNIMPLEMENTED(); return 0; }
 char *BldPolyMode5(void) { UNIMPLEMENTED(); return 0; }
-int CameraCollisionCheck(void) { UNIMPLEMENTED(); return 0; }
+int BuildJunctionPingInfo(void) { UNIMPLEMENTED(); return 0; }
+void CheckCivilianScenaryCollisions(void) { UNIMPLEMENTED(); }
+int CheckRedLights(int roadId) { UNIMPLEMENTED(); return 0; }
+void ControlAI(void) { UNIMPLEMENTED(); }
 void DoWeather(void) { UNIMPLEMENTED(); }
 void DrawAllBuildings(int count) { UNIMPLEMENTED(); }
 void DrawAllTheCars(void) { UNIMPLEMENTED(); }
+void DrawCar(int id, int slot) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
 void DrawLensFlare(void) { UNIMPLEMENTED(); }
 DB *DrawLevel5FixedMesh(void) { UNIMPLEMENTED(); return 0; }
 void DrawShinyObjects(int count) { UNIMPLEMENTED(); }
-void DrawTile(CELL_OBJECT *cop, char *primptr, unsigned int *ot) { UNIMPLEMENTED(); }
 void FlashMotelControlsItem(void) { UNIMPLEMENTED(); }
 void FlashMotelOptionsItem(void) { UNIMPLEMENTED(); }
+int FormatTimeString(char *buffer, int time, char hundredths) { UNIMPLEMENTED(); return 0; }
 void GetSmokeDrift(VECTOR *Wind) { UNIMPLEMENTED(); }
 void HandleDebris(void) { UNIMPLEMENTED(); }
+int InitCar(int carId, int *pos, int direction, char model, char palette) { UNIMPLEMENTED(); return 0; }
 void InitDebris(void) { UNIMPLEMENTED(); }
 void InitDebrisNames(void) { UNIMPLEMENTED(); }
-void ModifyCamera(void) { UNIMPLEMENTED(); }
+BOOL InitialiseAI(void) { UNIMPLEMENTED(); return 0; }
+int MangleWheelModels(void) { UNIMPLEMENTED(); return 0; }
+void MissionHandler(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull0(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull1(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull2(void) { UNIMPLEMENTED(); }
@@ -335,33 +226,28 @@ void MotelMusicVolumeDown(void) { UNIMPLEMENTED(); }
 void MotelMusicVolumeUp(void) { UNIMPLEMENTED(); }
 void MotelSfxVolumeDown(void) { UNIMPLEMENTED(); }
 void MotelSfxVolumeUp(void) { UNIMPLEMENTED(); }
-int OK_To_Zoom(void) { UNIMPLEMENTED(); return 0; }
-void PlaceCameraAtLocation(int id, int zoom) { UNIMPLEMENTED(); }
-void PlaceCameraBumper(void) { UNIMPLEMENTED(); }
-void PlaceCameraFollowCar(int id) { UNIMPLEMENTED(); }
-void PlaceCameraInCar(int id, int BumperCam) { UNIMPLEMENTED(); }
 int PlacePoolForCar(int id, CVECTOR *col, int front) { UNIMPLEMENTED(); return 0; }
 void PreLampStreak(void) { UNIMPLEMENTED(); }
 void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias) { UNIMPLEMENTED(); }
+int RequestRoadBlock(ROADBLOCK *rb, unsigned char dir) { UNIMPLEMENTED(); return 0; }
 void ResetMotelMenuItem(int item) { UNIMPLEMENTED(); }
-void RunFlyBy(void) { UNIMPLEMENTED(); }
+void ResetPlayerDenting(void) { UNIMPLEMENTED(); }
+void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data) { UNIMPLEMENTED(); }
+int RestoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
+int SetLastHitCar(int carId) { UNIMPLEMENTED(); return 0; }
 void SetOptionsMotelControls(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelDetail(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelOptions(void) { UNIMPLEMENTED(); }
 void SetupMotelControls(void) { UNIMPLEMENTED(); }
 void SetupMotelOptions(void) { UNIMPLEMENTED(); }
+void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type) { UNIMPLEMENTED(); }
 void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust) { UNIMPLEMENTED(); }
 void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType) { UNIMPLEMENTED(); }
 void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag) { UNIMPLEMENTED(); }
+void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
 void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }
+int StoreGameFlags(void) { UNIMPLEMENTED(); return 0; }
 void SwirlLeaves(int id) { UNIMPLEMENTED(); }
-void TilePolyF3(void) { UNIMPLEMENTED(); }
-void TilePolyF4(void) { UNIMPLEMENTED(); }
-void TilePolyFT3(void) { UNIMPLEMENTED(); }
-void TilePolyFT3_Sub1(void) { UNIMPLEMENTED(); }
-void TilePolyFT3_Sub2(void) { UNIMPLEMENTED(); }
-void TilePolyFT4(void) { UNIMPLEMENTED(); }
-void TilePolyFT4_Sub1(void) { UNIMPLEMENTED(); }
-void TilePolyFT4_Sub2(void) { UNIMPLEMENTED(); }
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }
+void buildNewCars(void) { UNIMPLEMENTED(); }

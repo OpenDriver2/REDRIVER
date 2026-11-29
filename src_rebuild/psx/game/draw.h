@@ -52,20 +52,20 @@ void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias);         
 void TilePolyF3(void);                                                          /* 0x30380 */
 void TilePolyF4(void);                                                          /* 0x303E8 */
 void TilePolyFT3_Sub1(void);                                                    /* 0x30464 */
-int Tile_GetPolyTPage(int tileIndex, char *polyData);                           /* 0x30474 */
+void Tile_GetPolyTPage(void);                                                   /* 0x30474 */
 void TilePolyFT3(void);                                                         /* 0x30520 */
 void TilePolyFT4(void);                                                         /* 0x3056C */
 void Tile_MakeMesh_Sub1(void);                                                  /* 0x305D0 */
 void TilePolyFT4_Sub1(void);                                                    /* 0x30718 */
 void TilePolyFT3_Sub2(void);                                                    /* 0x307E8 */
-void DrawTile(CELL_OBJECT *cop, char *primptr, unsigned int *ot);               /* 0x307FC */
+char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot);                    /* 0x307FC */
 void Tile_GetTPageClut(void);                                                   /* 0x30BF0 */
 unsigned int *Tile_SubdivQuad(void);                                            /* 0x30C20 */
 void TilePolyFT4_Sub2(void);                                                    /* 0x30F60 */
 void Tile_NullPoly(void);                                                       /* 0x31048 */
 void Tile_StoreSXY(void);                                                       /* 0x31050 */
-void Tile_StoreSXYNext(int _$A0);                                               /* 0x31074 */
-void Tile_SetLightMatrix(int lightReg0, int lightReg1, int lightReg2, int *lightMatrix);/* 0x310B8 */
+void Tile_StoreSXYNext(void);                                                   /* 0x31074 */
+void Tile_SetLightMatrix(void);                                                 /* 0x310B8 */
 void Tile_MakeMesh_Sub2(void);                                                  /* 0x3110C */
 void Tile_Recip(void);                                                          /* 0x31260 */
 int Tile_ClipEdge(void);                                                        /* 0x312C4 */

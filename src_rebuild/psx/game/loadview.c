@@ -268,7 +268,10 @@ void ShowLoadingScreen(char *screen_name, int effect)
 		load_steps = 32;
 }
 
-// [0x50CF8] [D]
+// [0x50CF8] [D] [A]
+// NOTE: [A] host build, as REDRIVER2: each step is synced and presented (DrawSync, VSync,
+// PsyX_EndScene); PsyCross only draws DrawPrim batches into VRAM when a scene is presented,
+// so without it the shutters never cover the loading screen.
 void CloseShutters(int speed, int width, int height)
 {
 	POLY_F4 top;
@@ -288,6 +291,11 @@ void CloseShutters(int speed, int width, int height)
 		setXY4(&bottom, 0, height - grow, width, height - grow, 0, height, width, height);
 		DrawPrim(&top);
 		DrawPrim(&bottom);
+#ifndef PSX
+		DrawSync(0);
+		VSync(0);
+		PsyX_EndScene();
+#endif
 		grow += speed;
 		if ( grow >= 256 )
 			done = 1;

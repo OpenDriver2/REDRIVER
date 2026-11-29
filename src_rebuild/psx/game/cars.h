@@ -2,8 +2,6 @@
 #ifndef DR_GAME_CARS_H
 #define DR_GAME_CARS_H
 
-extern int model_draw_flag;                                                     /* 0x971C0 */
-
 void plotNewCarModel(CAR_MODEL *car, int ghost);                                /* 0x3A45C */
 void DrawCar(int id, int slot);                                                 /* 0x3A698 */
 void DrawCarObject(CAR_MODEL *car, MATRIX *matrix, VECTOR *pos);                /* 0x3B168 */

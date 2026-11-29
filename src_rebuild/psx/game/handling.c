@@ -7,20 +7,6 @@
 
 #include "../dr_types.h"
 
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA sizes/offsets (CAR_DATA 0x18C,
-   RigidBodyState 52, CAR_COSMETICS 100, CAR_LOCALS 80).
-   See psx/agents_game1/report.md. */
-
-
-
-
-
-
-
-#define GT_DIRTTRACK 22
-
-
 /* NOTE: only the mission id (0x100) is used here. */
 /* Data in address order. Globals owned by the handling subsystem are defined
    here; the rest are extern with the IDA address in the comment. */
@@ -40,7 +26,6 @@ unsigned char byte_972E4;				/* 0x972e4 */
 RigidBodyState tp[25];					/* 0x99ce8 */
 RigidBodyState d0[25];					/* 0x9a208 */
 RigidBodyState d1[25];					/* 0x9a728 */
-extern int wheelheight[4];
 
 /* NOTE: MODEL is opaque here; only shape_flags/flags2 are read. */
 /* Called externals. */
@@ -197,12 +182,14 @@ void TempBuildHandlingMatrix(CAR_DATA *cp, int init)
 		cp->st.n.fposition[1] = 16 * cp->location.vy;
 		cp->st.n.fposition[2] = 16 * cp->location.vz;
 	}
-	value = 2 * cp->direction & 0x1FFC;
+	/* (2 * direction) & 0x1FFC is a byte offset: the sin/cos pair of direction / 2, the half
+	   angle of the quaternion */
+	value = (2 * cp->direction & 0x1FFC) >> 1;
 	cp->st.n.orientation[0] = (-rcossin_tbl[value + 1] * wheelBase + 2048) >> 12;
 	cp->st.n.orientation[1] = rcossin_tbl[value];
 	cp->st.n.orientation[2] = (rcossin_tbl[value] * wheelBase + 2048) >> 12;
 	cp->st.n.orientation[3] = rcossin_tbl[value + 1];
-	if (gDoTraining == 0)
+	if (gDoTraining != 0)
 	{
 		cp->st.n.orientation[0] = 0;
 		cp->st.n.orientation[2] = 0;
@@ -245,22 +232,17 @@ void UpdateWheelPoints(void)
 	short frontVz;
 	short wheelY;
 
-	if (gCheatFlags.RearWheelSteer != 0)
-		goto swap;
-	if (car_cosmetics[0].wheelDisp[0].vz >= 0)
+	/* swap front and rear when rear-wheel steering does not match the wheel order */
+	if ((gCheatFlags.RearWheelSteer == 0 && car_cosmetics[0].wheelDisp[0].vz < 0)
+		|| (gCheatFlags.RearWheelSteer != 0 && car_cosmetics[0].wheelDisp[0].vz > 0))
 	{
-		if (gCheatFlags.RearWheelSteer == 0)
-			return;
-swap:
-		if (car_cosmetics[0].wheelDisp[0].vz <= 0)
-			return;
+		rearVz = car_cosmetics[0].wheelDisp[1].vz;
+		frontVz = car_cosmetics[0].wheelDisp[0].vz;
+		car_cosmetics[0].wheelDisp[0].vz = rearVz;
+		car_cosmetics[0].wheelDisp[1].vz = frontVz;
+		car_cosmetics[0].wheelDisp[2].vz = rearVz;
+		car_cosmetics[0].wheelDisp[3].vz = frontVz;
 	}
-	rearVz = car_cosmetics[0].wheelDisp[1].vz;
-	frontVz = car_cosmetics[0].wheelDisp[0].vz;
-	car_cosmetics[0].wheelDisp[0].vz = rearVz;
-	car_cosmetics[0].wheelDisp[1].vz = frontVz;
-	car_cosmetics[0].wheelDisp[2].vz = rearVz;
-	car_cosmetics[0].wheelDisp[3].vz = frontVz;
 
 	if (gCheatFlags.Stilts != 0)
 	{
@@ -278,56 +260,139 @@ swap:
 	car_cosmetics[0].wheelDisp[3].vy = wheelY;
 }
 
+// [A]
+// NOTE: the step that GlobalTimeStep repeats inline. delta != 0: d = the time derivative of s
+// (position += velocity / 256, orientation += the quaternion product with angularVelocity / 2,
+// no velocity change). delta == 0: the same applied to s in place (d == s).
+static void IntegrateState(RigidBodyState *d, RigidBodyState *s, int delta)
+{
+	int wx;
+	int wy;
+	int wz;
+	int q0;
+	int q1;
+	int q2;
+	int q3;
+
+	wx = (s->n.angularVelocity[0] + 4096) >> 13;
+	wy = (s->n.angularVelocity[1] + 4096) >> 13;
+	wz = (s->n.angularVelocity[2] + 4096) >> 13;
+	q0 = (-s->v[4] * wz + s->v[5] * wy + s->v[6] * wx + 2048) >> 12;
+	q1 = (s->v[3] * wz - s->v[5] * wx + s->v[6] * wy + 2048) >> 12;
+	q2 = (-s->v[3] * wy + s->v[4] * wx + s->v[6] * wz + 2048) >> 12;
+	q3 = (-s->v[3] * wx - s->v[4] * wy - s->v[5] * wz + 2048) >> 12;
+
+	if (delta != 0)
+	{
+		d->v[0] = s->n.linearVelocity[0] >> 8;
+		d->v[1] = s->n.linearVelocity[1] >> 8;
+		d->v[2] = s->n.linearVelocity[2] >> 8;
+		d->v[3] = q0;
+		d->v[4] = q1;
+		d->v[5] = q2;
+		d->v[6] = q3;
+		d->v[7] = 0;
+		d->v[8] = 0;
+		d->v[9] = 0;
+		d->v[10] = 0;
+		d->v[11] = 0;
+		d->v[12] = 0;
+	}
+	else
+	{
+		d->v[0] += s->n.linearVelocity[0] >> 8;
+		d->v[1] += s->n.linearVelocity[1] >> 8;
+		d->v[2] += s->n.linearVelocity[2] >> 8;
+		d->v[3] += q0;
+		d->v[4] += q1;
+		d->v[5] += q2;
+		d->v[6] += q3;
+	}
+}
+
+// [A]
+// NOTE: also inline in GlobalTimeStep: where.t and location from the position, the quaternion
+// renormalised (6144 - |q|^2 / 8192 approximates 1 / |q|, a tiny one becomes identity) and the
+// matrix rebuilt from it.
+static void UpdateCarFromState(CAR_DATA *cp, RigidBodyState *st)
+{
+	int norm;
+	int scale;
+
+	cp->where.t[0] = st->v[0] >> 4;
+	cp->location.vx = cp->where.t[0];
+	cp->where.t[1] = st->v[1] >> 4;
+	cp->location.vy = cp->where.t[1];
+	cp->where.t[2] = st->v[2] >> 4;
+	cp->location.vz = cp->where.t[2];
+
+	norm = st->v[3] * st->v[3] + st->v[4] * st->v[4] + st->v[5] * st->v[5] + st->v[6] * st->v[6];
+	scale = 4096;
+	if (norm >= 1024)
+	{
+		scale = 6144 - (norm >> 13);
+		st->v[3] = (scale * st->v[3] + 2048) >> 12;
+		st->v[4] = (scale * st->v[4] + 2048) >> 12;
+		st->v[5] = (scale * st->v[5] + 2048) >> 12;
+		scale = (scale * st->v[6] + 2048) >> 12;
+	}
+	else
+	{
+		st->v[3] = 0;
+		st->v[4] = 0;
+		st->v[5] = 0;
+	}
+	st->v[6] = scale;
+	LongQuaternion2Matrix((RigidBodyState *)&st->v[3], &cp->where);
+}
+
 // [0x1bac0] [D]
+// NOTE: st.v is fposition[0..2], orientation[3..6], linearVelocity[7..9], angularVelocity[10..12].
+// Cars that may collide step in 4 sub frames x 2 Runge-Kutta steps through tp/d0/d1; car m is
+// tested against the cars before it (k < m), whose deltas are already reset for this step.
 void GlobalTimeStep(void)
 {
-	int inZone;
 	int i;
-	CAR_DATA *cp;
-	int speed;
-	int j;
 	int m;
 	int k;
 	int n;
-	int RKstep;
 	int subframe;
-	int offs_i;
+	int RKstep;
 	int depth;
-	int direction;
 	int howHard;
 	int strikeVel;
 	int c0NotInfiniteMass;
 	int c1NotInfiniteMass;
-	int norm;
-	int scale;
-	VECTOR normal;
-	VECTOR collisionpoint;
-	int lever0[3];
-	int lever1[3];
-	int torque[3];
-	int pointVel0[3];
-	int pointVel1[3];
-	VECTOR velocity;
-	RigidBodyState *thisStateI;
-	RigidBodyState *thisStateJ;
-	RigidBodyState *deltaI;
-	RigidBodyState *deltaJ;
-	RigidBodyState *delta;
+	short rearVz;
+	short frontVz;
+	short wheelY;
+	CAR_DATA *cp;
 	CAR_DATA *c0;
 	CAR_DATA *c1;
-	int slot;
-	short vz;
-	short wheelY;
+	RigidBodyState *st;
+	RigidBodyState *thisState_i;
+	RigidBodyState *thisState_j;
+	RigidBodyState *delta;
+	RigidBodyState *thisDelta;
+	RigidBodyState *delta_j;
+	VECTOR normal;
+	VECTOR collisionpoint;
+	VECTOR velocity;
+	LONGVECTOR lever0;
+	LONGVECTOR lever1;
+	LONGVECTOR torque;
+	LONGVECTOR pointVel0;
+	LONGVECTOR pointVel1;
+	VECTOR impulse;
 
-	inZone = 0;
-	if (GameLevel == 5 && car_data[0].where.t[2] < -445000)
-		inZone = car_data[0].where.t[0] > -123000;
-	gCheckPlayerScenary = inZone;
-	if (mission.id != 127 && (mission.id - 170) >= 20
-		&& (car_data[0].st.n.angularVelocity[1] + 5999) < 11999)
+	gCheckPlayerScenary = GameLevel == 5 && car_data[0].where.t[2] < -445000 && car_data[0].where.t[0] > -123000;
+
+	/* a slow yaw of the player car is dropped, except in missions 127 and 170..189 */
+	if (mission.id != 127 && (unsigned int)(mission.id - 170) >= 20
+		&& (unsigned int)(car_data[0].st.n.angularVelocity[1] + 5999) < 11999)
 		car_data[0].st.n.angularVelocity[1] = 0;
-	if (GameType == GT_DIRTTRACK && (car_data[23].st.n.angularVelocity[1] + 5999) < 11999)
-		car_data[23].st.v[11] = 0;
+	if (GameType == GT_DIRTTRACK && (unsigned int)(car_data[23].st.n.angularVelocity[1] + 5999) < 11999)
+		car_data[23].st.n.angularVelocity[1] = 0;
 
 	StepCars();
 	if (GameType != GT_DIRTTRACK)
@@ -335,122 +400,68 @@ void GlobalTimeStep(void)
 	if (playerghost != 0 && playerhitcopsanyway == 0)
 		car_data[0].mayBeColliding = 0;
 
-	if (gCheatFlags.RearWheelSteer != 0)
+	/* as UpdateWheelPoints */
+	if ((gCheatFlags.RearWheelSteer == 0 && car_cosmetics[0].wheelDisp[0].vz < 0)
+		|| (gCheatFlags.RearWheelSteer != 0 && car_cosmetics[0].wheelDisp[0].vz > 0))
 	{
-		if (car_cosmetics[0].wheelDisp[0].vz <= 0)
-			goto label21;
-		goto swapWheels;
+		rearVz = car_cosmetics[0].wheelDisp[1].vz;
+		frontVz = car_cosmetics[0].wheelDisp[0].vz;
+		car_cosmetics[0].wheelDisp[0].vz = rearVz;
+		car_cosmetics[0].wheelDisp[1].vz = frontVz;
+		car_cosmetics[0].wheelDisp[2].vz = rearVz;
+		car_cosmetics[0].wheelDisp[3].vz = frontVz;
 	}
-	if (car_cosmetics[0].wheelDisp[0].vz < 0)
+	wheelY = gCheatFlags.Stilts != 0 ? -245 : -165;
+	if (gCheatFlags.Stilts != 0 || car_cosmetics[0].wheelDisp[0].vy < -200)
 	{
-swapWheels:
-		vz = car_cosmetics[0].wheelDisp[1].vz;
-		wheelY = car_cosmetics[0].wheelDisp[0].vz;
-		car_cosmetics[0].wheelDisp[0].vz = vz;
-		car_cosmetics[0].wheelDisp[1].vz = wheelY;
-		car_cosmetics[0].wheelDisp[2].vz = vz;
-		car_cosmetics[0].wheelDisp[3].vz = wheelY;
+		car_cosmetics[0].wheelDisp[0].vy = wheelY;
+		car_cosmetics[0].wheelDisp[1].vy = wheelY;
+		car_cosmetics[0].wheelDisp[2].vy = wheelY;
+		car_cosmetics[0].wheelDisp[3].vy = wheelY;
 	}
-label21:
-	if (gCheatFlags.Stilts != 0)
-	{
-		wheelY = -245;
-		goto setWheelY;
-	}
-	wheelY = -165;
-	if (car_cosmetics[0].wheelDisp[0].vy >= -200)
-		goto afterWheelY;
-setWheelY:
-	car_cosmetics[0].wheelDisp[0].vy = wheelY;
-	car_cosmetics[0].wheelDisp[1].vy = wheelY;
-	car_cosmetics[0].wheelDisp[2].vy = wheelY;
-	car_cosmetics[0].wheelDisp[3].vy = wheelY;
-afterWheelY:
 
+	/* apply this frame's accelerations; cars that cannot collide take one whole step */
 	for (i = 0; i < num_active_cars; i++)
 	{
 		cp = active_car_list[i];
-		/* NOTE: Hex-Rays shuffles the additions; the effect is:
-		   st[7..9] += acc[0..2], then st[10..12] += aacc[0..2]. */
-		cp->st.v[7] += cp->acc[0];
-		cp->st.v[8] += cp->acc[1];
-		cp->st.v[9] += cp->acc[2];
-		cp->st.v[10] += cp->aacc[0];
-		cp->st.v[11] += cp->aacc[1];
-		cp->st.v[12] += cp->aacc[2];
+		st = &cp->st;
+
+		st->n.linearVelocity[0] += cp->acc[0];
+		st->n.linearVelocity[1] += cp->acc[1];
+		st->n.linearVelocity[2] += cp->acc[2];
+		st->n.angularVelocity[0] += cp->aacc[0];
+		st->n.angularVelocity[1] += cp->aacc[1];
+		st->n.angularVelocity[2] += cp->aacc[2];
 		cp->aacc[0] = 0;
 		cp->aacc[1] = 0;
 		cp->aacc[2] = 0;
-		cp->acc[0] = 0;
-		cp->acc[1] = 0;
-		cp->acc[2] = 0;
 
-		speed = cp->speed;
+		if (cp->speed == 0)
 		{
-			int vx = cp->st.v[7] < 0 ? -cp->st.v[7] : cp->st.v[7];
-			int vy = cp->st.v[8] < 0 ? -cp->st.v[8] : cp->st.v[8];
-			int vz2 = cp->st.v[9] < 0 ? -cp->st.v[9] : cp->st.v[9];
-			if (speed == 0)
+			if (ABS(st->n.linearVelocity[0]) + ABS(st->n.linearVelocity[1]) + ABS(st->n.linearVelocity[2]) >= 1000)
 			{
-				if (vx + vy + vz2 >= 1000)
-					cp->speed = 1;
-				else
-				{
-					cp->st.v[7] = 0;
-					cp->st.v[8] = 0;
-					cp->st.v[9] = 0;
-				}
-			}
-		}
-		for (j = 10; j < 13; j++)
-		{
-			if (cp->st.v[j] > 0x800000)
-				cp->st.v[j] = 0x800000;
-			else if (cp->st.v[j] < -8388608)
-				cp->st.v[j] = -8388608;
-		}
-		if (cp->mayBeColliding == 0)
-		{
-			int wx = (cp->st.v[10] + 4096) >> 13;
-			int wy = (cp->st.v[11] + 4096) >> 13;
-			int wz = (cp->st.v[12] + 4096) >> 13;
-			int q[4];
-			cp->st.v[0] += cp->st.v[7] >> 8;
-			cp->st.v[1] += cp->st.v[8] >> 8;
-			cp->st.v[2] += cp->st.v[9] >> 8;
-			q[0] = (-cp->st.v[4] * wz + cp->st.v[5] * wy + cp->st.v[6] * wx + 2048) >> 12;
-			q[1] = (cp->st.v[3] * wz - cp->st.v[5] * wx + cp->st.v[6] * wy + 2048) >> 12;
-			q[2] = (-cp->st.v[3] * wy + cp->st.v[4] * wx + cp->st.v[6] * wz + 2048) >> 12;
-			q[3] = (-cp->st.v[3] * wx - cp->st.v[4] * wy - cp->st.v[5] * wz + 2048) >> 12;
-			cp->st.v[3] += q[0];
-			cp->st.v[4] += q[1];
-			cp->st.v[5] += q[2];
-			cp->st.v[6] += q[3];
-			cp->where.t[0] = cp->st.v[0] >> 4;
-			cp->location.vx = cp->where.t[0];
-			cp->where.t[1] = cp->st.v[1] >> 4;
-			cp->location.vy = cp->where.t[1];
-			cp->where.t[2] = cp->st.v[2] >> 4;
-			cp->location.vz = cp->where.t[2];
-			norm = cp->st.v[3] * cp->st.v[3] + cp->st.v[4] * cp->st.v[4]
-				+ cp->st.v[5] * cp->st.v[5] + cp->st.v[6] * cp->st.v[6];
-			scale = 4096;
-			if (norm >= 1024)
-			{
-				scale = 6144 - (norm >> 13);
-				cp->st.v[3] = (scale * cp->st.v[3] + 2048) >> 12;
-				cp->st.v[4] = (scale * cp->st.v[4] + 2048) >> 12;
-				cp->st.v[5] = (scale * cp->st.v[5] + 2048) >> 12;
-				scale = (scale * cp->st.v[6] + 2048) >> 12;
+				cp->speed = 1;
 			}
 			else
 			{
-				cp->st.v[3] = 0;
-				cp->st.v[4] = 0;
-				cp->st.v[5] = 0;
+				st->n.linearVelocity[0] = 0;
+				st->n.linearVelocity[1] = 0;
+				st->n.linearVelocity[2] = 0;
 			}
-			cp->st.v[6] = scale;
-			LongQuaternion2Matrix((RigidBodyState *)&cp->st.n.orientation, &cp->where);
+		}
+
+		for (k = 0; k < 3; k++)
+		{
+			if (st->n.angularVelocity[k] > 0x800000)
+				st->n.angularVelocity[k] = 0x800000;
+			else if (st->n.angularVelocity[k] < -0x800000)
+				st->n.angularVelocity[k] = -0x800000;
+		}
+
+		if (cp->mayBeColliding == 0)
+		{
+			IntegrateState(st, st, 0);
+			UpdateCarFromState(cp, st);
 		}
 	}
 
@@ -467,273 +478,204 @@ afterWheelY:
 				c0 = active_car_list[m];
 				if (c0->mayBeColliding == 0)
 					continue;
-				offs_i = 52 * m;
-				slot = offs_i / 0x34;
-				thisStateI = (RKstep != 0) ? &tp[slot] : &c0->st;
-				delta = (RKstep != 0) ? d1 : d0;
-				deltaI = &delta[slot];
+
+				if (RKstep != 0)
 				{
-					RigidBodyState *s = thisStateI;
-					int wx = (s->v[10] + 4096) >> 13;
-					int wy = (s->v[11] + 4096) >> 13;
-					int wz = (s->v[12] + 4096) >> 13;
-					deltaI->v[0] = s->v[7] >> 8;
-					deltaI->v[1] = s->v[8] >> 8;
-					deltaI->v[2] = s->v[9] >> 8;
-					deltaI->v[3] = (-s->v[4] * wz + s->v[5] * wy + s->v[6] * wx + 2048) >> 12;
-					deltaI->v[4] = (s->v[3] * wz - s->v[5] * wx + s->v[6] * wy + 2048) >> 12;
-					deltaI->v[5] = (-s->v[3] * wy + s->v[4] * wx + s->v[6] * wz + 2048) >> 12;
-					deltaI->v[6] = (-s->v[3] * wx - s->v[4] * wy - s->v[5] * wz + 2048) >> 12;
-					for (k = 7; k < 13; k++)
-						deltaI->v[k] = 0;
+					thisState_i = &tp[m];
+					delta = d1;
 				}
-				for (k = m + 1; k < num_active_cars; k++)
+				else
+				{
+					thisState_i = &c0->st;
+					delta = d0;
+				}
+				thisDelta = &delta[m];
+				IntegrateState(thisDelta, thisState_i, 1);
+
+				for (k = 0; k < m; k++)
 				{
 					c1 = active_car_list[k];
-					thisStateJ = (RKstep > 0) ? &tp[k] : &c1->st;
-					deltaJ = &delta[k];
-					if ((playerghost == 0 || k != 0 || c0->fourWheelDrive == 1)
-						&& c1->mayBeColliding != 0
-						&& (c1->speed != 0 || c0->speed != 0))
+					delta_j = &delta[k];
+					thisState_j = RKstep > 0 ? &tp[k] : &c1->st;
+
+					if ((playerghost != 0 && k == 0 && c0->fourWheelDrive != 1)
+						|| c1->mayBeColliding == 0
+						|| (c1->speed == 0 && c0->speed == 0))
+						continue;
+
+					if ((unsigned int)(c1->where.t[0] - c0->where.t[0] + 1200) >= 2401
+						|| (unsigned int)(c1->where.t[1] - c0->where.t[1] + 1200) >= 2401
+						|| (unsigned int)(c1->where.t[2] - c0->where.t[2] + 1200) >= 2401)
+						continue;
+
+					if (CarCarCollision3(c0, c1, &depth, &collisionpoint, &normal) == 0)
+						continue;
+
+					collisionpoint.vy += 70;
+					lever0[0] = collisionpoint.vx - c0->where.t[0];
+					lever0[1] = collisionpoint.vy - c0->where.t[1];
+					lever0[2] = collisionpoint.vz - c0->where.t[2];
+					lever1[0] = collisionpoint.vx - c1->where.t[0];
+					lever1[1] = collisionpoint.vy - c1->where.t[1];
+					lever1[2] = collisionpoint.vz - c1->where.t[2];
+
+					pointVel0[0] = ((thisState_i->n.angularVelocity[1] * lever0[2] - thisState_i->n.angularVelocity[2] * lever0[1] + 2048) >> 12) + thisState_i->n.linearVelocity[0];
+					pointVel0[1] = ((thisState_i->n.angularVelocity[2] * lever0[0] - thisState_i->n.angularVelocity[0] * lever0[2] + 2048) >> 12) + thisState_i->n.linearVelocity[1];
+					pointVel0[2] = ((thisState_i->n.angularVelocity[0] * lever0[1] - thisState_i->n.angularVelocity[1] * lever0[0] + 2048) >> 12) + thisState_i->n.linearVelocity[2];
+					pointVel1[0] = ((thisState_j->n.angularVelocity[1] * lever1[2] - thisState_j->n.angularVelocity[2] * lever1[1] + 2048) >> 12) + thisState_j->n.linearVelocity[0];
+					pointVel1[1] = ((thisState_j->n.angularVelocity[2] * lever1[0] - thisState_j->n.angularVelocity[0] * lever1[2] + 2048) >> 12) + thisState_j->n.linearVelocity[1];
+					pointVel1[2] = ((thisState_j->n.angularVelocity[0] * lever1[1] - thisState_j->n.angularVelocity[1] * lever1[0] + 2048) >> 12) + thisState_j->n.linearVelocity[2];
+					pointVel0[0] -= pointVel1[0];
+					pointVel0[1] -= pointVel1[1];
+					pointVel0[2] -= pointVel1[2];
+
+					howHard = pointVel0[0] / 256 * (normal.vx / 32)
+						+ pointVel0[1] / 256 * (normal.vy / 32)
+						+ pointVel0[2] / 256 * (normal.vz / 32);
+
+					if (howHard > 0)
 					{
-						int dx = c1->where.t[0] - c0->where.t[0];
-						int dy = c1->where.t[1] - c0->where.t[1];
-						int dz = c1->where.t[2] - c0->where.t[2];
-						if ((unsigned)(dx + 1200) < 0x961 && (unsigned)(dy + 1200) < 0x961
-							&& (unsigned)(dz + 1200) < 0x961)
+						CarHitByPlayer(c0->id, c1->id, howHard);
+						if (c0->id != 23 || c1->id != 23)
 						{
-							int lever0x;
-							int lever0y;
-							int lever0z;
-							int lever1x;
-							int lever1y;
-							int lever1z;
-							int i;
-							if (CarCarCollision3(c0, c1, &depth, &collisionpoint, &normal) != 0)
+							if (DamageCar3D(c0, lever0, howHard >> 1, c1) != 0)
+								c0->needsDenting = 1;
+							if (DamageCar3D(c1, lever1, howHard >> 1, c0) != 0)
+								c1->needsDenting = 1;
+						}
+						if (howHard >= 10241)
+						{
+							velocity.vx = c0->st.n.linearVelocity[0] >> 12;
+							velocity.vy = -17;
+							velocity.vz = c0->st.n.linearVelocity[2] >> 12;
+							collisionpoint.vy = -collisionpoint.vy;
+							if (c0->id == 0 || c1->id == 0)
 							{
-								collisionpoint.vy += 70;
-								lever0x = collisionpoint.vx - c0->where.t[0];
-								lever0y = collisionpoint.vy - c0->where.t[1];
-								lever0z = collisionpoint.vz - c0->where.t[2];
-								lever1x = collisionpoint.vx - c1->where.t[0];
-								lever1y = collisionpoint.vy - c1->where.t[1];
-								lever1z = collisionpoint.vz - c1->where.t[2];
-								pointVel0[0] = ((thisStateI->v[11] * lever0z - thisStateI->v[12] * lever0y + 2048) >> 12) + thisStateI->v[7];
-								pointVel0[1] = ((thisStateI->v[12] * lever0x - thisStateI->v[10] * lever0z + 2048) >> 12) + thisStateI->v[8];
-								pointVel0[2] = ((thisStateI->v[10] * lever0y - thisStateI->v[11] * lever0x + 2048) >> 12) + thisStateI->v[9];
-								pointVel1[0] = ((thisStateJ->v[11] * lever1z - thisStateJ->v[12] * lever1y + 2048) >> 12) + thisStateJ->v[7];
-								pointVel1[1] = ((thisStateJ->v[12] * lever1x - thisStateJ->v[10] * lever1z + 2048) >> 12) + thisStateJ->v[8];
-								pointVel1[2] = ((thisStateJ->v[10] * lever1y - thisStateJ->v[11] * lever1x + 2048) >> 12) + thisStateJ->v[9];
-								pointVel0[0] -= pointVel1[0];
-								pointVel0[1] -= pointVel1[1];
-								pointVel0[2] -= pointVel1[2];
-								howHard = pointVel0[0] / 256 * (normal.vx / 32)
-									+ pointVel0[1] / 256 * (normal.vy / 32)
-									+ pointVel0[2] / 256 * (normal.vz / 32);
-								if (howHard > 0)
-								{
-									int hard2 = 8 * howHard + howHard;
-									int light;
-									CarHitByPlayer(c0->id, c1->id, howHard);
-									if (c0->id != 23 || c1->id != 23)
-									{
-										if (DamageCar3D(c0, lever0, howHard >> 1, c1) != 0)
-											c0->needsDenting = 1;
-										if (DamageCar3D(c1, lever1, howHard >> 1, c0) != 0)
-											c1->needsDenting = 1;
-									}
-									if (howHard >= 10241)
-									{
-										velocity.vx = c0->st.v[7] >> 12;
-										velocity.vy = -17;
-										velocity.vz = c0->st.v[9] >> 12;
-										collisionpoint.vy = -collisionpoint.vy;
-										if (c0->id == 0 || c1->id == 0)
-										{
-											if (gDoInterview != 0)
-												gCarCarCollision = 1;
-											Setup_Sparks(&collisionpoint, &velocity, 6, 0);
-											SetPadVibration(1);
-										}
-										if (howHard >= 13654)
-										{
-											Setup_Debris(&collisionpoint, &velocity, 3, 4);
-											Setup_Debris(&collisionpoint, &velocity, 6, (c0->id + 1) << 16);
-											Setup_Debris(&collisionpoint, &velocity, 2, 0x10000);
-											Start3DSoundVolPitch(2, 0, 0, collisionpoint.vx,
-												-collisionpoint.vy, collisionpoint.vz, 9000, 4096);
-										}
-									}
-									light = hard2 + howHard;
-									strikeVel = 49152 * depth + light / 4;
-									if (strikeVel > 614400)
-										strikeVel = 614400;
-									normal.vx = ((normal.vx >> 3) * (strikeVel >> 3)) >> 6;
-									normal.vy = ((normal.vy >> 3) * (strikeVel >> 3)) >> 6;
-									normal.vz = ((normal.vz >> 3) * (strikeVel >> 3)) >> 6;
-									c0NotInfiniteMass = 1;
-									c1NotInfiniteMass = 1;
-									if (ReplayMode == 3 || ReplayMode == 6)
-									{
-										if (c1->id >= 0x17)
-											c0NotInfiniteMass = 0;
-										if (c0->id >= 0x17)
-											c1NotInfiniteMass = 0;
-									}
-									if (c1NotInfiniteMass != 0)
-									{
-										int dvx;
-										int dvy;
-										int dvz;
-										if (c0->fourWheelDrive == 1 && c1->fourWheelDrive != 1 && c1->id != 0)
-										{
-											dvx = normal.vx * (7 - gDifficulty) / 8;
-											dvy = normal.vy * (7 - gDifficulty) / 8;
-											dvz = normal.vz * (7 - gDifficulty) / 8;
-										}
-										else
-										{
-											dvx = normal.vx;
-											dvy = normal.vy;
-											dvz = normal.vz;
-										}
-										deltaI->v[7] -= dvx;
-										deltaI->v[8] -= dvy;
-										deltaI->v[9] -= dvz;
-										torque[2] = (dvx * lever0y - dvy * lever0x + 2048) >> 12;
-										torque[0] = 55 * ((dvy * lever0z - dvz * lever0y + 2048) >> 12);
-										torque[1] = 55 * ((dvz * lever0x - dvx * lever0z + 2048) >> 12);
-										deltaI->v[10] += torque[0];
-										deltaI->v[11] += torque[1];
-										deltaI->v[12] += 55 * torque[2];
-									}
-									if (c0NotInfiniteMass != 0)
-									{
-										int dvx;
-										int dvy;
-										int dvz;
-										if (c0->fourWheelDrive != 1 && c1->fourWheelDrive == 1 && c0->id != 0)
-										{
-											dvx = normal.vx * (7 - gDifficulty) / 8;
-											dvy = normal.vy * (7 - gDifficulty) / 8;
-											dvz = normal.vz * (7 - gDifficulty) / 8;
-										}
-										else
-										{
-											dvx = normal.vx;
-											dvy = normal.vy;
-											dvz = normal.vz;
-										}
-										deltaJ->v[7] += dvx;
-										deltaJ->v[8] += dvy;
-										deltaJ->v[9] += dvz;
-										torque[2] = (lever1x * dvy - lever1y * dvx + 2048) >> 12;
-										torque[0] = 55 * ((lever1y * dvz - lever1z * dvy + 2048) >> 12);
-										torque[1] = 55 * ((lever1z * dvx - lever1x * dvz + 2048) >> 12);
-										deltaJ->v[10] += torque[0];
-										deltaJ->v[11] += torque[1];
-										deltaJ->v[12] += 55 * torque[2];
-									}
-									(void)i;
-								}
+								if (gDoInterview != 0)
+									gCarCarCollision = 1;
+								Setup_Sparks(&collisionpoint, &velocity, 6, 0);
+								SetPadVibration(1);
+							}
+							if (howHard >= 13654)
+							{
+								Setup_Debris(&collisionpoint, &velocity, 3, 4);
+								Setup_Debris(&collisionpoint, &velocity, 6, (c0->id + 1) << 16);
+								Setup_Debris(&collisionpoint, &velocity, 2, 0x10000);
+								Start3DSoundVolPitch(2, 0, 0, collisionpoint.vx, -collisionpoint.vy, collisionpoint.vz, 9000, 4096);
 							}
 						}
+					}
+
+					/* the impulse is applied even when the cars move apart */
+					strikeVel = 49152 * depth + 9 * howHard / 4;
+					if (strikeVel > 614400)
+						strikeVel = 614400;
+					normal.vx = ((normal.vx >> 3) * (strikeVel >> 3)) >> 6;
+					normal.vy = ((normal.vy >> 3) * (strikeVel >> 3)) >> 6;
+					normal.vz = ((normal.vz >> 3) * (strikeVel >> 3)) >> 6;
+
+					/* in a chase replay cars 23 and 24 do not get pushed by the others */
+					c0NotInfiniteMass = 1;
+					c1NotInfiniteMass = 1;
+					if (ReplayMode == 3 || ReplayMode == 6)
+					{
+						if ((unsigned char)c1->id >= 23)
+							c1NotInfiniteMass = 0;
+						if ((unsigned char)c0->id >= 23)
+							c0NotInfiniteMass = 0;
+					}
+
+					if (c0NotInfiniteMass != 0)
+					{
+						/* a 4WD car hitting a normal one takes less of the push */
+						if (c0->fourWheelDrive == 1 && c1->fourWheelDrive != 1 && c1->id != 0)
+						{
+							impulse.vx = normal.vx * (7 - gDifficulty) / 8;
+							impulse.vy = normal.vy * (7 - gDifficulty) / 8;
+							impulse.vz = normal.vz * (7 - gDifficulty) / 8;
+						}
+						else
+						{
+							impulse.vx = normal.vx;
+							impulse.vy = normal.vy;
+							impulse.vz = normal.vz;
+						}
+						thisDelta->n.linearVelocity[0] -= impulse.vx;
+						thisDelta->n.linearVelocity[1] -= impulse.vy;
+						thisDelta->n.linearVelocity[2] -= impulse.vz;
+						torque[0] = 55 * ((impulse.vy * lever0[2] - impulse.vz * lever0[1] + 2048) >> 12);
+						torque[1] = 55 * ((impulse.vz * lever0[0] - impulse.vx * lever0[2] + 2048) >> 12);
+						torque[2] = 55 * ((impulse.vx * lever0[1] - impulse.vy * lever0[0] + 2048) >> 12);
+						thisDelta->n.angularVelocity[0] += torque[0];
+						thisDelta->n.angularVelocity[1] += torque[1];
+						thisDelta->n.angularVelocity[2] += torque[2];
+					}
+
+					if (c1NotInfiniteMass != 0)
+					{
+						if (c0->fourWheelDrive != 1 && c1->fourWheelDrive == 1 && c0->id != 0)
+						{
+							impulse.vx = normal.vx * (7 - gDifficulty) / 8;
+							impulse.vy = normal.vy * (7 - gDifficulty) / 8;
+							impulse.vz = normal.vz * (7 - gDifficulty) / 8;
+						}
+						else
+						{
+							impulse.vx = normal.vx;
+							impulse.vy = normal.vy;
+							impulse.vz = normal.vz;
+						}
+						delta_j->n.linearVelocity[0] += impulse.vx;
+						delta_j->n.linearVelocity[1] += impulse.vy;
+						delta_j->n.linearVelocity[2] += impulse.vz;
+						torque[0] = 55 * ((lever1[1] * impulse.vz - lever1[2] * impulse.vy + 2048) >> 12);
+						torque[1] = 55 * ((lever1[2] * impulse.vx - lever1[0] * impulse.vz + 2048) >> 12);
+						torque[2] = 55 * ((lever1[0] * impulse.vy - lever1[1] * impulse.vx + 2048) >> 12);
+						delta_j->n.angularVelocity[0] += torque[0];
+						delta_j->n.angularVelocity[1] += torque[1];
+						delta_j->n.angularVelocity[2] += torque[2];
 					}
 				}
 			}
 
 			for (n = 0; n < num_active_cars; n++)
 			{
-				CAR_DATA *car = active_car_list[n];
-				RigidBodyState *tpCar = &tp[n];
-				RigidBodyState *d0Car = &d0[n];
-				int q;
-				if (car->mayBeColliding == 0)
+				cp = active_car_list[n];
+				if (cp->mayBeColliding == 0)
 					continue;
+
 				if (RKstep == 0)
 				{
-					int v;
-					for (q = 12; q >= 0; q--)
-						tpCar->v[q] = car->st.v[q] + (d0Car->v[q] >> 2);
-					car->where.t[0] = tpCar->v[0] >> 4;
-					car->location.vx = car->where.t[0];
-					car->where.t[1] = tpCar->v[1] >> 4;
-					car->location.vy = car->where.t[1];
-					car->where.t[2] = tpCar->v[2] >> 4;
-					car->location.vz = car->where.t[2];
-					norm = tpCar->v[3] * tpCar->v[3] + tpCar->v[4] * tpCar->v[4]
-						+ tpCar->v[5] * tpCar->v[5] + tpCar->v[6] * tpCar->v[6];
-					scale = 4096;
-					if (norm >= 1024)
-					{
-						scale = 6144 - (norm >> 13);
-						tpCar->v[3] = (scale * tpCar->v[3] + 2048) >> 12;
-						tpCar->v[4] = (scale * tpCar->v[4] + 2048) >> 12;
-						tpCar->v[5] = (scale * tpCar->v[5] + 2048) >> 12;
-						scale = (scale * tpCar->v[6] + 2048) >> 12;
-					}
-					else
-					{
-						tpCar->v[3] = 0;
-						tpCar->v[4] = 0;
-						tpCar->v[5] = 0;
-					}
-					tpCar->v[6] = scale;
-					LongQuaternion2Matrix((RigidBodyState *)&tpCar->v[3], &car->where);
+					for (k = 12; k >= 0; k--)
+						tp[n].v[k] = cp->st.v[k] + (d0[n].v[k] >> 2);
+					UpdateCarFromState(cp, &tp[n]);
 				}
 				else
 				{
-					int v;
-					for (q = 12; q >= 0; q--)
-						car->st.v[q] += (d1[n].v[q] + d0Car->v[q]) >> 3;
-					car->where.t[0] = car->st.v[0] >> 4;
-					car->location.vx = car->where.t[0];
-					car->where.t[1] = car->st.v[1] >> 4;
-					car->location.vy = car->where.t[1];
-					car->where.t[2] = car->st.v[2] >> 4;
-					car->location.vz = car->where.t[2];
-					norm = car->st.v[3] * car->st.v[3] + car->st.v[4] * car->st.v[4]
-						+ car->st.v[5] * car->st.v[5] + car->st.v[6] * car->st.v[6];
-					scale = 4096;
-					if (norm >= 1024)
-					{
-						scale = 6144 - (norm >> 13);
-						car->st.v[3] = (scale * car->st.v[3] + 2048) >> 12;
-						car->st.v[4] = (scale * car->st.v[4] + 2048) >> 12;
-						car->st.v[5] = (scale * car->st.v[5] + 2048) >> 12;
-						scale = (scale * car->st.v[6] + 2048) >> 12;
-					}
-					else
-					{
-						car->st.v[3] = 0;
-						car->st.v[4] = 0;
-						car->st.v[5] = 0;
-					}
-					car->st.v[6] = scale;
-					LongQuaternion2Matrix((RigidBodyState *)&car->st.v[3], &car->where);
-					(void)v;
+					for (k = 12; k >= 0; k--)
+						cp->st.v[k] += (d0[n].v[k] + d1[n].v[k]) >> 3;
+					UpdateCarFromState(cp, &cp->st);
 				}
 			}
 		}
 	}
 
-	for (j = 0; j < num_active_cars; j++)
+	for (i = 0; i < num_active_cars; i++)
 	{
-		CAR_DATA *c = active_car_list[j];
-		if (c->needsDenting != 0 && ((CameraCnt + j) & 3) == 0)
+		cp = active_car_list[i];
+		if (cp->needsDenting != 0 && ((CameraCnt + i) & 3) == 0)
 		{
-			DentCar(c->id);
-			c->needsDenting = 0;
+			DentCar(cp->id);
+			cp->needsDenting = 0;
 		}
-		direction = ratan2(c->where.m[0][2], c->where.m[2][2]);
-		c->direction = direction;
-		c->location.vx = c->where.t[0];
-		c->location.vy = c->where.t[1];
-		c->location.vz = c->where.t[2];
-		c->velocity.vx = (c->st.v[7] + 2048) >> 12;
-		c->velocity.vy = (c->st.v[8] + 2048) >> 12;
-		c->velocity.vz = (c->st.v[9] + 2048) >> 12;
-		SetShadowPoints(c);
+		cp->direction = ratan2(cp->where.m[0][2], cp->where.m[2][2]);
+		cp->location.vx = cp->where.t[0];
+		cp->location.vy = cp->where.t[1];
+		cp->location.vz = cp->where.t[2];
+		cp->velocity.vx = (cp->st.n.linearVelocity[0] + 2048) >> 12;
+		cp->velocity.vy = (cp->st.n.linearVelocity[1] + 2048) >> 12;
+		cp->velocity.vz = (cp->st.n.linearVelocity[2] + 2048) >> 12;
+		SetShadowPoints(cp);
 	}
 }
 
@@ -745,18 +687,12 @@ void SetShadowPoints(CAR_DATA *c0)
 	VECTOR pos;
 	VECTOR normal;
 	VECTOR out;
-	char *base;
 
 	SetRotMatrix(&c0->where);
 	gte_ldtr(c0->where.t[0], c0->where.t[1], c0->where.t[2]);
-	i = 0;
-	base = (char *)&c0->id;
-	while (i < 4)
+	for (i = 0; i < 4; i++)
 	{
-		local.vx = ShadowPoints[i].vx;
-		local.vy = ShadowPoints[i].vy;
-		local.vz = ShadowPoints[i].vz;
-		local.pad = ShadowPoints[i].pad;
+		local = ShadowPoints[i];
 		if (gCheatFlags.MiniCars != 0)
 		{
 			local.vx >>= 2;
@@ -765,17 +701,15 @@ void SetShadowPoints(CAR_DATA *c0)
 		}
 		gte_ldv0(&local);
 		gte_rt();
-		gte_stlvnl(&out);
+		gte_stlvnl(&pos);
 		hSubShad = 0;
 		FindSurface(&pos, &normal, &out, c0->id);
-		((VECTOR *)(base + 4))->vx = out.vx;
-		((VECTOR *)(base + 4))->vy = out.vy;
-		((VECTOR *)(base + 4))->vz = out.vz;
-		((VECTOR *)(base + 4))->vy &= 0xFFFFFFFE;
+		c0->shadowPoints[i].vx = out.vx;
+		c0->shadowPoints[i].vy = out.vy;
+		c0->shadowPoints[i].vz = out.vz;
+		c0->shadowPoints[i].vy &= 0xFFFFFFFE;
 		if (hSubShad != 0)
-			((VECTOR *)(base + 4))->vy |= 1;
-		base += 16;
-		i++;
+			c0->shadowPoints[i].vy |= 1;
 	}
 }
 
@@ -811,6 +745,10 @@ void StepCars(void)
 }
 
 // [0x1d6e4] [D]
+// NOTE: two passes. The body: the 12 ShadowPoints (4 when upright) pushed out of the ground with
+// a friction-limited reaction. The wheels: suspension, side friction (front/rear FS from thrust,
+// handbrake, wheelspin, grass, training and 4WD) and thrust. The result goes to cp->acc/aacc
+// through ConvertTorqueToAngularAcceleration.
 void StepOneCar(CAR_DATA *cp, int phys)
 {
 	CAR_LOCALS cl;
@@ -818,11 +756,12 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	VECTOR wheelSurfacePoint;
 	VECTOR surfacePoint;
 	VECTOR surfaceNormal;
-	VECTOR deepestLever;
-	VECTOR reaction;
+	LONGVECTOR deepestLever;
+	LONGVECTOR reaction;
 	VECTOR ispeed;
 	VECTOR debrisSpeed;
-	CAR_COSMETICS *carCos;
+	CAR_COSMETICS *car_cos;
+	WHEEL *wh;
 	int friction_coef;
 	int frontvel;
 	int rearvel;
@@ -835,23 +774,26 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	int dampY;
 	int dampZ;
 	int i;
-	int count;
 	int k;
+	int count;
 	int lift;
-	int gravity;
+	int a;
+	int b;
 	int speed;
-	int ax;
-	int az;
-	int norm;
-	int scale;
-	int v31;
+	int lever_dot_n;
+	int pointVel;
+	int displacementsquared;
+	int denom;
 	int strikeVel;
-	int factor;
+	int limit;
+	int loss;
 	int frontFS;
 	int rearFS;
-	int v63;
+	int autobrake;
+	int factor;
 	int oldCompression;
 	int newCompression;
+	int susForce;
 	int lfx;
 	int lfz;
 	int rawSidevel;
@@ -864,201 +806,208 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	int forceX;
 	int forceY;
 	int forceZ;
-	int angleScale;
+	int tilt;
+	int angle_scale;
+	int lift_force;
 	int wheelSpeed;
-	int surfaceHeight;
-	int *wheelHeight;
-	SVECTOR transformed;
 
 	cl.extraangulardamping = 0;
-	reaction.vx = 0;
-	reaction.vy = 0;
-	reaction.vz = 0;
-	carCos = (cp == car_data) ? &car_cosmetics[0] : &car_cosmetics[cp->model];
+	if (cp == car_data)
+		car_cos = &car_cosmetics[0];
+	else
+		car_cos = &car_cosmetics[cp->model];
 
-	/* NOTE: Hex-Rays builds CAR_LOCALS through shifted pointers; the effect is
-	   copying position, velocity, angular velocity and acceleration of the car. */
-	for (k = 0; k < 3; k++)
+	/* the position keeps its 4 fraction bits but follows where.t */
+	for (i = 2; i >= 0; i--)
 	{
-		cl.where[k] = cp->where.t[k];
-		cl.vel[k] = cp->st.n.linearVelocity[k];
-		cl.acc[k] = cp->acc[k];
-		cl.avel[k] = cp->st.n.angularVelocity[k];
-		cl.aacc[k] = cp->aacc[k];
+		cp->st.n.fposition[i] = (cp->st.n.fposition[i] & 0xF) + cp->where.t[i] * 16;
+		cl.vel[i] = cp->st.n.linearVelocity[i];
+		cl.where[i] = cp->where.t[i];
+		cl.avel[i] = cp->st.n.angularVelocity[i];
+		cl.aacc[i] = cp->aacc[i];
 	}
 
-	gravity = (gCheatFlags.LowGravity != 0) ? -2730 : -10922;
 	cl.acc[0] = 0;
-	cl.acc[1] = gravity;
+	cl.acc[1] = gCheatFlags.LowGravity != 0 ? -2730 : -10922;
 	cl.acc[2] = 0;
-	ax = (cl.vel[0] + 2048) >> 12;
-	az = (cl.vel[2] + 2048) >> 12;
-	if (ax < 0)
-		ax = -ax;
-	if (az < 0)
-		az = -az;
-	speed = (ax < az) ? az + ax / 2 : ax + az / 2;
+
+	a = ABS((cl.vel[0] + 2048) >> 12);
+	b = ABS((cl.vel[2] + 2048) >> 12);
+	if (a < b)
+		speed = b + a / 2;
+	else
+		speed = a + b / 2;
 	cp->speed = speed;
 
 	SetRotMatrix(&cp->where);
 	gte_ldtr(cl.where[0], cl.where[1], cl.where[2]);
+
+	/* the body: push the shadow points out of the ground */
 	lift = 0;
-	count = (cp->where.m[1][1] >= 2049) ? 4 : 12;
+	count = cp->where.m[1][1] >= 2049 ? 4 : 12;
 	for (k = count - 1; k >= 0; k--)
 	{
-		gte_ldv0((SVECTOR *)&ShadowPoints[k]);
+		gte_ldv0(&ShadowPoints[k]);
 		gte_rt();
 		gte_stlvnl(&pointPos);
-		deepestLever.vx = pointPos.vx - cl.where[0];
-		deepestLever.vy = pointPos.vy - cl.where[1];
-		deepestLever.vz = pointPos.vz - cl.where[2];
+		deepestLever[0] = pointPos.vx - cl.where[0];
+		deepestLever[1] = pointPos.vy - cl.where[1];
+		deepestLever[2] = pointPos.vz - cl.where[2];
 		FindSurface(&pointPos, &surfaceNormal, &surfacePoint, cp->id);
 		if (k < 4)
 		{
-			((int *)&cp->wheel[k])[8] = surfacePoint.vx;
-			((int *)&cp->wheel[k])[9] = surfacePoint.vy;
-			((int *)&cp->wheel[k])[10] = surfacePoint.vz;
+			cp->shadowPoints[k].vx = surfacePoint.vx;
+			cp->shadowPoints[k].vy = surfacePoint.vy;
+			cp->shadowPoints[k].vz = surfacePoint.vz;
 		}
-		dampX = -12 * cl.vel[0];
-		dampY = -12 * cl.vel[1];
-		dampZ = -12 * cl.vel[2];
-		surfaceHeight = surfacePoint.vy - pointPos.vy;
-		if (surfaceHeight > 0)
+
+		if (surfacePoint.vy - pointPos.vy <= 0)
+			continue;
+
+		if (lift < surfacePoint.vy - pointPos.vy)
+			lift = surfacePoint.vy - pointPos.vy;
+
+		/* the velocity of the point */
+		wheelSurfacePoint.vx = ((cl.avel[1] * deepestLever[2] - cl.avel[2] * deepestLever[1] + 2048) >> 12) + cl.vel[0];
+		wheelSurfacePoint.vy = ((cl.avel[2] * deepestLever[0] - cl.avel[0] * deepestLever[2] + 2048) >> 12) + cl.vel[1];
+		wheelSurfacePoint.vz = ((cl.avel[0] * deepestLever[1] - cl.avel[1] * deepestLever[0] + 2048) >> 12) + cl.vel[2];
+
+		lever_dot_n = (deepestLever[0] * surfaceNormal.vx + deepestLever[1] * surfaceNormal.vy
+			+ deepestLever[2] * surfaceNormal.vz + 2048) >> 12;
+		pointVel = (wheelSurfacePoint.vx * surfaceNormal.vx + wheelSurfacePoint.vy * surfaceNormal.vy
+			+ wheelSurfacePoint.vz * surfaceNormal.vz + 2048) >> 12;
+		displacementsquared = deepestLever[0] * deepestLever[0] + deepestLever[1] * deepestLever[1]
+			+ deepestLever[2] * deepestLever[2] - lever_dot_n * lever_dot_n;
+		denom = ((110 * displacementsquared + 2048) >> 12) + 4096;
+		strikeVel = -2048 * (pointVel / denom);
+
+		/* along the normal by strikeVel, minus the point velocity limited by frictionLimit */
+		for (i = 2; i >= 0; i--)
 		{
-			if (lift < surfaceHeight)
-				lift = surfaceHeight;
-			wheelSurfacePoint.vx = (cl.avel[1] * deepestLever.vz - cl.avel[2] * deepestLever.vy + 2048) >> 12;
-			wheelSurfacePoint.vy = (cl.avel[2] * deepestLever.vx - cl.avel[0] * deepestLever.vz + 2048) >> 12;
-			wheelSurfacePoint.vz = (cl.avel[0] * deepestLever.vy - cl.avel[1] * deepestLever.vx + 2048) >> 12;
-			wheelSurfacePoint.vx += cl.vel[0];
-			wheelSurfacePoint.vy += cl.vel[1];
-			wheelSurfacePoint.vz += cl.vel[2];
-			{
-				int leverDotN = (deepestLever.vx * surfaceNormal.vx + deepestLever.vy * surfaceNormal.vy
-					+ deepestLever.vz * surfaceNormal.vz + 2048) >> 12;
-				int relativeV = (wheelSurfacePoint.vx * surfaceNormal.vx + wheelSurfacePoint.vy * surfaceNormal.vy
-					+ wheelSurfacePoint.vz * surfaceNormal.vz + 2048) >> 12;
-				int squared = deepestLever.vx * deepestLever.vx + deepestLever.vy * deepestLever.vy
-					+ deepestLever.vz * deepestLever.vz - leverDotN * leverDotN;
-				int denom = (110 * squared + 2048) >> 12;
-				int component;
-				if (denom == -4096)
-					_break(7, 0);
-				if (denom == -4097 && relativeV == (int)0x80000000)
-					_break(6, 0);
-				v31 = relativeV / (denom + 4096);
-				strikeVel = -2048 * v31;
-				/* NOTE: Hex-Rays indexes CAR_LOCALS with shifted pointers; this loop
-				   applies the friction loss to the three velocity components. */
-				for (component = 2; component >= 0; component--)
-				{
-					int limit = frictionLimit[component];
-					int loss = 96 * cl.aacc[component + 2];
-					if (limit < loss || -limit > loss)
-						loss = limit;
-					cl.aacc[component + 10] = (strikeVel * cl.aacc[component + 6] - loss + 2048) >> 12;
-				}
-			}
-			if (strikeVel >= 20001)
-			{
-				impulse = -2048 * v31;
-				if (gNight == 1)
-				{
-					ispeed = sparkVelocity;
-					Setup_Sparks(&surfacePoint, &ispeed, 15, 1);
-				}
-				else
-				{
-					debrisSpeed = debrisVelocity;
-					Setup_Debris(&surfacePoint, &debrisSpeed, 10, 0);
-				}
-				if (cp == car_data && strikeVel >= 30001)
-					Start3DSoundVolPitch(2, 0, 0, surfacePoint.vx, -surfacePoint.vy, surfacePoint.vz, 9000, 4096);
-			}
-			cl.aacc[2] -= (deepestLever.vy * reaction.vx + 2048) >> 12;
-			cl.aacc[1] += (deepestLever.vz * reaction.vx + 2048) >> 12;
-			cl.acc[0] += reaction.vx;
-			cl.aacc[0] -= (deepestLever.vz * reaction.vy + 2048) >> 12;
-			cl.aacc[2] += (deepestLever.vx * reaction.vy + 2048) >> 12;
-			cl.acc[1] += reaction.vy;
-			cl.aacc[1] -= (deepestLever.vx * reaction.vz + 2048) >> 12;
-			cl.aacc[0] += (deepestLever.vy * reaction.vz + 2048) >> 12;
-			cl.acc[2] += reaction.vz;
+			limit = frictionLimit[i];
+			loss = 96 * (&wheelSurfacePoint.vx)[i];
+			if (loss > limit)
+				loss = limit;
+			else if (loss < -limit)
+				loss = -limit;
+			reaction[i] = (strikeVel * (&surfaceNormal.vx)[i] - loss + 2048) >> 12;
 		}
+
+		if (strikeVel >= 20001)
+		{
+			impulse = strikeVel;
+			if (gNight == 1)
+			{
+				ispeed = sparkVelocity;
+				Setup_Sparks(&surfacePoint, &ispeed, 15, 1);
+			}
+			else
+			{
+				debrisSpeed = debrisVelocity;
+				Setup_Debris(&surfacePoint, &debrisSpeed, 10, 0);
+			}
+			if (cp == car_data && strikeVel >= 30001)
+				Start3DSoundVolPitch(2, 0, 0, surfacePoint.vx, -surfacePoint.vy, surfacePoint.vz, 9000, 4096);
+		}
+
+		cl.aacc[2] -= (deepestLever[1] * reaction[0] + 2048) >> 12;
+		cl.aacc[1] += (deepestLever[2] * reaction[0] + 2048) >> 12;
+		cl.acc[0] += reaction[0];
+		cl.aacc[0] -= (deepestLever[2] * reaction[1] + 2048) >> 12;
+		cl.aacc[2] += (deepestLever[0] * reaction[1] + 2048) >> 12;
+		cl.acc[1] += reaction[1];
+		cl.aacc[1] -= (deepestLever[0] * reaction[2] + 2048) >> 12;
+		cl.aacc[0] += (deepestLever[1] * reaction[2] + 2048) >> 12;
+		cl.acc[2] += reaction[2];
 	}
+
 	if (lift != 0)
 	{
 		cl.where[1] += lift;
-		cp->location.vy = cp->location.vy + lift;
-		cp->st.v[1] += 16 * lift;
+		cp->location.vy += lift;
+		cp->st.n.fposition[1] += 16 * lift;
 		gte_ldtr(cl.where[0], cl.where[1], cl.where[2]);
 		cl.extraangulardamping = 1;
 		if (lift >= 121)
 			cp->st.n.linearVelocity[1] = 0;
 	}
 
-	if (GameLevel == 5 && cl.where[2] < -445050 && cl.where[0] > -96450 && cl.where[0] <= 178949)
+	/* GameLevel 5: a floor at y -300 in one area */
+	if (GameLevel == 5 && cl.where[2] < -445050 && cl.where[0] > -96450 && cl.where[0] <= 178949
+		&& cl.where[1] >= -299)
 	{
-		if (cl.where[1] >= -299)
-		{
-			cl.where[1] = -300;
-			cp->st.v[1] = -4800;
-			cp->location.vy = -300;
-			gte_ldtr(cl.where[0], cl.where[1], cl.where[2]);
-			cl.extraangulardamping = 1;
-			if (cp->st.v[8] > 0)
-				cp->st.v[8] = -cp->st.v[8];
-		}
+		cl.where[1] = -300;
+		cp->st.n.fposition[1] = -4800;
+		cp->location.vy = -300;
+		gte_ldtr(cl.where[0], cl.where[1], cl.where[2]);
+		cl.extraangulardamping = 1;
+		if (cp->st.n.linearVelocity[1] > 0)
+			cp->st.n.linearVelocity[1] = -cp->st.n.linearVelocity[1];
 	}
 
 	if (speed < 32)
 		frictionScale = 3696 - 72 * speed;
 	else
 		frictionScale = 1424 - speed;
+
 	cdx = rcossin_tbl[2 * (cp->direction & 0xFFF)];
 	cdz = rcossin_tbl[2 * (cp->direction & 0xFFF) + 1];
-	k = 4 * ((cp->direction + cp->wheel_angle) & 0xFFF);
-	sdx = rcossin_tbl[k];
-	sdz = rcossin_tbl[k + 1];
+	sdx = rcossin_tbl[2 * ((cp->direction + cp->wheel_angle) & 0xFFF)];
+	sdz = rcossin_tbl[2 * ((cp->direction + cp->wheel_angle) & 0xFFF) + 1];
+	dampX = -12 * cl.vel[0];
+	dampY = -12 * cl.vel[1];
+	dampZ = -12 * cl.vel[2];
 	if (frictionScale >= 3301)
 		frictionScale = 3300;
 
-	frontFS = 1453;
-	if (cp->thrust >= 0)
-		frontFS = (cp->thrust > 0) ? 820 : 937;
-	if ((GameType != GT_DIRTTRACK && cp->id == 23 || gDoTraining != 0)
-		&& cp->wheelspin == 0 && (cp->id == 0 || cp->id == 23) && cp->autobrake > 0)
+	/* the front share of the side friction; the rear gets 1920 minus it */
+	if (cp->thrust < 0)
+		frontFS = 1453;
+	else if (cp->thrust > 0)
+		frontFS = 820;
+	else
+		frontFS = 937;
+
+	if ((GameType != GT_DIRTTRACK && cp->id == 23 || gTrainingMode != 0)
+		&& cp->wheelspin == 0 && (cp->id == 0 || cp->id == 23) && cp->autobrake > 0
+		&& cp->wheel_speed > 0)
 	{
-		int autobrake = cp->autobrake;
-		if (cp->wheel_speed > 0)
+		if (gTrainingMode == 2)
 		{
-			if (gTrainingMode == 2)
-				frontFS += 600;
-			else
-			{
-				int doubled;
-				if (autobrake >= 14)
-					autobrake = 13;
-				doubled = 2 * autobrake;
-				frontFS += 15 * (doubled + autobrake);
-			}
+			frontFS += 600;
+		}
+		else
+		{
+			autobrake = cp->autobrake;
+			if (autobrake >= 14)
+				autobrake = 13;
+			frontFS += 45 * autobrake;
 		}
 	}
+
 	if (cp->thrust < 0 && cp->wheel_speed > 61440 && phys != 0)
 	{
-		for (i = 0; i < 4; i++)
-			cp->wheel[i].locked = 1;
+		cp->wheel[3].locked = 1;
+		cp->wheel[2].locked = 1;
+		cp->wheel[1].locked = 1;
+		cp->wheel[0].locked = 1;
 	}
 	else
 	{
-		for (i = 0; i < 4; i++)
-			cp->wheel[i].locked = 0;
+		cp->wheel[3].locked = 0;
+		cp->wheel[2].locked = 0;
+		cp->wheel[1].locked = 0;
+		cp->wheel[0].locked = 0;
 	}
+
 	if (cp->handbrake != 0)
 	{
 		if (cp->thrust >= 0)
 			cp->thrust = 0;
-		frontFS += (cp->wheel_speed <= 0) ? -375 : 656;
+		if (cp->wheel_speed <= 0)
+			frontFS -= 375;
+		else
+			frontFS += 656;
 		cp->wheel[1].locked = 1;
 		cp->wheel[3].locked = 1;
 		cp->wheelspin = 0;
@@ -1075,31 +1024,24 @@ void StepOneCar(CAR_DATA *cp, int phys)
 
 	if (cp->thrust < 0 && cp->wheel_speed > 61440 && phys != 0)
 	{
-		int v = 10 * frontFS;
-		frontFS = (v >> 3) + ((v < 0) ? 7 : 0);
-		v = 10 * rearFS;
-		rearFS = (v >> 3) + ((v < 0) ? 7 : 0);
+		frontFS = 10 * frontFS / 8;
+		rearFS = 10 * rearFS / 8;
 	}
 	else if (gTrainingMode >= 2)
 	{
 		if (phys != 0 && cp->wheel[0].onGrass != 0)
 		{
-			int v = 36 * frontFS;
-			frontFS = (v >> 5) + (((9 * frontFS) < 0) ? 1 : 0);
+			frontFS = 36 * frontFS / 32;
 			if (cp->analog_steer != 0)
-			{
-				v = 34 * rearFS;
-				rearFS = (v >> 5) + ((v < 0) ? 1 : 0);
-			}
+				rearFS = 34 * rearFS / 32;
 		}
 	}
 	else
 	{
-		int v = (cp->wheel[0].onGrass != 0) ? 40 * frontFS : 36 * frontFS;
-		v -= frontFS;
-		frontFS = (v >> 5) + ((v < 0) ? 1 : 0);
+		frontFS = (cp->wheel[0].onGrass != 0 ? 39 : 35) * frontFS / 32;
 	}
 
+	factor = 0;
 	if (cp->fourWheelDrive == 1)
 	{
 		if (gDifficulty == 1)
@@ -1113,184 +1055,194 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	{
 		factor = 29;
 	}
-	else
-	{
-		factor = 0;
-	}
 	if (factor != 0)
 	{
-		int v = factor * frontFS;
-		frontFS = (v >> 5) + ((v < 0) ? 1 : 0);
-		v63 = factor * rearFS;
-		rearFS = (v63 >> 5) + ((v63 < 0) ? 1 : 0);
+		frontFS = factor * frontFS / 32;
+		rearFS = factor * rearFS / 32;
 	}
 
+	/* the wheels: 0 front left, 1 rear left, 2 front right, 3 rear right */
 	frontvel = 0;
 	rearvel = 0;
 	cp->analog_steer = 0;
-	wheelHeight = wheelheight;
 	for (i = 3; i >= 0; i--)
 	{
-		cp->wheel_angle = cp->wheel_angle; /* NOTE: Hex-Rays clears analog_steer each loop */
-		cp->analog_steer = 0;
-		gte_ldv0(&carCos->wheelDisp[i]);
+		wh = &cp->wheel[i];
+		gte_ldv0(&car_cos->wheelDisp[i]);
 		gte_rt();
-		gte_stlvnl(&surfaceNormal);
-		friction_coef = (FindSurface(&pointPos, &surfacePoint, &wheelSurfacePoint, cp->id) * (32400 - wetness)) >> 15;
+		gte_stlvnl(&pointPos);
+		/* surfacePoint takes the normal here, wheelSurfacePoint the ground point */
+		friction_coef = (FindSurface(&pointPos, (VECTOR *)&surfacePoint, &wheelSurfacePoint, cp->id) * (32400 - wetness)) >> 15;
+
 		if (cp == car_data)
 		{
-			int vy = wheelSurfacePoint.vy;
-			if (wheelSurfacePoint.vy - *wheelHeight >= 13)
-			{
-				Start3DSoundVolPitch(-1, 0, 11, wheelSurfacePoint.vx, wheelSurfacePoint.vy,
-					wheelSurfacePoint.vz, (cameraview != 2) ? -7000 : 0, 400);
-			}
-			*wheelHeight = vy;
+			if (wheelSurfacePoint.vy - wheelheight[i] >= 13)
+				Start3DSoundVolPitch(-1, 0, 11, wheelSurfacePoint.vx, wheelSurfacePoint.vy, wheelSurfacePoint.vz,
+					cameraview != 2 ? -7000 : 0, 400);
+			wheelheight[i] = wheelSurfacePoint.vy;
 		}
-		cp->wheel[i].onGrass = localOnGrass;
-		oldCompression = cp->wheel[i].susCompression;
+
+		wh->onGrass = localOnGrass;
+		oldCompression = wh->susCompression;
 		newCompression = wheelSurfacePoint.vy - (pointPos.vy - 20);
 		if (newCompression < 0)
 			newCompression = 0;
 		if (cp->id == 0)
 		{
-			unsigned char vibration;
 			if (newCompression >= 121)
-				vibration = 2;
+				SetPadVibration(2);
 			else if (newCompression >= 49)
-				vibration = 3;
-			else
-				goto noVibration;
-			SetPadVibration(vibration);
+				SetPadVibration(3);
 		}
-noVibration:
 		if (newCompression >= 61)
 			newCompression = 60;
 		if (newCompression == 0 && oldCompression == 0)
 		{
-			cp->wheel[i].susCompression = 0;
-			wheelHeight--;
+			wh->susCompression = 0;
 			continue;
 		}
+
+		/* pointPos becomes the lever, surfaceNormal the velocity of the wheel */
 		pointPos.vx -= cl.where[0];
 		pointPos.vy -= cl.where[1];
 		pointPos.vz -= cl.where[2];
-		surfaceNormal.vx = (cl.avel[1] * pointPos.vz - cl.avel[2] * pointPos.vy + 2048) >> 12;
-		surfaceNormal.vy = (cl.avel[2] * pointPos.vx - cl.avel[0] * pointPos.vz + 2048) >> 12;
-		surfaceNormal.vz = (cl.avel[0] * pointPos.vy - cl.avel[1] * pointPos.vx + 2048) >> 12;
+		surfaceNormal.vx = ((cl.avel[1] * pointPos.vz - cl.avel[2] * pointPos.vy + 2048) >> 12) + cl.vel[0];
+		surfaceNormal.vy = ((cl.avel[2] * pointPos.vx - cl.avel[0] * pointPos.vz + 2048) >> 12) + cl.vel[1];
+		surfaceNormal.vz = ((cl.avel[0] * pointPos.vy - cl.avel[1] * pointPos.vx + 2048) >> 12) + cl.vel[2];
 		thrustX = 0;
 		thrustZ = 0;
-		surfaceNormal.vx += cl.vel[0];
-		surfaceNormal.vy += cl.vel[1];
-		surfaceNormal.vz += cl.vel[2];
+		susForce = 230 * newCompression - 100 * oldCompression;
+
+		/* the direction the wheel rolls in: the car (rear), the steering (front) or the
+		   motion itself when locked */
+		if (wh->locked != 0)
 		{
-			int susForce = 230 * newCompression - 100 * oldCompression;
-			int contactX;
-			int contactZ;
-			if (cp->wheel[i].locked != 0)
-			{
-				int angle = ratan2(surfaceNormal.vx / 64, surfaceNormal.vz / 64) & 0xFFF;
-				lfz = rcossin_tbl[2 * angle + 1];
-				lfx = rcossin_tbl[2 * angle];
-			}
-			else if ((i & 1) != 0)
-			{
-				lfx = cdz;
-				lfz = -cdx;
-			}
-			else
-			{
-				lfx = sdz;
-				lfz = -sdx;
-			}
-			contactX = surfaceNormal.vx / 64 * (lfx / 64) + surfaceNormal.vz / 64 * (lfz / 64);
-			slidevel = frictionScale / 64 * (contactX / 64);
-			if (slidevel < 0)
-				slidevel = -slidevel;
-			sidevel = (frictionScale * contactX + 2048) >> 12;
-			if (sidevel > 18000)
+			k = ratan2(surfaceNormal.vx / 64, surfaceNormal.vz / 64) & 0xFFF;
+			lfx = rcossin_tbl[2 * k];
+			lfz = rcossin_tbl[2 * k + 1];
+		}
+		else if ((i & 1) != 0)
+		{
+			lfx = cdz;
+			lfz = -cdx;
+		}
+		else
+		{
+			lfx = sdz;
+			lfz = -sdx;
+		}
+
+		rawSidevel = surfaceNormal.vx / 64 * (lfx / 64) + surfaceNormal.vz / 64 * (lfz / 64);
+		slidevel = ABS(frictionScale / 64 * (rawSidevel / 64));
+		if (rawSidevel > 72000)
+			sidevel = 18000;
+		else if (rawSidevel < -72000)
+			sidevel = -18000;
+		else
+		{
+			sidevel = (frictionScale * rawSidevel + 2048) >> 12;
+			if (sidevel >= 18001)
 				sidevel = 18000;
 			else if (sidevel < -18000)
 				sidevel = -18000;
-			if ((i & 1) != 0)
-			{
-				if (cp->wheel[i].locked != 0)
-					sideForce = (frontFS * sidevel + 0x2000) >> 14;
-				else
-				{
-					sideForce = (rearFS * sidevel + 2048) >> 12;
-					if ((cp->id == 0 || cp->id == 23) && sideForce * cp->wheel_angle > 0)
-						cp->autobrake = 255;
-					thrustX = (-lfz * cp->thrust + 2048) >> 12;
-					thrustZ = (lfx * cp->thrust + 2048) >> 12;
-				}
-				if (rearvel < slidevel)
-					rearvel = slidevel;
-			}
-			else
-			{
-				sideForce = (frontFS * sidevel + 2048) >> 12;
-				if (cp->wheel[i].locked != 0)
-				{
-					sideForce = ((((frontFS * sidevel + 2048) >> 13) + sideForce)) >> 1;
-					steer = ((((-sideForce * lfx + 2048) >> 12) * sdz
-						- ((-sideForce * lfz + 2048) >> 12) * sdx + 1024)) >> 11;
-					thrustX = (steer * sdz + 2048) >> 12;
-					thrustZ = (-steer * sdz + 2048) >> 12;
-				}
-				else if (cp->fourWheelDrive == 1)
-				{
-					thrustX = (sdx * cp->thrust + 2048) >> 12;
-					thrustZ = (sdz * cp->thrust + 2048) >> 12;
-				}
-				if (frontvel < slidevel)
-					frontvel = slidevel;
-			}
-			forceZ = ((thrustZ + ((susForce * surfacePoint.vz - sideForce * lfz + dampZ + 2048) >> 12)) * (friction_coef + 500)) >> 12;
-			forceY = (susForce * surfacePoint.vy + dampY + 2048) >> 12;
-			forceX = ((thrustX + ((susForce * surfacePoint.vx - sideForce * lfx + dampX + 2048) >> 12)) * (friction_coef + 500)) >> 12;
-			if (cp->where.m[1][1] < 2048)
-			{
-				int tilt = 4096 - cp->where.m[1][1];
-				angleScale = (tilt >= 4097) ? 0 : 4096 - ((tilt * tilt + 2048) >> 12);
-				forceX = (forceX * angleScale + 2048) >> 12;
-				forceZ = (forceZ * angleScale + 2048) >> 12;
-			}
-			if (cp->fourWheelDrive == 1)
-				pointPos.vy = (gDifficulty == 2) ? 7 * pointPos.vy / 32 : pointPos.vy / 4;
-			else
-				pointPos.vy = 5 * pointPos.vy / 16;
-
-			if (TriggerBomb == 0 || cp->id != 0)
-			{
-				cl.aacc[2] -= (pointPos.vy * forceX + 2048) >> 12;
-				cl.acc[0] += forceX;
-				cl.aacc[1] += (pointPos.vz * forceX + 2048) >> 12;
-				cl.aacc[0] -= (pointPos.vz * forceY + 2048) >> 12;
-				cl.acc[1] += forceY;
-				cl.aacc[2] += (pointPos.vx * forceY + 2048) >> 12;
-				cl.aacc[1] -= (pointPos.vx * forceZ + 2048) >> 12;
-				cl.acc[2] += forceZ;
-				cl.aacc[0] += (pointPos.vy * forceZ + 2048) >> 12;
-			}
-			else
-			{
-				int height = (i & 1) != 0 ? 0xB000 : 0x23000;
-				cl.aacc[0] -= (height * pointPos.vz) >> 12;
-				cl.acc[1] += height;
-				cl.aacc[2] += (((i & 1) != 0 ? 6 : 18) * pointPos.vx) >> 12;
-			}
 		}
-		cp->wheel[i].susCompression = newCompression;
-		wheelHeight--;
+
+		if ((i & 1) != 0)
+		{
+			if (wh->locked != 0)
+			{
+				sideForce = (frontFS * sidevel + 0x2000) >> 14;
+			}
+			else
+			{
+				sideForce = (rearFS * sidevel + 2048) >> 12;
+				if ((cp->id == 0 || cp->id == 23) && sideForce * cp->wheel_angle > 0)
+					cp->autobrake = -1;
+				thrustX = (-lfz * cp->thrust + 2048) >> 12;
+				thrustZ = (lfx * cp->thrust + 2048) >> 12;
+			}
+			if (rearvel < slidevel)
+				rearvel = slidevel;
+		}
+		else
+		{
+			sideForce = (frontFS * sidevel + 2048) >> 12;
+			if (wh->locked != 0)
+			{
+				sideForce = (((frontFS * sidevel + 2048) >> 13) + sideForce) >> 1;
+				steer = (((-sideForce * lfx + 2048) >> 12) * sdz - ((-sideForce * lfz + 2048) >> 12) * sdx + 1024) >> 11;
+				thrustX = (steer * sdz + 2048) >> 12;
+				thrustZ = (-steer * sdx + 2048) >> 12;
+			}
+			else if (cp->fourWheelDrive == 1)
+			{
+				thrustX = (sdx * cp->thrust + 2048) >> 12;
+				thrustZ = (sdz * cp->thrust + 2048) >> 12;
+			}
+			if (frontvel < slidevel)
+				frontvel = slidevel;
+		}
+
+		forceZ = ((thrustZ + ((susForce * surfacePoint.vz - sideForce * lfz + dampZ + 2048) >> 12)) * (friction_coef + 500)) >> 12;
+		forceY = (susForce * surfacePoint.vy + dampY + 2048) >> 12;
+		forceX = ((thrustX + ((susForce * surfacePoint.vx - sideForce * lfx + dampX + 2048) >> 12)) * (friction_coef + 500)) >> 12;
+
+		/* less grip when tilted over 60 degrees */
+		if (cp->where.m[1][1] < 2048)
+		{
+			tilt = 4096 - cp->where.m[1][1];
+			if (tilt >= 4097)
+				angle_scale = 0;
+			else
+				angle_scale = 4096 - ((tilt * tilt + 2048) >> 12);
+			forceX = (forceX * angle_scale + 2048) >> 12;
+			forceZ = (forceZ * angle_scale + 2048) >> 12;
+		}
+
+		if (cp->fourWheelDrive == 1)
+		{
+			if (gDifficulty == 2)
+				pointPos.vy = 7 * pointPos.vy / 32;
+			else
+				pointPos.vy = pointPos.vy / 4;
+		}
+		else
+		{
+			pointPos.vy = 5 * pointPos.vy / 16;
+		}
+
+		if (TriggerBomb == 0 || cp->id != 0)
+		{
+			cl.aacc[2] -= (pointPos.vy * forceX + 2048) >> 12;
+			cl.acc[0] += forceX;
+			cl.aacc[1] += (pointPos.vz * forceX + 2048) >> 12;
+			cl.aacc[0] -= (pointPos.vz * forceY + 2048) >> 12;
+			cl.acc[1] += forceY;
+			cl.aacc[2] += (pointPos.vx * forceY + 2048) >> 12;
+			cl.aacc[1] -= (pointPos.vx * forceZ + 2048) >> 12;
+			cl.acc[2] += forceZ;
+			cl.aacc[0] += (pointPos.vy * forceZ + 2048) >> 12;
+		}
+		else
+		{
+			/* the bomb lifts the player car by its wheels, the front ones harder */
+			lift_force = (i & 1) != 0 ? 0xB000 : 0x23000;
+			cl.aacc[0] -= (lift_force * pointPos.vz) >> 12;
+			cl.acc[1] += lift_force;
+			cl.aacc[2] += (lift_force * pointPos.vx) >> 12;
+		}
+		wh->susCompression = newCompression;
 	}
 
 	if (cp->wheel[1].susCompression == 0 && cp->wheel[3].susCompression == 0)
 	{
-		if (cp->thrust <= 0)
-			wheelSpeed = (cp->thrust < 0) ? (unsigned)-0x130000 | 0x4000 : 0x1A4000;
-		else
+		/* the rear wheels in the air spin free */
+		if (cp->thrust > 0)
 			wheelSpeed = 0x1A4000;
+		else if (cp->thrust < 0)
+			wheelSpeed = -0x130000 | 0x4000;
+		else
+			wheelSpeed = 0;
 	}
 	else
 	{
@@ -1301,40 +1253,38 @@ noVibration:
 	cp->rear_vel = rearvel;
 	ConvertTorqueToAngularAcceleration(cp, &cl);
 	cp->mayBeColliding = 0;
-	(void)surfacePoint;
-	(void)debrisSpeed;
 }
 
 // [0x1eeb4] [D]
+// NOTE: cell data: bits 0-15 the road height (bit 2 shadow under, bits 0-2 kept only in
+// training), 16-25 the surface and model of the cell, bit 30 x/z swapped, bit 31 mirrored.
+// The model's flags2 bit 14 is grass (a wavy surface), shape_flags bit 7 water.
 int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 {
-	int vx;
-	int vz;
+	int mapX;
+	int mapZ;
+	int a;
 	int cellX;
 	int cellZ;
 	int region;
 	unsigned int cellData;
 	short roadHeight;
+	MODEL *model;
 	SURFACEINFO *surface;
-	int localX;
-	int localZ;
 	int x;
 	int z;
-	int i;
-	int result;
+	int localX;
+	int numpolys;
 	struct SIPOLY *poly;
 	int nx;
-	int ny;
 	int nz;
 	int height;
 
-	vx = pos->vx;
-	vz = pos->vz;
-	out->vx = vx;
-	out->vz = vz;
-	cellX = RoadMapUnitXMid + vx;
-	cellZ = RoadMapUnitZMid - (vz - 750);
-	if (cellX / 1500 >= RoadMapWidth || cellZ / 1500 >= RoadMapHeight)
+	out->vx = pos->vx;
+	mapX = RoadMapUnitXMid + pos->vx;
+	out->vz = pos->vz;
+	mapZ = RoadMapUnitZMid - (pos->vz - 750);
+	if ((unsigned int)(mapX / 1500) >= (unsigned int)RoadMapWidth || (unsigned int)(mapZ / 1500) >= (unsigned int)RoadMapHeight)
 	{
 		normal->vx = 0;
 		normal->vy = 4096;
@@ -1342,172 +1292,13 @@ int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 		out->vy = 0;
 		return 4096;
 	}
-	{
-		int a = cellX / 1500;
-		int b = cellZ / 1500;
-		a = ((a & 0x7F) + ((a & 0xFFFFFF80) >> 4));
-		if (a >= 120)
-			a -= 120;
-		b = ((b & 0x7F) + ((b & 0xFFFFFF80) >> 4));
-		if (b >= 120)
-			b -= 120;
-		region = 0;
-		if (a >= 60)
-		{
-			a -= 60;
-			region = 1;
-		}
-		if (b < 60)
-		{
-			if ((regions_down & 1) != 0)
-				region += 2;
-		}
-		else
-		{
-			b -= 60;
-			if ((regions_down & 1) == 0)
-				region += 2;
-		}
-		cellData = ((unsigned int *)RoadMapInfoRegions[region])[60 * b + a];
-	}
-	roadHeight = cellData;
-	if (gDoTraining == 0)
-		roadHeight = cellData & 0xFFF8;
-	if ((cellData & 4) != 0)
-		hSubShad = 1;
-	localX = (cellX % 1500) - 750;
-	localZ = (cellZ % 1500) - 750;
-	surface = (((cellData >> 16) & 0x3FF) >= 0x384) ? 0 : SurfacePtrs[(cellData >> 16) & 0x3FF];
-	if (surface == 0)
-		goto noSurface;
-	if ((cellData & 0x40000000) != 0)
-	{
-		x = cellZ % 1500 - 750;
-		z = localX;
-	}
-	else
-	{
-		x = localX;
-		z = 750 - cellZ % 1500;
-	}
-	if ((cellData & 0x80000000) != 0)
-	{
-		x = -x;
-		z = -z;
-	}
-	for (i = 0; i < surface->numpolys; i++)
-	{
-		poly = &surface->polys[i];
-		if (poly->num_vertices == 4 ? PointInQuad2d(x, z, poly->xz) : PointInTri2d(x, z, poly->xz))
-		{
-			nx = poly->normals.a;
-			nz = poly->normals.c;
-			ny = poly->normals.b;
-			height = (x * nx + z * nz) / 4096 - poly->normals.d - roadHeight;
-			if ((cellData & 0x40000000) != 0)
-			{
-				int t = nx;
-				nx = nz;
-				nz = -t;
-			}
-			if ((cellData & 0x80000000) == 0)
-			{
-				nx = -nx;
-				nz = -nz;
-			}
-			normal->vx = nx;
-			normal->vy = ny;
-			normal->vz = nz;
-			out->vy = height;
-			if (localOnGrass != 0)
-			{
-				out->vy = height + (rcossin_tbl[(8 * (x + z)) & 0x3FF8] >> 9);
-				return 2048;
-			}
-			return 4096;
-		}
-	}
-noSurface:
-	if (GameLevel == 1 && out->vx > -345000 && out->vx < -328500
-		&& out->vz > -1500 && out->vz < 0)
-	{
-		out->vy = -1500;
-	}
-	else
-	{
-		out->vy = -roadHeight;
-	}
-	normal->vx = 0;
-	normal->vy = 4096;
-	normal->vz = 0;
-	result = 4096;
-	if (localOnGrass != 0)
-	{
-		out->vy += rcossin_tbl[(8 * (x + z)) & 0x3FF8] >> 9;
-		return 2048;
-	}
-	return result;
-}
 
-// [0x1f490] [D]
-void ConvertTorqueToAngularAcceleration(CAR_DATA *cp, CAR_LOCALS *cl)
-{
-	int i;
-	int torqueZ;
-	short *m;
-	int q;
-	int a;
-	int b;
-	int c;
-
-	torqueZ = 440 * ((cp->where.m[0][2] * cl->aacc[0]
-		+ cp->where.m[1][2] * cl->aacc[1]
-		+ cp->where.m[2][2] * cl->aacc[2] + 2048) >> 12);
-	m = (short *)&cp->where.m[0][2];
-	for (i = 2; i >= 0; i--)
-	{
-		a = 110 * cl->aacc[i] + ((m[8] * torqueZ - (cl->avel[i] << 7) + 2048) >> 12);
-		cl->aacc[i] = a;
-		if (cl->extraangulardamping == 1)
-			cl->aacc[i] = a - cl->avel[i] / 8;
-		m -= 3;
-		*((int *)&cp->st.v[10] + i) = cl->aacc[i];
-		*((int *)&cp->st.v[7] + i) = cl->acc[i];
-	}
-	(void)q;
-	(void)b;
-	(void)c;
-}
-
-// [0x1f5b0] [D]
-int MapHeight(VECTOR *pos)
-{
-	int mapX;
-	int mapZ;
-	int cellX;
-	int cellZ;
-	int region;
-	unsigned int cellData;
-	short roadHeight;
-	SURFACEINFO *surface;
-	int x;
-	int z;
-	int i;
-	int height;
-	int a;
-
-	mapX = RoadMapUnitXMid + pos->vx;
-	mapZ = RoadMapUnitZMid - (pos->vz - 750);
-	if (GameLevel == 2)
-		return 0;
-	if (mapX / 1500 >= RoadMapWidth || mapZ / 1500 >= RoadMapHeight)
-		return 0;
 	a = mapX / 1500;
-	cellX = ((a & 0x7F) + ((a & 0xFFFFFF80) >> 4));
+	cellX = (a & 0x7F) + ((a & 0xFFFFFF80) >> 4);
 	if (cellX >= 120)
 		cellX -= 120;
 	a = mapZ / 1500;
-	cellZ = ((a & 0x7F) + ((a & 0xFFFFFF80) >> 4));
+	cellZ = (a & 0x7F) + ((a & 0xFFFFFF80) >> 4);
 	if (cellZ >= 120)
 		cellZ -= 120;
 	region = 0;
@@ -1527,46 +1318,231 @@ int MapHeight(VECTOR *pos)
 		if ((regions_down & 1) == 0)
 			region += 2;
 	}
+
+	cellData = ((unsigned int *)RoadMapInfoRegions[region])[60 * cellZ + cellX];
+	roadHeight = cellData;
+	if (gDoTraining == 0)
+		roadHeight = cellData & 0xFFF8;
+	if ((cellData & 4) != 0)
+		hSubShad = 1;
+
+	model = modelpointers[(cellData >> 16) & 0x3FF];
+	localOnGrass = (model->flags2 & 0x4000) != 0;
+	if (localOnGrass == 0 || id == 0)
+	{
+		if (localOnGrass != 0)
+			gPlayerOnGrass = 1;
+
+		if (id == 0 && (model->shape_flags & 0x80) != 0 && pos->vy < 220)
+		{
+			/* the player in water: bob, then sink */
+			out->vy = rcossin_tbl[2 * (gBobIndex & 0xFFF)] >> 7;
+			if (gTimeInWater == 0)
+				out->vy -= (100 - gSinkingTimer) / 2;
+			normal->vy = 4096;
+			normal->vx = 0;
+			normal->vz = 0;
+			InWater = 1;
+			return 4096;
+		}
+	}
+	InWater = 0;
+
+	/* x and z stay the map coordinates when there is no surface */
+	x = mapX;
+	z = mapZ;
+	if (((cellData >> 16) & 0x3FF) >= 0x384)
+		surface = 0;
+	else
+		surface = SurfacePtrs[(cellData >> 16) & 0x3FF];
+
+	if (surface != 0)
+	{
+		localX = mapX % 1500 - 750;
+		if ((cellData & 0x40000000) != 0)
+		{
+			x = mapZ % 1500 - 750;
+			z = localX;
+		}
+		else
+		{
+			x = localX;
+			z = 750 - mapZ % 1500;
+		}
+		if ((cellData & 0x80000000) != 0)
+		{
+			x = -x;
+			z = -z;
+		}
+
+		poly = (SIPOLY *)(surface + 1);	/* polys[] follows the header */
+		for (numpolys = surface->numpolys; numpolys > 0; numpolys--, poly++)
+		{
+			if (poly->num_vertices == 4 ? PointInQuad2d(x, z, poly->xz) : PointInTri2d(x, z, poly->xz))
+			{
+				nx = poly->normals.a;
+				nz = poly->normals.c;
+				height = (x * nx + z * nz) / 4096 - poly->normals.d - roadHeight;
+				if ((cellData & 0x40000000) != 0)
+				{
+					nx = poly->normals.c;
+					nz = -poly->normals.a;
+				}
+				if ((cellData & 0x80000000) == 0)
+				{
+					nx = -nx;
+					nz = -nz;
+				}
+				normal->vx = nx;
+				normal->vy = poly->normals.b;
+				normal->vz = nz;
+				out->vy = height;
+				if (localOnGrass != 0)
+				{
+					/* rcossin_tbl + byte offset */
+					out->vy = height + (rcossin_tbl[((8 * (x + z)) & 0x3FF8) >> 1] >> 9);
+					return 2048;
+				}
+				return 4096;
+			}
+		}
+	}
+
+	if (GameLevel == 1 && out->vx > -345000 && out->vx < -328500
+		&& out->vz <= 266999 && out->vz > 250500)
+		out->vy = -1500;
+	else
+		out->vy = -roadHeight;
+	normal->vx = 0;
+	normal->vy = 4096;
+	normal->vz = 0;
+	if (localOnGrass != 0)
+	{
+		out->vy += rcossin_tbl[((8 * (x + z)) & 0x3FF8) >> 1] >> 9;
+		return 2048;
+	}
+	return 4096;
+}
+
+
+// [0x1f490] [D]
+// NOTE: the results go to cp->aacc and cp->acc (0x70 / 0x64 of CAR_DATA).
+void ConvertTorqueToAngularAcceleration(CAR_DATA *cp, CAR_LOCALS *cl)
+{
+	int i;
+	int torqueZ;
+	int a;
+
+	torqueZ = 440 * ((cp->where.m[0][2] * cl->aacc[0]
+		+ cp->where.m[1][2] * cl->aacc[1]
+		+ cp->where.m[2][2] * cl->aacc[2] + 2048) >> 12);
+	for (i = 2; i >= 0; i--)
+	{
+		a = 110 * cl->aacc[i] + ((cp->where.m[i][2] * torqueZ - (cl->avel[i] << 7) + 2048) >> 12);
+		cl->aacc[i] = a;
+		if (cl->extraangulardamping == 1)
+			cl->aacc[i] = a - cl->avel[i] / 8;
+		cp->aacc[i] = cl->aacc[i];
+		cp->acc[i] = cl->acc[i];
+	}
+}
+
+// [0x1f5b0] [D]
+// NOTE: as FindSurface without the normal, water and shadow; GameLevel 2 has no road map.
+int MapHeight(VECTOR *pos)
+{
+	int mapX;
+	int mapZ;
+	int a;
+	int cellX;
+	int cellZ;
+	int region;
+	unsigned int cellData;
+	short roadHeight;
+	SURFACEINFO *surface;
+	int x;
+	int z;
+	int numpolys;
+	struct SIPOLY *poly;
+	int height;
+
+	mapX = RoadMapUnitXMid + pos->vx;
+	mapZ = RoadMapUnitZMid - (pos->vz - 750);
+	if (GameLevel == 2)
+		return 0;
+	if ((unsigned int)(mapX / 1500) >= (unsigned int)RoadMapWidth || (unsigned int)(mapZ / 1500) >= (unsigned int)RoadMapHeight)
+		return 0;
+
+	a = mapX / 1500;
+	cellX = (a & 0x7F) + ((a & 0xFFFFFF80) >> 4);
+	if (cellX >= 120)
+		cellX -= 120;
+	a = mapZ / 1500;
+	cellZ = (a & 0x7F) + ((a & 0xFFFFFF80) >> 4);
+	if (cellZ >= 120)
+		cellZ -= 120;
+	region = 0;
+	if (cellX >= 60)
+	{
+		cellX -= 60;
+		region = 1;
+	}
+	if (cellZ < 60)
+	{
+		if ((regions_down & 1) != 0)
+			region += 2;
+	}
+	else
+	{
+		cellZ -= 60;
+		if ((regions_down & 1) == 0)
+			region += 2;
+	}
+
 	cellData = ((unsigned int *)RoadMapInfoRegions[region])[60 * cellZ + cellX];
 	savemapinfo = &((int *)RoadMapInfoRegions[region])[60 * cellZ + cellX];
 	roadHeight = cellData;
 	if (gDoTraining == 0)
 		roadHeight = cellData & 0xFFF8;
+
 	if (((cellData >> 16) & 0x3FF) >= 0x384)
 		surface = 0;
 	else
 		surface = SurfacePtrs[(cellData >> 16) & 0x3FF];
-	if (surface == 0)
-		goto noSurface;
-	if ((cellData & 0x40000000) != 0)
+
+	if (surface != 0)
 	{
-		x = mapZ % 1500 - 750;
-		z = mapX % 1500 - 750;
-	}
-	else
-	{
-		x = mapX % 1500 - 750;
-		z = 750 - mapZ % 1500;
-	}
-	if ((cellData & 0x80000000) != 0)
-	{
-		x = -x;
-		z = -z;
-	}
-	for (i = 0; i < surface->numpolys; i++)
-	{
-		struct SIPOLY *poly = &surface->polys[i];
-		if (poly->num_vertices == 4 ? PointInQuad2d(x, z, poly->xz) : PointInTri2d(x, z, poly->xz))
+		if ((cellData & 0x40000000) != 0)
 		{
-			height = (x * poly->normals.a + z * poly->normals.c) / 4096 - poly->normals.d - roadHeight;
-			if ((modelpointers[(cellData >> 14) & 0xFFC]->flags2 & 0x4000) != 0)
-				height += rcossin_tbl[(8 * (x + z)) & 0x3FF8] >> 9;
-			return height;
+			x = mapZ % 1500 - 750;
+			z = mapX % 1500 - 750;
+		}
+		else
+		{
+			x = mapX % 1500 - 750;
+			z = 750 - mapZ % 1500;
+		}
+		if ((cellData & 0x80000000) != 0)
+		{
+			x = -x;
+			z = -z;
+		}
+
+		poly = (SIPOLY *)(surface + 1);	/* polys[] follows the header */
+		for (numpolys = surface->numpolys; numpolys > 0; numpolys--, poly++)
+		{
+			if (poly->num_vertices == 4 ? PointInQuad2d(x, z, poly->xz) : PointInTri2d(x, z, poly->xz))
+			{
+				height = (x * poly->normals.a + z * poly->normals.c) / 4096 - poly->normals.d - roadHeight;
+				if ((modelpointers[(cellData >> 16) & 0x3FF]->flags2 & 0x4000) != 0)
+					height += rcossin_tbl[((8 * (x + z)) & 0x3FF8) >> 1] >> 9;
+				return height;
+			}
 		}
 	}
-noSurface:
+
 	if (GameLevel == 1 && pos->vx > -345000 && pos->vx < -328500
-		&& pos->vz > -1500 && pos->vz < 0)
+		&& pos->vz <= 266999 && pos->vz > 250500)
 		return -1500;
 	return -roadHeight;
 }
@@ -1606,16 +1582,20 @@ BOOL InitialiseCarHandling(void)
 }
 
 // [0x1fafc] [D]
+// NOTE: bbox is x0 y0 z0 x1 y1 z1 in world units / 16: the car's x/z extent rotated by where
+// (half sizes 209 across and 585 along, plus 90), grown by the velocity, and +-2400 in y.
+// A pair is tested only when the car with the lower index is the player or an active civilian.
 void CheckCarToCarCollisions(void)
 {
 	int i;
 	int j;
-	int k;
 	int halfX;
 	int halfZ;
-	int dx;
-	int dz;
-	int padIndex;
+	int ax;
+	int az;
+	int vel;
+	CAR_DATA *cp;
+	BOUND_BOX *bb;
 
 	if (ReplayMode == 3 || ReplayMode == 6)
 		car_data[23].mayBeColliding = 1;
@@ -1624,57 +1604,64 @@ void CheckCarToCarCollisions(void)
 
 	for (i = 0; i < 25; i++)
 	{
-		CAR_DATA *car = &car_data[i];
-		int vx = car->st.v[7];
-		int vz = car->st.v[9];
-		halfZ = ((585 * vz < 0) ? -585 * vz : 585 * vz);
-		halfX = ((209 * vx < 0) ? -209 * vx : 209 * vx);
-		halfZ = ((halfZ + halfX + 2048) >> 12) + 90;
-		bbox[i].x0 = (car->where.t[0] - halfZ) / 16;
-		bbox[i].y0 = (car->where.t[1] - halfZ) / 16;
-		bbox[i].x1 = (car->where.t[0] + halfZ) / 16;
-		bbox[i].y1 = (car->where.t[1] + halfZ) / 16;
-		{
-			int velZ = car->st.v[11];
-			int velX = car->st.v[10];
-			int zExtent = ((585 * velZ < 0) ? -585 * velZ : 585 * velZ);
-			int xExtent = ((209 * velX < 0) ? -209 * velX : 209 * velX);
-			int zHalf = ((zExtent + xExtent + 2048) >> 12) + 90;
-			bbox[i].y0 = car->where.t[1] - zHalf;
-			bbox[i].y1 = car->where.t[1] + zHalf;
-		}
-		{
-			int y = car->location.vy - 2400;
-			bbox[i].z0 = (y >= 0) ? (y >> 4) : ((car->location.vy - 2385) >> 4);
-			y = car->location.vy + 2400;
-			bbox[i].z1 = (y >= 0) ? (y >> 4) : ((car->location.vy + 2415) >> 4);
-		}
+		cp = &car_data[i];
+		bb = &bbox[i];
+
+		az = 585 * cp->where.m[0][2];
+		if (az < 0)
+			az = -az;
+		ax = 209 * cp->where.m[0][0];
+		if (ax < 0)
+			ax = -ax;
+		halfX = ((az + ax + 2048) >> 12) + 90;
+
+		az = 585 * cp->where.m[2][2];
+		if (az < 0)
+			az = -az;
+		ax = 209 * cp->where.m[2][0];
+		if (ax < 0)
+			ax = -ax;
+		halfZ = ((az + ax + 2048) >> 12) + 90;
+
+		bb->x0 = (cp->where.t[0] - halfX) / 16;
+		bb->z0 = (cp->where.t[2] - halfZ) / 16;
+		bb->x1 = (cp->where.t[0] + halfX) / 16;
+		bb->z1 = (cp->where.t[2] + halfZ) / 16;
+
+		vel = cp->st.n.linearVelocity[0];
+		if (vel >= 0)
+			bb->x1 += ((vel + 2048) >> 12) / 8;
+		else
+			bb->x0 += ((vel + 2048) >> 12) / 8;
+		vel = cp->st.n.linearVelocity[2];
+		if (vel >= 0)
+			bb->z1 += ((vel + 2048) >> 12) / 8;
+		else
+			bb->z0 += ((vel + 2048) >> 12) / 8;
+
+		bb->y0 = (cp->location.vy - 2400) / 16;
+		bb->y1 = (cp->location.vy + 2400) / 16;
 	}
 
 	for (i = 0; i < 23; i++)
 	{
 		for (j = i + 1; j < 25; j++)
 		{
-			if (bbox[i].x0 < bbox[j].x1 && bbox[i].y0 < bbox[j].y1
-				&& bbox[i].x1 < bbox[j].x0 && bbox[i].y1 < bbox[j].y0
-				&& bbox[i].z0 < bbox[j].z1 && bbox[i].z1 < bbox[j].z0)
+			if (bbox[j].x0 < bbox[i].x1 && bbox[j].z0 < bbox[i].z1
+				&& bbox[i].x0 < bbox[j].x1 && bbox[i].z0 < bbox[j].z1
+				&& bbox[j].y0 < bbox[i].y1 && bbox[i].y0 < bbox[j].y1)
 			{
-				padIndex = 80 * (j - 1);
-				if (i == 0 || civilian_ai_data[padIndex / 80 - 1].ctrlState != 0)
+				if ((i == 0 || civilian_ai_data[i - 1].ctrlState != 0)
+					&& civilian_ai_data[j - 1].ctrlState != 0)
 				{
-					/* NOTE: Hex-Rays uses a byte at ctrlState+1 of the other car. */
-					if (*((char *)&civilian_ai_data[j - 1].ctrlState + 1) != 0)
-					{
-						car_data[i].mayBeColliding = 1;
-						car_data[j].mayBeColliding = 1;
-					}
+					car_data[i].mayBeColliding = 1;
+					car_data[j].mayBeColliding = 1;
 				}
 			}
 		}
 	}
-	if (ReplayMode - 7 < 2)
+	if ((unsigned int)(ReplayMode - 7) < 2)
 		car_data[23].mayBeColliding = 0;
-	(void)k;
 }
 
 // [0x1ff24] [D]
@@ -1682,30 +1669,27 @@ void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue)
 {
 	CAR_PAD newpad;
 	CAR_DATA *cp;
-	int siren;
 	int damage;
 	int steer;
+	int dx;
+	int dz;
 	int dist;
 	int angle;
-	int chaseThrust;
 	int thrust;
+	int speed;
 	int wheelAngle;
-	int i;
 
 	newpad = pad;
 	cp = &car_data[id];
 	if (id == 0)
 	{
 		if (gPlayerCopCar == 0)
-		{
-			siren = (pad & CAR_PAD_HORN) != 0;
-			gPlayerSirenOn = siren;
-		}
+			gPlayerSirenOn = (pad & CAR_PAD_HORN) != 0;
 		else if ((cp->last_pad & CAR_PAD_HORN) == 0 && (pad & CAR_PAD_HORN) != 0)
-		{
 			gPlayerSirenOn ^= 8;
-		}
 	}
+
+	/* engine damage above 10000 takes up to gDamageThrustMax off the thrust */
 	if (GameType == 22 || id != 0 || gEngineDamage < 10001)
 	{
 		gThrustAdjust = 0;
@@ -1713,7 +1697,7 @@ void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue)
 	}
 	else
 	{
-		damage = gEngineDamage;
+		damage = gEngineDamage - 10000;
 		if (damage >= 10001)
 			damage = 10000;
 		gThrustAdjust = gDamageThrustMax * damage / 10000;
@@ -1730,70 +1714,65 @@ void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue)
 	{
 		cp->handbrake = 0;
 		cp->wheelspin = (pad & CAR_PAD_WHEELSPIN) != 0;
-		if (cp->wheelspin != 0)
+		if (cp->wheelspin != 0 && cp->wheel_speed > 0xA2000)
 		{
-			if (cp->wheel_speed > 0xA2000)
-			{
-				cp->wheelspin = 0;
-				newpad = pad | CAR_PAD_ACCEL;
-			}
+			cp->wheelspin = 0;
+			newpad = pad | CAR_PAD_ACCEL;
 		}
 	}
 
 	if (use_analogue != 0)
 	{
-		int cube = PadSteer * PadSteer;
-		int value = PadSteer * (cube / ((newpad & CAR_PAD_FASTSTEER) != 0 ? 60 : 80));
-		/* NOTE: the 64-bit magic multiplications are signed division by 64. */
-		steer = (value >> 5);
+		/* PadSteer^3 / 3600 (fast) or / 6400 */
+		if ((newpad & CAR_PAD_FASTSTEER) != 0)
+			steer = PadSteer * (PadSteer * PadSteer / 60) / 60;
+		else
+			steer = PadSteer * (PadSteer * PadSteer / 80) / 80;
 		cp->wheel_angle = steer & 0xFFFFFFFC;
-		if (steer + 270 < 0x21D)
+		if ((unsigned int)(steer + 270) < 0x21D)
 			cp->autobrake = 0;
 		else
 			cp->autobrake++;
-		goto centerSteering;
-	}
-
-	if ((newpad & CAR_PAD_FASTSTEER) != 0)
-	{
-		int step = 64;
-		int limit = 511;
-		if ((newpad & CAR_PAD_RIGHT) != 0)
-		{
-			cp->wheel_angle += step;
-			if (cp->wheel_angle >= limit)
-				cp->wheel_angle = limit;
-		}
-		if ((newpad & CAR_PAD_LEFT) != 0)
-		{
-			cp->wheel_angle -= step;
-			if (cp->wheel_angle < -limit)
-				cp->wheel_angle = -limit;
-		}
 	}
 	else
 	{
-		int step = 32;
-		int limit = 352;
-		if ((newpad & CAR_PAD_RIGHT) != 0)
+		if ((newpad & CAR_PAD_FASTSTEER) != 0)
 		{
-			cp->wheel_angle += step;
-			if (cp->wheel_angle >= 353)
-				cp->wheel_angle = 352;
+			if ((newpad & CAR_PAD_RIGHT) != 0)
+			{
+				cp->wheel_angle += 64;
+				if (cp->wheel_angle >= 512)
+					cp->wheel_angle = 511;
+			}
+			if ((newpad & CAR_PAD_LEFT) != 0)
+			{
+				cp->wheel_angle -= 64;
+				if (cp->wheel_angle < -511)
+					cp->wheel_angle = -511;
+			}
 		}
-		if ((newpad & CAR_PAD_LEFT) != 0)
+		else
 		{
-			cp->wheel_angle -= step;
-			if (cp->wheel_angle < -352)
-				cp->wheel_angle = -352;
+			if ((newpad & CAR_PAD_RIGHT) != 0)
+			{
+				cp->wheel_angle += 32;
+				if (cp->wheel_angle >= 353)
+					cp->wheel_angle = 352;
+			}
+			if ((newpad & CAR_PAD_LEFT) != 0)
+			{
+				cp->wheel_angle -= 32;
+				if (cp->wheel_angle < -352)
+					cp->wheel_angle = -352;
+			}
 		}
+		if ((newpad & (CAR_PAD_RIGHT | CAR_PAD_LEFT)) != 0)
+			cp->autobrake++;
+		else
+			cp->autobrake = 0;
 	}
-	if ((newpad & (CAR_PAD_RIGHT | CAR_PAD_LEFT)) != 0)
-		cp->autobrake++;
-	else
-		cp->autobrake = 0;
 
-centerSteering:
+	/* centre the wheels when no direction is held */
 	if ((newpad & (CAR_PAD_RIGHT | CAR_PAD_LEFT)) == 0)
 	{
 		wheelAngle = cp->wheel_angle;
@@ -1805,78 +1784,62 @@ centerSteering:
 			cp->wheel_angle = wheelAngle - 64;
 	}
 
-	if (gTimeInWater == 0)
-		goto noThrust;
-	if ((newpad & CAR_PAD_BRAKE) == 0)
+	if (gTimeInWater == 0 || (newpad & (CAR_PAD_BRAKE | CAR_PAD_ACCEL)) == 0)
 	{
-		if ((newpad & CAR_PAD_ACCEL) == 0)
-		{
-			cp->thrust = 0;
-			goto applyPlayerAdjust;
-		}
-		thrust = 7200;
-		if (id == 23 && (ReplayMode == 3 || ReplayMode == 6))
-			thrust = 7000;
-		cp->thrust = thrust;
-		if (gMissionReplaying != 0)
-		{
-			if (id == 0)
-			{
-				int dx = (car_data[0].location.vx - car_data[23].location.vx) >> 10;
-				int dz = (car_data[0].location.vz - car_data[23].location.vz) >> 10;
-				dist = dx * dx + dz * dz;
-				angle = ((car_data[0].direction
-					- ratan2(car_data[0].location.vx - car_data[23].location.vx,
-						car_data[0].location.vz - car_data[23].location.vz) + 2048) & 0xFFF) - 2048;
-				chaseThrust = (dist >= 31) ? 8000 : ((dist >= 10) ? 7400 : 6700);
-				cp->thrust = chaseThrust;
-				if (angle + 799 < 0x63F)
-					cp->thrust = 6000;
-			}
-			else if (id != 23)
-			{
-				goto applyPlayerAdjust;
-			}
-		}
-		if (id == 0)
-		{
-			if (cp->changingGear != 0)
-			{
-				int gearThrust = 0;
-				if ((cp->id != 23 || GameType == GT_DIRTTRACK) && mission.id != 127
-					&& (mission.id - 170) >= 0xA && gDoTraining == 0)
-					gearThrust = 1;
-				cp->thrust = gearThrust;
-			}
-		}
+		cp->thrust = 0;
 	}
-	else
+	else if ((newpad & CAR_PAD_BRAKE) != 0)
 	{
-		int speed = (cp->wheel_speed + 2048) >> 12;
+		speed = (cp->wheel_speed + 2048) >> 12;
 		if (-speed < 23)
 			cp->thrust = -7000;
 		else
 			cp->thrust = (-7000 * (speed + 278)) >> 8;
 		if (id == 0)
-		{
 			cp->thrust += gReverseThrustAdjust;
-			goto applyModelAdjust;
+	}
+	else
+	{
+		thrust = 7200;
+		if (id == 23 && (ReplayMode == 3 || ReplayMode == 6))
+			thrust = 7000;
+		cp->thrust = thrust;
+
+		/* a mission replay: the player car keeps up with car 23 */
+		if (gMissionReplaying != 0 && id == 0)
+		{
+			dx = car_data[0].location.vx - car_data[23].location.vx;
+			dz = car_data[0].location.vz - car_data[23].location.vz;
+			dist = (dx >> 10) * (dx >> 10) + (dz >> 10) * (dz >> 10);
+			angle = (((unsigned short)car_data[0].direction - ratan2(dx, dz) + 2048) & 0xFFF) - 2048;
+			if (dist >= 31)
+				cp->thrust = 8000;
+			else if (dist >= 10)
+				cp->thrust = 7400;
+			else
+				cp->thrust = 6700;
+			if ((unsigned int)(angle + 799) < 0x63F)
+				cp->thrust = 6000;
+		}
+
+		if (id == 0 || id == 23)
+		{
+			/* no thrust while changing gear, except in missions 127 and 170..179 and training */
+			if (cp->changingGear != 0)
+			{
+				thrust = 0;
+				if ((cp->id != 23 || GameType == GT_DIRTTRACK) && mission.id != 127
+					&& (unsigned int)(mission.id - 170) >= 0xA && gDoTraining == 0)
+					thrust = 1;
+				cp->thrust = thrust;
+			}
+			cp->thrust += gThrustAdjust;
 		}
 	}
-	goto finish;
 
-noThrust:
-	cp->thrust = 0;
-applyPlayerAdjust:
-	if (id != 0)
-		goto finish;
-	cp->thrust += gThrustAdjust;
-applyModelAdjust:
 	if (id == 0 && gPlayerCarModelType == 3 && GameLevel == 0)
 		cp->thrust = (19 * cp->thrust + 8) >> 4;
-finish:
 	cp->last_pad = newpad;
-	(void)i;
 }
 
 // [0x2054c] [D]
@@ -1983,24 +1946,18 @@ void CheckOtherCarEffects(int id)
 void jump_debris(CAR_DATA *cp)
 {
 	int count;
-	CAR_DATA *wcp;
 	VECTOR position;
 	VECTOR velocity;
 
-	count = 0;
-	wcp = cp;
-	do
+	for (count = 0; count < 4; count++)
 	{
-		count++;
-		if (wcp->wheel[0].susCompression != 0)
+		if (cp->wheel[count].susCompression != 0)
 		{
 			DebrisTimer = 0;
 			wasOnGround = 1;
 			return;
 		}
-		wcp = (CAR_DATA *)((char *)wcp + 4);
 	}
-	while (count < 4);
 	if (wasOnGround != 0)
 	{
 		DebrisTimer = 80;

@@ -16,24 +16,8 @@
 
 /* NOTE: BOOL is int in the original PSX build. */
 
-/* GTE helpers. The original used raw cop2 instructions where PsyQ has no
-   macro; those register details are not bit-exact in the Windows build.
-   NOTE: the fallback macros keep this file compiling without libgte.h. */
-#ifndef gte_ldir
-#define gte_ldir(x, y, z)	((void)((x), (y), (z)))
-#endif
-#ifndef gte_lcir
-#define gte_lcir()			((void)0)
-#endif
-#ifndef gte_ldtr
-#define gte_ldtr(x, y, z)	((void)((x), (y), (z)))
-#endif
-#ifndef gte_ldlvl
-#define gte_ldlvl(v)		((void)(v))
-#endif
-#ifndef gte_stlvl
-#define gte_stlvl(v)		((void)(v))
-#endif
+/* GTE: raw register moves without a PsyQ macro use MTC2/MFC2/CTC2/CFC2 (PsyCross
+   inline_c.h, the PsyQ macros' building blocks). */
 
 
 /* Other-file data (addresses from the IDB). */
@@ -92,48 +76,34 @@ BOOL PointInQuad2d(int x, int z, XYPAIR *verts)
 }
 
 // [0x26794] [D]
-// NOTE: the original subtracts the GTE far-colour registers RFC/GFC/BFC (used
-// as scratch for camera_position by SetCameraVector) and applies the matrix to
-// IR with gte_lcir before storing the result into TRX/TRY/TRZ. The C compute
-// below reproduces that fixed-point result; the macro calls keep the GTE side
-// effects of the original.
+// NOTE: SetCameraVector keeps camera_position in the GTE far-colour registers RFC/GFC/BFC
+// and the colour matrix holds the inverse camera matrix, so gte_lcir turns pos - camera
+// into view space; the result is the translation, the matrix the rotation.
 int Apply_InvCameraMatrixAndSetMatrix(VECTOR *pos, MATRIX *matrix)
 {
-	int x, y, z;
-	int tx, ty, tz;
-
-	// NOTE: cfc2 RFC/GFC/BFC (no PsyQ macro) read camera_position.
-	x = pos->vx - camera_position.vx;
-	y = pos->vy - camera_position.vy;
-	z = pos->vz - camera_position.vz;
-	gte_ldir(x, y, z);					// original: mtc2 IR1/IR2/IR3
+	MTC2(pos->vx - CFC2(21), 9);
+	MTC2(pos->vy - CFC2(22), 10);
+	MTC2(pos->vz - CFC2(23), 11);
 	gte_lcir();
-	SetRotMatrix(matrix);				// original: ctc2 R11R12 .. R33
-	tx = (matrix->m[0][0] * x + matrix->m[0][1] * y + matrix->m[0][2] * z) >> 12;
-	ty = (matrix->m[1][0] * x + matrix->m[1][1] * y + matrix->m[1][2] * z) >> 12;
-	tz = (matrix->m[2][0] * x + matrix->m[2][1] * y + matrix->m[2][2] * z) >> 12;
-	gte_ldtr(tx, ty, tz);				// original: mfc2 IR1/IR2/IR3, ctc2 TRX/TRZ
-	return tz;
+	gte_SetRotMatrix(matrix);
+	CTC2(MFC2(9), 5);
+	CTC2(MFC2(10), 6);
+	CTC2(MFC2(11), 7);
+	return MFC2_S(11);
 }
 
 // [0x2680C] [D]
-// NOTE: same GTE sequence as above without loading a rotation matrix.
+// NOTE: as Apply_InvCameraMatrixAndSetMatrix without loading a rotation matrix.
 int Apply_InvCameraMatrixSetTrans(VECTOR *pos)
 {
-	int x, y, z;
-	int tx, ty, tz;
-
-	// NOTE: cfc2 RFC/GFC/BFC (no PsyQ macro) read camera_position.
-	x = pos->vx - camera_position.vx;
-	y = pos->vy - camera_position.vy;
-	z = pos->vz - camera_position.vz;
-	gte_ldir(x, y, z);
+	MTC2(pos->vx - CFC2(21), 9);
+	MTC2(pos->vy - CFC2(22), 10);
+	MTC2(pos->vz - CFC2(23), 11);
 	gte_lcir();
-	tx = x;
-	ty = y;
-	tz = z;
-	gte_ldtr(tx, ty, tz);
-	return tz;
+	CTC2(MFC2(9), 5);
+	CTC2(MFC2(10), 6);
+	CTC2(MFC2(11), 7);
+	return MFC2_S(11);
 }
 
 // [0x2C53C] [D]

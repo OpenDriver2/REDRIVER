@@ -18,6 +18,9 @@
 extern "C" int driver_main(void);
 extern "C" void InitMemoryMap(void);
 extern "C" int gStartInMotel;
+extern "C" int gStartMission;
+extern "C" int gStartGameType;
+extern "C" int gStartLevel;
 extern "C" int gFastLoadingScreens;
 
 extern "C" char gDataFolder[64];
@@ -197,6 +200,21 @@ int main(int argc, char** argv)
 		{
 			// [A] start straight in the motel room (DoFlat), for testing
 			gStartInMotel = 1;
+		}
+		else if (!strcmp(argv[i], "-mission") && i + 1 < argc)
+		{
+			// [A] REDRIVER2: start straight in this mission (Take a Ride is 120..126)
+			gStartMission = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-gametype") && i + 1 < argc)
+		{
+			// [A] REDRIVER2: the game type for -mission
+			gStartGameType = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-level") && i + 1 < argc)
+		{
+			// [A] the level for -mission
+			gStartLevel = atoi(argv[++i]);
 		}
 	}
 

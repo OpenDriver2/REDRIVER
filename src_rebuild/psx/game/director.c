@@ -27,8 +27,6 @@
 
 /* Other-file data (addresses from the IDB). */
 
-extern int OK_To_Zoom(void);
-extern int CameraCollisionCheck(void);
 
 // [0x58A84] [D]
 void setCamera(PLAYBACKCAMERA *Change)

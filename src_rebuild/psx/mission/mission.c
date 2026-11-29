@@ -8,7 +8,6 @@
 /* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
    shared MISSION_PSX / CAR_DATA / VECTOR / POLY_G* types to a common header. */
 /* Only primptr/ot/primptr/id matter here (DRAWENV/DISPENV follow in IDA). */
-extern PERCENTAGE_BAR FreakBar;			/* 0xBE774 */
 extern DMSVariable DmsVars[];
 extern void _break(unsigned int code, unsigned int info);
 

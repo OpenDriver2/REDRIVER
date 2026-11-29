@@ -35,6 +35,7 @@
 #include "game/asmmath.h"
 #include "game/bcoll3d.h"
 #include "game/bcollide.h"
+#include "game/camera.h"
 #include "game/cars.h"
 #include "game/convert.h"
 #include "game/cop_ai.h"

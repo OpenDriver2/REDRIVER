@@ -118,16 +118,26 @@ int UnpackRegion(int region_to_unpack, int target_barrel_region)
 	return 1;
 }
 
-// [0x39450] [D]
+// [0x39450] [D] [A]
+// NOTE: [A] the only caller passes &RoadMapWidth, and the original writes RoadMapHeight,
+// RoadMapUnitXMid and RoadMapUnitZMid as roadMapInfo[1..3] (they follow it at 0x9E718..0x9E720).
+// Here they are separate globals, so the lump goes through a local array and is stored by name.
 int NewProcessRoadMapLump(int *roadMapInfo, char *lumpFile)
 {
-	Getlong((char *)&roadMapInfo[0], lumpFile);
-	Getlong((char *)&roadMapInfo[1], lumpFile + 4);
+	int info[4];
 
-	roadMapInfo[2] = 750 * (roadMapInfo[0] + 1);
-	roadMapInfo[3] = 750 * roadMapInfo[1];
+	Getlong((char *)&info[0], lumpFile);
+	Getlong((char *)&info[1], lumpFile + 4);
 
-	return roadMapInfo[3];
+	info[2] = 750 * (info[0] + 1);
+	info[3] = 750 * info[1];
+
+	(void)roadMapInfo;
+	RoadMapWidth = info[0];
+	RoadMapHeight = info[1];
+	RoadMapUnitXMid = info[2];
+	RoadMapUnitZMid = info[3];
+	return info[3];
 }
 
 // [0x394E0] [D]
