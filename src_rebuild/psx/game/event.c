@@ -1,66 +1,260 @@
 #include "driver.h"
-/* Driver 1 PSX - hard-coded path events (monorail, boats, trams, helicopters).
-   IDA folder: GAME\EVENT.C, addresses 0x3181C-0x3246C.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - the path events: monorails, trams, boats, cars, the blimp, helicopters and
+   planes that drive along hard-coded node paths. IDA folder: GAME\EVENT.C, addresses
+   0x3181C-0x3246C. D1 has no event scripts (the PC game and REDRIVER2 do); each level has a
+   list of PATH_EVENTs, set up by SetUpEvents and moved by StepEvents. */
 
 #include <stdio.h>
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../stubs.h"		// the effect functions not translated yet
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   PATH_EVENT/EVENT_NODE/CELL_OBJECT/MODEL to a shared PSX type header. */
+#define FIXEDH(a)			((a) >> 12)	/* as REDRIVER2 */
 
-/* 12 */
+/* PATH_EVENT flags. NOTE: the names are ours, from what the code does with each flag. */
+#define EV_COLLIDE			0x1			/* a cell object for collisions, slow turns (trams) */
+#define EV_KEEP_HEADING		0x2			/* rotation.vy is not turned to the path (planes) */
+#define EV_ON_GROUND		0x4			/* tilts to the road and throws sparks (trams) */
+#define EV_WAIT_TRIGGER		0x8			/* waits at the path end until EventTrigger */
+#define EV_LOOP				0x10		/* starts over at the path end, starts at maxSpeed */
+#define EV_WAIT_AT_NODES	0x20		/* waits waitTime at every node */
+#define EV_STEER			0x40		/* turns smoothly (turnSpeed) and rolls (blimp, helicopter) */
+#define EV_RAIL				0x80		/* square corners, kept on the rail line (monorails) */
+#define EV_HELICOPTER		0x100		/* rotor, rises, speed from the height */
+#define EV_BOAT				0x200		/* wake smoke, EventStarted on EventTrigger */
+#define EV_FAR_MODEL		0x400		/* DrawEventModel, no PositionVisible check */
+#define EV_BLIMP			0x800		/* set on the blimp, not read */
+#define EV_PATH_END_TURN	0x1000		/* turns back at the path end without stopping */
+#define EV_LANDING			0x2000		/* sinks to the ground (planes) */
+#define EV_TAKE_OFF			0x4000		/* rises to EVENT_MAX_HEIGHT (planes) */
+#define EV_MISSION_TRAIN	0x8000		/* the monorail of MISSION_TRAIN */
+#define EV_MISSION_TRAM		0x10000		/* the tram of MISSION_TRAM */
+#define EV_DISTANCE_CULL	0x20000		/* not drawn beyond EVENT_CULL_DIST (cars) */
+#define EV_MISSION_HELI		0x40000		/* the helicopter, only in MISSION_HELI */
+#define EV_SETUP_MASK		0xFFFFFF	/* the flags above; the state flags below */
+#define EV_ACTIVE			0x1000000
+#define EV_TURN_LEFT		0x2000000	/* EV_RAIL corner, rotation.vy - EVENT_RAIL_TURN */
+#define EV_TURN_RIGHT		0x4000000	/* EV_RAIL corner, rotation.vy + EVENT_RAIL_TURN */
+#define EV_WAITING			0x8000000	/* stands until timer runs out */
+#define EV_BACKWARDS		0x10000000	/* runs the path from the end */
 
+/* NOTE: the mission names are ours, from the event each mission uses. */
+#define MISSION_TRAIN		13			/* the monorail runs at up to TRAIN_MAX_SPEED */
+#define MISSION_HELI		20
+#define MISSION_TRAM		24			/* the tram starts off the map */
 
+#define EVENT_PATH_END		0xFFFFFF	/* EVENT_NODE x before the first and after the last node */
+#define EVENT_WAIT_FOREVER	32000		/* waitTime: waits until EventTrigger */
+#define EVENT_START_WAIT	100			/* frames the events stand at the start */
+#define EVENT_OFF_MAP_X		(-200000)
+#define TRAIN_START_SPEED	130
+#define TRAIN_MAX_SPEED		260
+#define EVENT_SLOW_DIST		6000		/* slows down nearer the next node */
+#define EVENT_NODE_DIST		1500		/* takes the next node nearer than this */
+#define EVENT_FAR_DIST		10000		/* nodes farther on an axis are not measured */
+#define EVENT_RAIL_TURN		32			/* a frame of an EV_RAIL corner */
+#define EVENT_RAIL_ALIGN	8			/* a frame of moving an EV_RAIL event onto its line */
+#define EVENT_TURN_ACCEL	32			/* turnSpeed change a frame */
+#define EVENT_ROLL_STEP		8			/* helicopter roll change a frame */
+#define EVENT_GROUND_Y		300			/* EV_LANDING stops here */
+#define EVENT_MAX_HEIGHT	(-40000)	/* EV_TAKE_OFF stops here */
+#define EVENT_CULL_DIST		34999
+#define ROTOR_HEIGHT		850			/* the rotor above the helicopter */
+#define TRAM_SPARK_TILT		6			/* tilt change a frame that throws sparks */
 
+/* The paths: EVENT_PATH_END, the nodes, EVENT_PATH_END. Events start at node 1 heading for
+   node 2. NOTE: the names of the paths and events are ours (unnamed in the IDB). */
+static EVENT_NODE HeliPath[5] = {			/* 0x894BC */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { -538303, 615900 }, { -540665, 632932 }, { -548953, 787764 },
+	{ EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE BlimpPath[9] = {			/* 0x894E4 */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 62245, 387999 }, { 52005, 412575 }, { 76581, 434079 },
+	{ 25381, 435103 }, { -21723, 406431 }, { -28431, 447582 }, { 32997, 418911 },
+	{ EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE MiamiPlanePath[4] = {		/* 0x8952C */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 12517, 493663 }, { 14517, 315487 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE BoatPath[18] = {			/* 0x8954C */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 125284, 15960 }, { 125100, 26200 }, { 107876, 32344 },
+	{ 91492, 25176 }, { 56776, 22625 }, { 45512, 27745 }, { 40364, 53345 }, { 46536, 93281 },
+	{ 64968, 95329 }, { 87496, 99425 }, { 163272, 99425 }, { 188872, 106049 }, { 176584, 135505 },
+	{ 178632, 150081 }, { 181800, 204801 }, { 183700, 219500 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE TrainPath[11] = {			/* 0x895DC */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 278100, -60450 }, { 278100, -33450 }, { 67200, -33450 },
+	{ 67200, -63600 }, { 97650, -63600 }, { 97650, -90100 }, { 77150, -90100 }, { 77150, -117200 },
+	{ 44381, -117200 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE MonorailPath1[8] = {		/* 0x89634 */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 97500, -33450 }, { 97500, -22000 }, { 113500, -22000 },
+	{ 113500, -11500 }, { 133500, -11500 }, { 133500, -33450 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE MonorailPath2[6] = {		/* 0x89674 */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { 211350, -33450 }, { 211350, -11537 }, { 246948, -11537 },
+	{ 246948, 13500 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE TramPath[6][4] = {		/* 0x896A4 */
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -533433, 385940 }, { 109862, 385940 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { 109862, 385108 }, { -533433, 385108 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -102261, 380948 }, { -102261, 134164 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -101593, 134164 }, { -101593, 380948 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -29533, 124625 }, { -29533, -86507 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -30425, -86507 }, { -30425, 124625 }, { EVENT_PATH_END, EVENT_PATH_END } }
+};
+static EVENT_NODE CarPath[8][4] = {			/* 0x89764 */
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { 74359, 260670 }, { 53879, 249406 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { 54903, 246334 }, { 76407, 258000 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { 13366, -128000 }, { 46134, -128000 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { 46134, -131000 }, { 13366, -131000 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -84360, 428606 }, { -70024, 381502 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -66952, 382526 }, { -81288, 429630 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -55927, 170558 }, { -76407, 157246 }, { EVENT_PATH_END, EVENT_PATH_END } },
+	{ { EVENT_PATH_END, EVENT_PATH_END }, { -74359, 154174 }, { -54903, 167486 }, { EVENT_PATH_END, EVENT_PATH_END } }
+};
+static EVENT_NODE NewYorkPlanePath1[4] = {	/* 0x89864 */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { -520000, -460000 }, { -300000, -460000 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
+static EVENT_NODE NewYorkPlanePath0[4] = {	/* 0x89884 */
+	{ EVENT_PATH_END, EVENT_PATH_END }, { -530000, -440000 }, { -220000, -440000 }, { EVENT_PATH_END, EVENT_PATH_END }
+};
 
-/* Other-file data (addresses from the IDB). */
+/* node, flags, speed, maxSpeed, modelName, model, position, rotation, modelIdx, nodeIdx,
+   field_2b, timer, waitTime, startY, field_32, turnSpeed, field_36, field_38 */
+#define CAR_EVENT(n) \
+	{ CarPath[n], EV_DISTANCE_CULL | EV_LOOP, 0, 160, "EVENTCAR", NULL, { 0, -1900, 0 }, { 0, 0, 0, 0 }, 0, 2, 1, 10, 10, -1850, 0, 0, 0, 0 }
+#define TRAM_EVENT(n, flags, model, angle, wait) \
+	{ TramPath[n], (flags) | EV_ON_GROUND | EV_KEEP_HEADING | EV_COLLIDE, 0, 110, model, NULL, { 0, 0, 0 }, { 0, angle, 0, 0 }, 0, 2, 1, wait, wait, 0, 0, 0, 0, 0 }
 
-extern void Setup_Smoke(VECTOR *ipos, int startW, int endW, int smokeType,
-	int wheelSpeed, VECTOR *drift, int exhaust);
-extern void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int numSparks, char sparkType);
+static PATH_EVENT TrainEvent =				/* 0x898A4 */
+	{ TrainPath, EV_MISSION_TRAIN | EV_RAIL, 0, 160, "MONORAIL1", NULL, { 0, 0, 0 }, { 0, 0, 0, 0 }, 0, 2, 1, 400, 400, -1500, 0, 0, 0, 0 };
+static PATH_EVENT CarEvent[8] = {			/* 0x898E0 */
+	CAR_EVENT(0), CAR_EVENT(1), CAR_EVENT(2), CAR_EVENT(3), CAR_EVENT(4), CAR_EVENT(5), CAR_EVENT(6), CAR_EVENT(7)
+};
+static PATH_EVENT BlimpEvent =				/* 0x89AC0 */
+	{ BlimpPath, EV_PATH_END_TURN | EV_BLIMP | EV_FAR_MODEL | EV_STEER, 0, 40, "BLIMP", NULL, { 0, 0, 0 }, { 0, 0, 0, 0 }, 0, 2, 1, 0, 0, -12000, 0, 0, 0, 0 };
+static PATH_EVENT MonorailEvent[2] = {		/* 0x89AFC */
+	{ MonorailPath1, EV_RAIL, 0, 100, "MONORAIL1", NULL, { 0, 0, 0 }, { 0, 0, 0, 0 }, 0, 2, 1, 400, 400, -1500, 0, 0, 0, 0 },
+	{ MonorailPath2, EV_RAIL, 0, 100, "MONORAIL1", NULL, { 0, 0, 0 }, { 0, 0, 0, 0 }, 0, 2, 1, 400, 400, -1500, 0, 0, 0, 0 }
+};
+static PATH_EVENT BoatEvent =				/* 0x89B74 */
+	{ BoatPath, EV_BOAT | EV_STEER | EV_WAIT_TRIGGER, 0, 200, "SPEEDBOAT", NULL, { 0, 0, 0 }, { 0, 2048, 0, 0 }, 0, 2, 1, EVENT_WAIT_FOREVER, EVENT_WAIT_FOREVER, -163, 0, 0, 0, 0 };
+static PATH_EVENT HeliEvent =				/* 0x89BB0 */
+	{ HeliPath, EV_MISSION_HELI | EV_FAR_MODEL | EV_HELICOPTER | EV_STEER | EV_WAIT_TRIGGER, 0, 100, "HELICOPTER", NULL, { 0, 0, 0 }, { 0, 2048, 0, 0 }, 0, 2, 1, 20, EVENT_WAIT_FOREVER, -50, 0, 0, 0, 0 };
+static PATH_EVENT TramEvent[6] = {			/* 0x89BEC */
+	TRAM_EVENT(0, 0, "TRAM2", 1024, 10),
+	TRAM_EVENT(1, EV_MISSION_TRAM, "TRAM2", 1024, 100),
+	TRAM_EVENT(2, 0, "TRAM1", 0, 10),
+	TRAM_EVENT(3, 0, "TRAM1", 0, 10),
+	TRAM_EVENT(4, 0, "TRAM1", 0, 10),
+	TRAM_EVENT(5, 0, "TRAM1", 0, 10)
+};
+static PATH_EVENT MiamiPlaneEvent =			/* 0x89D54 */
+	{ MiamiPlanePath, EV_LANDING | EV_FAR_MODEL | EV_LOOP | EV_KEEP_HEADING, 0, 200, "BOEING", NULL, { 0, 0, 0 }, { 96, 1024, 0, 0 }, 0, 2, 1, 1000, 1000, -10000, 0, 0, 0, 0 };
+static PATH_EVENT NewYorkPlaneEvent[2] = {	/* 0x89D90 */
+	{ NewYorkPlanePath0, EV_LANDING | EV_FAR_MODEL | EV_LOOP | EV_KEEP_HEADING, 0, 200, "BOEING", NULL, { 0, 0, 0 }, { 150, 0, 0, 0 }, 0, 2, 1, 3000, 3000, -10000, 0, 0, 0, 0 },
+	{ NewYorkPlanePath1, EV_TAKE_OFF | EV_FAR_MODEL | EV_LOOP | EV_KEEP_HEADING, 0, 200, "BOEING", NULL, { 0, 0, 0 }, { 300, 0, 0, 0 }, 0, 2, 1, 3000, 3000, 0, 0, 0, 0, 0 }
+};
+
+/* The events of each level, ended by NULL. */
+PATH_EVENT *EventsLevel0[15] = {			/* 0x89E08 */
+	&TrainEvent, &MonorailEvent[0], &MonorailEvent[1], &BoatEvent,
+	&CarEvent[0], &CarEvent[1], &CarEvent[2], &CarEvent[3], &CarEvent[4], &CarEvent[5], &CarEvent[6], &CarEvent[7],
+	&BlimpEvent, &MiamiPlaneEvent, NULL
+};
+PATH_EVENT *EventsLevel1[8] = {				/* 0x89E44 */
+	&TramEvent[0], &TramEvent[1], &TramEvent[2], &TramEvent[3], &TramEvent[4], &TramEvent[5], &HeliEvent, NULL
+};
+PATH_EVENT *EventsLevel2[1] = { NULL };		/* 0x89E64 */
+PATH_EVENT *EventsLevel3[3] = { &NewYorkPlaneEvent[1], &NewYorkPlaneEvent[0], NULL };	/* 0x89E68 */
+PATH_EVENT *EventsLevel4[1] = { NULL };		/* 0x89E74 */
+PATH_EVENT *EventsLevel5[1] = { NULL };		/* 0x89E78 */
+PATH_EVENT *EventsLevel6[1] = { NULL };		/* 0x89E7C */
+PATH_EVENT *EventsLevel7[1] = { NULL };		/* 0x89E80 */
+
+PATH_EVENT **LevelEvents[8] = {				/* 0x89E84 */
+	EventsLevel0, EventsLevel1, EventsLevel2, EventsLevel3, EventsLevel4, EventsLevel5, EventsLevel6, EventsLevel7
+};
+
+/* Roll of the EV_STEER events without EV_HELICOPTER, by position. */
+unsigned char EventBobTable[32] = {			/* 0x89EA4 */
+	0, 2, 4, 5, 6, 5, 4, 2, 0, 2, 6, 8, 12, 7, 5, 4, 2, 1, 4, 0, 3, 6, 9, 12, 17, 20, 15, 10, 8, 6, 4, 2
+};
+
+/* The sparks of a tilting tram, in model space. */
+SVECTOR TramSparkOffsets[4] = {				/* 0x89EC4 */
+	{ -600, -40, 350 }, { 600, -40, -350 }, { -600, -40, 350 }, { 600, -40, 350 }
+};
+
+int EventStarted;							/* 0x971CC */
+int EventFinished;							/* 0x971D4 */
+int EventAtSpeed;							/* 0x971D8 */
+int EventTrigger;							/* 0x971DC */
+VECTOR EventTargetPosition;					/* 0xA7AAC */
+
+// [A]
+// Puts the event at the path start, standing EVENT_START_WAIT frames (or until EventTrigger).
+// NOTE: inlined three times in the original (SetUpEvents twice, StepEvents).
+static void ResetEvent(PATH_EVENT *ev)
+{
+	if ((ev->flags & EV_MISSION_TRAM) != 0 && gCurrentMissionNumber == MISSION_TRAM)
+		ev->position.vx = EVENT_OFF_MAP_X;
+	else
+		ev->position.vx = ev->node[1].x;
+
+	ev->position.vy = ev->startY;
+	ev->position.vz = ev->node[1].z;
+
+	if ((ev->flags & EV_LOOP) != 0)
+		ev->speed = ev->maxSpeed;
+	else
+		ev->speed = 0;
+
+	if ((ev->flags & EV_MISSION_TRAIN) != 0 && gCurrentMissionNumber == MISSION_TRAIN)
+		ev->speed = TRAIN_START_SPEED;
+
+	ev->nodeIdx = 2;
+	ev->flags = (ev->flags & EV_SETUP_MASK) | EV_ACTIVE | EV_WAITING;
+
+	if (ev->waitTime == EVENT_WAIT_FOREVER)
+		ev->timer = EVENT_WAIT_FOREVER;
+	else
+		ev->timer = EVENT_START_WAIT;
+
+	ev->field_32 = 0;
+	ev->turnSpeed = 0;
+	ev->field_36 = 0;
+}
 
 // [0x3181C] [D]
+// NOTE: the original breaks into the debugger after the "not found" message; left out.
 void SetUpEvents(int level, int loadModels)
 {
 	PATH_EVENT **list;
 	PATH_EVENT *ev;
-	PATH_EVENT **next;
 	MODEL *model;
 	short modelIdx;
-	unsigned int flags;
-	int i;
-	int x;
 
-	list = LevelEvents[level];
-	ev = *list;
 	EventTrigger = 0;
 	EventFinished = 0;
 	EventStarted = 0;
 	EventAtSpeed = 0;
-	next = list + 1;
-	if (!ev)
-		return;
-	while (1)
+
+	for (list = LevelEvents[level]; (ev = *list) != NULL; list++)
 	{
-		if (loadModels)
+		if (loadModels != 0)
 		{
 			model = FindModelPtrWithName(ev->modelName);
 			ev->model = model;
-			if (model)
+
+			if (model != NULL)
 			{
 				modelIdx = 0;
-				if (model != modelpointers[0])
-				{
-					i = 0;
-					while (model != modelpointers[i])
-					{
-						++i;
-						++modelIdx;
-					}
-				}
+				while (modelpointers[modelIdx] != model)
+					modelIdx++;
+
 				ev->modelIdx = modelIdx;
 			}
 			else
@@ -68,70 +262,26 @@ void SetUpEvents(int level, int loadModels)
 				printf("Model %s was not found\n", ev->modelName);
 			}
 		}
-		flags = ev->flags;
-		if ((flags & 0x40000) == 0)
-			break;
-		if (gCurrentMissionNumber == 20)
-		{
-			ev->position.vy = ev->startY;
-			ev->position.vx = ev->node[1].x;
-			ev->position.vz = ev->node[1].z;
-			ev->speed = (flags & 0x10) ? ev->maxSpeed : 0;
-			if ((flags & 0x8000) && gCurrentMissionNumber == 13)
-				ev->speed = 130;
-			ev->nodeIdx = 2;
-			ev->flags = (ev->flags & 0xFFFFFF) | 0x9000000;
-			if (ev->waitTime == 32000)
-			{
-				ev->timer = 32000;
-				ev->field_32 = 0;
-				ev->turnSpeed = 0;
-				ev->field_36 = 0;
-			}
-			else
-			{
-				ev->timer = 100;
-				ev->field_32 = 0;
-				ev->turnSpeed = 0;
-				ev->field_36 = 0;
-			}
-		}
-		ev = *next++;
-		if (!ev)
-			return;
+
+		if ((ev->flags & EV_MISSION_HELI) == 0 || gCurrentMissionNumber == MISSION_HELI)
+			ResetEvent(ev);
 	}
-	if ((flags & 0x10000) && gCurrentMissionNumber == 24)
-		x = -200000;
-	else
-		x = ev->node[1].x;
-	ev->position.vx = x;
-	ev->position.vy = ev->startY;
-	ev->position.vz = ev->node[1].z;
-	ev->speed = (flags & 0x10) ? ev->maxSpeed : 0;
-	if ((flags & 0x8000) && gCurrentMissionNumber == 13)
-		ev->speed = 130;
-	ev->nodeIdx = 2;
-	ev->flags = (ev->flags & 0xFFFFFF) | 0x9000000;
-	ev->timer = (ev->waitTime == 32000) ? 32000 : 100;
-	ev->field_32 = 0;
-	ev->turnSpeed = 0;
-	ev->field_36 = 0;
 }
 
 // [0x31AE0] [D]
+// NOTE: an EV_HELICOPTER event takes its rotor tilt off rotZ, as the original does; the tram
+// spark check reads it after that (no event has both flags).
 void DrawEvents(int level)
 {
 	PATH_EVENT **list;
 	PATH_EVENT *ev;
-	PATH_EVENT **next;
 	unsigned int flags;
 	int rotZ;
-	int v6;
-	int v7;
-	int v8;
 	int tiltChange;
+	int frontY;
+	int backY;
 	int zBias;
-	int skipRender;
+	int i;
 	MATRIX m;
 	VECTOR pos;
 	SVECTOR angles;
@@ -140,182 +290,181 @@ void DrawEvents(int level)
 	VECTOR Drift;
 	VECTOR ipos;
 	VECTOR ispeed;
-	MODEL *model;
-	int i;
-	int absX, absZ;
 
-	list = LevelEvents[level];
-	ev = *list;
-	next = list + 1;
-	if (!ev)
-		return;
-	do
+	for (list = LevelEvents[level]; (ev = *list) != NULL; list++)
 	{
 		flags = ev->flags;
 		rotZ = ev->rotation.vz;
-		v6 = flags & 0x200;
-		if (flags & 4)
+
+		// tilt to the road
+		if ((flags & EV_ON_GROUND) != 0)
 		{
-			if (((ev->rotation.vy - 1024) & 0x800) != 0)
+			groundPos.vy = ev->position.vy;
+
+			if (((ev->rotation.vy - 1024) & 2048) != 0)
 			{
 				groundPos.vx = ev->position.vx;
 				groundPos.vz = ev->position.vz + 250;
-				groundPos.vy = ev->position.vy;
-				v7 = -MapHeight(&groundPos);
+				frontY = -MapHeight(&groundPos);
 				groundPos.vz -= 500;
 			}
 			else
 			{
 				groundPos.vx = ev->position.vx + 250;
 				groundPos.vz = ev->position.vz;
-				groundPos.vy = ev->position.vy;
-				v7 = -MapHeight(&groundPos);
+				frontY = -MapHeight(&groundPos);
 				groundPos.vx -= 500;
 			}
-			v8 = -MapHeight(&groundPos);
-			ev->rotation.vz = (short)ratan2(v8 - v7, 500);
-			ev->position.vy = (short)((v8 + v7) >> 1);
-			v6 = flags & 0x200;
+
+			backY = -MapHeight(&groundPos);
+			ev->rotation.vz = ratan2(backY - frontY, 500);
+			ev->position.vy = (backY + frontY) >> 1;
 		}
-		if (v6)
+
+		// the boat wake
+		if ((flags & EV_BOAT) != 0)
 		{
 			smokePos.vy = (Random(3) & 0x3F) - 60;
-			i = 2 * (ev->rotation.vy & 0xFFF);
-			smokePos.vx = (125 * rcossin_tbl[i]) >> 9;
-			smokePos.vz = (125 * rcossin_tbl[i + 1]) >> 9;
+			smokePos.vx = (RSIN(ev->rotation.vy) * 125) >> 9;
+			smokePos.vz = (RCOS(ev->rotation.vy) * 125) >> 9;
 			smokePos.vx += ev->position.vx + (Random(0) & 0x7F);
 			smokePos.vz += ev->position.vz + (Random(1) & 0x7F);
+
 			Drift.vx = 0;
 			Drift.vy = 10;
 			Drift.vz = 0;
-			if (ev->speed >= 61 && PositionVisible(&smokePos) == 1)
+
+			if (ev->speed > 60 && PositionVisible(&smokePos) == 1)
 				Setup_Smoke(&smokePos, 200, 400, 5, ev->speed - 60, &Drift, 0);
 		}
+
 		SetFrustrumMatrix();
-		if ((flags & 0x1000000) == 0)
-			goto next_event;
+
+		if ((flags & EV_ACTIVE) == 0)
+			continue;
+
+		// NOTE: the position is passed as a cell object, as in the original (pos comes first).
 		if (FrustrumCheck((CELL_OBJECT *)&ev->position, 800) == -1)
-			goto next_event;
-		if ((flags & 0x400) == 0 && PositionVisible(&ev->position) == 0)
-			goto next_event;
-		if (flags & 0x100)
+			continue;
+
+		if ((flags & EV_FAR_MODEL) == 0 && PositionVisible((VECTOR *)&ev->position) == 0)
+			continue;
+
+		if ((flags & EV_HELICOPTER) != 0)
 		{
 			pos.vx = ev->position.vx - camera_position.vx;
-			pos.vy = ev->position.vy - (camera_position.vy + 850);
+			pos.vy = ev->position.vy - (camera_position.vy + ROTOR_HEIGHT);
 			pos.vz = ev->position.vz - camera_position.vz;
+
 			angles.vx = ev->rotation.vx;
 			angles.vy = rand() & 0xFFF;
 			angles.vz = ev->rotation.vz;
+
 			Calc_Object_MatrixXYZ(&m, &angles);
-			_RotMatrixY(&m, (short)(rand() & 0xFFF));
+			_RotMatrixY(&m, rand() & 0xFFF);
+
 			SetRotMatrix(&inv_camera_matrix);
 			MatrixRotate(&pos);
+
 			rotZ -= ev->rotation.vz;
 			if (rotZ < 0)
 				rotZ = -rotZ;
+
 			DrawEventModel(gRotorPtr, &m, &pos);
 		}
-		model = ev->model;
+
 		pos.vx = ev->position.vx - camera_position.vx;
 		pos.vy = ev->position.vy - camera_position.vy;
 		pos.vz = ev->position.vz - camera_position.vz;
+
 		angles.vx = ev->rotation.vx;
 		angles.vy = ev->rotation.vy + 1024;
 		angles.vz = ev->rotation.vz;
+
 		Calc_Object_MatrixYZX(&m, &angles);
+
 		SetRotMatrix(&inv_camera_matrix);
 		MatrixRotate(&pos);
+
 		tiltChange = rotZ - ev->rotation.vz;
 		if (tiltChange < 0)
 			tiltChange = -tiltChange;
-		skipRender = 0;
-		zBias = 0;
-		if (flags & 0x400)
+
+		if ((flags & EV_FAR_MODEL) != 0)
 		{
-			DrawEventModel(model, &m, &pos);
+			DrawEventModel(ev->model, &m, &pos);
 		}
 		else
 		{
-			if ((flags & 4) == 0 && ev->position.vy < camera_position.vy)
+			zBias = 0;
+
+			if ((flags & EV_ON_GROUND) == 0 && ev->position.vy < camera_position.vy)
 			{
-				if (flags & 0x20000)
-				{
-					absX = pos.vx < 0 ? -pos.vx : pos.vx;
-					absZ = pos.vz < 0 ? -pos.vz : pos.vz;
-					if (absX + absZ > 34999)
-						skipRender = 1;
-					else
-						zBias = 600;
-				}
+				if ((flags & EV_DISTANCE_CULL) != 0)
+					zBias = 600;
 				else
-				{
 					zBias = 40;
-				}
 			}
-			if (!skipRender)
-				RenderModel(model, &m, &pos, zBias);
+
+			if (zBias != 600 || ABS(pos.vx) + ABS(pos.vz) <= EVENT_CULL_DIST)
+				RenderModel(ev->model, &m, &pos, zBias);
 		}
-		if ((flags & 4) && tiltChange >= 6)
+
+		if ((flags & EV_ON_GROUND) != 0 && tiltChange >= TRAM_SPARK_TILT)
 		{
 			SetRotMatrix(&m);
+
 			for (i = 0; i < 4; i++)
 			{
 				memset(&ispeed, 0, sizeof(ispeed));
+
 				ipos.vx = TramSparkOffsets[i].vx;
 				ipos.vy = TramSparkOffsets[i].vy;
 				ipos.vz = TramSparkOffsets[i].vz;
+
 				MatrixRotate(&ipos);
+
 				ipos.vx += ev->position.vx;
 				ipos.vy += ev->position.vy;
 				ipos.vz += ev->position.vz;
+
 				Setup_Sparks(&ipos, &ispeed, 5, 0);
 			}
 		}
-	next_event:
-		ev = *next++;
 	}
-	while (ev);
 }
 
 // [0x32088] [D]
-// NOTE: many register copies in the IDA decompilation are dead and were
-// removed; the flag/state transitions are kept verbatim. Names for the event
-// flags come from the IDA comments/report.
+// NOTE: the original also calls ratan2(dx, dz) at the start of the EV_STEER branch and drops
+// the result; left out. The EV_RAIL corner check at a node reads the flags of the frame start,
+// so a corner finished this frame does not start the next corner until the next frame.
 void StepEvents(int level)
 {
 	PATH_EVENT **list;
 	PATH_EVENT *ev;
-	PATH_EVENT **next;
+	EVENT_NODE *node;
+	EVENT_NODE *from;
 	unsigned int flags;
 	int slowSpeed;
-	int dx, dz, dist;
-	int maxSpeed;
-	short speed;
-	EVENT_NODE *node;
-	int vy;
-	int v47;
-	int i;
-	int newIdx;
-	int oldIdx;
-	int dirIdx;
-	int waitTime;
+	int dx;
+	int dz;
+	int dist;
+	int dir;
+	int turn;
+	int roll;
 	int rise;
-	short turnAngle;
-	int v42, v43;
-	int nodeFlags;
+	int lastIdx;
 
-	list = LevelEvents[level];
 	NumEventCellObjects = 0;
-	ev = *list;
-	if (!ev)
-		return;
-	next = list + 1;
-	do
+
+	for (list = LevelEvents[level]; (ev = *list) != NULL; list++)
 	{
 		flags = ev->flags;
-		if (flags & 0x200)
+
+		// the mission target
+		if ((flags & EV_BOAT) != 0)
 		{
-			if (EventTrigger)
+			if (EventTrigger != 0)
 			{
 				EventTargetPosition.vx = ev->position.vx;
 				EventTargetPosition.vy = ev->position.vy;
@@ -323,354 +472,363 @@ void StepEvents(int level)
 				EventStarted = 1;
 			}
 		}
-		else if (flags & 0x18000)
+		else if ((flags & (EV_MISSION_TRAIN | EV_MISSION_TRAM)) != 0)
 		{
 			EventTargetPosition.vx = ev->position.vx;
 			EventTargetPosition.vy = ev->position.vy;
 			EventTargetPosition.vz = ev->position.vz;
 		}
-		if ((flags & 0x1000000) == 0)
-			goto next_event;
-		if ((flags & 0x8000000) == 0)
+
+		if ((flags & EV_ACTIVE) == 0)
+			continue;
+
+		// speed up
+		if ((flags & EV_WAITING) == 0)
 		{
-			if ((flags & 0x8000) && gCurrentMissionNumber == 13)
+			if ((flags & EV_MISSION_TRAIN) != 0 && gCurrentMissionNumber == MISSION_TRAIN)
 			{
-				speed = ev->speed + 2;
-				ev->speed = speed;
-				if (speed >= 261)
-					ev->speed = 260;
+				ev->speed += 2;
+
+				if (ev->speed > TRAIN_MAX_SPEED)
+					ev->speed = TRAIN_MAX_SPEED;
 			}
 			else
 			{
-				maxSpeed = ev->maxSpeed;
-				speed = ev->speed + 1;
-				ev->speed = speed;
-				if (speed > maxSpeed)
-					ev->speed = (short)maxSpeed;
+				ev->speed++;
+
+				if (ev->speed > ev->maxSpeed)
+					ev->speed = ev->maxSpeed;
 			}
 		}
-		if ((flags & 0x10000) && gCurrentMissionNumber == 24)
+
+		if ((flags & EV_MISSION_TRAM) != 0 && gCurrentMissionNumber == MISSION_TRAM)
 		{
 			EventTargetPosition.vx = ev->position.vx;
 			EventTargetPosition.vy = ev->position.vy;
 			EventTargetPosition.vz = ev->position.vz;
-			if (ev->speed >= 41)
+
+			if (ev->speed > 40)
 				EventAtSpeed = 1;
-			if (ev->speed < 10 && EventAtSpeed)
+
+			if (ev->speed < 10 && EventAtSpeed != 0)
 				EventFinished = 1;
 		}
-		if (flags & 0x40000)
+
+		if ((flags & EV_MISSION_HELI) != 0 && EventTrigger != 0)
 		{
-			if (EventTrigger)
-			{
-				EventTargetPosition.vx = ev->position.vx;
-				EventTargetPosition.vy = ev->position.vy;
-				EventTargetPosition.vz = ev->position.vz;
-				if (ev->speed >= 41)
-					EventAtSpeed = 1;
-				if (ev->position.vy < -6000)
-					EventFinished = 1;
-			}
+			EventTargetPosition.vx = ev->position.vx;
+			EventTargetPosition.vy = ev->position.vy;
+			EventTargetPosition.vz = ev->position.vz;
+
+			if (ev->speed > 40)
+				EventAtSpeed = 1;
+
+			if (ev->position.vy < -6000)
+				EventFinished = 1;
 		}
+
 		slowSpeed = 160;
-		if (flags & 0x80)
+
+		if ((flags & EV_RAIL) != 0)
 		{
 			slowSpeed = 60;
-			if (!EventStarted && (flags & 0x8000) && ev->nodeIdx >= 7 && ev->speed < 10)
+
+			if (EventStarted == 0 && (flags & EV_MISSION_TRAIN) != 0 && ev->nodeIdx >= 7 && ev->speed < 10)
 				EventFinished = 1;
-			if ((flags & 0x6000000) == 0)
+
+			// move onto the line to the next node
+			if ((flags & (EV_TURN_LEFT | EV_TURN_RIGHT)) == 0)
 			{
 				node = &ev->node[ev->nodeIdx];
-				if (ev->rotation.vy & 0x400)
+
+				if ((ev->rotation.vy & 1024) != 0)
 				{
-					if (ev->position.vz >= node->z)
+					if (ev->position.vz < node->z)
 					{
-						ev->position.vz -= 8;
-						if (ev->position.vz < node->z)
+						ev->position.vz += EVENT_RAIL_ALIGN;
+
+						if (ev->position.vz > node->z)
 							ev->position.vz = node->z;
 					}
 					else
 					{
-						ev->position.vz += 8;
-						if (node->z < ev->position.vz)
+						ev->position.vz -= EVENT_RAIL_ALIGN;
+
+						if (ev->position.vz < node->z)
 							ev->position.vz = node->z;
 					}
 				}
 				else
 				{
-					if (ev->position.vx >= node->x)
+					if (ev->position.vx < node->x)
 					{
-						ev->position.vx -= 8;
-						if (ev->position.vx < node->x)
+						ev->position.vx += EVENT_RAIL_ALIGN;
+
+						if (ev->position.vx > node->x)
 							ev->position.vx = node->x;
 					}
 					else
 					{
-						ev->position.vx += 8;
-						if (node->x < ev->position.vx)
+						ev->position.vx -= EVENT_RAIL_ALIGN;
+
+						if (ev->position.vx < node->x)
 							ev->position.vx = node->x;
 					}
 				}
 			}
 		}
+
 		node = &ev->node[ev->nodeIdx];
 		dz = ev->position.vz - node->z;
 		dx = ev->position.vx - node->x;
-		if (flags & 0x100)
+
+		if ((flags & EV_HELICOPTER) != 0)
 			slowSpeed = 160;
-		if ((unsigned)(dx + 10000) >= 0x4E21 || (unsigned)(dz + 10000) >= 0x4E21)
+
+		// slow down near the node, in a corner and while waiting
+		if (ABS(dx) > EVENT_FAR_DIST || ABS(dz) > EVENT_FAR_DIST)
 		{
-			dist = 10000;
+			dist = EVENT_FAR_DIST;
 		}
 		else
 		{
 			dist = SquareRoot0(dx * dx + dz * dz);
-			if (dist < 6000 || (flags & 0x6000000))
+
+			if ((dist < EVENT_SLOW_DIST || (flags & (EV_TURN_LEFT | EV_TURN_RIGHT)) != 0) &&
+				(ev->speed > slowSpeed || (flags & EV_WAITING) != 0))
 			{
-				if (slowSpeed < ev->speed || (flags & 0x8000000))
-				{
-					if (flags & 0x80)
-					{
-						if ((flags & 0x8000) && gCurrentMissionNumber == 13)
-							ev->speed -= 10;
-						else
-							ev->speed -= 5;
-					}
-					else
-					{
-						ev->speed -= 3;
-					}
-					if (ev->speed < 0)
-						ev->speed = 0;
-				}
+				if ((flags & EV_RAIL) == 0)
+					ev->speed -= 3;
+				else if ((flags & EV_MISSION_TRAIN) != 0 && gCurrentMissionNumber == MISSION_TRAIN)
+					ev->speed -= 10;
+				else
+					ev->speed -= 5;
+
+				if (ev->speed < 0)
+					ev->speed = 0;
 			}
 		}
-		if (flags & 0x40)
+
+		// heading
+		if ((flags & EV_STEER) != 0)
 		{
-			if (EventStarted && ev->nodeIdx >= 3 && ev->speed < 10)
+			if (EventStarted != 0 && ev->nodeIdx >= 3 && ev->speed < 10)
 				EventFinished = 1;
-			ratan2(dx, dz);				// NOTE: result unused in the original
-			if (ev->node[ev->nodeIdx + 1].x == 0xFFFFFF && ev->speed >= 41)
+
+			if (ev->node[ev->nodeIdx + 1].x == EVENT_PATH_END && ev->speed > 40)
 				ev->speed -= 2;
-			vy = ev->rotation.vy;
-			v42 = ev->position.vx - node->x;
-			v43 = ev->position.vz - node->z;
-			if (ev->timer == 0 && (ev->flags & 0x8000000) == 0)
+
+			dir = ev->rotation.vy;
+
+			if (ev->timer == 0 && (ev->flags & EV_WAITING) == 0)
 			{
-				turnAngle = (short)ratan2(v42, v43);
-				v47 = 2048 - ((ev->rotation.vy - (turnAngle & 0xFFF) + 2048) & 0xFFF);
-				if (ev->turnSpeed > v47)
+				turn = 2048 - ((ev->rotation.vy - (ratan2(dx, dz) & 0xFFF) + 2048) & 0xFFF);
+
+				if (turn < ev->turnSpeed)
 				{
-					ev->turnSpeed = (short)(ev->turnSpeed - 32);
-					if (ev->turnSpeed < v47)
-						ev->turnSpeed = (short)v47;
+					ev->turnSpeed -= EVENT_TURN_ACCEL;
+
+					if (ev->turnSpeed < turn)
+						ev->turnSpeed = turn;
 				}
-				else if (ev->turnSpeed < v47)
+				else if (turn > ev->turnSpeed)
 				{
-					ev->turnSpeed = (short)(ev->turnSpeed + 32);
-					if (v47 < ev->turnSpeed)
-						ev->turnSpeed = (short)v47;
+					ev->turnSpeed += EVENT_TURN_ACCEL;
+
+					if (ev->turnSpeed > turn)
+						ev->turnSpeed = turn;
 				}
-				vy += (flags & 1) ? ev->turnSpeed >> 6 : ev->turnSpeed >> 4;
-				ev->rotation.vx = (short)((flags & 0x100) ? ev->turnSpeed : ev->turnSpeed >> 2);
+
+				if ((flags & EV_COLLIDE) != 0)
+					dir += ev->turnSpeed >> 6;
+				else
+					dir += ev->turnSpeed >> 4;
+
+				if ((flags & EV_HELICOPTER) != 0)
+					ev->rotation.vx = ev->turnSpeed;
+				else
+					ev->rotation.vx = ev->turnSpeed >> 2;
 			}
-			if (flags & 0x100)
+
+			if ((flags & EV_HELICOPTER) != 0)
 			{
-				int low = ev->rotation.vz - 8;
-				int high = ev->rotation.vz + 8;
-				if (2 * ev->speed >= ev->rotation.vz)
+				roll = ev->speed * 2;
+
+				if (ev->rotation.vz > roll)
 				{
-					ev->rotation.vz = (short)high;
-					low = 2 * ev->speed;
+					ev->rotation.vz -= EVENT_ROLL_STEP;
+
+					if (ev->rotation.vz < roll)
+						ev->rotation.vz = roll;
 				}
 				else
 				{
-					ev->rotation.vz = (short)low;
-					high = 2 * ev->speed;
+					ev->rotation.vz += EVENT_ROLL_STEP;
+
+					if (ev->rotation.vz > roll)
+						ev->rotation.vz = roll;
 				}
-				if (low < high)
-					ev->rotation.vz = (short)(2 * ev->speed);
 			}
 			else
 			{
-				i = ((ev->position.vx + ev->position.vy) >> 8) & 0x1F;
-				ev->rotation.vz = (short)(EventBobTable[i] - (ev->speed >> 1));
+				ev->rotation.vz = EventBobTable[((ev->position.vx + ev->position.vy) >> 8) & 31] - (ev->speed >> 1);
 			}
+		}
+		else if ((flags & EV_TURN_LEFT) != 0)
+		{
+			dir = ev->rotation.vy - EVENT_RAIL_TURN;
+
+			if ((dir & 1023) == 0)
+				ev->flags &= ~EV_TURN_LEFT;
+			else
+				ev->rotation.vy = dir & 0xFFF;
+
+			dir = ev->rotation.vy;
+		}
+		else if ((flags & EV_TURN_RIGHT) != 0)
+		{
+			dir = ev->rotation.vy + EVENT_RAIL_TURN;
+
+			if ((dir & 1023) == 0)
+				ev->flags &= ~EV_TURN_RIGHT;
+			else
+				ev->rotation.vy = dir & 0xFFF;
+
+			dir = ev->rotation.vy;
 		}
 		else
 		{
-			if (flags & 0x2000000)
-			{
-				vy = ev->rotation.vy - 32;
-				if ((vy & 0x3FF) == 0)
-				{
-					ev->flags &= -33619968 | 0xFFFF;
-					vy = ev->rotation.vy;
-				}
-				else
-				{
-					ev->rotation.vy = (short)(vy & 0xFFF);
-					vy = ev->rotation.vy;
-				}
-			}
-			else if (flags & 0x4000000)
-			{
-				vy = ev->rotation.vy + 32;
-				if ((vy & 0x3FF) == 0)
-				{
-					ev->flags &= -67174400 | 0xFFFF;
-					vy = ev->rotation.vy;
-				}
-				else
-				{
-					ev->rotation.vy = (short)(vy & 0xFFF);
-					vy = ev->rotation.vy;
-				}
-			}
-			else
-			{
-				vy = ratan2(dx, dz) & 0xFFF;
-			}
+			dir = ratan2(dx, dz) & 0xFFF;
 		}
-		if ((flags & 2) == 0)
-			ev->rotation.vy = (short)vy;
-		if (EventTrigger == 1 && (flags & 8))
+
+		if ((flags & EV_KEEP_HEADING) == 0)
+			ev->rotation.vy = dir;
+
+		if (EventTrigger == 1 && (flags & EV_WAIT_TRIGGER) != 0)
 		{
 			EventTrigger = 2;
 			ev->timer = 0;
 		}
-		if (ev->timer)
-			--ev->timer;
+
+		if (ev->timer != 0)
+			ev->timer--;
 		else
-			ev->flags &= ~0x8000000u;
-		if (flags & 0x100)
+			ev->flags &= ~EV_WAITING;
+
+		// the helicopter is slow near the ground
+		if ((flags & EV_HELICOPTER) != 0)
 		{
-			speed = (short)-((unsigned short)ev->position.vy + 1000);
-			if (speed & 0x8000)
-				speed = 0;
-			speed >>= 5;
+			ev->speed = -(ev->position.vy + 1000);
+
+			if (ev->speed < 0)
+				ev->speed = 0;
+
+			ev->speed >>= 5;
 		}
-		i = 2 * (vy & 0xFFF);
-		ev->position.vx -= (ev->speed * rcossin_tbl[i]) >> 12;
-		ev->position.vz -= (ev->speed * rcossin_tbl[i + 1]) >> 12;
-		if ((flags & 0x2000) && ev->timer == 0)
+
+		ev->position.vx -= FIXEDH(ev->speed * RSIN(dir));
+		ev->position.vz -= FIXEDH(ev->speed * RCOS(dir));
+
+		// height
+		if ((flags & EV_HELICOPTER) != 0 && ev->timer == 0)
 		{
-			rise = -10;
-			if (ev->position.vy >= -4000)
+			if (ev->position.vy < -4000)
+				rise = -20;
+			else if (ev->position.vy < -2000)
+				rise = -30;
+			else if (ev->position.vy < -1000)
+				rise = -40;
+			else
+				rise = -10;
+
+			ev->position.vy += rise;
+		}
+
+		if ((flags & EV_LANDING) != 0 && ev->timer == 0)
+		{
+			if (GameLevel != 0)
+				ev->position.vy += 20;
+			else
+				ev->position.vy += 10;
+
+			if (ev->position.vy > EVENT_GROUND_Y)
+				ev->position.vy = EVENT_GROUND_Y;
+		}
+
+		if ((flags & EV_TAKE_OFF) != 0 && ev->timer == 0)
+		{
+			ev->position.vy -= 40;
+
+			if (ev->position.vy < EVENT_MAX_HEIGHT)
+				ev->position.vy = EVENT_MAX_HEIGHT;
+		}
+
+		// the next node
+		if (dist < EVENT_NODE_DIST && (ev->flags & (EV_TURN_LEFT | EV_TURN_RIGHT)) == 0)
+		{
+			lastIdx = ev->nodeIdx;
+
+			if ((flags & EV_BACKWARDS) != 0)
+				ev->nodeIdx--;
+			else
+				ev->nodeIdx++;
+
+			if ((flags & (EV_PATH_END_TURN | EV_LOOP)) == 0 && ev->node[ev->nodeIdx].x == EVENT_PATH_END &&
+				(ev->speed > 6 || (flags & EV_WAIT_TRIGGER) != 0))
 			{
-				if (ev->position.vy >= -2000)
+				// stop at the path end
+				ev->nodeIdx = lastIdx;
+				ev->flags |= EV_WAITING;
+				ev->timer = ev->waitTime;
+			}
+			else if (ev->node[ev->nodeIdx].x == EVENT_PATH_END)
+			{
+				ev->speed = 0;
+				ev->timer = ev->waitTime;
+
+				if ((flags & EV_LOOP) != 0)
 				{
-					if (ev->position.vy < -1000)
-						rise = -40;
+					ev->nodeIdx = 1;
+					ResetEvent(ev);
+				}
+				else if ((flags & EV_BACKWARDS) != 0)
+				{
+					ev->flags &= ~EV_BACKWARDS;
+					ev->nodeIdx += 2;
 				}
 				else
 				{
-					rise = -30;
+					ev->flags |= EV_BACKWARDS;
+					ev->nodeIdx -= 2;
 				}
 			}
 			else
 			{
-				rise = -20;
-			}
-			ev->position.vy += rise;
-		}
-		if ((flags & 0x4000) && ev->timer == 0)
-		{
-			ev->position.vy += (GameLevel != 0) ? 20 : 10;
-			if (ev->position.vy >= 301)
-				ev->position.vy = 300;
-		}
-		if ((flags & 0x8000) && ev->timer == 0)
-		{
-			ev->position.vy -= 40;
-			if (ev->position.vy < -40000)
-				ev->position.vy = -40000;
-		}
-		if (dist < 1500)
-		{
-			int addCellObject = flags & 1;
-			if ((ev->flags & 0x6000000) == 0)
-			{
-				oldIdx = ev->nodeIdx;
-				newIdx = oldIdx - 1;
-				if ((flags & 0x10000000) == 0)
-					newIdx = oldIdx + 1;
-				ev->nodeIdx = (unsigned char)newIdx;
-				dirIdx = flags & 0x20;
-				if ((flags & 0x1010) != 0)
-					goto reached_node;
-				if (ev->node[ev->nodeIdx].x != 0xFFFFFF)
-					goto reached_node;
-				if (ev->speed >= 7 || (flags & 8))
-				{
-					ev->nodeIdx = (unsigned char)oldIdx;
-					ev->flags |= 0x8000000;
+				if ((flags & EV_WAIT_AT_NODES) != 0)
 					ev->timer = ev->waitTime;
-					goto add_cell;
-				}
-			reached_node:
-				if (ev->node[ev->nodeIdx].x != 0xFFFFFF)
+
+				// a square corner to the next node
+				if ((flags & EV_RAIL) != 0 && (flags & (EV_TURN_LEFT | EV_TURN_RIGHT)) == 0)
 				{
-					if (dirIdx)
-						ev->timer = ev->waitTime;
-					if (flags & 0x80)
-					{
-						EVENT_NODE *from = &ev->node[oldIdx];
-						EVENT_NODE *to = &ev->node[ev->nodeIdx];
-						short h = (short)ratan2(from->x - to->x, from->z - to->z);
-						nodeFlags = (((ev->rotation.vy - (h & 0xFFF) + 2048) & 0xFFF) >= 0x800)
-							? 0x2000000 : 0x4000000;
-						ev->flags |= nodeFlags;
-						ev->rotation.vy = (ev->rotation.vy + 512) & 0xC00;
-					}
-					goto add_cell;
-				}
-				// end-of-path node
-				waitTime = ev->waitTime;
-				ev->speed = 0;
-				ev->timer = waitTime;
-				if (flags & 0x10)
-				{
-					ev->nodeIdx = 1;
-					if ((flags & 0x10000) && gCurrentMissionNumber == 24)
-						ev->position.vx = -200000;
+					from = &ev->node[lastIdx];
+					node = &ev->node[ev->nodeIdx];
+
+					if (((ev->rotation.vy - (ratan2(from->x - node->x, from->z - node->z) & 0xFFF) + 2048) & 0xFFF) < 2048)
+						ev->flags |= EV_TURN_RIGHT;
 					else
-						ev->position.vx = ev->node[1].x;
-					ev->position.vy = ev->startY;
-					ev->position.vz = ev->node[1].z;
-					ev->speed = (flags & 0x10) ? ev->maxSpeed : 0;
-					if ((flags & 0x8000) && gCurrentMissionNumber == 13)
-						ev->speed = 130;
-					ev->nodeIdx = 2;
-					ev->flags = (ev->flags & 0xFFFFFF) | 0x9000000;
-					ev->timer = (ev->waitTime == 32000) ? 32000 : 100;
-					ev->field_32 = 0;
-					ev->turnSpeed = 0;
-					ev->field_36 = 0;
+						ev->flags |= EV_TURN_LEFT;
+
+					ev->rotation.vy = (ev->rotation.vy + 512) & 0xC00;
 				}
-				else if (flags & 0x10000000)
-				{
-					ev->nodeIdx += 2;
-					ev->flags &= ~0x10000000u;
-				}
-				else
-				{
-					ev->nodeIdx -= 2;
-					ev->flags |= 0x10000000u;
-				}
-			}
-		add_cell:
-			if (addCellObject)
-			{
-				CELL_OBJECT *cop = &EventCellObjects[NumEventCellObjects];
-				cop->pos = ev->position;
-				cop->yang = (unsigned char)((ev->rotation.vy + 1024) >> 6);
-				cop->type = ev->modelIdx;
-				++NumEventCellObjects;
 			}
 		}
-	next_event:
-		ev = *next++;
+
+		if ((flags & EV_COLLIDE) != 0)
+		{
+			EventCellObjects[NumEventCellObjects].pos = ev->position;
+			EventCellObjects[NumEventCellObjects].yang = (ev->rotation.vy + 1024) >> 6;
+			EventCellObjects[NumEventCellObjects].type = ev->modelIdx;
+			NumEventCellObjects++;
+		}
 	}
-	while (ev);
 }

@@ -23,20 +23,6 @@ char *DentingFiles[8] = { "DTM.BIN", "DTF.BIN", "DTI.BIN", "DTL.BIN", "DTM.BIN",
 MISSION_TEXT_PSX DirtTrackTexts[6] = { { 369, 13, "Lap" }, { 369, 52, "last: ", 3, (int *)((char *)&mission + 220) }, { 369, 66, "best: ", 3, (int *)((char *)&mission + 236) }, { 24, 38, "Records" }, { 24, 52, "lap: ", 3, (int *)((char *)&mission + 240) }, { 24, 66, "race: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C288 TEXT */
 int DoNotSwap;                                               /* 0x96CB0 TEXT */
 VECTOR Drift;                                                /* 0x8BC70 TEXT */
-int EventAtSpeed;                                            /* 0x971D8 DATA */
-unsigned char EventBobTable[32] = { 0, 2, 4, 5, 6, 5, 4, 2, 0, 2, 6, 8, 12, 7, 5, 4, 2, 1, 4, 0, 3, 6, 9, 12, 17, 20, 15, 10, 8, 6, 4, 2 };	/* 0x89EA4 TEXT */
-int EventFinished;                                           /* 0x971D4 DATA */
-int EventStarted;                                            /* 0x971CC DATA */
-VECTOR EventTargetPosition;                                  /* 0xA7AAC DATA */
-int EventTrigger;                                            /* 0x971DC DATA */
-PATH_EVENT *EventsLevel0[15];                                /* 0x89E08 TEXT */
-PATH_EVENT *EventsLevel1[8];                                 /* 0x89E44 TEXT */
-PATH_EVENT *EventsLevel2[1];                                 /* 0x89E64 TEXT */
-PATH_EVENT *EventsLevel3[3];                                 /* 0x89E68 TEXT */
-PATH_EVENT *EventsLevel4[1];                                 /* 0x89E74 TEXT */
-PATH_EVENT *EventsLevel5[1];                                 /* 0x89E78 TEXT */
-PATH_EVENT *EventsLevel6[1];                                 /* 0x89E7C TEXT */
-PATH_EVENT *EventsLevel7[1];                                 /* 0x89E80 TEXT */
 int FBnumPoints;                                             /* 0x96F84 TEXT */
 int FBsegmentFrames = 20;	/* 0x96F74 TEXT */
 int FelonyDecreaseTime;                                      /* 0x97750 DATA */
@@ -61,7 +47,6 @@ JUNCTION *Junctions;                                         /* 0x97040 DATA */
 char *LanguageFileName = "DATA\\LANG.ENG";	/* 0x96E30 TEXT */
 int LastHeading;                                             /* 0x97728 DATA */
 char LeftLight;                                              /* 0x97458 DATA */
-PATH_EVENT **LevelEvents[8] = { (PATH_EVENT **)&EventsLevel0, (PATH_EVENT **)&EventsLevel1, (PATH_EVENT **)&EventsLevel2, (PATH_EVENT **)&EventsLevel3, (PATH_EVENT **)&EventsLevel4, (PATH_EVENT **)&EventsLevel5, (PATH_EVENT **)&EventsLevel6, (PATH_EVENT **)&EventsLevel7 };	/* 0x89E84 TEXT */
 char *LevelFiles[8] = { "LEVELS\\MIAMI.LEV", "LEVELS\\FRISCO.LEV", "LEVELS\\IVIEW.LEV", "LEVELS\\LA.LEV", "LEVELS\\FLAT.LEV", "LEVELS\\NEWYORK.LEV", "LEVELS\\TRAIN.LEV", "LEVELS\\CREDITS.LEV" };	/* 0x86EC0 TEXT */
 int LoadedArea;                                              /* 0x972C0 DATA */
 unsigned char LoadedLevel = 255;	/* 0x967BD TEXT */
@@ -106,7 +91,6 @@ SURFACEINFO *SurfacePtrs[900];                               /* 0x9D904 DATA */
 int TargetCar;                                               /* 0x96890 TEXT */
 int TheRecordingCar;                                         /* 0x96884 TEXT */
 MISSION_TEXT_PSX TrailblazerTexts[4] = { { 369, 13, "Flags" }, { 369, 52, "best" }, { 369, 80, "time: ", 3, (int *)((char *)&mission + 232) }, { 369, 66, "flags: ", 0, (int *)((char *)&mission + 244) } };	/* 0x8C248 TEXT */
-SVECTOR TramSparkOffsets[4] = { { -600, -40, 350 }, { 600, -40, -350 }, { -600, -40, 350 }, { 600, -40, 350 } };	/* 0x89EC4 TEXT */
 int TriggerBomb;                                             /* 0x9776C DATA */
 int VABID = -1;	/* 0x96C8C TEXT */
 CAR_DATA *active_car_list[25];                               /* 0x9AC48 DATA */
@@ -470,27 +454,4 @@ unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 TEXT *
 
 /* NOTE: unresolved while generating:
    pointer 108e0 (no name)
-   pointer 898a4 -> stru_898A4 (not visible)
-   pointer 89afc -> stru_89AFC (not visible)
-   pointer 89b38 -> stru_89B38 (not visible)
-   pointer 89b74 -> stru_89B74 (not visible)
-   pointer 898e0 -> stru_898E0 (not visible)
-   pointer 8991c -> stru_8991C (not visible)
-   pointer 89958 -> stru_89958 (not visible)
-   pointer 89994 -> stru_89994 (not visible)
-   pointer 899d0 -> stru_899D0 (not visible)
-   pointer 89a0c -> stru_89A0C (not visible)
-   pointer 89a48 -> stru_89A48 (not visible)
-   pointer 89a84 -> stru_89A84 (not visible)
-   pointer 89ac0 -> stru_89AC0 (not visible)
-   pointer 89d54 -> stru_89D54 (not visible)
-   pointer 89bec -> stru_89BEC (not visible)
-   pointer 89c28 -> stru_89C28 (not visible)
-   pointer 89c64 -> stru_89C64 (not visible)
-   pointer 89ca0 -> stru_89CA0 (not visible)
-   pointer 89cdc -> stru_89CDC (not visible)
-   pointer 89d18 -> stru_89D18 (not visible)
-   pointer 89bb0 -> stru_89BB0 (not visible)
-   pointer 89dcc -> stru_89DCC (not visible)
-   pointer 89d90 -> stru_89D90 (not visible)
 */
