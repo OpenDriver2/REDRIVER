@@ -1,91 +1,157 @@
 #include "driver.h"
 /* IDA folder: GAME\OBJANIM.C, addresses 0x4A718-0x53A30.
-   Driver 1 PSX - animated scenery objects, garage door, guitar and traffic lights.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+   Driver 1 PSX - animated scenery objects (traffic lights, street lamps, the garage door, the
+   guitar, NY manholes and burning drums) and the smashable object table.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. Names follow REDRIVER2 objanim.c.
+   MergeCellObjectLists (0x4AC88, in this IDA folder) lives in objcoll.c. */
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "../dr_types.h"
+#include "../stubs.h"		// the debris effect functions not translated yet
 
+/* AddTrafficLight colour flags (as REDRIVER2 debris.c: 0x200 red, 0x400 amber, 0x800 green) */
+#define TLIGHT_RED				0x200
+#define TLIGHT_AMBER			0x400
+#define TLIGHT_GREEN			0x800
 
-extern void GetSmokeDrift(VECTOR *wind);
-extern void Setup_Smoke(VECTOR *pos, int startW, int endW, int type, int wheelSpeed, VECTOR *wind, int exhaust);
-extern char *ShowGroundLight(VECTOR *pos, CVECTOR *colour, short size);
-extern char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z);
-extern int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type);
-extern int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags);
+/* JunctionLightsNS/WE phases: 1 and 2 show red (CheckRedLights stops on 1) */
+#define LIGHT_PHASE_OFF			0
+#define LIGHT_PHASE_GREEN		3
+#define LIGHT_PHASE_AMBER		4
 
+/* the garage door (setup_garage_door, animate_garage_door) */
+#define GARAGE_MISSION			53		/* NOTE: the garage door is not closed by the cops in this mission (guess: the getaway garage mission) */
+#define GARAGE_OPEN_DIST		4000	/* the door opens when the player is nearer (x + z distance) */
+#define GARAGE_CLOSE_DIST		6000	/* and closes when the player is farther */
+#define GARAGE_OPEN_HEIGHT		400		/* how far the door slides up */
+#define GARAGE_STEP				12		/* the door moves this much a frame */
+#define GARAGE_ROTATE_STEP		25		/* and turns this much a frame */
 
-extern char "TLIGHT01"[], "TLIGHT02"[], "SLAMP1"[], "SLAMP3"[], "SLAMP2"[], "GARAGE"[], "GUITAR"[];
-extern char "TLIGHT00"[], "SLIGHT00"[], "SLIGHT01"[], "SLIGHT03"[], "SLIGHT02"[];
+/* SetStreetLampPolys: the lamp glass polygon types and the first type past the plain ones */
+#define LAMP_POLY_F3			8		/* colour at bytes 4..6 */
+#define LAMP_POLY_F4			9		/* colour at bytes 8..10 */
+#define LAMP_POLY_LAST			0x11	/* NOTE: the walk stops at a type >= 0x11 */
+#define LAMP_NIGHT_DIM			24		/* the F4 glass is this much darker than NightAmbient */
 
-/* Data arrays owned by GAME\OBJANIM.C, in address order. */
-static ANIMATED_OBJECT Lev0AnimObjects[7] =	/* 0x8ACAC */
+/* Data in address order. */
+ANIMATED_OBJECT Lev0AnimObjects[7] =	/* 0x8ACAC */
 {
-	{ 0, 0, "TLIGHT01", 0 }, { 1, 0, "TLIGHT02", 0 }, { 2, 0, "SLAMP1", 0 },
-	{ 3, 0, "SLAMP3", 1 }, { 4, 0, "SLAMP2", 1 }, { 5, 0, "GARAGE", 0 },
+	{ 0, 0, "TLIGHT01", 0 },
+	{ 1, 0, "TLIGHT02", 0 },
+	{ 2, 0, "SLAMP1", 0 },
+	{ 3, 0, "SLAMP3", 1 },
+	{ 4, 0, "SLAMP2", 1 },
+	{ 5, 0, "GARAGE", 0 },
 	{ 6, 0, "GUITAR", 0 },
 };
-static ANIMATED_OBJECT Lev1AnimObjects[6] =	/* 0x8AD1C */
+
+ANIMATED_OBJECT Lev1AnimObjects[6] =	/* 0x8AD1C */
 {
-	{ 0, 0, "TLIGHT00", 0 }, { 1, 0, "TLIGHT01", 0 }, { 2, 0, "SLIGHT00", 1 },
-	{ 3, 0, "SLIGHT01", 1 }, { 4, 0, "SLIGHT03", 0 }, { 5, 0, "SLIGHT02", 0 },
+	{ 0, 0, "TLIGHT00", 0 },
+	{ 1, 0, "TLIGHT01", 0 },
+	{ 2, 0, "SLIGHT00", 1 },
+	{ 3, 0, "SLIGHT01", 1 },
+	{ 4, 0, "SLIGHT03", 0 },
+	{ 5, 0, "SLIGHT02", 0 },
 };
-static ANIMATED_OBJECT Lev3AnimObjects[4] =	/* 0x8AD7C */
+
+/* NOTE: the 5th entry is never used, Level_NumAnimatedObjects[3] is 4 */
+ANIMATED_OBJECT Lev2AnimObjects[5] =	/* 0x8AD7C */
 {
-	{ 0, 0, "TLIGHT00", 0 }, { 1, 0, "TLIGHT01", 0 },
-	{ 2, 0, "SLIGHT00", 1 }, { 3, 0, "SLIGHT01", 1 },
+	{ 0, 0, "TLIGHT00", 0 },
+	{ 1, 0, "TLIGHT01", 0 },
+	{ 2, 0, "SLIGHT00", 1 },
+	{ 3, 0, "SLIGHT01", 1 },
+	{ 4, 0, "SLIGHT02", 0 },
 };
-static ANIMATED_OBJECT Lev5AnimObjects[6] =	/* 0x8ADCC */
+
+/* NOTE: the 7th entry (BURNING_DRUM) is never used, Level_NumAnimatedObjects[5] is 6 */
+ANIMATED_OBJECT Lev3AnimObjects[7] =	/* 0x8ADCC */
 {
-	{ 0, 0, "TLIGHT00", 0 }, { 1, 0, "TLIGHT01", 0 }, { 2, 0, "SLIGHT00", 1 },
-	{ 3, 0, "SLIGHT01", 1 }, { 4, 0, "SLIGHT02", 0 }, { 5, 0, "SLIGHT02", 0 },
+	{ 0, 0, "TLIGHT00", 0 },
+	{ 1, 0, "TLIGHT01", 0 },
+	{ 2, 0, "SLIGHT00", 1 },
+	{ 3, 0, "SLIGHT01", 1 },
+	{ 4, 0, "SLIGHT02", 0 },
+	{ 5, 0, "MANHOLE", 0 },
+	{ 6, 0, "BURNING_DRUM", 0 },
 };
-static ANIMATED_OBJECT *Level_AnimatingObjectPtrs[8] =
+
+ANIMATED_OBJECT *Level_AnimatingObjectPtrs[8] =	/* 0x8AE3C */
 {
-	Lev0AnimObjects, Lev1AnimObjects, 0, Lev3AnimObjects,
-	0, Lev5AnimObjects, 0, 0,
-};										/* 0x8AE3C */
-static int Level_NumAnimatedObjects[8] = { 7, 6, 0, 4, 0, 6, 0, 0 }; /* 0x8AE5C */
-static void *animObjectModels[5][5];	/* 0x8AE8C, IDA unk_8AE8C */
-extern char "CONE_TASTIC"[], aBoxTastic[], aCone1Tastic[], aCone2Tastic[];
-char *animObjectNameTable[5][5] =/* 0x8AE90 */
-{
-	{ "CONE_TASTIC", 0, 0, 0, 0 },
-	{ aBoxTastic, 0, 0, 0, 0 },
-	{ aCone1Tastic, 0, 0, 0, 0 },
-	{ aCone2Tastic, 0, 0, 0, 0 },
-	{ 0, 0, 0, 0, 0 },
+	Lev0AnimObjects, Lev1AnimObjects, NULL, Lev2AnimObjects,
+	NULL, Lev3AnimObjects, NULL, NULL,
 };
-static int GuitarModel;					/* 0x96D18 */
-static VECTOR GuitarPos;				/* 0xBE744 */
-static GARAGE_DOOR CurrentGarage;		/* 0xBE754 */
-static int num_anim_objects;			/* 0x975AC */
-CELL_OBJECT **cell_list_buffer;			/* 0x974A4 */
+
+int Level_NumAnimatedObjects[8] = { 7, 6, 0, 4, 0, 6, 0, 0 };	/* 0x8AE5C */
+
+VECTOR garageDoorPos = { 108000, 0, -392250, 0 };	/* 0x8AE7C */
+
+/* D1 keeps the MODEL pointer in modelIdx (InitAnimatingObjects fills it, CarBuildingCollision
+   compares it). */
+SMASHABLE_OBJECT smashable[25] =		/* 0x8AE8C */
+{
+	{ 0, "CONE_TASTIC", 11, 0, 800 },
+	{ 0, "BOX_TASTIC", 10, 4000, 4096 },
+	{ 0, "CONE1_TASTIC", 11, 0, 800 },
+	{ 0, "CONE2_TASTIC", 11, 0, 800 },
+	{ 0, "BIN_TASTIC", 13, -6500, 3200 },
+	{ 0, "BARRIER_TASTIC", 13, -6500, 3200 },
+	{ 0, "BARREL_TASTIC", 12, -3300, 2400 },
+	{ 0, "TABLE_TASTIC", 13, -6500, 3200 },
+	{ 0, "CHAIR_TASTIC", 13, -6500, 3200 },
+	{ 0, "UMBRELLA_TASTIC", 13, -6500, 3200 },
+	{ 0, "UMBRELLA1_TASTIC", 13, -6500, 3200 },
+	{ 0, "PHONE_TASTIC", 12, -3300, 2400 },
+	{ 0, "PHONE1_TASTIC", 12, -3300, 2400 },
+	{ 0, "SIGN00_TASTIC", 13, -6500, 3200 },
+	{ 0, "NEWS_TASTIC", 13, -6500, 3200 },
+	{ 0, "PARKING_TASTIC", 12, -7500, 9000 },
+	{ 0, "FENCE_TASTIC", 13, -6500, 3200 },
+	{ 0, "CONE_TASTIC1", 11, 0, 800 },
+	{ 0, "CONE_TASTIC2", 11, 0, 800 },
+	{ 0, "CONE_TASTIC3", 11, 0, 800 },
+	{ 0, "CONE_TASTIC4", 11, 0, 800 },
+	{ 0, "TRAININGCONES1", 11, 0, 800 },
+	{ 0, "TRAININGCONES2", 11, 0, 800 },
+	{ 0, "TRAININGCONES3", 11, 0, 800 },
+	{ 0, NULL, 0, 0, 0 },
+};
+
+int GuitarModel;						/* 0x96D18 */
+int num_anim_objects;					/* 0x975AC */
+VECTOR GuitarPos;						/* 0xBE744 */
+GARAGE_DOOR CurrentGarage;				/* 0xBE754 */
 
 // [0x4A718] [D]
 void AddManhole(CELL_OBJECT *cop)
 {
 	VECTOR pos, wind;
-	unsigned char data[8];
+	CVECTOR colour;
 
-	memset(data, 0, 4);
-	data[0] = (rand() & 0xF) + 16;
-	data[1] = rand() & 0xF;
-	if ( (CameraCnt & 7) == 0 )
+	// NOTE: the colour is made and never used (as in the original); the rand() calls stay
+	*(int *)&colour = 0;
+	colour.r = (rand() & 0xF) + 16;
+	colour.g = rand() & 0xF;
+	(void)colour;
+
+	if ((CameraCnt & 7) == 0)
 	{
 		pos.vx = cop->pos.vx - 32;
 		pos.vz = cop->pos.vz - 32;
 		pos.vy = cop->pos.vy - 48;
 		pos.vx += rand() & 0x1F;
 		pos.vz += rand() & 0x1F;
+
 		GetSmokeDrift(&wind);
 		wind.vy = 3;
 		wind.vx >>= 1;
 		wind.vz >>= 1;
+
 		Setup_Smoke(&pos, 50, 400, 6, 1, &wind, 0);
 	}
-	(void)data;
 }
 
 // [0x4A83C] [D]
@@ -93,102 +159,140 @@ char *AddBurningDrum(CELL_OBJECT *cop)
 {
 	VECTOR pos, wind;
 	CVECTOR colour;
-	unsigned char data[8];
-	int tint;
 
-	memset(data, 0, 4);
-	data[0] = (rand() & 0xF) + 16;
-	data[1] = rand() & 0xF;
-	*(int *)&colour = *(int *)data;
-	if ( (CameraCnt & 1) != 0 )
+	*(int *)&colour = 0;
+	colour.r = (rand() & 0xF) + 16;
+	colour.g = rand() & 0xF;
+
+	if ((CameraCnt & 1) != 0)
 	{
 		pos.vx = cop->pos.vx - 64;
 		pos.vz = cop->pos.vz - 64;
 		pos.vy = cop->pos.vy - 350;
 		pos.vx += rand() & 0x7F;
+
 		wind.vy = -10;
 		wind.vx = 0;
 		wind.vz = 0;
+
 		pos.vz += rand() & 0x7F;
+
 		Setup_Smoke(&pos, 80, 100, 4, 0, &wind, 0);
-		if ( (CameraCnt & 3) == 3 )
+
+		if ((CameraCnt & 3) == 3)
 		{
 			GetSmokeDrift(&wind);
 			pos.vy -= 100;
 			Setup_Smoke(&pos, 100, 500, 1, 1, &wind, 0);
 		}
 	}
+
 	pos.vx = cop->pos.vx - camera_position.vx;
 	pos.vy = -cop->pos.vy - camera_position.vy;
 	pos.vz = cop->pos.vz - camera_position.vz;
-	tint = rand();
-	return ShowGroundLight(&pos, &colour, (tint & 0x7F) + 500);
+
+	return ShowGroundLight(&pos, &colour, (rand() & 0x7F) + 500);
 }
 
 // [0x52A78] [D]
+// Finds the models of the level's animated objects and of the smashable objects.
 char *InitAnimatingObjects(void)
 {
-	int count;
-	char *result;
-	int i;
-	ANIMATED_OBJECT *objects;
+	ANIMATED_OBJECT *aop;
+	SMASHABLE_OBJECT *sip;
 	MODEL *model;
-	int index;
+	int loop, i;
+	int model_num;
 
-	count = Level_NumAnimatedObjects[GameLevel];
-	num_anim_objects = count;
-	result = 0;
-	if ( count > 0 )
+	num_anim_objects = Level_NumAnimatedObjects[GameLevel];
+	model_num = 0;
+
+	aop = Level_AnimatingObjectPtrs[GameLevel];
+
+	for (loop = 0; loop < num_anim_objects; loop++, aop++)
 	{
-		objects = Level_AnimatingObjectPtrs[GameLevel];
-		for ( i = 0; i < count; ++i )
+		model = FindModelPtrWithName(aop->name);
+
+		if (model != NULL)
 		{
-			model = FindModelPtrWithName(objects[i].name);
-			if ( model != 0 )
-			{
-				index = 0;
-				while ( model != modelpointers[index] )
-					++index;
-				objects[i].model_num = index;
-				model->shape_flags |= SHAPE_FLAG_ANIMOBJ;
-			}
-			for ( index = 0; index < num_models_in_pack; ++index )
-			{
-				if ( modelpointers[index]->instance_number == objects[i].model_num )
-					modelpointers[index]->shape_flags |= SHAPE_FLAG_ANIMOBJ;
-			}
+			model_num = 0;
+			while (model != modelpointers[model_num])
+				model_num++;
+
+			aop->model_num = model_num;
+			model->shape_flags |= SHAPE_FLAG_ANIMOBJ;
+		}
+
+		// NOTE: a model that is not found keeps the previous model_num here (as in the original)
+		for (i = 0; i < num_models_in_pack; i++)
+		{
+			if (modelpointers[i]->instance_number == model_num)
+				modelpointers[i]->shape_flags |= SHAPE_FLAG_ANIMOBJ;
 		}
 	}
-	for ( i = 0; i < 5 && animObjectNameTable[i][0] != 0; ++i )
-		animObjectModels[i][0] = FindModelPtrWithName(animObjectNameTable[i][0]);
-	return result;
+
+	for (sip = smashable; sip->name != NULL; sip++)
+		sip->modelIdx = (int)FindModelPtrWithName(sip->name);
+	return NULL;
 }
 
 // [0x52C04] [D]
 void int_garage_door(void)
 {
-	CurrentGarage.cop = 0;
+	CurrentGarage.cop = NULL;
 }
 
 // [0x52C10] [D]
 void DrawAnimatingObject(MODEL *model, CELL_OBJECT *cop)
 {
+	ANIMATED_OBJECT *aop;
 	int type;
-	ANIMATED_OBJECT *objects;
 	int i;
 
 	type = cop->type;
-	objects = Level_AnimatingObjectPtrs[GameLevel];
-	if ( modelpointers[type]->instance_number != -1 )
+	aop = Level_AnimatingObjectPtrs[GameLevel];
+
+	if (modelpointers[type]->instance_number != -1)
 		type = modelpointers[type]->instance_number;
-	for ( i = 0; i < num_anim_objects; ++objects )
+
+	for (i = 0; i < num_anim_objects; i++, aop++)
 	{
-		if ( type == objects->model_num )
+		if (type == aop->model_num)
 		{
-			type = objects->internal_id;
-			animate_object(cop, objects->internal_id);
+			// NOTE: the original goes on comparing with the internal id (as here)
+			type = aop->internal_id;
+			animate_object(cop, aop->internal_id);
 		}
-		++i;
+	}
+}
+
+// [A]
+// NOTE: added - the Miami traffic light pair of animate_object cases 0 and 1 (inline in the
+// original): two lights offset apart at y, z -80, coloured by the junction phase.
+static void AddMiamiTrafficLights(CELL_OBJECT *cop, int angle, int redX, int amberX, int greenX, int offset, int y)
+{
+	int phase;
+
+	// NOTE: angle + 39 < 79 / angle - 2001 < 79 (angle is a multiple of 64): facing north or south
+	if ((unsigned int)(angle | 0x27) < 0x4F || (unsigned int)(angle - 2001) < 0x4F)
+		phase = JunctionLightsNS;
+	else
+		phase = JunctionLightsWE;
+
+	if (phase == LIGHT_PHASE_GREEN)
+	{
+		AddTrafficLight(cop, greenX, y, -80, TLIGHT_GREEN);
+		AddTrafficLight(cop, greenX + offset, y, -80, TLIGHT_GREEN);
+	}
+	else if (phase == LIGHT_PHASE_AMBER)
+	{
+		AddTrafficLight(cop, amberX, y, -80, TLIGHT_AMBER);
+		AddTrafficLight(cop, amberX + offset, y, -80, TLIGHT_AMBER);
+	}
+	else if (phase != LIGHT_PHASE_OFF && phase < LIGHT_PHASE_AMBER)
+	{
+		AddTrafficLight(cop, redX, y, -80, TLIGHT_RED);
+		AddTrafficLight(cop, redX + offset, y, -80, TLIGHT_RED);
 	}
 }
 
@@ -198,128 +302,87 @@ void animate_object(CELL_OBJECT *cop, int type)
 	int angle;
 
 	angle = cop->yang << 6;
-	switch ( GameLevel )
+
+	switch (GameLevel)
 	{
-		case 0:							/* MIAMI */
-			switch ( type )
+		case 0:		// Miami
+			switch (type)
 			{
 				case 0:
-					if ( (unsigned)(angle | 0x27) >= 0x4F && (unsigned)(angle - 2001) >= 0x4F )
-						angle = JunctionLightsWE;
-					else
-						angle = JunctionLightsNS;
-					if ( angle == 3 )
-					{
-						AddTrafficLight(cop, -1330, -1030, -80, 2048);
-						AddTrafficLight(cop, -250, -1030, -80, 2048);
-					}
-					else if ( angle < 4 )
-					{
-						if ( angle != 0 )
-						{
-							AddTrafficLight(cop, -1460, -1030, -80, 512);
-							AddTrafficLight(cop, -380, -1030, -80, 512);
-						}
-					}
-					else if ( angle == 4 )
-					{
-						AddTrafficLight(cop, -1395, -1030, -80, 1024);
-						AddTrafficLight(cop, -315, -1030, -80, 1024);
-					}
-					return;
+					AddMiamiTrafficLights(cop, angle, -1460, -1395, -1330, 1080, -1030);
+					break;
 				case 1:
-					if ( (unsigned)(angle | 0x27) >= 0x4F && (unsigned)(angle - 2001) >= 0x4F )
-						angle = JunctionLightsWE;
-					else
-						angle = JunctionLightsNS;
-					if ( angle == 3 )
-					{
-						AddTrafficLight(cop, -1400, -1040, -80, 2048);
-						AddTrafficLight(cop, -310, -1040, -80, 2048);
-					}
-					else if ( angle < 4 )
-					{
-						if ( angle != 0 )
-						{
-							AddTrafficLight(cop, -1530, -1040, -80, 512);
-							AddTrafficLight(cop, -440, -1040, -80, 512);
-						}
-					}
-					else if ( angle == 4 )
-					{
-						AddTrafficLight(cop, -1465, -1040, -80, 1024);
-						AddTrafficLight(cop, -375, -1040, -80, 1024);
-					}
-					return;
+					AddMiamiTrafficLights(cop, angle, -1530, -1465, -1400, 1090, -1040);
+					break;
 				case 2:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddSmallStreetLight(cop, 0, -700, 0, 0);
-					return;
+					break;
 				case 3:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 					{
 						AddLightEffect(cop, 625, -1350, 0);
 						AddLightEffect(cop, -625, -1350, 0);
 					}
-					return;
+					break;
 				case 4:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddLightEffect(cop, -600, -1450, 0);
-					return;
+					break;
 				case 5:
 					setup_garage_door(cop);
-					return;
+					break;
 				case 6:
 					setup_guitar(cop);
-					return;
-				default:
-					return;
+					break;
 			}
-		case 1:							/* FRISCO */
-			switch ( type )
+			break;
+		case 1:		// Frisco
+			switch (type)
 			{
 				case 0:
 				case 1:
 					AddTrafficLight2(angle, cop, -750);
 					break;
 				case 2:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddLightEffect(cop, -750, -1850, 0);
 					break;
 				case 3:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddLightEffect(cop, -300, -1750, 0);
 					break;
 				case 4:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddSmallStreetLight(cop, 0, -1400, 0, 1);
 					break;
 				case 5:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddSmallStreetLight(cop, 0, -1350, 0, 1);
 					break;
-				default:
-					return;
 			}
-			return;
-		case 3:							/* LA */
-			if ( type == 1 )
-				AddTrafficLight2(angle, cop, -730);
-			else if ( type >= 2 )
+			break;
+		case 3:		// LA
+			// NOTE: the LA lamps light up in the day too (no gLightsOn check, as in the original)
+			switch (type)
 			{
-				if ( type == 2 )
+				case 0:
+					AddTrafficLight2(angle, cop, -770);
+					break;
+				case 1:
+					AddTrafficLight2(angle, cop, -730);
+					break;
+				case 2:
 					AddLightEffect(cop, -900, -2350, 0);
-				else if ( type == 3 )
-				{
+					break;
+				case 3:
 					AddLightEffect(cop, 1100, -2150, 0);
 					AddLightEffect(cop, -1100, -2150, 0);
-				}
+					break;
 			}
-			else if ( type == 0 )
-				AddTrafficLight2(angle, cop, -770);
-			return;
-		case 5:							/* NY */
-			switch ( type )
+			break;
+		case 5:		// New York
+			switch (type)
 			{
 				case 0:
 					AddTrafficLight2(angle, cop, -998);
@@ -328,18 +391,18 @@ void animate_object(CELL_OBJECT *cop, int type)
 					AddTrafficLight2(angle, cop, -990);
 					break;
 				case 2:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddLightEffect(cop, -750, -2250, 0);
 					break;
 				case 3:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 					{
 						AddLightEffect(cop, 1450, -3850, 0);
 						AddLightEffect(cop, -1450, -3850, 0);
 					}
 					break;
 				case 4:
-					if ( gLightsOn != 0 )
+					if (gLightsOn)
 						AddSmallStreetLight(cop, 0, -1170, 0, 0);
 					break;
 				case 5:
@@ -348,31 +411,30 @@ void animate_object(CELL_OBJECT *cop, int type)
 				case 6:
 					AddBurningDrum(cop);
 					break;
-				default:
-					return;
 			}
-			return;
-		default:
-			return;
+			break;
 	}
 }
 
 // [0x5326C] [D]
+// Takes the garage door cell object over: the door is drawn by draw_garage_door, the cell
+// object is moved out of the way.
 void setup_garage_door(CELL_OBJECT *cop)
 {
-	if ( (CopsCanSeePlayer == 0 || FelonyRating < 659)
-	     && garageDoorPos.vx == cop->pos.vx
-	     && garageDoorPos.vz == cop->pos.vz
-	     && CurrentGarage.cop != cop )
+	if ((CopsCanSeePlayer == 0 || FelonyRating < FELONY_PURSUIT_MIN_VALUE) &&
+		garageDoorPos.vx == cop->pos.vx && garageDoorPos.vz == cop->pos.vz &&
+		CurrentGarage.cop != cop)
 	{
-		if ( CurrentGarage.cop != 0 )
+		if (CurrentGarage.cop != NULL)
 			cop->pos = CurrentGarage.old_pos;
+
 		CurrentGarage.old_pos = cop->pos;
 		CurrentGarage.pos = CurrentGarage.old_pos;
 		CurrentGarage.cop = cop;
 		CurrentGarage.rotation = 0;
 		CurrentGarage.yang = cop->yang << 6;
-		cop->pos.vx = 0xFD46FEC0;
+
+		cop->pos.vx = OBJECT_SMASHED_MARK;
 	}
 }
 
@@ -380,180 +442,196 @@ void setup_garage_door(CELL_OBJECT *cop)
 void animate_garage_door(void)
 {
 	CELL_OBJECT *cop;
-	int dx, dz, distance;
-	short rotation;
+	int dx, dz, dist;
 
 	cop = CurrentGarage.cop;
-	if ( cop == 0 )
+
+	if (cop == NULL)
 		return;
-	if ( gCurrentMissionNumber != 53 && CopsCanSeePlayer != 0 && FelonyRating >= 659 )
+
+	// the cops see the player: the door is a plain cell object again
+	if (gCurrentMissionNumber != GARAGE_MISSION && CopsCanSeePlayer != 0 && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 	{
 		cop->pos = CurrentGarage.old_pos;
-		CurrentGarage.cop = 0;
+		CurrentGarage.cop = NULL;
 		return;
 	}
-	dx = CurrentGarage.old_pos.vx - *(int *)((char *)car_data + 0xC8);
-	dz = CurrentGarage.old_pos.vz - *(int *)((char *)car_data + 0xD0);
-	if ( dx < 0 )
-		dx = -dx;
-	distance = dx + dz;
-	if ( dz < 0 )
-		distance = dx - dz;
-	if ( distance >= 6001 || gStopPadReads != 0 )
+
+	dx = ABS(CurrentGarage.old_pos.vx - car_data[0].location.vx);
+	dz = ABS(CurrentGarage.old_pos.vz - car_data[0].location.vz);
+	dist = dx + dz;
+
+	if (dist > GARAGE_CLOSE_DIST || gStopPadReads != 0)
 	{
-		if ( CurrentGarage.pos.vy >= CurrentGarage.old_pos.vy )
-			return;
-		CurrentGarage.pos.vy += 12;
-		rotation = CurrentGarage.rotation - 25;
-		CurrentGarage.rotation = rotation;
+		if (CurrentGarage.pos.vy < CurrentGarage.old_pos.vy)
+		{
+			CurrentGarage.pos.vy += GARAGE_STEP;
+			CurrentGarage.rotation -= GARAGE_ROTATE_STEP;
+		}
 	}
-	else if ( distance < 4000 && CurrentGarage.old_pos.vy - 400 < CurrentGarage.pos.vy )
+	else if (dist < GARAGE_OPEN_DIST && CurrentGarage.pos.vy > CurrentGarage.old_pos.vy - GARAGE_OPEN_HEIGHT)
 	{
-		CurrentGarage.pos.vy -= 12;
-		rotation = CurrentGarage.rotation + 25;
-		CurrentGarage.rotation = rotation;
+		CurrentGarage.pos.vy -= GARAGE_STEP;
+		CurrentGarage.rotation += GARAGE_ROTATE_STEP;
 	}
 }
 
 // [0x5347C] [D]
 void draw_garage_door(void)
 {
-	VECTOR v3, pos;
+	VECTOR pos, offset;
 	SVECTOR angles;
 	MATRIX m;
 
-	if ( CurrentGarage.cop != 0 && PositionVisible((VECTOR *)&CurrentGarage.pos) == 1 )
-	{
-		angles.vx = 0;
-		angles.vz = 0;
-		pos.vx = 0;
-		pos.vy = 0;
-		v3.vx = CurrentGarage.pos.vx - camera_position.vx;
-		v3.vy = CurrentGarage.pos.vy - camera_position.vy;
-		v3.vz = CurrentGarage.pos.vz - camera_position.vz;
-		angles.vy = CurrentGarage.yang;
-		pos.vz = -(CurrentGarage.rotation >> 2);
-		Calc_Object_MatrixYZX(&m, &angles);
-		SetRotMatrix(&m);
-		MatrixRotate(&pos);
-		v3.vx += pos.vx;
-		v3.vz += pos.vz;
-		angles.vx = CurrentGarage.rotation;
-		Calc_Object_MatrixYZX(&m, &angles);
-		SetRotMatrix(&inv_camera_matrix);
-		MatrixRotate(&v3);
-		MulMatrix0(&inv_camera_matrix, &m, &m);
-		gte_ldtr(v3.vx, v3.vy, v3.vz);
-		SetRotMatrix(&m);
-		PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
-	}
+	if (CurrentGarage.cop == NULL || PositionVisible((VECTOR *)&CurrentGarage.pos) != 1)
+		return;
+
+	angles.vx = 0;
+	angles.vz = 0;
+	offset.vx = 0;
+	offset.vy = 0;
+
+	pos.vx = CurrentGarage.pos.vx - camera_position.vx;
+	pos.vy = CurrentGarage.pos.vy - camera_position.vy;
+	pos.vz = CurrentGarage.pos.vz - camera_position.vz;
+
+	// the door hinge: move back by a quarter of the rotation along the door direction
+	angles.vy = CurrentGarage.yang;
+	offset.vz = -(CurrentGarage.rotation >> 2);
+
+	Calc_Object_MatrixYZX(&m, &angles);
+	SetRotMatrix(&m);
+	MatrixRotate(&offset);
+
+	pos.vx += offset.vx;
+	pos.vz += offset.vz;
+
+	angles.vx = CurrentGarage.rotation;
+	Calc_Object_MatrixYZX(&m, &angles);
+
+	SetRotMatrix(&inv_camera_matrix);
+	MatrixRotate(&pos);
+	MulMatrix0(&inv_camera_matrix, &m, &m);
+
+	gte_ldtr(pos.vx, pos.vy, pos.vz);
+	SetRotMatrix(&m);
+
+	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
 }
 
 // [0x53600] [D]
 void setup_guitar(CELL_OBJECT *cop)
 {
-	if ( cop->pos.vx != 0xFD46FEC0 )
+	if (cop->pos.vx != OBJECT_SMASHED_MARK)
 	{
 		GuitarPos.vx = cop->pos.vx;
 		GuitarPos.vy = cop->pos.vy;
 		GuitarPos.vz = cop->pos.vz;
 		GuitarModel = cop->type;
 	}
-	cop->pos.vx = 0xFD46FEC0;
+
+	cop->pos.vx = OBJECT_SMASHED_MARK;
 }
 
 // [0x53644] [D]
+// The guitar model spinning at GuitarPos (Miami).
 void draw_guitar(void)
 {
 	VECTOR pos;
 	SVECTOR angles;
 	MATRIX m2;
 
-	if ( GuitarModel != 0 && PositionVisible((VECTOR *)&GuitarPos) == 1 )
-	{
-		angles.vx = 0;
-		angles.vz = 0;
-		pos.vx = GuitarPos.vx - camera_position.vx;
-		pos.vy = GuitarPos.vy - camera_position.vy;
-		pos.vz = GuitarPos.vz - camera_position.vz;
-		angles.vy = (4 * CameraCnt) & 0xFFF;
-		SetRotMatrix(&inv_camera_matrix);
-		MatrixRotate(&pos);
-		Calc_Object_MatrixYZX(&m2, &angles);
-		MulMatrix0(&inv_camera_matrix, &m2, &m2);
-		gte_ldtr(pos.vx, pos.vy, pos.vz);
-		SetRotMatrix(&m2);
-		PlotMDL_less_than_128(modelpointers[GuitarModel]);
-	}
+	if (GuitarModel == 0 || PositionVisible(&GuitarPos) != 1)
+		return;
+
+	angles.vx = 0;
+	angles.vz = 0;
+
+	pos.vx = GuitarPos.vx - camera_position.vx;
+	pos.vy = GuitarPos.vy - camera_position.vy;
+	pos.vz = GuitarPos.vz - camera_position.vz;
+
+	angles.vy = (CameraCnt * 4) & (ANGLE_CIRCLE - 1);
+
+	SetRotMatrix(&inv_camera_matrix);
+	MatrixRotate(&pos);
+
+	Calc_Object_MatrixYZX(&m2, &angles);
+	MulMatrix0(&inv_camera_matrix, &m2, &m2);
+
+	gte_ldtr(pos.vx, pos.vy, pos.vz);
+	SetRotMatrix(&m2);
+
+	PlotMDL_less_than_128(modelpointers[GuitarModel]);
 }
 
 // [0x53764] [D]
+// A traffic light zOffset - 720 along the post, by the junction phase.
 void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset)
 {
 	int phase;
 
-	if ( (unsigned)(angle + 9) >= 0x13 && (unsigned)(angle - 2039) >= 0x13 )
-		phase = JunctionLightsWE;
-	else
+	// NOTE: facing north or south: angle within 9 of 0 or 2048 (halfword compares)
+	if ((unsigned short)(angle + 9) < 0x13 || (unsigned short)(angle - 2039) < 0x13)
 		phase = JunctionLightsNS;
-	if ( phase == 3 )
-		AddTrafficLight(cop, zOffset - 720, -1240, -70, 2048);
-	else if ( phase < 4 )
-	{
-		if ( phase != 0 )
-			AddTrafficLight(cop, zOffset - 720, -1460, -70, 512);
-	}
-	else if ( phase == 4 )
-		AddTrafficLight(cop, zOffset - 720, -1350, -70, 1024);
+	else
+		phase = JunctionLightsWE;
+
+	if (phase == LIGHT_PHASE_GREEN)
+		AddTrafficLight(cop, zOffset - 720, -1240, -70, TLIGHT_GREEN);
+	else if (phase == LIGHT_PHASE_AMBER)
+		AddTrafficLight(cop, zOffset - 720, -1350, -70, TLIGHT_AMBER);
+	else if (phase != LIGHT_PHASE_OFF && phase < LIGHT_PHASE_AMBER)
+		AddTrafficLight(cop, zOffset - 720, -1460, -70, TLIGHT_RED);
 }
 
 // [0x53828] [D]
+// Every frame from DrawMapPSX (outside the motel): relights the lamp models.
 void UpdateAnimObjectLampPolys(void)
 {
-	int count;
-	int i;
-	ANIMATED_OBJECT *objects;
+	ANIMATED_OBJECT *aop;
+	int loop;
 
-	count = Level_NumAnimatedObjects[GameLevel];
-	num_anim_objects = count;
-	if ( count <= 0 )
-		return;
-	objects = Level_AnimatingObjectPtrs[GameLevel];
-	for ( i = 0; i < count; ++i )
+	num_anim_objects = Level_NumAnimatedObjects[GameLevel];
+	aop = Level_AnimatingObjectPtrs[GameLevel];
+
+	for (loop = 0; loop < num_anim_objects; loop++, aop++)
 	{
-		if ( objects[i].LitPoly != 0 )
-			SetStreetLampPolys(modelpointers[objects[i].model_num]);
+		if (aop->LitPoly)
+			SetStreetLampPolys(modelpointers[aop->model_num]);
 	}
 }
 
 // [0x538E8] [D]
+// Lamp glass polygons: full bright with the lights on, NightAmbient otherwise.
 int SetStreetLampPolys(MODEL *model)
 {
 	unsigned char *poly_block;
+	unsigned char value;
 	int i;
-	int type;
-	char value;
 
-	i = 0;
-	type = model->num_polys;
 	poly_block = (unsigned char *)model->poly_block;
-	while ( i < model->num_polys )
+
+	for (i = 0; i < model->num_polys; i++)
 	{
-		type = *poly_block;
-		if ( type == 9 )
+		if (*poly_block == LAMP_POLY_F4)
 		{
-			value = gLightsOn != 0 ? -1 : NightAmbient - 24;
+			value = gLightsOn ? 255 : NightAmbient - LAMP_NIGHT_DIM;
 			poly_block[8] = poly_block[9] = poly_block[10] = value;
 		}
-		if ( type == 8 )
+
+		if (*poly_block == LAMP_POLY_F3)
 		{
-			value = gLightsOn != 0 ? -1 : NightAmbient;
+			value = gLightsOn ? 255 : NightAmbient;
 			poly_block[4] = poly_block[5] = poly_block[6] = value;
 		}
-		if ( type >= 0x11 )
+
+		if (*poly_block >= LAMP_POLY_LAST)
 			break;
-		poly_block += PolySizes[type];
-		++i;
+
+		poly_block += PolySizes[*poly_block];
 	}
-	return type < 0x11;
+
+	// NOTE: the original returns 0 on every path (the last compare)
+	return 0;
 }

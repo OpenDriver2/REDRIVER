@@ -2,8 +2,18 @@
 #ifndef DR_GAME_OBJANIM_H
 #define DR_GAME_OBJANIM_H
 
-extern void *animObjectNameTable;                                               /* 0x8AE90 */
-extern CELL_OBJECT **cell_list_buffer;                                          /* 0x974A4 */
+extern ANIMATED_OBJECT Lev0AnimObjects[7];                                      /* 0x8ACAC */
+extern ANIMATED_OBJECT Lev1AnimObjects[6];                                      /* 0x8AD1C */
+extern ANIMATED_OBJECT Lev2AnimObjects[5];                                      /* 0x8AD7C */
+extern ANIMATED_OBJECT Lev3AnimObjects[7];                                      /* 0x8ADCC */
+extern ANIMATED_OBJECT *Level_AnimatingObjectPtrs[8];                           /* 0x8AE3C */
+extern int Level_NumAnimatedObjects[8];                                         /* 0x8AE5C */
+extern VECTOR garageDoorPos;                                                    /* 0x8AE7C */
+extern SMASHABLE_OBJECT smashable[25];                                          /* 0x8AE8C */
+extern int GuitarModel;                                                         /* 0x96D18 */
+extern int num_anim_objects;                                                    /* 0x975AC */
+extern VECTOR GuitarPos;                                                        /* 0xBE744 */
+extern GARAGE_DOOR CurrentGarage;                                               /* 0xBE754 */
 
 void AddManhole(CELL_OBJECT *cop);                                              /* 0x4A718 */
 char *AddBurningDrum(CELL_OBJECT *cop);                                         /* 0x4A83C */

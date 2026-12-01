@@ -5,12 +5,9 @@
 #include "stubs.h"
 
 /* functions of the excluded files */
-char *AddBurningDrum(CELL_OBJECT *cop) { UNIMPLEMENTED(); return 0; }
 BOOL AddCopCar(COP *cop, CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-void AddManhole(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 void AddOtherCarsToOccupancyGrid(COP *cop) { UNIMPLEMENTED(); }
 void AddToGhostTrail(void) { UNIMPLEMENTED(); }
-void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset) { UNIMPLEMENTED(); }
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
 COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car) { UNIMPLEMENTED(); return 0; }
 void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
@@ -41,7 +38,6 @@ void DisplaySplashes(void) { UNIMPLEMENTED(); }
 int Distance3D(VECTOR *posA, VECTOR *posB) { UNIMPLEMENTED(); return 0; }
 void DoLightning(void) { UNIMPLEMENTED(); }
 void DrawAllPedestrians(void) { UNIMPLEMENTED(); }
-void DrawAnimatingObject(MODEL *model, CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
 void DrawCiv(PEDESTRIAN *pPed, int index) { UNIMPLEMENTED(); }
 void DrawCrate(void) { UNIMPLEMENTED(); }
@@ -87,7 +83,6 @@ void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
 int HandleCrossouts(int task) { UNIMPLEMENTED(); return 0; }
 void HandleInterviewTasks(void) { UNIMPLEMENTED(); }
 void HandlePedestrians(void) { UNIMPLEMENTED(); }
-char *InitAnimatingObjects(void) { UNIMPLEMENTED(); return 0; }
 void InitCops(void) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
@@ -128,7 +123,6 @@ void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
 int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 void SetPedestrianTurn(PEDESTRIAN *pPed, int turn) { UNIMPLEMENTED(); }
-int SetStreetLampPolys(MODEL *model) { UNIMPLEMENTED(); return 0; }
 void SetTrainingModels(int lesson) { UNIMPLEMENTED(); }
 void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
@@ -137,23 +131,18 @@ void StepPedestrianAnimation(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
 void TrainingHandler(void) { UNIMPLEMENTED(); }
 int TriggerFlag(int flagIndex) { UNIMPLEMENTED(); return 0; }
-void UpdateAnimObjectLampPolys(void) { UNIMPLEMENTED(); }
 void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex) { UNIMPLEMENTED(); }
-void animate_garage_door(void) { UNIMPLEMENTED(); }
-void animate_object(CELL_OBJECT *cop, int type) { UNIMPLEMENTED(); }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
-void draw_garage_door(void) { UNIMPLEMENTED(); }
-void draw_guitar(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
-void int_garage_door(void) { UNIMPLEMENTED(); }
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3) { UNIMPLEMENTED(); }
-void setup_garage_door(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
-void setup_guitar(CELL_OBJECT *cop) { UNIMPLEMENTED(); }
 
 /* functions no source defines (untranslated files) */
 void AddGroundDebris(void) { UNIMPLEMENTED(); }
 int AddLeaf(VECTOR *position, int numLeaves, int type) { UNIMPLEMENTED(); return 0; }
+char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z) { UNIMPLEMENTED(); return 0; }
+int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type) { UNIMPLEMENTED(); return 0; }
+int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags) { UNIMPLEMENTED(); return 0; }
 int AddWater(int id, short height, int lastSplash) { UNIMPLEMENTED(); return 0; }
 void CheckMissionBuildingHit(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 int CreateBirds(VECTOR *position, int count) { UNIMPLEMENTED(); return 0; }
@@ -193,6 +182,7 @@ void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type) { UNIM
 void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust) { UNIMPLEMENTED(); }
 void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType) { UNIMPLEMENTED(); }
 void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag) { UNIMPLEMENTED(); }
+char *ShowGroundLight(VECTOR *position, CVECTOR *colour, short size) { UNIMPLEMENTED(); return 0; }
 void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
 void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }
 void SwirlLeaves(int id) { UNIMPLEMENTED(); }

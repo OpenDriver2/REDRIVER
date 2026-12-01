@@ -5,7 +5,6 @@
 cred/credits.c
 iview/interview.c
 game/pedest.c
-game/objanim.c
 game/cop_ai.c
 game/shadow.c
 mission/mission.c

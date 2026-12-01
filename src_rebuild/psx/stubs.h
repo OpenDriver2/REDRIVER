@@ -6,6 +6,9 @@
 
 void AddGroundDebris(void);
 int AddLeaf(VECTOR *position, int numLeaves, int type);
+char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z);
+int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type);
+int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags);
 int AddWater(int id, short height, int lastSplash);
 void CheckMissionBuildingHit(MISSION_PSX *mission);
 int CreateBirds(VECTOR *position, int count);
@@ -45,6 +48,7 @@ void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type);
 void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust);
 void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType);
 void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag);
+char *ShowGroundLight(VECTOR *position, CVECTOR *colour, short size);
 void Spr_GetTPageClut(void);
 void SsSetSerialVol(char, short, short);
 void SwirlLeaves(int id);

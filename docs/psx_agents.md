@@ -149,15 +149,17 @@ IDB, cars drive on the roads and collide with each other. `civilian_ai_data` is 
 (`MAX_CIV_AI_DATA`); records of car ids are read through `CivRecord` (`ai.h`). `CIV_STATE` field
 names follow the IDB, not PC (`driving`/`turning` vs PC `InJunction`/`driving`).
 
+`game/objanim.c` is built: `InitAnimatingObjects` fills `smashable[].modelIdx` (the MODEL
+pointer in D1), so each smashed object plays its own sound.
+
 Open, in the order the user wants them:
 
-1. **Smash sound.** `game/objanim.c` is excluded, so `InitAnimatingObjects` never fills
-   `smashable[i].modelIdx`, and every smashed object plays the default sound. Review
-   `objanim.c` (it has broken `extern char "TLIGHT01"[]` lines) and take it off the list.
-2. **Debris** (`game/debris.c`). Only `InitDebrisNames` is done: `Setup_Debris`,
-   `Setup_Sparks`, `HandleDebris` and the rest are missing.
-3. **Cops** (`game/cop_ai.c`, excluded). `AllocateCopCar`, `RemoveCop` and
+1. **Debris** (`game/debris.c`). Only `InitDebrisNames` is done: `Setup_Debris`,
+   `Setup_Sparks`, `HandleDebris` and the rest are missing. The traffic lights and street lamps
+   of `objanim.c` stay dark until `AddTrafficLight`, `AddLightEffect`, `AddSmallStreetLight`
+   and `ShowGroundLight` are done.
+2. **Cops** (`game/cop_ai.c`, excluded). `AllocateCopCar`, `RemoveCop` and
    `ControlCopDetectModes` are stubs. `RemoveCop(&(&unk_C4690)[490 * IsCopCar])` in `ai.c` is
    `&cop_data[IsCopCar - 1]` (`COP` is 1960 bytes, `cop_data` is at 0xC4E38).
-4. The rest of `mission/mission.c` and `mission/dms.c` (`ExecuteMissionScript`,
+3. The rest of `mission/mission.c` and `mission/dms.c` (`ExecuteMissionScript`,
    `MissionHandler`, ...), `game/pedest.c`, and the other files in `excluded.txt`.

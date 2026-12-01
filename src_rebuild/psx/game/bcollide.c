@@ -21,39 +21,6 @@ CDATA2D cd[2];							/* 0xb70c4 */
 CRET2D collisionResult;					/* 0xb7184 */
 char gPlayerCarDamaged;					/* 0xc6f00 */
 
-/* NOTE: objanim.c data (0x8AE8C, IDA unk_8AE8C; the IDB name animObjectNameTable at 0x8AE90
-   is smashable[0].name). Named and typed as REDRIVER2 smashable[]; D1 keeps the MODEL pointer
-   in the first field (InitAnimatingObjects fills it), the IDB type has int modelIdx.
-   Defined here while objanim.c is out of the build. */
-SMASHABLE_OBJECT smashable[] =
-{
-	{ 0, "CONE_TASTIC", 11, 0, 800 },
-	{ 0, "BOX_TASTIC", 10, 4000, 4096 },
-	{ 0, "CONE1_TASTIC", 11, 0, 800 },
-	{ 0, "CONE2_TASTIC", 11, 0, 800 },
-	{ 0, "BIN_TASTIC", 13, -6500, 3200 },
-	{ 0, "BARRIER_TASTIC", 13, -6500, 3200 },
-	{ 0, "BARREL_TASTIC", 12, -3300, 2400 },
-	{ 0, "TABLE_TASTIC", 13, -6500, 3200 },
-	{ 0, "CHAIR_TASTIC", 13, -6500, 3200 },
-	{ 0, "UMBRELLA_TASTIC", 13, -6500, 3200 },
-	{ 0, "UMBRELLA1_TASTIC", 13, -6500, 3200 },
-	{ 0, "PHONE_TASTIC", 12, -3300, 2400 },
-	{ 0, "PHONE1_TASTIC", 12, -3300, 2400 },
-	{ 0, "SIGN00_TASTIC", 13, -6500, 3200 },
-	{ 0, "NEWS_TASTIC", 13, -6500, 3200 },
-	{ 0, "PARKING_TASTIC", 12, -7500, 9000 },
-	{ 0, "FENCE_TASTIC", 13, -6500, 3200 },
-	{ 0, "CONE_TASTIC1", 11, 0, 800 },
-	{ 0, "CONE_TASTIC2", 11, 0, 800 },
-	{ 0, "CONE_TASTIC3", 11, 0, 800 },
-	{ 0, "CONE_TASTIC4", 11, 0, 800 },
-	{ 0, "TRAININGCONES1", 11, 0, 800 },
-	{ 0, "TRAININGCONES2", 11, 0, 800 },
-	{ 0, "TRAININGCONES3", 11, 0, 800 },
-	{ 0, NULL, 0, 0, 0 },
-};
-
 // [0x3f2e0] [D]
 int bcollided2d(CDATA2D *body)
 {
