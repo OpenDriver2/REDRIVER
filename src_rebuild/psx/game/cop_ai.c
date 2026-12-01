@@ -1,271 +1,350 @@
 #include "driver.h"
-/* Driver 1 PSX - cop AI: detection, allocation, pursuit driving and routing.
-   IDA folder: GAME\COP_AI.C, addresses 0x635B0-0x662E4.
+/* Driver 1 PSX - cop AI: detection, the cop count, routing to the player and pursuit driving.
+   IDA folder: GAME\COP_AI.C, addresses 0x635B0-0x660D8.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
-
-#include <string.h>
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   COP/CIV_STATE/CAR_DATA/COP_ROUTE_ENTRY to a shared PSX type header. */
+/* Cop tuning, values from the original binary. */
+#define COP_SIGHT_SURROUND			4000	/* copSightData before the pursuit (InitCops) */
+#define COP_SIGHT_FRONT				12500
+#define COP_SIGHT_ANGLE				512
+#define COP_PURSUIT_SIGHT_SURROUND	8000	/* copSightData from FELONY_PURSUIT_MIN_VALUE on */
+#define COP_PURSUIT_SIGHT_FRONT		25000
+#define COP_PURSUIT_SIGHT_ANGLE		1024
+#define OUT_OF_SIGHT_LOST			256		/* OutOfSightCount at which the player is lost */
+#define COP_SPEECH_LOST_PLAYER		8		/* NOTE: guess, the speech played when the player is lost */
+#define COP_HIDDEN_ROUTE_MAX		5		/* a cop with a shorter route that stays out of sight ... */
+#define COP_HIDDEN_FRAMES			51		/* ... this long gives up the pursuit */
+#define COP_TRIGGERS				4		/* gCopData.trigger[0..3]: the felony for 1..4 cops ... */
+#define COP_TRIGGER_STEP			819		/* ... i * 819 ... */
+#define COP_TRIGGER_END				0x7FFF	/* ... and trigger[4] ends the list */
+#define FELONY_TYPES				11		/* FELONY_DATA arrays, initial* tables */
+#define FELONY_INITIAL_TIME			31		/* FelonyIncreaseTime / FelonyDecreaseTime */
+#define LAST_KNOWN_NONE				0x7FFFFFFF
 
+#define COP_NEAR_CAR_DISTANCE		15000	/* AddCopCar: cars nearer than this are tested */
+#define COP_PREDICT_MAX_STEPS		20
+#define COP_PREDICT_HIT_DISTANCE	1200
+#define COP_SPEEDUP_FRAMES			10
+#define COP_JUNCTION_MAX_DISTANCE	40500	/* ControlCopTargetting: the junction must be nearer than this ... */
+#define COP_JUNCTION_PLAYER_DISTANCE 27000	/* ... and the player farther than this */
+#define COP_REROUTE_DISTANCE		3000	/* the player moved this far from the route target */
+#define COP_ROUTE_RECALC_FRAMES		60
+#define COP_ROUTE_KEEP_NODES		2		/* original nodes of the old route kept on a recalculation */
+#define COP_FRAME_SLOTS				4		/* each cop does its route work every 4th frame */
 
+#define COP_KILL_DAMAGE				18000	/* a cop with more damage dies (unless gCopData.immortal) */
+#define COP_STUCK_SPEED				5
+#define COP_STUCK_FRAMES			10
+#define COP_RECOVERY_FRAMES			22
+#define COP_RECOVERY_SPEED			300
+#define COP_CLOSE_PURSUIT_COST		2000	/* FindCost below this: drive straight at the player */
+#define COP_CLOSE_NO_ROUTE_COST		8400	/* ... or below this without a route */
+#define COP_TAIL_FAR_COST			12000	/* from this cost on, CarTail is the player position */
+#define COP_TAIL_MAX_FRAMES			60
+#define COP_ROUTE_LOST_DISTANCE		3400	/* the route point is this far to the side of the cop */
+#define COP_LOOKAHEAD				1000	/* the steering target is this far along the route ... */
+#define COP_LOOKAHEAD_SPEED			10		/* ... plus 10 units per unit of speed */
+#define COP_SPEED_DIVISOR			198		/* sideways speed to a distance */
+#define COP_REVERSE_SPEED			(-100)
+#define COP_REVERSE_STEER			284
+#define COP_CORNER_SPEED			110
+#define COP_MAX_STEER				512
+#define COP_PUPPY_SPEED_OFFSET		10		/* gPuppyDogCop: follow at the player speed + 10 ... */
+#define COP_PUPPY_COST				4000	/* ... below this cost, blending to the full speed */
+#define COP_BLEND_COST				4096	/* below this cost the speed blends to the player's */
+#define COP_FOLLOW_SPEED_OFFSET		20
+#define COP_FOLLOW_MIN_SPEED		20
+#define COP_THRUST_BAND				50		/* speed difference for the full thrust */
+#define COP_SLOW_SPEED				48		/* below this the thrust is scaled down */
+#define COP_SLOW_THRUST_BASE		80
+#define COP_STEER_STEP				200		/* max wheel angle change per frame */
 
+/* FindCost: (min << 6) / max, max * table / 128 is the distance. */
+#define OCTAGONAL_SHIFT				6
+#define OCTAGONAL_SCALE				128
 
+/* 128 * sqrt(1 + (i / 64)^2), i = 0..64; the last 3 bytes are padding. */
+unsigned char octagonalDistanceTable[68] = {
+	128, 128, 128, 128, 128, 128, 128, 128, 128, 129, 129, 129, 130, 130, 131, 131,
+	131, 132, 132, 133, 134, 134, 135, 136, 136, 137, 138, 138, 139, 140, 141, 142,
+	143, 144, 144, 145, 146, 147, 148, 149, 150, 152, 153, 154, 155, 156, 157, 158,
+	160, 161, 162, 163, 164, 166, 167, 168, 170, 171, 172, 174, 175, 176, 178, 179,
+	181
+};
 
+int CopsAllowed;
+int player_next_junction;
+int gCopsPowerScale;
+int CopsCanSeePlayer;
+int player_position_known;
+int pathStraight;
+int gMinimumCops;
+int valid_target_position;
+int last_known_x;
+int last_known_z;
+int gCopsSpeedScale;
+int OutOfSightCount;
+int last_carx;
+int last_carz;
+COP_SIGHT_DATA copSightData;
+int max_active_cops;
+int num_active_cops;
 
-#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
+VECTOR CarTail;
+COP_DATA gCopData;
+char CopWorkMem[400];
+COP cop_data[MAX_COPS];
 
-/* Other-file data (addresses from the IDB). */
-/* NOTE: IDA names these _speed1.10069 / _speed2.10070 (3 ints each). */
-extern int speed1_10069[3];				/* 0x8BBD8 */
-extern int speed2_10070[3];				/* 0x8BBE4 */
-/* NOTE: IDA types this int array at 0xC4690, exactly one COP before cop_data;
-   unk_C4690[490 * n] is therefore cop_data[n-1]. */
-extern int unk_C4690[];					/* 0xC4690 */
+// [A]
+// The octagonal distance approximation the original writes inline: max + min / 2.
+static int ApproxDistance(int dx, int dz)
+{
+	if (dx < 0)
+		dx = -dx;
+	if (dz < 0)
+		dz = -dz;
 
-extern void _break(unsigned int code, unsigned int info);
+	if (dz >= dx)
+		return dz + dx / 2;
+
+	return dx + dz / 2;
+}
+
+// [A]
+// The route segment length the original writes inline: max + 13 * min / 32.
+static int SegmentLength(int dx, int dz)
+{
+	int t;
+
+	if (dx < 0)
+		dx = -dx;
+	if (dz < 0)
+		dz = -dz;
+
+	if (dx < dz)
+	{
+		t = dx;
+		dx = dz;
+		dz = t;
+	}
+
+	return dx + ((13 * dz) >> 5);
+}
+
+// [A]
+// TRUE when the angle difference (0..4095) is below 90 degrees either way.
+static int WithinQuarterTurn(unsigned int angleDiff)
+{
+	angleDiff = (angleDiff + ANGLE_CIRCLE / 2) & (ANGLE_CIRCLE - 1);
+
+	if (angleDiff < ANGLE_CIRCLE / 2)
+		return ANGLE_CIRCLE / 2 - angleDiff < ANGLE_CIRCLE / 4;
+
+	return angleDiff - ANGLE_CIRCLE / 2 < ANGLE_CIRCLE / 4;
+}
 
 // [0x635B0] [D]
+// The quarter of the compass a direction points to.
 unsigned char GetCarDirectionOfTravel(short direction)
 {
-	return (unsigned char)(((direction + 512) & 0xFFF) >> 10);
+	return ((direction + ANGLE_CIRCLE / 8) & (ANGLE_CIRCLE - 1)) >> 10;
 }
 
 // [0x635C0] [D]
+// Updates whether the cops (or an active roadblock) see the player, player_position_known
+// and OutOfSightCount, and lets cops that stay hidden too long give up the pursuit.
 void ControlCopDetection(void)
 {
-	int spotted;
-	int knownState;
-	int copIndex;
-	int *copDirections;
-	int copX, copZ, adx, adz, distance;
-	int dx, dz;
-	CAR_DATA *candidateCar;
-	int frontViewAngle;
-	int visible;
-	int *hiddenTimers;
-	COP *scanCop;
-	CAR_DATA *hiddenCar;
-	int hiddenTime;
-	FELONY_DELAY *felonyDelay;
+	COP *cop;
+	CAR_DATA *cp;
+	CIV_STATE *ai;
 	VECTOR pos;
 	int ccx, ccz;
-	int difference;
-	int segLength;
+	int spotted;
+	int visible;
+	int dx, dz;
+	int angle;
 
 	pos.vx = car_data[0].location.vx;
 	pos.vz = car_data[0].location.vz;
 	GetVisSetAtPosition(&pos, CopWorkMem, &ccx, &ccz);
+
 	spotted = 0;
+
 	if (gWaitForTargetCar)
 		mission.targetCar = FindOncomingCivilianCar(CopWorkMem, ccx, ccz);
+
 	if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 	{
-		copSightData.surroundViewDistance = 8000;
-		copSightData.frontViewDistance = 25000;
-		copSightData.frontViewAngle = 1024;
+		copSightData.surroundViewDistance = COP_PURSUIT_SIGHT_SURROUND;
+		copSightData.frontViewDistance = COP_PURSUIT_SIGHT_FRONT;
+		copSightData.frontViewAngle = COP_PURSUIT_SIGHT_ANGLE;
 	}
-	knownState = (player_position_known <= 0) ? 1 : 2;
-	player_position_known = knownState;
+
+	player_position_known = player_position_known > 0 ? 2 : 1;
 	CopsCanSeePlayer = 0;
+
 	if (Roadblock.status == 2 && newPositionVisible(&Roadblock.position, CopWorkMem, ccx, ccz))
 	{
 		spotted = 1;
 		CopsCanSeePlayer = 1;
 	}
-	if (!spotted)
+
+	// the first cop that sees the player ends the scan
+	for (cop = cop_data; spotted == 0 && cop < &cop_data[MAX_COPS]; cop++)
 	{
-		copIndex = 0;
-		copDirections = &cop_data[0].direction;
-		while (1)
+		if (cop->active == 0 || cop->dying != 0)
+			continue;
+
+		civilian_ai_data[cop->pCarData->id - 1].wrecked = 0;
+
+		cop->DistanceToPlayer = ApproxDistance(cop->location.vx - car_data[0].location.vx,
+			cop->location.vz - car_data[0].location.vz);
+
+		pos.vx = cop->location.vx;
+		pos.vz = cop->location.vz;
+
+		if (cop->close_pursuit == 0)
 		{
-			if (copDirections[480] && !copDirections[483])
-			{
-				civilian_ai_data[((CAR_DATA *)copDirections[486])->id - 1].wrecked = 0;
-				copX = copDirections[468];
-				adx = copX - car_data[0].location.vx;
-				if (adx < 0)
-					adx = -adx;
-				copZ = copDirections[470];
-				adz = copZ - car_data[0].location.vz;
-				if (adz < 0)
-					adz = -adz;
-				distance = (adz >= adx) ? adz + adx / 2 : adx + adz / 2;
-				copDirections[1] = distance;
-				pos.vx = copDirections[468];
-				pos.vz = copDirections[470];
-				if (copDirections[485])
-					goto spotted_cop;
-				if (newPositionVisible(&pos, CopWorkMem, ccx, ccz))
-					break;
-			}
-			++copIndex;
-			copDirections += 490;
-			if (copIndex >= MAX_COPS)
-				goto done_detection;
-		}
-		visible = 1;
-		if (copDirections[1] >= copSightData.surroundViewDistance)
-		{
-			candidateCar = (CAR_DATA *)copDirections[486];
-			dx = car_data[0].where.t[0] - candidateCar->where.t[0];
-			dz = car_data[0].where.t[2] - candidateCar->where.t[2];
-			frontViewAngle = copSightData.frontViewAngle;
-			difference = ratan2(dx, dz) - *copDirections;
-			visible = 0;
-			if (difference <= -frontViewAngle || difference >= frontViewAngle)
-				goto visibility_done;
-			segLength = SquareRoot0(dx * dx + dz * dz);
-			if (segLength >= copSightData.frontViewDistance)
-				goto visibility_done;
+			if (newPositionVisible(&pos, CopWorkMem, ccx, ccz) == 0)
+				continue;
+
 			visible = 1;
+			if (cop->DistanceToPlayer >= copSightData.surroundViewDistance)
+			{
+				// in front of the cop and near enough
+				dx = car_data[0].where.t[0] - cop->pCarData->where.t[0];
+				dz = car_data[0].where.t[2] - cop->pCarData->where.t[2];
+				angle = ratan2(dx, dz) - cop->direction;
+
+				visible = 0;
+				if (angle < 0 ? -angle < copSightData.frontViewAngle : angle < copSightData.frontViewAngle)
+					visible = SquareRoot0(dx * dx + dz * dz) < copSightData.frontViewDistance;
+			}
+
+			if (visible == 0)
+				continue;
 		}
-	visibility_done:
-		if (visible)
-		{
-		spotted_cop:
-			spotted = 1;
-			CopsCanSeePlayer = 1;
-		}
+
+		spotted = 1;
+		CopsCanSeePlayer = 1;
 	}
-done_detection:
+
 	if (spotted == 1)
 	{
 		OutOfSightCount = 0;
 	}
-	else if (OutOfSightCount < 256)
+	else if (OutOfSightCount < OUT_OF_SIGHT_LOST)
 	{
-		++OutOfSightCount;
+		OutOfSightCount++;
 	}
-	else if (OutOfSightCount == 256)
+	else if (OutOfSightCount == OUT_OF_SIGHT_LOST)
 	{
 		player_position_known = -1;
-		OutOfSightCount = 257;
+		OutOfSightCount = OUT_OF_SIGHT_LOST + 1;
+
 		if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
-			PlaySpeech(&gSpeechQueue, 8);
+			PlaySpeech(&gSpeechQueue, COP_SPEECH_LOST_PLAYER);
 	}
 	else
 	{
 		player_position_known = 0;
 	}
-	if (player_position_known <= 0 && (void *)cop_data < (void *)&x)
+
+	if (player_position_known > 0)
+		return;
+
+	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
 	{
-		scanCop = cop_data;
-		do
+		if (cop->active == 0)
+			continue;
+
+		cp = cop->pCarData;
+		pos.vx = cp->location.vx;
+		pos.vz = cp->location.vz;
+
+		if (cop->num_route_entries < COP_HIDDEN_ROUTE_MAX && cop->dying == 0 &&
+			newPositionVisible(&pos, CopWorkMem, ccx, ccz) == 0 &&
+			++cop->hiddenTimer >= COP_HIDDEN_FRAMES)
 		{
-			hiddenTimers = (int *)((unsigned char *)scanCop + 0x44);
-			if (hiddenTimers[466])
-			{
-				hiddenCar = (CAR_DATA *)hiddenTimers[472];
-				pos.vx = hiddenCar->location.vx;
-				pos.vz = hiddenCar->location.vz;
-				if (hiddenTimers[-10] < 5 && hiddenTimers[469] == 0
-					&& !newPositionVisible(&pos, CopWorkMem, ccx, ccz))
-				{
-					hiddenTime = *hiddenTimers + 1;
-					*hiddenTimers = hiddenTime;
-					if (hiddenTime >= 51)
-					{
-						*hiddenTimers = 0;
-						felonyDelay = CivRecord(hiddenCar->id);
-						if (HIBYTE(felonyDelay->current) == 4)
-							felonyDelay->current = (short)((felonyDelay->current & 0xFF) | (2 << 8));
-					}
-				}
-			}
-			++scanCop;
+			cop->hiddenTimer = 0;
+
+			// NOTE: the IDB walks &felonyData.reoccurrenceDelay[20 * id + 3] and tests the high
+			// byte of .current; that is civilian_ai_data[id - 1].ctrlState (see CivRecord).
+			ai = &civilian_ai_data[cp->id - 1];
+			if (ai->ctrlState == CIVSTATE_PURSUIT)
+				ai->ctrlState = CIVSTATE_MOVING;
 		}
-		while (scanCop < (COP *)&x);
 	}
 }
 
 // [0x63AA8] [D]
-int RoomForMoreCops(void)
+BOOL RoomForMoreCops(void)
 {
 	return num_active_cops < MAX_COPS;
 }
 
 // [0x63AB4] [D]
+// Takes the cop off its car; losing the last cop starts the lost-player count.
 void RemoveCop(COP *cop)
 {
-	int oldCopCount = num_active_cops;
-
 	civilian_ai_data[cop->pCarData->id - 1].IsCopCar = 0;
 	cop->active = 0;
-	num_active_cops = oldCopCount - 1;
-	if (oldCopCount == 1 && OutOfSightCount < 256)
-		OutOfSightCount = 256;
+
+	if (num_active_cops-- == 1 && OutOfSightCount < OUT_OF_SIGHT_LOST)
+		OutOfSightCount = OUT_OF_SIGHT_LOST;
 }
 
 // [0x63B14] [D]
+// Clears and returns the first free cop slot, -1 when all are in use.
 int GetCopCarSlot(void)
 {
-	COP *cop;
 	int i;
 
-	cop = cop_data;
 	for (i = 0; i < MAX_COPS; i++)
 	{
-		if (!cop->active)
+		if (cop_data[i].active == 0)
 		{
-			ClearMem(cop, 1960);
+			ClearMem(&cop_data[i], sizeof(COP));
 			return i;
 		}
-		++cop;
 	}
+
 	return -1;
 }
 
 // [0x63B74] [D]
+// Makes the car a cop: takes a free cop slot and sets it up for the car.
 COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car)
 {
 	COP *cop;
-	COP *scanCop;
-	int i;
-	short copIndex;
+	int slot;
 
-	cop = 0;
-	scanCop = cop_data;
-	for (i = 0; i < MAX_COPS; i++)
+	cop = NULL;
+	slot = GetCopCarSlot();
+
+	if (slot != -1)
 	{
-		if (!scanCop->active)
-		{
-			ClearMem(scanCop, 0x7A8);
-			copIndex = (short)i;
-			goto found_slot;
-		}
-		++scanCop;
-	}
-	copIndex = -1;
-found_slot:
-	if (copIndex != -1)
-	{
-		cop = &cop_data[copIndex];
-		ai->IsCopCar = (char)(copIndex + 1);
+		cop = &cop_data[slot];
+		ai->IsCopCar = slot + 1;
 		InitCopState(car, cop);
 		cop_respawn_timer = 0;
-		++num_active_cops;
+		num_active_cops++;
 	}
+
 	return cop;
 }
 
 // [0x63C60] [D]
+// Resets the cops, the felony state and the cop tuning for a new game.
 void InitCops(void)
 {
-	COP *cop;
-	int n;
-	int *p_routeInMemory;
-	short *trigger;
 	int i;
-	int j;
-	FELONY_DELAY *delay;
-	FELONY_VALUE *value;
 
-	cop = cop_data;
-	FelonyIncreaseTime = 31;
-	FelonyDecreaseTime = 31;
+	FelonyIncreaseTime = FELONY_INITIAL_TIME;
+	FelonyDecreaseTime = FELONY_INITIAL_TIME;
 	LastHeading = -1;
 	num_active_cops = 0;
 	FelonyRating = 0;
@@ -274,248 +353,192 @@ void InitCops(void)
 	cop_respawn_timer = 0;
 	CopsCanSeePlayer = 0;
 	CopsAllowed = ReplayMode != 3 && ReplayMode != 6;
-	n = 0;
-	p_routeInMemory = &cop_data[0].routeInMemory;
+
 	CarTail.vx = 0;
 	CarTail.vy = 0;
 	CarTail.vz = 0;
 	player_position_known = 0;
-	OutOfSightCount = 257;
-	last_known_x = 0x7FFFFFFF;
-	last_known_z = 0x7FFFFFFF;
+	OutOfSightCount = OUT_OF_SIGHT_LOST + 1;
+	last_known_x = LAST_KNOWN_NONE;
+	last_known_z = LAST_KNOWN_NONE;
 	last_carx = 0;
 	last_carz = 0;
 	OverlayOccupancyGrid[0] = 0;
-	do
-	{
-		cop->id = n++;
-		*(p_routeInMemory - 1) = 0;
-		*p_routeInMemory = 0;
-		p_routeInMemory += 0x1EA;
-		++cop;
-	}
-	while (n < MAX_COPS);
-	valid_target_position = 0;
-	trigger = gCopData.trigger;
+
 	for (i = 0; i < MAX_COPS; i++)
-		*trigger++ = (short)(i * 819);
-	*trigger = 0x7FFF;
+	{
+		cop_data[i].id = i;
+		cop_data[i].active = 0;
+		cop_data[i].routeInMemory = 0;
+	}
+
+	valid_target_position = 0;
+
+	for (i = 0; i < COP_TRIGGERS; i++)
+		gCopData.trigger[i] = i * COP_TRIGGER_STEP;
+	gCopData.trigger[COP_TRIGGERS] = COP_TRIGGER_END;
+
 	max_active_cops = 1;
-	copSightData.surroundViewDistance = 4000;
-	copSightData.frontViewDistance = 12500;
-	copSightData.frontViewAngle = 512;
-	for (j = 0; j < 11; j++)
+	copSightData.surroundViewDistance = COP_SIGHT_SURROUND;
+	copSightData.frontViewDistance = COP_SIGHT_FRONT;
+	copSightData.frontViewAngle = COP_SIGHT_ANGLE;
+
+	for (i = 0; i < FELONY_TYPES; i++)
 	{
-		felonyData.occurrenceDelay[j].current = 0;
-		felonyData.occurrenceDelay[j].maximum = initialOccurrenceDelay[j];
+		felonyData.occurrenceDelay[i].current = 0;
+		felonyData.occurrenceDelay[i].maximum = initialOccurrenceDelay[i];
 	}
-	delay = felonyData.reoccurrenceDelay;
-	for (j = 0; j < 11; j++)
+
+	for (i = 0; i < FELONY_TYPES; i++)
 	{
-		delay[j].current = 0;
-		delay[j].maximum = initialReccurrenceDelay[j];
+		felonyData.reoccurrenceDelay[i].current = 0;
+		felonyData.reoccurrenceDelay[i].maximum = initialReccurrenceDelay[i];
 	}
-	value = initialFelonyValue;
-	for (j = 0; j < 11; j++)
-		felonyData.value[j] = *value++;
+
+	for (i = 0; i < FELONY_TYPES; i++)
+		felonyData.value[i] = initialFelonyValue[i];
 }
 
 // [0x63E54] [D]
-int AddCopCar(COP *cop, CIV_STATE *ai)
+// TRUE when the traffic car ai is a cop's obstacle: a civilian car nearby, a dying cop
+// nearby, or a cop nearby ahead that this cop would run into within 20 steps (which also
+// speeds this cop up for a while).
+BOOL AddCopCar(COP *cop, CIV_STATE *ai)
 {
-	int copX, copZ, carX, carZ;
-	int dz, adx, adz, distance;
 	CAR_DATA *cp;
-	int result;
-	unsigned int angleDiff;
-	int copSpeed, carSpeed, steps;
-	int copDirectionIndex, carDirectionIndex;
-	int carStepXFull, carStepZFull, copStepX, copStepZ, carStepX, carStepZ;
-	int predictedCopX, separationX, separationZ, predictedDistance;
+	int copX, copZ;
+	int carX, carZ;
+	int distance;
+	int steps;
+	int copStepX, copStepZ;
+	int carStepX, carStepZ;
 
 	copX = cop->location.vx;
 	copZ = cop->location.vz;
 	cp = &car_data[ai->id + 1];
 	carX = cp->location.vx;
 	carZ = cp->location.vz;
-	dz = carZ - copZ;
-	adx = carX - copX;
-	if (adx < 0)
-		adx = -adx;
-	adz = dz;
-	if (adz < 0)
-		adz = -adz;
-	distance = (adz >= adx) ? adz + adx / 2 : adx + adz / 2;
-	result = 0;
-	if (distance < 15000)
+
+	distance = ApproxDistance(carX - copX, carZ - copZ);
+	if (distance >= COP_NEAR_CAR_DISTANCE)
+		return 0;
+
+	if (ai->IsCopCar == 0)
+		return 1;
+
+	if (cop_data[ai->IsCopCar - 1].dying == 1)
+		return 1;
+
+	if (!WithinQuarterTurn((ratan2(carX - copX, carZ - copZ) & (ANGLE_CIRCLE - 1)) - cop->direction))
+		return 0;
+
+	steps = 0;
+	if (cop->speed != 0)
+		steps = distance / cop->speed;
+
+	if (steps >= 4)
 	{
-		if (!ai->IsCopCar)
-			return 1;
-		result = 1;
-		// NOTE: the IDA expression (&unk_C4690)[490*n] + 486 is COP.dying.
-		if (unk_C4690[490 * ai->IsCopCar + 486] == 1)
-			return result;
-		angleDiff = ((ratan2(carX - copX, dz) & 0xFFF) - cop->direction + 2048) & 0xFFF;
-		if (angleDiff < 0x800)
+		steps /= 4;
+		copStepX = (cop->speed * RSIN(cop->direction)) >> 10;
+		copStepZ = (cop->speed * RCOS(cop->direction)) >> 10;
+		carStepX = (cp->speed * RSIN(cp->direction)) >> 10;
+		carStepZ = (cp->speed * RCOS(cp->direction)) >> 10;
+	}
+	else
+	{
+		copStepX = (cop->speed * RSIN(cop->direction)) >> 12;
+		copStepZ = (cop->speed * RCOS(cop->direction)) >> 12;
+		carStepX = (cp->speed * RSIN(cp->direction)) >> 12;
+		carStepZ = (cp->speed * RCOS(cp->direction)) >> 12;
+	}
+
+	if (steps > COP_PREDICT_MAX_STEPS)
+		steps = COP_PREDICT_MAX_STEPS;
+
+	while (steps-- > 0)
+	{
+		copX += copStepX;
+		copZ += copStepZ;
+		carX += carStepX;
+		carZ += carStepZ;
+
+		if (ApproxDistance(copX - carX, copZ - carZ) < COP_PREDICT_HIT_DISTANCE)
 		{
-			result = 0;
-			if ((2048 - (int)angleDiff) >= 1024)
-				return result;
-		}
-		else
-		{
-			result = 0;
-			if ((int)angleDiff - 2048 >= 1024)
-				return result;
-		}
-		copSpeed = cop->speed;
-		carSpeed = cp->speed;
-		steps = 0;
-		if (copSpeed)
-		{
-			if (copSpeed == -1 && distance == 0x80000000)
-				_break(6, 0);
-			steps = distance / copSpeed;
-		}
-		copDirectionIndex = 2 * (cop->direction & 0xFFF);
-		carDirectionIndex = 2 * (cp->direction & 0xFFF);
-		carStepXFull = carSpeed * rcossin_tbl[carDirectionIndex];
-		carStepZFull = carSpeed * rcossin_tbl[carDirectionIndex + 1];
-		if (steps >= 4)
-		{
-			steps /= 4;
-			copStepZ = (copSpeed * rcossin_tbl[copDirectionIndex + 1]) >> 10;
-			copStepX = (copSpeed * rcossin_tbl[copDirectionIndex]) >> 10;
-			carStepX = carStepXFull >> 10;
-			carStepZ = carStepZFull >> 10;
-		}
-		else
-		{
-			copStepZ = (copSpeed * rcossin_tbl[copDirectionIndex + 1]) >> 12;
-			copStepX = (copSpeed * rcossin_tbl[copDirectionIndex]) >> 12;
-			carStepX = carStepXFull >> 12;
-			carStepZ = carStepZFull >> 12;
-		}
-		if (steps >= 21)
-			steps = 20;
-		result = 0;
-		if (steps)
-		{
-			predictedCopX = copX + copStepX;
-			while (1)
-			{
-				copZ += copStepZ;
-				carX += carStepX;
-				separationX = predictedCopX - carX;
-				carZ += carStepZ;
-				if (separationX < 0)
-					separationX = -separationX;
-				separationZ = copZ - carZ;
-				if (separationZ < 0)
-					separationZ = -separationZ;
-				predictedDistance = (separationZ < separationX)
-					? separationX + separationZ / 2 : separationZ + separationX / 2;
-				--steps;
-				if (predictedDistance < 1200)
-					break;
-				predictedCopX += copStepX;
-				if (!steps)
-					return 0;
-			}
-			cop->speedUpTimer = 10;
+			cop->speedUpTimer = COP_SPEEDUP_FRAMES;
 			return 1;
 		}
 	}
-	return result;
+
+	return 0;
 }
 
 // [0x641C0] [D]
+// Sends the cop to the player's next junction instead of the player when the junction is
+// near the cop, the player is not, and fewer than half of the active cops do so already.
 int ControlCopTargetting(COP *cop)
 {
 	XYPAIR *junction;
-	int junctionX, junctionZ, copX, copZ;
-	int adx, adz, junctionDistance;
-	int playerDx, playerDz, playerDistance;
-	COP *otherCop;
-	int activeCount, targetingCount, copIndex;
-	int *junctionTargetFlags;
-	int result;
+	COP *other;
+	int junctionX, junctionZ;
+	int active, targeting;
 
-	if (player_next_junction == -1)
-		goto disable;
-	junction = &((XYPAIR *)JunctionPositions)[player_next_junction];
-	junctionX = junction->x;
-	junctionZ = -junction->y;
-	copX = cop->location.vx;
-	adx = junctionX - copX;
-	if (adx < 0)
-		adx = -adx;
-	copZ = cop->location.vz;
-	adz = junctionZ - copZ;
-	if (adz < 0)
-		adz = -adz;
-	junctionDistance = (adz >= adx) ? adz + adx / 2 : adx + adz / 2;
-	if (junctionDistance > 40499)
-		goto disable;
-	copX = cop->location.vx;
-	playerDx = car_data[0].location.vx - copX;
-	if (playerDx < 0)
-		playerDx = -playerDx;
-	copZ = cop->location.vz;
-	playerDz = car_data[0].location.vz - copZ;
-	if (playerDz < 0)
-		playerDz = -playerDz;
-	playerDistance = (playerDz >= playerDx) ? playerDz + playerDx / 2 : playerDx + playerDz / 2;
-	if (playerDistance < 27001)
-		goto disable;
-	otherCop = cop_data;
-	activeCount = 0;
-	targetingCount = 0;
-	copIndex = 0;
-	junctionTargetFlags = &cop_data[0].field_79c;
-	do
+	if (player_next_junction != -1)
 	{
-		if (junctionTargetFlags[-1])
+		junction = &JunctionPositions[player_next_junction];
+		junctionX = junction->x;
+		junctionZ = -junction->y;
+
+		if (ApproxDistance(junctionX - cop->location.vx, junctionZ - cop->location.vz) < COP_JUNCTION_MAX_DISTANCE &&
+			ApproxDistance(car_data[0].location.vx - cop->location.vx, car_data[0].location.vz - cop->location.vz) > COP_JUNCTION_PLAYER_DISTANCE)
 		{
-			++activeCount;
-			if (otherCop->id != cop->id && *junctionTargetFlags)
-				++targetingCount;
+			active = 0;
+			targeting = 0;
+
+			for (other = cop_data; other < &cop_data[MAX_COPS]; other++)
+			{
+				if (other->active == 0)
+					continue;
+
+				active++;
+				if (other->id != cop->id && other->field_79c != 0)
+					targeting++;
+			}
+
+			if (targeting < active >> 1)
+			{
+				cop->targetPosX = junctionX;
+				cop->targetPosZ = junctionZ;
+				cop->field_79c = 1;
+				return 1;
+			}
 		}
-		++copIndex;
-		junctionTargetFlags += 490;
-		++otherCop;
 	}
-	while (copIndex < MAX_COPS);
-	result = 1;
-	if (targetingCount >= activeCount >> 1)
-	{
-	disable:
-		cop->field_79c = 0;
-		return 0;
-	}
-	cop->targetPosX = junctionX;
-	cop->targetPosZ = junctionZ;
-	cop->field_79c = 1;
-	return result;
+
+	cop->field_79c = 0;
+	return 0;
 }
 
 // [0x64360] [D]
+// Picks the cop's target (the player, his last known position or a junction ahead of him),
+// builds the occupancy grid around it and returns the cell offset from the cop to it.
 void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer)
 {
-	int *roadInfo;
-	int playerCellCost;
-	int targetCellX, targetCellZ;
-	int copMapX, copMapZ;
+	int *cell;
 	int cellX, cellZ;
+	int playerCellCost;
 
-	cellX = (car_data[0].location.vx + RoadMapUnitXMid) / 1500 / 60;
-	cellZ = (RoadMapUnitZMid + 750 - car_data[0].location.vz) / 1500 / 60;
-	roadInfo = RoadMapInfoRegions[(2 * (regions_down - cellZ) & 2) | (cellX & 1)]
-		+ 60 * ((RoadMapUnitZMid + 750 - car_data[0].location.vz) / 1500 % 60)
-		+ (car_data[0].location.vx + RoadMapUnitXMid) / 1500 % 60;
-	playerCellCost = roadCostValues[((roadInfo[1] & 0x3C00) >> 9) | roadInfo[1] & 1];
+	cellX = (car_data[0].location.vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - car_data[0].location.vz) / MAP_CELL_SIZE;
+	cell = &RoadMapInfoRegions[(((regions_down - cellZ / MAP_REGION_CELLS) * 2) & 2) | ((cellX / MAP_REGION_CELLS) & 1)]
+		[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
+
+	// NOTE: the original takes bit 0 of the next cell (cell[1]), not of this one, unlike
+	// ROUTE_ROAD_INFO; kept as it is.
+	playerCellCost = roadCostValues[((cell[0] >> 25) & ROADINFO_ROAD_MASK) | (cell[1] & 1)];
+
 	cop->targetPosX = last_known_x;
 	cop->targetPosZ = last_known_z;
+
 	if (targetPlayer)
 	{
 		cop->targetPosX = car_data[0].location.vx;
@@ -523,534 +546,464 @@ void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer)
 	}
 	else
 	{
-		if (player_position_known > 0 && (!valid_target_position || playerCellCost != 4096))
+		if (player_position_known > 0 && (valid_target_position == 0 || playerCellCost != ROAD_COST_BLOCKED))
 		{
+			cop->targetPosX = car_data[0].location.vx;
+			cop->targetPosZ = car_data[0].location.vz;
+			valid_target_position = 1;
 			last_known_x = car_data[0].location.vx;
 			last_known_z = car_data[0].location.vz;
-			cop->targetPosX = last_known_x;
-			cop->targetPosZ = last_known_z;
-			valid_target_position = 1;
 		}
+
 		ControlCopTargetting(cop);
 	}
-	targetCellZ = RoadMapUnitZMid + 750 - cop->targetPosZ;
-	targetCellX = (cop->targetPosX + RoadMapUnitXMid) / 1500;
-	cop->targetX = targetCellX;
-	targetCellZ /= 1500;
-	cop->targetZ = targetCellZ;
-	copMapX = cop->location.vx + RoadMapUnitXMid;
-	copMapZ = RoadMapUnitZMid + 750 - cop->location.vz;
-	last_carx = targetCellX;
-	last_carz = targetCellZ;
-	GenerateOccupancyGrid(targetCellX, targetCellZ, cop);
-	*dvx = targetCellX - copMapX / 1500;
-	*dvz = targetCellZ - copMapZ / 1500;
+
+	cop->targetX = (cop->targetPosX + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cop->targetZ = (RoadMapUnitZMid + MAP_HALF_CELL - cop->targetPosZ) / MAP_CELL_SIZE;
+	last_carx = cop->targetX;
+	last_carz = cop->targetZ;
+
+	GenerateOccupancyGrid(cop->targetX, cop->targetZ, cop);
+
+	*dvx = cop->targetX - (cop->location.vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	*dvz = cop->targetZ - (RoadMapUnitZMid + MAP_HALF_CELL - cop->location.vz) / MAP_CELL_SIZE;
 }
 
 // [0x6466C] [D]
+// Recalculates the cop's route when it has none, has left its first segments or met other
+// cars, or the player moved away from the route target. The start of the old route is kept
+// and the search starts from the node after it.
 void CalculateRoadRouteToPlayer(COP *cop)
 {
 	CIV_STATE *ai;
+	COP_ROUTE_ENTRY *entry;
+	COP_ROUTE_ENTRY *next;
 	int slot;
-	unsigned char *copFlag;
-	unsigned char *closeSlot;
 	int recalc;
-	int currentNode, targetPosX, targetPosZ, adx, adz, targetDistance;
-	int oldRouteCount, oldCurrentNode, originalNodes, currentNode2, skipCount;
-	COP_ROUTE_ENTRY *routeEntry, *nextEntry, *lastKeptEntry;
-	int keepCopy, remainingSteps, nodeOffset, dx, dz, offset;
-	int newRouteCount, dvx, dvz;
+	int originalNodes;
+	int keep;
+	int nodeIndex;
+	int dvx, dvz;
+	int dx, dz;
+	int offset;
+	int i;
 
-	ai = civilian_ai_data;
-	slot = 0;
-	copFlag = &civilian_ai_data[0].IsCopCar;
 	closeCopCarCount = 0;
-	do
+	for (slot = 0; slot < MAX_CIV_CARS; slot++)
 	{
-		if (copFlag[-4] && copFlag[0] != cop->id + 1 && AddCopCar(cop, ai))
-		{
-			closeSlot = &closeCopCarSlots[closeCopCarCount++];
-			*closeSlot = (unsigned char)slot;
-		}
-		++slot;
-		copFlag += 80;
-		++ai;
+		ai = &civilian_ai_data[slot];
+		if (ai->ctrlState != CIVSTATE_EMPTY && ai->IsCopCar != cop->id + 1 && AddCopCar(cop, ai))
+			closeCopCarSlots[closeCopCarCount++] = slot;
 	}
-	while (slot < 22);
+
 	recalc = 0;
-	if (!cop->routeInMemory)
-		goto do_recalc;
-	currentNode = cop->current_node;
-	if (currentNode != cop->first_node && (currentNode >= 2 || closeCopCarCount))
-		goto do_recalc;
-	if (!cop->field_79c)
+	if (cop->routeInMemory == 0)
 	{
-		targetPosX = cop->targetPosX;
-		adx = targetPosX - car_data[0].location.vx;
-		if (adx < 0)
-			adx = -adx;
-		targetPosZ = cop->targetPosZ;
-		adz = targetPosZ - car_data[0].location.vz;
-		if (adz < 0)
-			adz = -adz;
-		targetDistance = (adz >= adx) ? adz + adx / 2 : adx + adz / 2;
-		if (targetDistance >= 3001)
-		{
-		do_recalc:
-			recalc = 1;
-		}
+		recalc = 1;
 	}
-	if (!recalc)
-		return;
-	ControlGridGeneration(cop, &dvx, &dvz, 0);
-	oldRouteCount = cop->num_route_entries;
-	oldCurrentNode = cop->current_node;
-	num_route_entries = 0;
-	if (oldRouteCount - 2 < oldCurrentNode)
-		cop->routeInMemory = 0;
-	originalNodes = 0;
-	if (cop->routeInMemory)
+	else if (cop->current_node != cop->first_node && (cop->current_node >= 2 || closeCopCarCount != 0))
 	{
-		currentNode2 = cop->current_node;
+		recalc = 1;
+	}
+	else if (cop->field_79c == 0 &&
+		ApproxDistance(cop->targetPosX - car_data[0].location.vx, cop->targetPosZ - car_data[0].location.vz) > COP_REROUTE_DISTANCE)
+	{
+		recalc = 1;
+	}
+
+	if (recalc != 1)
+		return;
+
+	ControlGridGeneration(cop, &dvx, &dvz, 0);
+
+	num_route_entries = 0;
+	if (cop->num_route_entries - 2 < cop->current_node)
+		cop->routeInMemory = 0;
+
+	// the cop's own cell, from the grid offset to the target
+	offset = ((ROUTE_GRID_HALF - dvz) << ROUTE_GRID_SHIFT) + ROUTE_GRID_HALF - dvx;
+	dx = offset % ROUTE_GRID_SIZE - ROUTE_GRID_HALF;
+	dz = offset / ROUTE_GRID_SIZE - ROUTE_GRID_HALF;
+
+	if (cop->routeInMemory == 1)
+	{
+		// keep the route from the node before the current one up to its second original
+		// node, with the corner nodes after it
 		num_nodes_to_copy = 0;
-		skipCount = currentNode2 - 2;
-		cop->current_node = currentNode2 - 1;
-		routeEntry = cop->route_entries;
-		if (currentNode2 != 1)
+		cop->current_node--;
+
+		entry = cop->route_entries;
+		for (i = cop->current_node; i != 0; i--)
+			entry = entry->next;
+
+		originalNodes = 0;
+		while (entry != NULL)
 		{
-			do
-			{
-				routeEntry = routeEntry->next;
-				--skipCount;
-			}
-			while (skipCount != -1);
+			num_nodes_to_copy++;
+			next = entry->next;
+
+			keep = originalNodes < COP_ROUTE_KEEP_NODES;
+			if (entry->inserted_node == 0)
+				keep = ++originalNodes < COP_ROUTE_KEEP_NODES;
+
+			entry = next;
+
+			if (!keep && (next == NULL || next->inserted_node == 0))
+				break;
 		}
-		if (routeEntry)
-		{
-			do
-			{
-				++num_nodes_to_copy;
-				nextEntry = routeEntry->next;
-				keepCopy = originalNodes < 2;
-				if (!routeEntry->inserted_node)
-					keepCopy = ++originalNodes < 2;
-				routeEntry = routeEntry->next;
-			}
-			while ((keepCopy || (nextEntry && nextEntry->inserted_node)) && nextEntry);
-		}
+
 		if (num_nodes_to_copy >= cop->num_route_entries - cop->current_node)
 			cop->routeInMemory = 0;
-		if (cop->routeInMemory)
+
+		if (cop->routeInMemory == 1)
 		{
-			remainingSteps = cop->current_node + num_nodes_to_copy - 1;
-			lastKeptEntry = cop->route_entries;
-			if (cop->current_node + num_nodes_to_copy == 0)
-				goto from_last_kept;
-			while (1)
+			// the search starts at the node after the kept ones, moved to the new grid
+			entry = cop->route_entries;
+			for (i = cop->current_node + num_nodes_to_copy; i != 0; i--)
 			{
-				--remainingSteps;
-				if (!lastKeptEntry->next)
+				if (entry->next == NULL)
 					break;
-				lastKeptEntry = lastKeptEntry->next;
-				if (remainingSteps == -1)
-					goto from_last_kept;
+				entry = entry->next;
+			}
+
+			if (i == 0)
+			{
+				nodeIndex = entry->offset - routeSearchNodes;
+				dx = nodeIndex % ROUTE_GRID_SIZE - (last_carx - cop->last_carx + ROUTE_GRID_HALF);
+				dz = nodeIndex / ROUTE_GRID_SIZE - (last_carz - cop->last_carz + ROUTE_GRID_HALF);
+				offset = nodeIndex % ROUTE_GRID_SIZE - (last_carx - cop->last_carx) +
+					((nodeIndex / ROUTE_GRID_SIZE - (last_carz - cop->last_carz)) << ROUTE_GRID_SHIFT);
 			}
 		}
 	}
-	offset = ((32 - dvz) << 6) + 32 - dvx;
-	goto search;
-from_last_kept:
-	nodeOffset = ((unsigned char *)lastKeptEntry->offset - routeSearchNodes) >> 2;
-	dx = nodeOffset % 64 - (last_carx - cop->last_carx + 32);
-	dz = nodeOffset / 64 - (last_carz - cop->last_carz + 32);
-	offset = nodeOffset % 64 - (last_carx - cop->last_carx)
-		+ ((nodeOffset / 64 - (last_carz - cop->last_carz)) << 6);
-search:
-	if (GetRouteAStar(cop, dx, dz, offset) && (newRouteCount = num_route_entries, num_route_entries >= 2))
+
+	if (GetRouteAStar(cop, dx, dz, offset) && num_route_entries >= 2)
 	{
-		cop->recalcTimer = 60;
+		cop->recalcTimer = COP_ROUTE_RECALC_FRAMES;
 		cop->current_node = 1;
 		cop->first_node = 1;
-		cop->num_route_entries = newRouteCount;
+		cop->num_route_entries = num_route_entries;
 		cop->routeInMemory = 1;
 	}
 	else
 	{
 		cop->routeInMemory = 0;
 	}
+
 	cop->last_carx = last_carx;
 	cop->last_carz = last_carz;
 }
 
 // [0x64A64] [D]
+// Per-frame cop control: detection, felony, roadblocks and the number of cops wanted (more
+// with the felony): requests a cop car after the respawn time when too few are out, sets the
+// cut-off distance beyond which surplus cops slow down when too many are.
 void ControlCops(void)
 {
-	int numCops;
-	short *pTrigger;
-	int v3;
-	int copRespawnTime;
-	int maxDist, furthest;
 	COP *cop;
-	int count, dist;
+	int numCops;
+	int respawnTime;
+	int maxDist;
+	int furthest;
+	int count;
 
-	if (!CopsAllowed)
+	if (CopsAllowed == 0)
 	{
 		player_position_known = 0;
 		CopsCanSeePlayer = 0;
 		return;
 	}
+
 	if (FelonyRating >= gCopData.autoBatterPlayerTrigger)
 		gBatterPlayer = 1;
+
 	ControlCopDetection();
 	AdjustFelony(&felonyData);
 	ControlRoadBlock(&Roadblock);
+
 	numCops = 0;
-	pTrigger = &gCopData.trigger[1];
-	if (FelonyRating >= gCopData.trigger[0])
+	while (FelonyRating >= gCopData.trigger[numCops])
+		numCops++;
+
+	if (numCops < gMinimumCops)
+		numCops = gMinimumCops;
+	else if (max_active_cops < numCops)
+		numCops = max_active_cops;
+
+	if (num_active_cops < numCops)
 	{
-		do
-			++numCops;
-		while (FelonyRating >= *pTrigger++);
-	}
-	v3 = gMinimumCops;
-	if (numCops < gMinimumCops || (v3 = max_active_cops, max_active_cops < numCops))
-		numCops = v3;
-	if (num_active_cops >= numCops)
-	{
-		cop_respawn_timer = 0;
-		if (numCops >= num_active_cops)
-		{
-			gCopData.cutOffDistance = 0x7FFFFFFF;
-		}
+		cop_respawn_timer++;
+
+		if (Roadblock.status == 2)
+			respawnTime = Roadblock.copRespawnTime;
 		else
-		{
-			maxDist = 0x7FFFFFFF;
-			do
-			{
-				furthest = 0;
-				cop = cop_data;
-				count = 0;
-				if ((void *)cop_data < (void *)&x)
-				{
-					do
-					{
-						dist = cop->DistanceToPlayer;
-						if (dist < maxDist)
-						{
-							++count;
-							if (furthest < dist)
-								furthest = cop->DistanceToPlayer;
-						}
-						++cop;
-					}
-					while ((void *)cop < (void *)&x);
-				}
-				maxDist = furthest;
-			}
-			while (numCops < count);
-			gCopData.cutOffDistance = furthest;
-		}
+			respawnTime = gCopRespawnTime;
+
+		if ((respawnTime * (FELONY_SCALE - ((FelonyRating * gCopData.autoRespawnScaleLimit) >> 12))) >> 12 < cop_respawn_timer)
+			RequestCopCar = 1;
 	}
 	else
 	{
-		++cop_respawn_timer;
-		copRespawnTime = (Roadblock.status == 2) ? Roadblock.copRespawnTime : gCopRespawnTime;
-		if (((copRespawnTime * (4096 - ((FelonyRating * gCopData.autoRespawnScaleLimit) >> 12))) >> 12) < cop_respawn_timer)
-			RequestCopCar = 1;
+		cop_respawn_timer = 0;
+
+		if (numCops >= num_active_cops)
+		{
+			gCopData.cutOffDistance = LAST_KNOWN_NONE;
+		}
+		else
+		{
+			// the distance of the numCops-th nearest cop
+			// NOTE: inactive slots count with their last DistanceToPlayer, as in the original.
+			maxDist = LAST_KNOWN_NONE;
+			do
+			{
+				furthest = 0;
+				count = 0;
+				for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
+				{
+					if (cop->DistanceToPlayer < maxDist)
+					{
+						count++;
+						if (furthest < cop->DistanceToPlayer)
+							furthest = cop->DistanceToPlayer;
+					}
+				}
+				maxDist = furthest;
+			} while (numCops < count);
+
+			gCopData.cutOffDistance = furthest;
+		}
 	}
+
 	if (OverlayOccupancyGrid[0])
 		DisplayOccupancyGrid();
 }
 
 // [0x64C90] [D]
+// Moves cop->current_node to the route segment the cop is on and returns the distance along
+// it. Drops the route (and returns 0) past the last but one segment.
 int GetDistanceAlongRoute(COP *cop)
 {
+	COP_ROUTE_ENTRY *entry;
+	COP_ROUTE_ENTRY *next;
 	int copX, copZ;
-	int skipCount;
-	COP_ROUTE_ENTRY *routeEntry, *nextEntry;
-	int startX, startZ, dx, endZ, adx, dz, adz, swap;
-	int segmentLength, nodeIndex;
+	int dx, dz;
+	int length;
+	int i;
 
 	copX = cop->location.vx;
 	copZ = cop->location.vz;
-	if (!cop->routeInMemory)
+
+	if (cop->routeInMemory == 0)
 		return 0;
-	skipCount = cop->current_node - 1;
-	routeEntry = cop->route_entries;
-	if (cop->current_node)
+
+	entry = cop->route_entries;
+	for (i = cop->current_node; i != 0; i--)
+		entry = entry->next;
+
+	for (next = entry->next; next != NULL; next = next->next)
 	{
-		do
+		dx = next->x - entry->x;
+		dz = next->z - entry->z;
+		length = SegmentLength(dx, dz);
+
+		if (length > 0 && ((copX - entry->x) * dx + (copZ - entry->z) * dz) / length < length)
 		{
-			routeEntry = routeEntry->next;
-			--skipCount;
+			cop->route = entry;
+			return ((copX - entry->x) * dx + (copZ - entry->z) * dz) / length;
 		}
-		while (skipCount != -1);
-	}
-	nextEntry = routeEntry->next;
-	if (!nextEntry)
-	{
-		cop->routeInMemory = 0;
-		return 0;
-	}
-	while (1)
-	{
-		startX = routeEntry->x;
-		startZ = routeEntry->z;
-		dx = nextEntry->x - startX;
-		endZ = nextEntry->z;
-		adx = dx;
-		dz = endZ - startZ;
-		if (dx < 0)
-			adx = -dx;
-		adz = dz;
-		if (dz < 0)
-			adz = -dz;
-		swap = adx;
-		if (adx < adz)
-		{
-			adx = adz;
-			adz = swap;
-		}
-		segmentLength = adx + ((13 * adz) >> 5);
-		if (segmentLength > 0
-			&& ((copX - startX) * dx + (copZ - startZ) * dz) / segmentLength < segmentLength)
+
+		if (cop->current_node > cop->num_route_entries - 3)
 			break;
-		nodeIndex = cop->current_node;
-		if (cop->num_route_entries - 3 >= nodeIndex)
-		{
-			routeEntry = nextEntry;
-			cop->current_node = nodeIndex + 1;
-			nextEntry = nextEntry->next;
-			if (nextEntry)
-				continue;
-		}
-		cop->routeInMemory = 0;
-		return 0;
+
+		entry = next;
+		cop->current_node++;
 	}
-	cop->route = routeEntry;
-	return ((copX - startX) * dx + (copZ - startZ) * dz) / segmentLength;
+
+	cop->routeInMemory = 0;
+	return 0;
 }
 
 // [0x64DEC] [D]
+// The point distance along cop->route (past its end: towards CarTail). Sets pathStraight when
+// the route runs straight for three entries.
 void FindPointOnPath(COP *cop, int distance, VECTOR *target)
 {
-	COP_ROUTE_ENTRY *routeEntry, *nextEntry;
-	int startX, startZ, dx, endZ, adx, dz, adz, swap;
-	int segmentLength, absTailX, absTailZ, swapTail;
-	int offsetProduct, product, xOffset, interpolatedX, zOffset;
-	int straight, routeDirection;
+	COP_ROUTE_ENTRY *entry;
+	COP_ROUTE_ENTRY *next;
+	int dx, dz;
+	int length;
+	int straight;
 
-	routeEntry = cop->route;
-	if (!routeEntry)
+	entry = cop->route;
+	if (entry == NULL)
 	{
 		cop->routeInMemory = 0;
 		return;
 	}
-	nextEntry = routeEntry->next;
-	if (nextEntry)
+
+	for (next = entry->next; next != NULL; next = next->next)
 	{
-		while (1)
-		{
-			startX = routeEntry->x;
-			startZ = routeEntry->z;
-			dx = nextEntry->x - startX;
-			endZ = nextEntry->z;
-			adx = dx;
-			dz = endZ - startZ;
-			if (dx < 0)
-				adx = -dx;
-			adz = dz;
-			if (dz < 0)
-				adz = -dz;
-			swap = adx;
-			if (adx < adz)
-			{
-				adx = adz;
-				adz = swap;
-			}
-			segmentLength = adx + ((13 * adz) >> 5);
-			if (distance < segmentLength)
-				break;
-			routeEntry = nextEntry;
-			nextEntry = nextEntry->next;
-			distance -= segmentLength;
-			if (!nextEntry)
-				goto last_segment;
-		}
+		dx = next->x - entry->x;
+		dz = next->z - entry->z;
+		length = SegmentLength(dx, dz);
+
+		if (distance < length)
+			break;
+
+		distance -= length;
+		entry = next;
 	}
-	else
+
+	if (next == NULL)
 	{
-	last_segment:
-		startX = routeEntry->x;
-		startZ = routeEntry->z;
-		dx = CarTail.vx - startX;
-		absTailX = dx;
-		dz = CarTail.vz - startZ;
-		if (dx < 0)
-			absTailX = -dx;
-		absTailZ = dz;
-		if (dz < 0)
-			absTailZ = -dz;
-		swapTail = absTailX;
-		if (absTailX < absTailZ)
-		{
-			absTailX = absTailZ;
-			absTailZ = swapTail;
-		}
-		segmentLength = absTailX + ((13 * absTailZ) >> 5);
+		dx = CarTail.vx - entry->x;
+		dz = CarTail.vz - entry->z;
+		length = SegmentLength(dx, dz);
 	}
-	offsetProduct = dx * distance;
+
 	if (distance < 0)
-	{
 		distance = 0;
-		offsetProduct = 0;
-	}
-	product = offsetProduct;
-	xOffset = offsetProduct / segmentLength;
-	if (segmentLength == -1 && product == 0x80000000)
-		_break(6, 0);
-	interpolatedX = xOffset;
-	zOffset = dz * distance / segmentLength;
-	if (segmentLength == -1 && dz * distance == 0x80000000)
-		_break(6, 0);
+
+	target->vx = entry->x + dx * distance / length;
+	target->vz = entry->z + dz * distance / length;
+
 	straight = 0;
-	target->vx = startX + interpolatedX;
-	target->vz = startZ + zOffset;
-	if (routeEntry && nextEntry)
-	{
-		routeDirection = routeEntry->direction;
-		if (routeDirection == nextEntry->direction && nextEntry->next)
-			straight = routeDirection == nextEntry->next->direction;
-	}
+	if (next != NULL && entry->direction == next->direction && next->next != NULL)
+		straight = entry->direction == next->next->direction;
+
 	pathStraight = straight;
 }
 
 // [0x64FE0] [D]
+// A cop not chasing yet: starts the pursuit once the felony is high and the player's
+// position known, otherwise follows its car and rebuilds the grid every fourth frame.
 void ControlCopDetectModes(CIV_STATE *ai)
 {
 	COP *cop;
 	CAR_DATA *cp;
-	int direction;
 	int dvx, dvz;
 
 	if (FelonyRating >= FELONY_PURSUIT_MIN_VALUE && player_position_known > 0)
 		ai->ctrlState = CIVSTATE_PURSUIT;
-	if (ai->ctrlState != CIVSTATE_PURSUIT)
-	{
-		cop = &cop_data[ai->IsCopCar - 1];
-		cp = &car_data[ai->id + 1];
-		cop->location.vx = cp->location.vx;
-		cop->location.vz = cp->location.vz;
-		cop->speed = cp->speed;
-		direction = cp->direction;
-		cop->justPinged = 0;
-		cop->direction = direction;
-		if (CameraCnt % 4 == ai->IsCopCar - 1)
-			ControlGridGeneration(cop, &dvx, &dvz, 1);
-	}
+
+	if (ai->ctrlState == CIVSTATE_PURSUIT)
+		return;
+
+	cop = &cop_data[ai->IsCopCar - 1];
+	cp = &car_data[ai->id + 1];
+
+	cop->location.vx = cp->location.vx;
+	cop->location.vz = cp->location.vz;
+	cop->speed = cp->speed;
+	cop->justPinged = 0;
+	cop->direction = cp->direction;
+
+	if (CameraCnt % COP_FRAME_SLOTS == ai->IsCopCar - 1)
+		ControlGridGeneration(cop, &dvx, &dvz, 1);
 }
 
 // [0x65424] [D]
-// NOTE: long routine; the many dead register temporaries of the IDA dump were
-// removed while keeping the state machine, thresholds and table lookups.
+// Drives a chasing cop: dies when wrecked, backs off when stuck, aims at the predicted
+// player position (CarTail) when close or along its route otherwise, and sets the speed,
+// thrust and steering. Every fourth frame it recalculates the route.
 void CopState_PURSUIT(CIV_STATE *ai)
 {
+	static int speed1[3] = { 290, 300, 310 };	/* _speed1.10069: desired speed per difficulty */
+	static int speed2[3] = { 340, 380, 420 };	/* _speed2.10070: on a straight route */
+
 	COP *cop;
 	CAR_DATA *copCar;
-	int damage, oldCopCount, wheelSpeed, copX, copZ;
-	int copVelX, copVelZ, carForwardX, carForwardY, carForwardZ;
-	int targetValid, relVelX, relVelZ;
-	int costX, costZ, recoverSpeed, lastStrategy, previousDesiredSpeed;
-	int recoveryStrategy, cost, closePursuit, recoveryTime;
-	int relDirX, relDirZ, dirXSquared, projectionNumerator, projectionDenominator;
-	int projection, tailDistance, predictFrames, tailX, tailZ;
-	int playerX, playerZ, playerMapZ, distanceAlongRoute, targetForwardDistance;
-	int historyY, historyZ, historyPad, timeInWater;
-	int forwardSpeed, lateralOffset, longitudinalOffset, maneuver;
-	int turnForClosePursuit = 0;			// NOTE: unassigned on some paths in the original
-	int driveFlag, cornerSpeed;
-	int *speedTable, speedScale, puppySpeed, steerAngle, speedUpTime;
-	int nextSpeedUpTime, blendDesiredSpeed, playerMinSpeed;
-	int maxPowerBase, speedDiff, maxPower, thrust;
-	int currentSpeed, steerDiff, steerStep, newWheelAngle, frame, recalcTime;
 	VECTOR target;
-	int adjustedLongitudinal, steeringLateral, travelDirection;
+	int copX, copZ;
+	int sideX, sideZ;			/* the car's x axis (where column 0) */
+	int currentSpeed;
+	int relVelX, relVelZ;
+	int targetValid;
+	int cost;
+	int relDirX, relDirZ;
+	int tailDistance;
+	int predictFrames;
+	int distanceAlongRoute;
+	int sideSpeed;
+	int ahead;
+	int side;
+	int maneuver;
+	int turn;
+	int scale;
+	int puppySpeed;
+	int minSpeed;
+	int maxPower;
+	int speedDiff;
+	int steerDiff;
+	int offset;
 
 	cop = &cop_data[ai->IsCopCar - 1];
 	copCar = cop->pCarData;
-	if (!CopsAllowed)
+
+	if (CopsAllowed == 0)
 	{
 		copCar->thrust = 0;
 		return;
 	}
-	damage = copCar->totalDamage;
-	cop->totalDamage = damage;
-	if (damage >= 18001 && !gCopData.immortal)
+
+	cop->totalDamage = copCar->totalDamage;
+	if (cop->totalDamage > COP_KILL_DAMAGE && gCopData.immortal == 0)
 	{
 		cop->dying = 1;
 		copCar->thrust = 0;
-		if (!ai->field_0d)
+
+		if (ai->field_0d == 0)
 			ai->field_0d = 1;
-		civilian_ai_data[copCar->id - 1].IsCopCar = 0;
-		oldCopCount = num_active_cops;
-		cop->active = 0;
-		num_active_cops = oldCopCount - 1;
-		if (oldCopCount == 1 && OutOfSightCount < 256)
-			OutOfSightCount = 256;
-		ai->ctrlState = 2;
+
+		RemoveCop(cop);
+		ai->ctrlState = CIVSTATE_MOVING;
 		ai->wrecked = 1;
 		return;
 	}
+
 	cop->dying = 0;
 	cop->location.vx = copCar->location.vx;
 	cop->location.vz = copCar->location.vz;
 	cop->speed = copCar->speed;
 	cop->direction = copCar->direction;
-	wheelSpeed = copCar->wheel_speed;
+
 	copX = copCar->location.vx;
 	copZ = copCar->location.vz;
-	copVelX = copCar->st[7];
-	copVelZ = copCar->st[9];
-	carForwardX = copCar->where.m[0][0];
-	carForwardY = copCar->where.m[1][0];
-	carForwardZ = copCar->where.m[2][0];
+	sideX = copCar->where.m[0][0];
+	sideZ = copCar->where.m[2][0];
 	targetValid = 0;
 	pathStraight = 0;
-	travelDirection = (wheelSpeed + 2048) >> 12;
-	relVelX = car_data[0].st[7] - copVelX;
-	relVelZ = car_data[0].st[9] - copVelZ;
-	if (copCar->speed < 5 && cop->desiredSpeed)
-		++cop->stuckTimer;
+	currentSpeed = (copCar->wheel_speed + 2048) >> 12;
+	relVelX = car_data[0].st.n.linearVelocity[0] - copCar->st.n.linearVelocity[0];
+	relVelZ = car_data[0].st.n.linearVelocity[2] - copCar->st.n.linearVelocity[2];
+
+	// stuck: back off with a steering that changes with every try
+	if (copCar->speed < COP_STUCK_SPEED && cop->desiredSpeed != 0)
+		cop->stuckTimer++;
 	else
 		cop->stuckTimer = 0;
-	costX = copX;
-	costZ = copZ;
-	if (cop->stuckTimer >= 11)
+
+	if (cop->stuckTimer > COP_STUCK_FRAMES && cop->recoveryTimer == 0)
 	{
-		if (!cop->recoveryTimer)
-		{
-			recoverSpeed = -300;
-			lastStrategy = cop->lastRecoverStrategy;
-			cop->recoveryTimer = 22;
-			previousDesiredSpeed = cop->desiredSpeed;
-			cop->lastRecoverStrategy = lastStrategy + 1;
-			if (previousDesiredSpeed < 0)
-				recoverSpeed = 300;
-			recoveryStrategy = cop->lastRecoverStrategy;
-			cop->desiredSpeed = recoverSpeed;
-			cop->stuckTimer = 0;
-			cop->desiredSteerAngle = (((5 * recoveryStrategy) & 6) - 3) << 7;
-			costX = copX;
-			costZ = copZ;
-		}
+		cop->recoveryTimer = COP_RECOVERY_FRAMES;
+		cop->lastRecoverStrategy++;
+		cop->desiredSpeed = cop->desiredSpeed < 0 ? COP_RECOVERY_SPEED : -COP_RECOVERY_SPEED;
+		cop->stuckTimer = 0;
+		cop->desiredSteerAngle = (((5 * cop->lastRecoverStrategy) & 6) - 3) << 7;
 	}
-	cost = FindCost(costX, costZ, relVelX, relVelZ);
-	closePursuit = (cost < 2000 || (!cop->routeInMemory && cost < 8400));
-	recoveryTime = cop->recoveryTimer;
-	cop->close_pursuit = closePursuit;
-	if (recoveryTime <= 0)
+
+	cost = FindCost(copX, copZ, relVelX, relVelZ);
+	cop->close_pursuit = cost < COP_CLOSE_PURSUIT_COST || (cop->routeInMemory == 0 && cost < COP_CLOSE_NO_ROUTE_COST);
+
+	if (cop->recoveryTimer > 0)
 	{
-		if (cost >= 12000)
+		cop->recoveryTimer--;
+	}
+	else
+	{
+		// CarTail: where the player will be when the cop gets there
+		if (cost >= COP_TAIL_FAR_COST)
 		{
 			CarTail.vx = car_data[0].location.vx;
 			CarTail.vz = car_data[0].location.vz;
@@ -1059,240 +1012,207 @@ void CopState_PURSUIT(CIV_STATE *ai)
 		{
 			relDirX = (relVelX + 2048) >> 12;
 			relDirZ = (relVelZ + 2048) >> 12;
-			dirXSquared = relDirX * relDirX;
-			projectionNumerator = (copX - car_data[0].location.vx) * relDirX
-				- (car_data[0].location.vz - copZ) * relDirZ;
-			projectionDenominator = dirXSquared + relDirZ * relDirZ + 1;
-			projection = projectionNumerator / projectionDenominator;
-			if (projectionDenominator == -1 && projectionNumerator == 0x80000000)
-				_break(6, 0);
-			tailDistance = projectionNumerator / projectionDenominator;
-			if (!gBatterPlayer)
-			{
-				tailDistance = (3 * projection) >> 2;
-				if (3 * projection < 0)
-					tailDistance = (3 * projection + 3) >> 2;
-			}
+			tailDistance = ((copX - car_data[0].location.vx) * relDirX + (copZ - car_data[0].location.vz) * relDirZ) /
+				(relDirX * relDirX + relDirZ * relDirZ + 1);
+
+			if (gBatterPlayer == 0)
+				tailDistance = 3 * tailDistance / 4;
+
 			if (tailDistance < 0)
 				predictFrames = 0;
+			else if (tailDistance > COP_TAIL_MAX_FRAMES)
+				predictFrames = COP_TAIL_MAX_FRAMES;
 			else
-			{
-				predictFrames = 60;
-				if (tailDistance < 61)
-					predictFrames = tailDistance;
-			}
-			tailX = car_data[0].location.vx + ((car_data[0].st[7] * predictFrames + 2048) >> 12);
-			CarTail.vx = tailX;
-			tailZ = car_data[0].location.vz + ((car_data[0].st[9] * predictFrames + 2048) >> 12);
-			CarTail.vz = tailZ;
+				predictFrames = tailDistance;
+
+			CarTail.vx = car_data[0].location.vx + ((car_data[0].st.n.linearVelocity[0] * predictFrames + 2048) >> 12);
+			CarTail.vz = car_data[0].location.vz + ((car_data[0].st.n.linearVelocity[2] * predictFrames + 2048) >> 12);
+
 			if (gBatterPlayer)
 			{
-				CarTail.vx = tailX + car_data[0].where.m[0][0] / 32;
-				CarTail.vz = tailZ + car_data[0].where.m[2][0] / 32;
+				CarTail.vx += car_data[0].where.m[0][0] / 32;
+				CarTail.vz += car_data[0].where.m[2][0] / 32;
 			}
 			else
 			{
-				CarTail.vx = tailX - car_data[0].where.m[0][2] / 16;
-				CarTail.vz = tailZ - car_data[0].where.m[2][2] / 16;
+				CarTail.vx -= car_data[0].where.m[0][2] / 16;
+				CarTail.vz -= car_data[0].where.m[2][2] / 16;
 			}
 		}
+
 		if (cop->close_pursuit)
 		{
 			target.vx = CarTail.vx;
 			target.vz = CarTail.vz;
 			cop->routeInMemory = 0;
-			playerX = car_data[0].location.vx;
-			playerZ = car_data[0].location.vz;
-			cop->targetPosX = playerX;
-			cop->targetPosZ = playerZ;
-			playerMapZ = RoadMapUnitZMid + 750 - playerZ;
+			cop->targetPosX = car_data[0].location.vx;
+			cop->targetPosZ = car_data[0].location.vz;
 			targetValid = 1;
-			cop->targetX = (playerX + RoadMapUnitXMid) / 1500;
-			cop->targetZ = playerMapZ / 1500;
+			cop->targetX = (car_data[0].location.vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+			cop->targetZ = (RoadMapUnitZMid + MAP_HALF_CELL - car_data[0].location.vz) / MAP_CELL_SIZE;
 		}
 		else if (cop->routeInMemory)
 		{
 			distanceAlongRoute = GetDistanceAlongRoute(cop);
 			FindPointOnPath(cop, distanceAlongRoute, &target);
-			targetForwardDistance = ((target.vx - copX) * carForwardX + (target.vz - copZ) * carForwardZ) >> 12;
-			if (targetForwardDistance < 0)
-				targetForwardDistance = -targetForwardDistance;
-			if (targetForwardDistance < 3401)
-			{
-				if (cop->routeInMemory)
-				{
-					targetValid = 1;
-					FindPointOnPath(cop, distanceAlongRoute + 10 * copCar->speed + 1000, &target);
-				}
-			}
-			else
+
+			offset = ((target.vx - copX) * sideX + (target.vz - copZ) * sideZ) >> 12;
+			if (offset < 0)
+				offset = -offset;
+
+			if (offset > COP_ROUTE_LOST_DISTANCE)
 			{
 				cop->routeInMemory = 0;
 			}
+			else if (cop->routeInMemory)
+			{
+				targetValid = 1;
+				FindPointOnPath(cop, distanceAlongRoute + COP_LOOKAHEAD_SPEED * copCar->speed + COP_LOOKAHEAD, &target);
+			}
 		}
 	}
-	else
-	{
-		cop->recoveryTimer = recoveryTime - 1;
-	}
-	if (!targetValid)
+
+	if (targetValid == 0)
 		target = CarTail;
+
+	// smooth the target over the last two frames
 	target.vx = (2 * cop->targetHistory[0].vx - cop->targetHistory[1].vx + target.vx) >> 1;
 	target.vz = (2 * cop->targetHistory[0].vz - cop->targetHistory[1].vz + target.vz) >> 1;
-	historyY = cop->targetHistory[0].vy;
-	historyZ = cop->targetHistory[0].vz;
-	historyPad = cop->targetHistory[0].pad;
-	cop->targetHistory[1].vx = cop->targetHistory[0].vx;
-	cop->targetHistory[1].vy = historyY;
-	cop->targetHistory[1].vz = historyZ;
-	cop->targetHistory[1].pad = historyPad;
-	timeInWater = gTimeInWater;
+	cop->targetHistory[1] = cop->targetHistory[0];
 	cop->targetHistory[0] = target;
-	if (!timeInWater)
+
+	if (gTimeInWater == 0)
 		targetValid = 0;
+
 	if (targetValid)
 	{
-		forwardSpeed = (carForwardX * copCar->st[7] + carForwardZ * copCar->st[9] + 2048) >> 12;
-		lateralOffset = ((copX - target.vx) * carForwardZ + (target.vz - copZ) * carForwardX) >> 12;
-		steeringLateral = lateralOffset;
-		longitudinalOffset = (((target.vx - copX) * carForwardX + (target.vz - copZ) * carForwardZ) >> 12)
-			- forwardSpeed / 198;
-		adjustedLongitudinal = longitudinalOffset;
-		if (longitudinalOffset <= 0)
+		sideSpeed = (sideX * copCar->st.n.linearVelocity[0] + sideZ * copCar->st.n.linearVelocity[2] + 2048) >> 12;
+		ahead = ((copX - target.vx) * sideZ + (target.vz - copZ) * sideX) >> 12;
+		side = (((target.vx - copX) * sideX + (target.vz - copZ) * sideZ) >> 12) - sideSpeed / COP_SPEED_DIVISOR;
+
+		// side: the target's offset along the car's x axis, ahead: along its z axis
+		// 0: steer at it, 1: back round, 2/3: full lock (target behind / beside)
+		maneuver = 0;
+		if (side <= 0)
 		{
-			maneuver = 0;
-			if (-2 * longitudinalOffset >= lateralOffset)
+			if (-2 * side >= ahead)
 			{
 				maneuver = 2;
-				turnForClosePursuit = forwardSpeed / 198
-					- (((target.vx - copX) * carForwardX + (target.vz - copZ) * carForwardZ) >> 12)
-					< 4 * lateralOffset;
+				turn = -side < 4 * ahead;
+				if (turn && cop->close_pursuit)
+					maneuver = 1;
 			}
 		}
 		else
 		{
-			maneuver = 0;
-			if (2 * longitudinalOffset >= lateralOffset)
+			if (2 * side >= ahead)
 			{
 				maneuver = 3;
-				turnForClosePursuit = longitudinalOffset < 4 * lateralOffset;
+				turn = side < 4 * ahead;
+				if (turn && cop->close_pursuit)
+					maneuver = 1;
 			}
 		}
-		if (turnForClosePursuit && cop->close_pursuit)
-			maneuver = 1;
-		adjustedLongitudinal += forwardSpeed / 198;
-		driveFlag = cop->desiredSpeed;
-		if (travelDirection > 0)
-			driveFlag ^= 1;
-		copCar->fourWheelDrive = driveFlag != 0;
+
+		side += sideSpeed / COP_SPEED_DIVISOR;
+
+		// NOTE: always overwritten with 1 below, as in the original.
+		copCar->fourWheelDrive = (currentSpeed > 0 ? cop->desiredSpeed ^ 1 : cop->desiredSpeed) != 0;
+
 		if (maneuver == 1)
 		{
-			cop->desiredSpeed = -100;
-			steerAngle = 284;
-			if ((adjustedLongitudinal ^ travelDirection) < 0)
-				steerAngle = -284;
+			cop->desiredSpeed = COP_REVERSE_SPEED;
+			cop->desiredSteerAngle = (side ^ currentSpeed) < 0 ? -COP_REVERSE_STEER : COP_REVERSE_STEER;
 		}
 		else if (maneuver == 0)
 		{
-			speedTable = pathStraight ? speed2_10070 : speed1_10069;
-			cop->desiredSpeed = speedTable[gDifficulty];
-			speedScale = (gCopData.cutOffDistance < cop->DistanceToPlayer)
-				? gCopData.cutOffPowerScale : gCopsSpeedScale;
-			cop->desiredSpeed = (cop->desiredSpeed
-				* (speedScale + ((FelonyRating * gCopData.autoDesiredSpeedScaleLimit) >> 12))) >> 12;
+			cop->desiredSpeed = pathStraight ? speed2[gDifficulty] : speed1[gDifficulty];
+
+			if (gCopData.cutOffDistance < cop->DistanceToPlayer)
+				scale = gCopData.cutOffPowerScale;
+			else
+				scale = gCopsSpeedScale;
+
+			cop->desiredSpeed = (cop->desiredSpeed * (scale + ((FelonyRating * gCopData.autoDesiredSpeedScaleLimit) >> 12))) >> 12;
+
 			if (gPuppyDogCop && cop->close_pursuit)
 			{
-				puppySpeed = car_data[0].speed + 10;
-				if (cost < 4001)
+				puppySpeed = car_data[0].speed + COP_PUPPY_SPEED_OFFSET;
+				if (cost <= COP_PUPPY_COST)
 					cop->desiredSpeed = puppySpeed;
 				else
-					cop->desiredSpeed = puppySpeed + (cop->desiredSpeed - puppySpeed) * (cost - 4000) / 4000;
+					cop->desiredSpeed = puppySpeed + (cop->desiredSpeed - puppySpeed) * (cost - COP_PUPPY_COST) / COP_PUPPY_COST;
 			}
-			if (!steeringLateral)
-				_break(7, 0);
-			if (steeringLateral == -1 && (adjustedLongitudinal << 9) == 0x80000000)
-				_break(6, 0);
-			cop->desiredSteerAngle = (adjustedLongitudinal << 9) / steeringLateral;
-			copCar->fourWheelDrive = 1;
-			goto after_steer;
+
+			cop->desiredSteerAngle = (side << 9) / ahead;
 		}
 		else
 		{
-			cornerSpeed = 110;
 			if (gBatterPlayer && cop->close_pursuit && cop->desiredSpeed < 0)
-				cornerSpeed = -110;
-			cop->desiredSpeed = cornerSpeed;
-			steerAngle = 512;
-			if ((adjustedLongitudinal ^ travelDirection) < 0)
-				steerAngle = -512;
+				cop->desiredSpeed = -COP_CORNER_SPEED;
+			else
+				cop->desiredSpeed = COP_CORNER_SPEED;
+
+			cop->desiredSteerAngle = (side ^ currentSpeed) < 0 ? -COP_MAX_STEER : COP_MAX_STEER;
 		}
-		cop->desiredSteerAngle = steerAngle;
+
 		copCar->fourWheelDrive = 1;
 	}
-	else
+	else if (cop->recoveryTimer <= 0)
 	{
-		if (cop->recoveryTimer <= 0)
-		{
-			cop->desiredSpeed = 0;
-			cop->desiredSteerAngle = 0;
-		}
+		cop->desiredSpeed = 0;
+		cop->desiredSteerAngle = 0;
 	}
-after_steer:
-	speedUpTime = cop->speedUpTimer;
-	nextSpeedUpTime = speedUpTime - 1;
-	if (speedUpTime)
-		cop->speedUpTimer = nextSpeedUpTime;
-	if (cost < 4096)
+
+	if (cop->speedUpTimer != 0)
+		cop->speedUpTimer--;
+
+	// near the player, go at about his speed
+	if (cost < COP_BLEND_COST && cop->desiredSpeed > 0 && gBatterPlayer == 0)
 	{
-		blendDesiredSpeed = cop->desiredSpeed;
-		if (blendDesiredSpeed > 0 && !gBatterPlayer)
-		{
-			playerMinSpeed = car_data[0].speed - 20;
-			if (playerMinSpeed < 20)
-				playerMinSpeed = 20;
-			cop->desiredSpeed = (cost * blendDesiredSpeed + (4096 - cost) * playerMinSpeed + 2048) >> 12;
-		}
+		minSpeed = car_data[0].speed - COP_FOLLOW_SPEED_OFFSET;
+		if (minSpeed < COP_FOLLOW_MIN_SPEED)
+			minSpeed = COP_FOLLOW_MIN_SPEED;
+
+		cop->desiredSpeed = (cost * cop->desiredSpeed + (COP_BLEND_COST - cost) * minSpeed + 2048) >> 12;
 	}
-	maxPowerBase = (gDifficulty + 8) << 10;
-	speedDiff = cop->desiredSpeed - travelDirection;
+
+	maxPower = (gDifficulty + 8) << 10;
 	if (pathStraight)
-		maxPowerBase += (gDifficulty + 4) << 10;
-	maxPower = (maxPowerBase * (gCopsPowerScale + ((FelonyRating * gCopData.autoMaxPowerScaleLimit) >> 12))) >> 12;
-	if (speedDiff < -50)
-	{
+		maxPower += (gDifficulty + 4) << 10;
+	maxPower = (maxPower * (gCopsPowerScale + ((FelonyRating * gCopData.autoMaxPowerScaleLimit) >> 12))) >> 12;
+
+	speedDiff = cop->desiredSpeed - currentSpeed;
+	if (speedDiff < -COP_THRUST_BAND)
 		copCar->thrust = -maxPower;
-	}
-	else if (speedDiff < 51)
-	{
-		copCar->thrust = speedDiff * maxPower / 50;
-	}
+	else if (speedDiff <= COP_THRUST_BAND)
+		copCar->thrust = speedDiff * maxPower / COP_THRUST_BAND;
 	else
-	{
 		copCar->thrust = maxPower;
-	}
-	currentSpeed = copCar->speed;
-	if (currentSpeed < 48)
-		copCar->thrust = (copCar->thrust * (currentSpeed + 80)) >> 7;
+
+	if (copCar->speed < COP_SLOW_SPEED)
+		copCar->thrust = (copCar->thrust * (copCar->speed + COP_SLOW_THRUST_BASE)) >> 7;
+
 	if (copCar->fourWheelDrive == 1)
 		copCar->thrust >>= 1;
+
 	steerDiff = cop->desiredSteerAngle - copCar->wheel_angle;
-	steerStep = -200;
-	if (steerDiff >= -200)
+	if (steerDiff < -COP_STEER_STEP)
+		steerDiff = -COP_STEER_STEP;
+	else if (steerDiff > COP_STEER_STEP)
+		steerDiff = COP_STEER_STEP;
+	copCar->wheel_angle += steerDiff;
+
+	cop->recalcTimer--;
+
+	if (CameraCnt % COP_FRAME_SLOTS == ai->IsCopCar - 1)
 	{
-		steerStep = 200;
-		if (steerDiff < 201)
-			steerStep = cop->desiredSteerAngle - copCar->wheel_angle;
-	}
-	newWheelAngle = copCar->wheel_angle + steerStep;
-	frame = CameraCnt;
-	copCar->wheel_angle = newWheelAngle;
-	recalcTime = cop->recalcTimer - 1;
-	cop->recalcTimer = recalcTime;
-	if (frame % 4 == ai->IsCopCar - 1)
-	{
-		if (recalcTime < 0)
+		if (cop->recalcTimer < 0)
 			cop->routeInMemory = 0;
+
 		CalculateRoadRouteToPlayer(cop);
+
+		// a new cop car starts facing along its route
 		if (cop->routeInMemory && cop->justPinged == 1)
 		{
 			copCar->direction = cop->route_entries[0].direction;
@@ -1304,35 +1224,29 @@ after_steer:
 }
 
 // [0x660D8] [D]
+// Octagonal distance from (targetX, targetZ) to where the player will be, relVel ahead.
 int FindCost(int targetX, int targetZ, int relVelX, int relVelZ)
 {
-	int roundedRelVz;
-	int adx, adz;
-	int xSmaller;
-	int noSwap, swap, ratio;
+	int dx, dz;
+	int t;
 
-	roundedRelVz = relVelZ + (relVelZ < 0 ? -1 : 0);
-	adx = targetX - (car_data[0].location.vx + relVelX / 256);
-	adz = targetZ - (car_data[0].location.vz + relVelZ / 256);
-	if (adx < 0)
-		adx = -adx;
-	xSmaller = adx < adz;
-	if (adz < 0)
+	dx = targetX - (car_data[0].location.vx + relVelX / 256);
+	dz = targetZ - (car_data[0].location.vz + relVelZ / 256);
+
+	if (dx < 0)
+		dx = -dx;
+	if (dz < 0)
+		dz = -dz;
+
+	if (dx < dz)
 	{
-		adz = car_data[0].location.vz + (roundedRelVz >> 8) - targetZ;
-		xSmaller = adx < adz;
+		t = dx;
+		dx = dz;
+		dz = t;
 	}
-	noSwap = !xSmaller;
-	swap = adx;
-	if (!noSwap)
-	{
-		adx = adz;
-		adz = swap;
-	}
-	ratio = adz << 6;
-	if (!adx)
+
+	if (dx == 0)
 		return 0;
-	if (adx == -1 && ratio == 0x80000000)
-		_break(6, 0);
-	return adx * octagonalDistanceTable[ratio / adx] / 128;
+
+	return dx * octagonalDistanceTable[(dz << OCTAGONAL_SHIFT) / dx] / OCTAGONAL_SCALE;
 }

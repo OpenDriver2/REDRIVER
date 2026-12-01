@@ -651,7 +651,7 @@ struct COP
 
 struct ROUTE_SEARCH_NODE_PSX
 {
-  short cost;
+  unsigned short cost;
   unsigned char heapIndex;
   unsigned char roadInfo;
 };

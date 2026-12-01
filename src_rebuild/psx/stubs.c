@@ -5,23 +5,12 @@
 #include "stubs.h"
 
 /* functions of the excluded files */
-BOOL AddCopCar(COP *cop, CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
-void AddOtherCarsToOccupancyGrid(COP *cop) { UNIMPLEMENTED(); }
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
-COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car) { UNIMPLEMENTED(); return 0; }
 void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
 int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target) { UNIMPLEMENTED(); return 0; }
 void CalculatePedestrianInterest(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void CalculateRoadRouteToPlayer(COP *cop) { UNIMPLEMENTED(); }
-void ControlCopDetectModes(CIV_STATE *ai) { UNIMPLEMENTED(); }
-void ControlCopDetection(void) { UNIMPLEMENTED(); }
-int ControlCopTargetting(COP *cop) { UNIMPLEMENTED(); return 0; }
-void ControlCops(void) { UNIMPLEMENTED(); }
 void ControlCrate(void) { UNIMPLEMENTED(); }
-void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer) { UNIMPLEMENTED(); }
 int ControlMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); return 0; }
-void CopState_PURSUIT(CIV_STATE *ai) { UNIMPLEMENTED(); }
-int CopyRun(int targetX, int targetZ) { UNIMPLEMENTED(); return 0; }
 void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position) { UNIMPLEMENTED(); }
 void CorrectPedDirection(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target) { UNIMPLEMENTED(); }
@@ -29,7 +18,6 @@ void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
 void DestroyPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 BOOL DestroyPedestrians(void) { UNIMPLEMENTED(); return 0; }
 char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords) { UNIMPLEMENTED(); return 0; }
-void DisplayOccupancyGrid(void) { UNIMPLEMENTED(); }
 void DisplaySplashes(void) { UNIMPLEMENTED(); }
 int Distance3D(VECTOR *posA, VECTOR *posB) { UNIMPLEMENTED(); return 0; }
 void DoLightning(void) { UNIMPLEMENTED(); }
@@ -48,22 +36,13 @@ BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
 void DrawTyreTracks(void) { UNIMPLEMENTED(); }
-BOOL ExpandRouteNode(COP *cop, int dx, int dz) { UNIMPLEMENTED(); return 0; }
 CAR_DATA *FindCarHittingPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); return 0; }
-int FindCost(int targetX, int targetZ, int relVelX, int relVelZ) { UNIMPLEMENTED(); return 0; }
-void FindPointOnPath(COP *cop, int distance, VECTOR *target) { UNIMPLEMENTED(); }
 SEATED_PEDESTRIANS *FindSeated(void) { UNIMPLEMENTED(); return 0; }
 BOOL FlagTriggered(int flagIndex) { UNIMPLEMENTED(); return 0; }
-void GenerateOccupancyGrid(int targetX, int targetZ, COP *cop) { UNIMPLEMENTED(); }
-unsigned char GetCarDirectionOfTravel(short direction) { UNIMPLEMENTED(); return 0; }
-int GetCopCarSlot(void) { UNIMPLEMENTED(); return 0; }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
-int GetDistanceAlongRoute(COP *cop) { UNIMPLEMENTED(); return 0; }
 int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
-BOOL GetRouteAStar(COP *cop, int dx, int dz, int offset) { UNIMPLEMENTED(); return 0; }
 void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
 void HandlePedestrians(void) { UNIMPLEMENTED(); }
-void InitCops(void) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
 BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
@@ -85,11 +64,8 @@ void PingInPedestrians(void) { UNIMPLEMENTED(); }
 void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
 int PointInCollisionBox(VECTOR *pos, CAR_COLLISION_BOX *box) { UNIMPLEMENTED(); return 0; }
-unsigned short *PopRouteNode(void) { UNIMPLEMENTED(); return 0; }
 void ProcessChairLump(SEATED_PEDESTRIANS *chairLump) { UNIMPLEMENTED(); }
 char *ProcessMotionLump(char *lumpPtr, int lumpSize) { UNIMPLEMENTED(); return 0; }
-void RemoveCop(COP *cop) { UNIMPLEMENTED(); }
-BOOL RoomForMoreCops(void) { UNIMPLEMENTED(); return 0; }
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room) { UNIMPLEMENTED(); return 0; }
 void RunMissionLadder(void) { UNIMPLEMENTED(); }
 void ScrollCredits(void) { UNIMPLEMENTED(); }

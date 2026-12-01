@@ -2,6 +2,29 @@
 #ifndef DR_GAME_COP_AI_H
 #define DR_GAME_COP_AI_H
 
+extern unsigned char octagonalDistanceTable[68];                                /* 0x8BBF0 */
+extern int CopsAllowed;                                                         /* 0x976F8 */
+extern int player_next_junction;                                                /* 0x976FC */
+extern int gCopsPowerScale;                                                     /* 0x97700 */
+extern int CopsCanSeePlayer;                                                    /* 0x97704 */
+extern int player_position_known;                                               /* 0x9770C */
+extern int pathStraight;                                                        /* 0x97710 */
+extern int gMinimumCops;                                                        /* 0x97714 */
+extern int valid_target_position;                                               /* 0x97724 */
+extern int last_known_x;                                                        /* 0x97738 */
+extern int last_known_z;                                                        /* 0x9773C */
+extern int gCopsSpeedScale;                                                     /* 0x97740 */
+extern int OutOfSightCount;                                                     /* 0x97744 */
+extern int last_carx;                                                           /* 0x97748 */
+extern int last_carz;                                                           /* 0x9774C */
+extern COP_SIGHT_DATA copSightData;                                             /* 0x97758 */
+extern int max_active_cops;                                                     /* 0x97760 */
+extern int num_active_cops;                                                     /* 0x97764 */
+extern VECTOR CarTail;                                                          /* 0xC4C6C */
+extern COP_DATA gCopData;                                                       /* 0xC4C7C */
+extern char CopWorkMem[400];                                                    /* 0xC4CA8 */
+extern COP cop_data[4];                                                         /* 0xC4E38 */
+
 unsigned char GetCarDirectionOfTravel(short direction);                         /* 0x635B0 */
 void ControlCopDetection(void);                                                 /* 0x635C0 */
 BOOL RoomForMoreCops(void);                                                     /* 0x63AA8 */

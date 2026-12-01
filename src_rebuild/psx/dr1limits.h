@@ -15,6 +15,13 @@
 #define MAX_ROADBLOCK_CARS		13	/* ROADBLOCK.AI_Slot[13] */
 #define MAX_PING_POINTS			120	/* road_ping_points / path_ping_points / cutout_offsets */
 
+/* cop routes (pathfind.c) */
+#define MAX_COP_ROUTE_ENTRIES	64	/* COP.route_entries[64] */
+#define ROUTE_GRID_SIZE			64	/* routeSearchNodes is a 64x64 grid */
+#define ROUTE_GRID_NODES		(ROUTE_GRID_SIZE * ROUTE_GRID_SIZE)
+#define ROUTE_HEAP_SIZE			502	/* routeHeap[502]: slot 0 the root, 1-501 the open list */
+#define ROUTE_SCRATCH_ENTRIES	8	/* routeNodeScratch[8]: the kept part of the old route */
+
 #define MISSION_CAR_ID			23	/* car_data[23]: the mission special car (CarHitByPlayer chase check, recording ghost, Scare_NearMiss) */
 
 #define MAX_JUNCTION_ENTRIES	4	/* JUNCTION.JunctionEntry[4] */

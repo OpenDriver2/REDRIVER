@@ -1,835 +1,792 @@
 #include "driver.h"
-/* Driver 1 PSX - cop pathfinding: occupancy grid, A* heap and route expansion.
-   IDA folder: GAME\PATHFIND.C, addresses 0x61B9C-0x635B0.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - cop pathfinding: the occupancy grid, the A* open list and the route build.
+   IDA folder: GAME\PATHFIND.C, addresses 0x61B9C-0x635A8.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks.
+
+   The search runs on a 64x64 grid of 4-byte ROUTE_SEARCH_NODE_PSX (routeSearchNodes) laid over
+   the road map around the cop's target cell, which is the grid centre. A node holds the A*
+   cost (heuristic included), its open-list heap index and the road info of its cell: the road
+   bits of RoadMapInfoRegions plus the quarter-cell occupancy of the other cars. */
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   COP/COP_ROUTE_ENTRY/CIV_STATE/CAR_DATA to a shared PSX type header. */
+/* Search tuning, values from the original binary. */
+#define ROUTE_DIAGONAL_EXTRA_COST	2		/* added to the road cost of a diagonal step */
+#define ROUTE_HEURISTIC_SCALE		2		/* the heuristic is 2 * (|dx| + |dz|) cells */
+#define ROUTE_CORNER_NEAR			(MAP_CELL_SIZE / 4)		/* 375: corner node offsets of a diagonal step */
+#define ROUTE_CORNER_FAR			(MAP_CELL_SIZE * 3 / 4)	/* 1125 */
+#define ROUTE_LANE_OFFSET			(MAP_CELL_SIZE / 4)		/* 375: sidestep around a car in the cell */
+#define ROUTE_MAX_TURN				(ANGLE_CIRCLE / 4)		/* a route may not turn by 90 degrees or more */
+#define OCCUPANCY_CAR_HALF_LENGTH	900		/* the car outline AddOtherCarsToOccupancyGrid marks */
+#define OCCUPANCY_CAR_HALF_WIDTH	180
+#define OCCUPANCY_SPEED_LENGTH		20		/* the marked length grows by 20 units per unit of speed */
+#define OCCUPANCY_FRONT_LENGTH		450
+#define OCCUPANCY_BIAS_CELLS		10000	/* keeps the half-cell division positive (rounds down) */
 
+/* The cost of stepping into a cell, by roadInfo: plain road 7 or 3 (bit 0), other road bits 8,
+   30/31 blocked; 9 with a car in the cell. */
+int roadCostValues[64] = {
+	7, 3, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+	8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, ROAD_COST_BLOCKED, ROAD_COST_BLOCKED,
+	7, 3, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+	9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, ROAD_COST_BLOCKED, ROAD_COST_BLOCKED
+};
 
-#define LOBYTE(x)	((unsigned char)((x) & 0xFF))
+/* The eight neighbour steps of a grid node, visited from index 7 down to 0. Even indices are
+   diagonals; a blocked orthogonal neighbour forbids the diagonal next to it. */
+int routeNeighborTable[8] = {
+	-ROUTE_GRID_SIZE - 1, -ROUTE_GRID_SIZE, -ROUTE_GRID_SIZE + 1, 1,
+	ROUTE_GRID_SIZE + 1, ROUTE_GRID_SIZE, ROUTE_GRID_SIZE - 1, -1
+};
 
-/* Other-file data (addresses from the IDB). */
-extern unsigned char unk_C429B;			/* 0xC429B */
-/* NOTE: IDA names the last of the eight neighbour offsets. */
+unsigned char closeCopCarCount;
+ROUTE_SEARCH_NODE_PSX routeHeapSentinel;
+ROUTE_SEARCH_NODE_PSX routeHeapRootNode;
+int num_route_entries;
+int num_nodes_to_copy;
+int routeHeapCount;
+ROUTE_SEARCH_NODE_PSX routeSearchNodes[ROUTE_GRID_NODES];
+unsigned char closeCopCarSlots[MAX_CIV_CARS];
+ROUTE_SEARCH_NODE_PSX *routeHeap[ROUTE_HEAP_SIZE];
+COP_ROUTE_ENTRY routeNodeScratch[ROUTE_SCRATCH_ENTRIES];
 
+#define ROUTE_GRID_CENTRE	(&routeSearchNodes[ROUTE_GRID_CENTER])
+
+/* Grid x/z of a node relative to the grid centre. */
+#define NODE_INDEX(n)		((int)((n) - routeSearchNodes))
+#define NODE_DX(n)			((NODE_INDEX(n) & (ROUTE_GRID_SIZE - 1)) - ROUTE_GRID_HALF)
+#define NODE_DZ(n)			((NODE_INDEX(n) >> ROUTE_GRID_SHIFT) - ROUTE_GRID_HALF)
+
+// [A]
+// The A* heuristic of a node: 2 * (|dx| + |dz|) to the grid centre.
+static int NodeHeuristic(ROUTE_SEARCH_NODE_PSX *node)
+{
+	int dx;
+	int dz;
+
+	dx = NODE_DX(node);
+	dz = NODE_DZ(node);
+	if (dx < 0)
+		dx = -dx;
+	if (dz < 0)
+		dz = -dz;
+	return ROUTE_HEURISTIC_SCALE * (dx + dz);
+}
+
+// [A]
+// Puts node on the open-list heap with the given cost (the original repeats this inline).
+static void PushRouteNode(ROUTE_SEARCH_NODE_PSX *node, unsigned short cost)
+{
+	unsigned int i;
+
+	i = ++routeHeapCount;
+	while (cost < routeHeap[i >> 1]->cost)
+	{
+		routeHeap[i] = routeHeap[i >> 1];
+		i >>= 1;
+	}
+	routeHeap[i] = node;
+	node->heapIndex = i;
+	node->cost = cost;
+}
 
 // [0x61B9C] [D]
-unsigned short *PopRouteNode(void)
+// Takes the cheapest node off the open-list heap and marks it closed.
+ROUTE_SEARCH_NODE_PSX *PopRouteNode(void)
 {
-	int parentIndex;
-	unsigned short *poppedNode;
-	unsigned short *resultNode;
-	unsigned short nodeCost;
-	int childIndex;
-	unsigned short *childNode;
-	int insertIndex;
+	ROUTE_SEARCH_NODE_PSX *popped;
+	ROUTE_SEARCH_NODE_PSX *last;
+	unsigned short cost;
+	int parent;
+	int child;
 
-	parentIndex = 1;
-	poppedNode = (unsigned short *)routeHeapSlot0[0];
-	resultNode = (unsigned short *)((&routeHeapSlot0)[routeHeapCount]);
+	popped = routeHeap[1];
+	last = routeHeap[routeHeapCount];
+	routeHeap[routeHeapCount] = &routeHeapSentinel;
 	routeHeapCount--;
-	(&routeHeapSlot0)[routeHeapCount + 1] = (unsigned char **)routeHeapSentinel;
-	nodeCost = *resultNode;
+	cost = last->cost;
+
+	parent = 1;
 	while (1)
 	{
-		childIndex = 2 * parentIndex;
-		if (routeHeapSlots[2 * parentIndex] < **(unsigned short **)(&(&routeHeapSlot0)[2 * parentIndex]))
-			++childIndex;
-		childNode = (unsigned short *)((&routeHeapSlot0)[childIndex]);
-		insertIndex = 4 * parentIndex;
-		if (*childNode >= nodeCost)
+		child = parent * 2;
+		if (routeHeap[child + 1]->cost < routeHeap[child]->cost)
+			child++;
+		if (routeHeap[child]->cost >= cost)
 			break;
-		(&routeHeapSlot0)[insertIndex] = (unsigned char **)childNode;
-		parentIndex = childIndex;
+		routeHeap[parent] = routeHeap[child];
+		parent = child;
 	}
-	(&routeHeapSlot0)[insertIndex] = (unsigned char **)resultNode;
-	poppedNode[2] = 0xFFFF;
-	return poppedNode;
+	routeHeap[parent] = last;
+	popped->heapIndex = ROUTE_NODE_CLOSED;
+	return popped;
+}
+
+// [A]
+// Copies count road-map cells into fresh grid nodes: not reached, not queued, the road bits.
+static void CopyRunCells(ROUTE_SEARCH_NODE_PSX *dst, int *src, int count)
+{
+	int v;
+
+	while (count-- > 0)
+	{
+		v = *src++;
+		dst->cost = ROUTE_NODE_UNREACHED;
+		dst->heapIndex = 0;
+		dst->roadInfo = ROUTE_ROAD_INFO(v);
+		dst++;
+	}
 }
 
 // [0x61C58] [D]
-int CopyRun(int targetX, int targetZ)
+// Fills the grid with the road-map cells around (targetX, targetZ), crossing into the next
+// region where the grid runs over a region border in x or z.
+void CopyRun(int targetX, int targetZ)
 {
-	int v2, v4, v5, v6, v7, v8, v9, v10;
-	int v12, v15, v17, v20, v22, v26, v28, v30, result;
-	unsigned char *v3, *v18;
-	int *v14, *v16, *v19, *v21, *v27, *v29;
-	char regionParity;
+	ROUTE_SEARCH_NODE_PSX *row;
+	int cellX, cellZ;
+	int regionX, regionZ;
+	int rowOffset;
+	int region;
+	int z;
 
-	v2 = targetZ - 32;
-	v4 = targetX - 32;
-	v3 = routeSearchNodes;
-	v5 = v2 / 60;
-	v6 = v2 % 60;
-	v7 = 60 * v6;
-	v8 = v4 / 60;
-	v9 = v4 % 60;
-	v10 = 0;
-	if (v9 + 64 < 60)
+	regionZ = (targetZ - ROUTE_GRID_HALF) / MAP_REGION_CELLS;
+	cellZ = (targetZ - ROUTE_GRID_HALF) % MAP_REGION_CELLS;
+	regionX = (targetX - ROUTE_GRID_HALF) / MAP_REGION_CELLS;
+	cellX = (targetX - ROUTE_GRID_HALF) % MAP_REGION_CELLS;
+
+	row = routeSearchNodes;
+	rowOffset = MAP_REGION_CELLS * cellZ;
+	region = ((regions_down - regionZ) * 2) & 2;
+
+	for (z = 0; z < ROUTE_GRID_SIZE; z++)
 	{
-		regionParity = v8 & 1;
-		result = (2 * (regions_down - v5)) & 2;
-		do
+		region |= regionX & 1;
+
+		if (cellX + ROUTE_GRID_SIZE < MAP_REGION_CELLS)
 		{
-			int region = result | regionParity;
-			v27 = (int *)v3;
-			v29 = RoadMapInfoRegions[region] + v7 + v9;
-			for (v28 = 63; v28 != -1; --v28)
-			{
-				v30 = *v29++;
-				*v27++ = ((((v30 >> 25) & 0x1E) | (v30 & 1)) << 24) | 0xFFFF;
-			}
-			v3 += 256;
-			if (v10 + v6 == 59)
-			{
-				v7 = 0;
-				regionParity ^= 2;
-			}
-			else
-			{
-				v7 += 60;
-			}
-			++v10;
-			result = regionParity & 2;
+			// only reached with a negative cellX (targetX < 32)
+			CopyRunCells(row, &RoadMapInfoRegions[region][rowOffset + cellX], ROUTE_GRID_SIZE);
 		}
-		while (v10 < 64);
-	}
-	else
-	{
-		v12 = 60 - v9;
-		v26 = (2 * (regions_down - v5)) & 2;
-		do
+		else
 		{
-			int region = v26 | (v8 & 1);
-			if (v12)
-			{
-				v14 = RoadMapInfoRegions[region] + v7 + v9;
-				v16 = (int *)v3;
-				v15 = v12 - 1;
-				do
-				{
-					v17 = *v14++;
-					--v15;
-					*v16++ = ((((v17 >> 25) & 0x1E) | (v17 & 1)) << 24) | 0xFFFF;
-				}
-				while (v15 != -1);
-			}
-			v18 = &v3[4 * (60 - v9)];
-			if (v9 != -4)
-			{
-				v19 = RoadMapInfoRegions[region ^ 1] + v7;
-				v21 = (int *)v18;
-				for (v20 = v9 + 3; v20 != -1; --v20)
-				{
-					v22 = *v19++;
-					*v21++ = ((((v22 >> 25) & 0x1E) | (v22 & 1)) << 24) | 0xFFFF;
-				}
-			}
-			v3 = &v18[4 * v9 + 16];
-			v7 += 60;
-			if (v10 + v6 == 59)
-			{
-				v7 = 0;
-				region ^= 2;
-			}
-			result = ++v10 < 64;
-			v26 = region & 2;
+			CopyRunCells(row, &RoadMapInfoRegions[region][rowOffset + cellX], MAP_REGION_CELLS - cellX);
+			CopyRunCells(row + MAP_REGION_CELLS - cellX, &RoadMapInfoRegions[region ^ 1][rowOffset],
+				cellX + ROUTE_GRID_SIZE - MAP_REGION_CELLS);
 		}
-		while (v10 < 64);
+		row += ROUTE_GRID_SIZE;
+
+		if (z + cellZ == MAP_REGION_CELLS - 1)
+		{
+			rowOffset = 0;
+			region ^= 2;
+		}
+		else
+		{
+			rowOffset += MAP_REGION_CELLS;
+		}
+		region &= 2;
 	}
-	return result;
 }
 
 // [0x61EDC] [D]
+// Builds the cop's occupancy grid: the road map around the target, a blocked border and the
+// other cars.
 void GenerateOccupancyGrid(int targetX, int targetZ, COP *cop)
 {
 	int i;
-	int idx;
-	unsigned char *node;
 
 	CopyRun(targetX, targetZ);
-	for (i = 0, idx = 16128, node = routeSearchNodes; i < 64; i++, idx += 4, node += 4)
+
+	for (i = 0; i < ROUTE_GRID_SIZE; i++)
 	{
-		node[3] = 30;
-		routeSearchNodes[idx + 3] = 30;
-		node[3] = 30;
+		routeSearchNodes[i].roadInfo = ROADINFO_BLOCKED;
+		routeSearchNodes[(ROUTE_GRID_SIZE - 1) * ROUTE_GRID_SIZE + i].roadInfo = ROADINFO_BLOCKED;
+		routeSearchNodes[i * ROUTE_GRID_SIZE].roadInfo = ROADINFO_BLOCKED;
 	}
-	unk_C429B = 30;
+
+	// NOTE: the original blocks only this node of the right-hand column (row 62, column 63),
+	// not the whole column; kept as it is.
+	routeSearchNodes[(ROUTE_GRID_SIZE - 2) * ROUTE_GRID_SIZE + ROUTE_GRID_SIZE - 1].roadInfo = ROADINFO_BLOCKED;
+
 	AddOtherCarsToOccupancyGrid(cop);
 }
 
 // [A]
-// NOTE: helper factored from the repeated node-insertion blocks of
-// ExpandRouteNode; no behaviour change, the entry contents are copied verbatim.
-static void InsertRouteNode(COP_ROUTE_ENTRY *entries, COP_ROUTE_ENTRY *routeEntry,
-	COP_ROUTE_ENTRY *nextEntry, int insertX, int insertZ)
+// Inserts a corner node after entry, offset from it (the original repeats this inline eight
+// times). Returns NULL when the route is full.
+static COP_ROUTE_ENTRY *InsertCornerNode(COP_ROUTE_ENTRY *routeEntries, COP_ROUTE_ENTRY *entry,
+	COP_ROUTE_ENTRY *next, int offsetX, int offsetZ)
 {
-	int index = num_route_entries++;
-	COP_ROUTE_ENTRY *inserted = &entries[index];
-	short value = routeEntry->value;
-	short direction = routeEntry->direction;
+	COP_ROUTE_ENTRY *inserted;
 
-	inserted->next = routeEntry->next;
-	inserted->prev = routeEntry->prev;
-	inserted->x = routeEntry->x;
-	inserted->z = routeEntry->z;
-	inserted->offset = routeEntry->offset;
-	inserted->value = value;
-	inserted->direction = direction;
-	routeEntry->next = inserted;
+	inserted = &routeEntries[num_route_entries++];
+	if (num_route_entries > MAX_COP_ROUTE_ENTRIES)
+		return NULL;
+
+	*inserted = *entry;
+	entry->next = inserted;
 	inserted->inserted_node = 1;
 	inserted->copied = 0;
 	inserted->value = 0;
-	inserted->next = nextEntry;
-	inserted->prev = routeEntry;
-	nextEntry->prev = inserted;
-	inserted->x = insertX;
-	inserted->z = insertZ;
+	inserted->next = next;
+	inserted->prev = entry;
+	next->prev = inserted;
+	inserted->x += offsetX;
+	inserted->z += offsetZ;
+	return inserted;
 }
 
 // [0x61F5C] [D]
-int ExpandRouteNode(COP *cop, int dx, int dz)
+// Builds cop->route_entries from the finished search: walks back from the grid centre (the
+// target) to the cop's node (dx, dz) along the falling cost, puts it after the kept part of the
+// old route, converts it to world positions, adds corner nodes on diagonal steps, drops
+// zig-zags, moves nodes in occupied cells to the free half and sets the directions. Fails when
+// the route gets too long or turns by 90 degrees or more.
+BOOL ExpandRouteNode(COP *cop, int dx, int dz)
 {
-	int targetPosX, targetPosZ;
-	int roundedTargetX, roundedTargetZ;
-	int bestCost, bestScore;
-	int neighborIndex, neighborOffsetValue;
-	int *neighborOffset;
-	unsigned char *currentNode, *goalNode, *nextNode, *neighborNode;
-	unsigned char *pathNodes[64];
-	int nodeIndex;
+	COP_ROUTE_ENTRY *routeEntries;
+	ROUTE_SEARCH_NODE_PSX *pathNodes[MAX_COP_ROUTE_ENTRIES];
+	ROUTE_SEARCH_NODE_PSX *node;
+	ROUTE_SEARCH_NODE_PSX *nextNode;
+	ROUTE_SEARCH_NODE_PSX *neighbour;
+	ROUTE_SEARCH_NODE_PSX *goal;
+	COP_ROUTE_ENTRY *entry;
+	COP_ROUTE_ENTRY *next;
+	COP_ROUTE_ENTRY *after;
+	COP_ROUTE_ENTRY *prev;
 	int targetWorldX, targetWorldZ;
-	int i, entryIndex, insertX, insertZ;
-	COP_ROUTE_ENTRY *writeEntry, *routeEntries;
-	COP_ROUTE_ENTRY *copyEntry, *scratchEntry;
-	COP_ROUTE_ENTRY *routeEntry, *nextEntry, *insertedEntry;
-	COP_ROUTE_ENTRY *currentEntry, *prev, *next, *afterNext;
-	COP_ROUTE_ENTRY *adjustEntry, *adjustNext, *adjustPrev;
-	COP_ROUTE_ENTRY *dedupeNext, *dedupeAfter;
-	COP_ROUTE_ENTRY *directionEntry, *directionNext, *nextDirectionEntry;
-	int result, directionCode, copiedCount, totalCount;
-	int direction, angleDiff;
-	int withinAngle;
-	int nodeX_, nodeZ_, neighborScore_, pathOffset_;
-	int copyIndex_, segmentDx_, segmentDz_, wasCopied_;
-	int oldRouteCount1, oldRouteCount2, directionParity_;
-	unsigned char *pathNode_;
+	int bestScore, score;
+	int segDx, segDz;
+	int dir;
+	int i;
+	unsigned int angleDiff;
 
-	targetPosX = cop->targetPosX;
 	routeEntries = cop->route_entries;
-	roundedTargetX = (targetPosX < 0) ? targetPosX - 750 : targetPosX + 750;
-	targetPosZ = cop->targetPosZ;
-	roundedTargetZ = (targetPosZ < 0) ? targetPosZ - 750 : targetPosZ + 750;
-	bestCost = *(int *)routeGridCenter;
-	currentNode = routeGridCenter;
-	num_route_entries = 1;
-	targetWorldX = 1500 * (roundedTargetX / 1500);
-	targetWorldZ = 1500 * (roundedTargetZ / 1500);
-	goalNode = &routeGridCenter[256 * dz + 4 * dx];
-	pathNodes[4] = routeGridCenter;
-	if (goalNode == routeGridCenter)
-		goto build_route;
-	do
-	{
-		nextNode = currentNode;
-		if (num_route_entries >= 64)
-			break;
-		bestScore = bestCost;
-		neighborIndex = 7;
-		neighborOffset = &routeNeighborLastOffset;
-		do
-		{
-			neighborNode = &currentNode[4 * *neighborOffset];
-			nodeIndex = ((neighborNode - routeSearchNodes) >> 2);
-			nodeX_ = (nodeIndex & 0x3F) - 32;
-			nodeZ_ = (nodeIndex >> 6) - 32;
-			if (nodeX_ < 0) nodeX_ = 32 - (nodeIndex & 0x3F);
-			if (nodeZ_ < 0) nodeZ_ = 32 - (nodeIndex >> 6);
-			neighborScore_ = *(int *)neighborNode - 2 * (nodeX_ + nodeZ_);
-			if (neighborScore_ < bestScore)
-			{
-				nextNode = neighborNode;
-				bestScore = neighborScore_;
-			}
-			--neighborIndex;
-			--neighborOffset;
-		}
-		while (neighborIndex >= 0);
-		currentNode = nextNode;
-		pathNodes[num_route_entries + 4] = nextNode;
-		++num_route_entries;
-		bestCost = bestScore;
-	}
-	while (nextNode != goalNode);
-	result = 0;
-	if (currentNode != goalNode)
-		return result;
 
-build_route:
-	if (num_route_entries >= 65)
-		return 0;
-	writeEntry = &routeEntries[num_route_entries - 1];
-	if (cop->routeInMemory == 1)
-		writeEntry += num_nodes_to_copy;
-	result = 0;
-	if (num_route_entries + num_nodes_to_copy >= 65)
-		return result;
-	entryIndex = 0;
-	if (num_route_entries > 0)
+	if (cop->targetPosX < 0)
+		targetWorldX = cop->targetPosX - MAP_HALF_CELL;
+	else
+		targetWorldX = cop->targetPosX + MAP_HALF_CELL;
+
+	if (cop->targetPosZ < 0)
+		targetWorldZ = cop->targetPosZ - MAP_HALF_CELL;
+	else
+		targetWorldZ = cop->targetPosZ + MAP_HALF_CELL;
+
+	targetWorldX = MAP_CELL_SIZE * (targetWorldX / MAP_CELL_SIZE);
+	targetWorldZ = MAP_CELL_SIZE * (targetWorldZ / MAP_CELL_SIZE);
+
+	// from the centre to the cop's node, always to the neighbour with the lowest cost without
+	// its heuristic
+	node = ROUTE_GRID_CENTRE;
+	bestScore = node->cost;
+	goal = &ROUTE_GRID_CENTRE[ROUTE_GRID_SIZE * dz + dx];
+	num_route_entries = 1;
+	pathNodes[0] = node;
+
+	while (node != goal)
 	{
-		do
+		if (num_route_entries >= MAX_COP_ROUTE_ENTRIES)
+			return 0;
+
+		nextNode = node;
+		score = bestScore;
+		for (i = 7; i >= 0; i--)
 		{
-			pathNode_ = pathNodes[entryIndex + 4];
-			pathOffset_ = (unsigned int)((pathNode_ - routeSearchNodes) >> 2);
-			writeEntry->x = (pathOffset_ & 0x3F) - 32;
-			writeEntry->z = 32 - (pathOffset_ >> 6);
-			writeEntry->offset = (ROUTE_SEARCH_NODE_PSX *)pathNode_;
-			writeEntry->value = roadCostValues[pathNode_[3]];
-			pathNode_[2] = 0xAB;
-			writeEntry->next = (entryIndex != 0) ? writeEntry + 1 : 0;
-			writeEntry->prev = (entryIndex == num_route_entries - 1) ? 0 : writeEntry - 1;
-			writeEntry->copied = 0;
-			writeEntry->inserted_node = 0;
-			++entryIndex;
-			--writeEntry;
+			neighbour = &node[routeNeighborTable[i]];
+			if (neighbour->cost - NodeHeuristic(neighbour) < score)
+			{
+				nextNode = neighbour;
+				score = neighbour->cost - NodeHeuristic(neighbour);
+			}
 		}
-		while (entryIndex < num_route_entries);
+
+		node = nextNode;
+		pathNodes[num_route_entries++] = node;
+		bestScore = score;
 	}
-	copyEntry = routeEntries;
+
+	if (num_route_entries > MAX_COP_ROUTE_ENTRIES)
+		return 0;
+
+	if (num_route_entries + num_nodes_to_copy > MAX_COP_ROUTE_ENTRIES)
+		return 0;
+
+	// the path runs from the target to the cop: store it reversed, after the kept old nodes
+	entry = &routeEntries[num_route_entries - 1];
+	if (cop->routeInMemory == 1)
+		entry += num_nodes_to_copy;
+
+	for (i = 0; i < num_route_entries; i++, entry--)
+	{
+		node = pathNodes[i];
+		entry->x = NODE_DX(node);
+		entry->z = -NODE_DZ(node);
+		entry->offset = node;
+		entry->value = roadCostValues[node->roadInfo];
+		node->heapIndex = ROUTE_NODE_ON_PATH;
+
+		if (i != 0)
+			entry->next = entry + 1;
+		else
+			entry->next = NULL;
+
+		if (i == num_route_entries - 1)
+			entry->prev = NULL;
+		else
+			entry->prev = entry - 1;
+
+		entry->copied = 0;
+		entry->inserted_node = 0;
+	}
+
+	// the kept nodes of the old route go in front
 	if (cop->routeInMemory == 1)
 	{
-		scratchEntry = &routeNodeScratch;
-		for (copyIndex_ = 0; copyIndex_ < num_nodes_to_copy; copyIndex_++, scratchEntry++)
+		entry = routeEntries;
+		for (i = 0; i < num_nodes_to_copy; i++, entry++)
 		{
-			short value = scratchEntry->value;
-			short direction = scratchEntry->direction;
-			copyEntry->next = scratchEntry->next;
-			copyEntry->prev = scratchEntry->prev;
-			copyEntry->x = scratchEntry->x;
-			copyEntry->z = scratchEntry->z;
-			copyEntry->offset = scratchEntry->offset;
-			copyEntry->value = value;
-			copyEntry->direction = direction;
-			copyEntry->prev = (copyIndex_ != 0) ? copyEntry - 1 : 0;
-			copyEntry->copied = 1;
-			copyEntry->next = copyEntry + 1;
-			++copyEntry;
+			*entry = routeNodeScratch[i];
+
+			if (i != 0)
+				entry->prev = entry - 1;
+			else
+				entry->prev = NULL;
+
+			entry->copied = 1;
+			entry->next = entry + 1;
 		}
-		copyEntry->prev = copyEntry - 1;
+
+		entry->prev = entry - 1;
 		num_route_entries += num_nodes_to_copy;
 	}
-	routeEntry = (cop->routeInMemory == 1) ? &routeEntries[num_nodes_to_copy] : routeEntries;
-	while (routeEntry)
+
+	// world positions, step directions and corner nodes
+	entry = routeEntries;
+	if (cop->routeInMemory == 1)
+		entry = &routeEntries[num_nodes_to_copy];
+
+	for (; entry != NULL; entry = next)
 	{
-		nextEntry = routeEntry->next;
-		if (routeEntry->inserted_node)
-			goto advance;
-		if (!nextEntry)
+		next = entry->next;
+
+		if (entry->inserted_node)
+			continue;
+
+		if (next == NULL)
 		{
-			routeEntry->x = 1500 * routeEntry->x + targetWorldX;
-			routeEntry->z = 1500 * routeEntry->z + targetWorldZ;
-			goto advance;
+			entry->x = MAP_CELL_SIZE * entry->x + targetWorldX;
+			entry->z = MAP_CELL_SIZE * entry->z + targetWorldZ;
+			continue;
 		}
-		segmentDx_ = nextEntry->z - routeEntry->z;
-		segmentDz_ = routeEntry->x - nextEntry->x;
-		if (segmentDx_ >= 0)
+
+		// the step direction in eighths, counted the way of ratan2; odd ones are diagonal
+		segDx = next->z - entry->z;
+		segDz = entry->x - next->x;
+
+		if (segDx < 0)
 		{
-			if (segmentDx_ <= 0)
-			{
-				directionCode = 2;
-				if (segmentDz_ < 0) directionCode = 6;
-			}
+			if (segDz < 0)
+				dir = 7;
 			else
+				dir = segDz > 0;
+		}
+		else if (segDx == 0)
+		{
+			if (segDz < 0)
+				dir = 6;
+			else
+				dir = 2;
+		}
+		else
+		{
+			if (segDz < 0)
+				dir = 5;
+			else if (segDz == 0)
+				dir = 4;
+			else
+				dir = 3;
+		}
+
+		entry->flags = dir;
+
+		if (entry->copied == 0)
+		{
+			entry->x = MAP_CELL_SIZE * entry->x + targetWorldX;
+			entry->z = MAP_CELL_SIZE * entry->z + targetWorldZ;
+		}
+
+		if (entry->value == ROUTE_VALUE_OCCUPIED)
+			continue;
+
+		// a diagonal step past a cell that is not plain road goes round its corner
+		node = entry->offset;
+		after = entry;
+
+		switch (dir)
+		{
+			case 1:
+				if (node[ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, -ROUTE_CORNER_FAR, -ROUTE_CORNER_NEAR);
+				else if (node[-1].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, -ROUTE_CORNER_NEAR, -ROUTE_CORNER_FAR);
+				break;
+			case 3:
+				if (node[-ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, -ROUTE_CORNER_FAR, ROUTE_CORNER_NEAR);
+				else if (node[-1].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, -ROUTE_CORNER_NEAR, ROUTE_CORNER_FAR);
+				break;
+			case 5:
+				if (node[-ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, ROUTE_CORNER_FAR, ROUTE_CORNER_NEAR);
+				else if (node[1].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, ROUTE_CORNER_NEAR, ROUTE_CORNER_FAR);
+				break;
+			case 7:
+				if (node[ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, ROUTE_CORNER_FAR, -ROUTE_CORNER_NEAR);
+				else if (node[1].roadInfo & ROADINFO_ROAD_MASK)
+					after = InsertCornerNode(routeEntries, entry, next, ROUTE_CORNER_NEAR, -ROUTE_CORNER_FAR);
+				break;
+		}
+
+		if (after == NULL)
+			return 0;
+	}
+
+	// drop zig-zags: a node before a corner node, a diagonal step between straight steps in
+	// the same direction
+	entry = routeEntries;
+	if (cop->routeInMemory == 1)
+		entry = &routeEntries[num_nodes_to_copy];
+
+	while (entry != NULL)
+	{
+		prev = entry->prev;
+		next = entry->next;
+
+		if (prev == NULL || prev->inserted_node || next == NULL)
+		{
+			entry = next;
+			continue;
+		}
+
+		if (next->inserted_node)
+		{
+			prev->next = next;
+			next->prev = prev;
+			num_route_entries--;
+			entry = next;
+			continue;
+		}
+
+		after = next->next;
+		if (after == NULL)
+		{
+			entry = next;
+			continue;
+		}
+
+		if (entry->inserted_node)
+		{
+			if (after->inserted_node && entry->flags != after->flags)
 			{
-				directionCode = 5;
-				if (segmentDz_ >= 0)
-				{
-					directionCode = 4;
-					if (segmentDz_ > 0) directionCode = 3;
-				}
+				entry = next;
+				continue;
 			}
 		}
 		else
 		{
-			directionCode = 7;
-			if (segmentDz_ >= 0)
-				directionCode = segmentDz_ > 0;
+			if ((entry->flags & 1) == (next->flags & 1))
+			{
+				entry = next;
+				continue;
+			}
+
+			if (entry->flags == after->flags && after->inserted_node == 0)
+			{
+				// drop next and after
+				next = after->next;
+				entry->next = next;
+				if (next != NULL)
+					next->prev = entry;
+				num_route_entries -= 2;
+				entry = next;
+				continue;
+			}
 		}
-		wasCopied_ = routeEntry->copied;
-		routeEntry->flags = (char)directionCode;
-		if (!wasCopied_)
-		{
-			routeEntry->x = 1500 * routeEntry->x + targetWorldX;
-			routeEntry->z = 1500 * routeEntry->z + targetWorldZ;
-		}
-		if (routeEntry->value == 9)
-			goto advance;
-		switch (directionCode)
-		{
-		case 3:
-			if ((routeEntry->offset[-16].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x - 1125, routeEntry->z + 375);
-				if (num_route_entries >= 65) return 0;
-				goto advance;
-			}
-			if ((routeEntry->offset[-1].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x - 375, routeEntry->z + 1125);
-				if (num_route_entries >= 65) return 0;
-			}
-			break;
-		case 5:
-			if ((routeEntry->offset[-16].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x + 1125, routeEntry->z + 375);
-				if (num_route_entries >= 65) return 0;
-				goto advance;
-			}
-			if ((routeEntry->offset[1].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x + 375, routeEntry->z + 1125);
-				if (num_route_entries >= 65) return 0;
-			}
-			break;
-		case 7:
-			if ((routeEntry->offset[16].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x + 1125, routeEntry->z - 375);
-				if (num_route_entries >= 65) return 0;
-				goto advance;
-			}
-			if ((routeEntry->offset[1].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x + 375, routeEntry->z - 1125);
-				if (num_route_entries >= 65) return 0;
-			}
-			break;
-		case 1:
-			if ((routeEntry->offset[16].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x - 1125, routeEntry->z - 375);
-				if (num_route_entries >= 65) return 0;
-				goto advance;
-			}
-			if ((routeEntry->offset[-1].roadInfo & 0x1E))
-			{
-				InsertRouteNode(routeEntries, routeEntry, nextEntry,
-					routeEntry->x - 375, routeEntry->z - 1125);
-				if (num_route_entries >= 65) return 0;
-			}
-			break;
-		default:
-			break;
-		}
-	advance:
-		routeEntry = nextEntry;
+
+		// drop next
+		entry->next = after;
+		after->prev = entry;
+		num_route_entries--;
+		entry = after;
 	}
-	currentEntry = (cop->routeInMemory == 1) ? &routeEntries[num_nodes_to_copy] : routeEntries;
-	if (currentEntry)
+
+	// a node in a cell with a car moves to the free half of the cell
+	for (entry = routeEntries; entry != NULL; entry = entry->next)
 	{
-		while (1)
+		if (entry->value != ROUTE_VALUE_OCCUPIED || entry->prev == NULL)
+			continue;
+
+		switch (entry->prev->flags)
 		{
-			prev = currentEntry->prev;
-			next = currentEntry->next;
-			if (!prev || prev->inserted_node || !next)
-				goto link_next;
-			if (next->inserted_node)
+			case 0:
+			case 4:
+				if (entry->offset->roadInfo & (QUARTER_BIT(0) | QUARTER_BIT(2)))
+					entry->x += ROUTE_LANE_OFFSET;
+				else
+					entry->x -= ROUTE_LANE_OFFSET;
 				break;
-			afterNext = next->next;
-			if (!afterNext)
-				goto link_next;
-			if (currentEntry->inserted_node)
-			{
-				if (!afterNext->inserted_node || currentEntry->flags == afterNext->flags)
-				{
-				old_route:
-					oldRouteCount1 = num_route_entries;
-					next = next->next;
-					currentEntry->next = afterNext;
-					afterNext->prev = currentEntry;
-					num_route_entries = oldRouteCount1 - 1;
-					goto set_count;
-				}
-				currentEntry = currentEntry->next;
-			}
-			else
-			{
-				directionParity_ = next->flags & 1;
-				if (currentEntry->flags & 1)
-				{
-					if (next->flags & 1)
-						goto link_next;
-				check_straight:
-					if (currentEntry->flags == afterNext->flags && !afterNext->inserted_node)
-					{
-						next = afterNext->next;
-						currentEntry->next = afterNext->next;
-						if (next)
-							next->prev = currentEntry;
-						num_route_entries -= 2;
-						goto set_count;
-					}
-					goto old_route;
-				}
-				if (next->flags & 1)
-					goto check_straight;
-				currentEntry = currentEntry->next;
-			}
-		link_next:
-			currentEntry = next;
-		set_count:
-			if (!currentEntry)
-				goto adjust_phase;
+			case 2:
+			case 6:
+				if (entry->offset->roadInfo & (QUARTER_BIT(0) | QUARTER_BIT(1)))
+					entry->z -= ROUTE_LANE_OFFSET;
+				else
+					entry->z += ROUTE_LANE_OFFSET;
+				break;
 		}
-		oldRouteCount2 = num_route_entries;
-		prev->next = next;
-		next->prev = prev;
-		num_route_entries = oldRouteCount2 - 1;
 	}
-adjust_phase:
-	adjustEntry = routeEntries;
-	if (adjustEntry)
+
+	// drop repeated positions
+	for (entry = routeEntries; entry != NULL; entry = next)
 	{
-		do
+		next = entry->next;
+		if (next != NULL && entry->x == next->x && entry->z == next->z)
 		{
-			adjustNext = adjustEntry->next;
-			if (adjustEntry->value == 9)
-			{
-				adjustPrev = adjustEntry->prev;
-				if (adjustPrev)
-				{
-					switch (adjustPrev->flags)
-					{
-					case 0:
-					case 4:
-						adjustEntry->x += (adjustEntry->offset->roadInfo & 0xA) ? 375 : -375;
-						break;
-					case 2:
-					case 6:
-						adjustEntry->z += (adjustEntry->offset->roadInfo & 6) ? -375 : 375;
-						break;
-					default:
-						break;
-					}
-				}
-			}
-			adjustEntry = adjustNext;
+			after = next->next;
+			entry->next = after;
+			if (after != NULL)
+				after->prev = entry;
+			next = entry;
+			num_route_entries--;
 		}
-		while (adjustNext);
-		adjustEntry = routeEntries;
 	}
-	if (adjustEntry)
-	{
-		do
-		{
-			dedupeNext = adjustEntry->next;
-			if (dedupeNext && adjustEntry->x == dedupeNext->x && adjustEntry->z == dedupeNext->z)
-			{
-				dedupeAfter = dedupeNext->next;
-				adjustEntry->next = dedupeAfter;
-				if (dedupeAfter)
-					dedupeAfter->prev = adjustEntry;
-				dedupeNext = adjustEntry;
-				--num_route_entries;
-			}
-			adjustEntry = dedupeNext;
-		}
-		while (dedupeNext);
-	}
-	directionEntry = routeEntries;
+
 	if (num_route_entries <= 0)
 		return 0;
-	if (directionEntry)
+
+	for (entry = routeEntries; entry != NULL; entry = entry->next)
 	{
-		do
-		{
-			directionNext = directionEntry->next;
-			directionEntry->direction = directionNext
-				? (short)(ratan2(directionNext->x - directionEntry->x,
-					directionNext->z - directionEntry->z) & 0xFFF) : -1;
-			directionEntry = directionNext;
-		}
-		while (directionNext);
-		directionEntry = routeEntries;
+		next = entry->next;
+		if (next != NULL)
+			entry->direction = ratan2(next->x - entry->x, next->z - entry->z) & (ANGLE_CIRCLE - 1);
+		else
+			entry->direction = -1;
 	}
-	if (!directionEntry)
-		return num_route_entries < 65;
-	while (1)
+
+	// no turn of 90 degrees or more
+	for (entry = routeEntries; entry != NULL; entry = entry->next)
 	{
-		nextDirectionEntry = directionEntry->next;
-		if (nextDirectionEntry)
+		next = entry->next;
+		if (next == NULL || next->direction == -1)
+			continue;
+
+		angleDiff = (entry->direction - next->direction + ANGLE_CIRCLE / 2) & (ANGLE_CIRCLE - 1);
+		if (angleDiff < ANGLE_CIRCLE / 2)
 		{
-			direction = nextDirectionEntry->direction;
-			if (direction != -1)
-			{
-				angleDiff = (directionEntry->direction - direction + 2048) & 0xFFF;
-				withinAngle = angleDiff - 2048 < 1024;
-				if (angleDiff < 0x800)
-					withinAngle = 2048 - angleDiff < 1024;
-				if (!withinAngle)
-					return 0;
-			}
+			if (ANGLE_CIRCLE / 2 - angleDiff >= ROUTE_MAX_TURN)
+				return 0;
 		}
-		directionEntry = directionEntry->next;
-		if (!nextDirectionEntry)
-			return num_route_entries < 65;
+		else if (angleDiff - ANGLE_CIRCLE / 2 >= ROUTE_MAX_TURN)
+		{
+			return 0;
+		}
 	}
+
+	return num_route_entries <= MAX_COP_ROUTE_ENTRIES;
 }
 
 // [0x62DB0] [D]
+// Marks the quarter cells under the other traffic cars (other cops too) as occupied: two
+// lines along each car, longer the faster it goes.
 void AddOtherCarsToOccupancyGrid(COP *cop)
 {
-	int slotIndex, slot;
 	CIV_STATE *ai;
 	CAR_DATA *cp;
-	int side, directionIndex, carLength, sinDir, negCosDir;
-	int sideStepX, originX, leftX, originZ, along, gridX, gridZ;
-	int nodeIndex, quadrant, sampleX, sampleZ;
-	char mask;
+	int slot;
+	int side;
+	int length;
+	int along;
+	int s, c;
+	int stepX, stepZ;
+	int originX, originZ;
+	int leftX;
+	int sampleX, sampleZ;
+	int gridX, gridZ;
 
-	slotIndex = 0;
-	do
+	for (slot = 0; slot < MAX_CIV_CARS; slot++)
 	{
-		slot = slotIndex;
 		ai = &civilian_ai_data[slot];
 		cp = &car_data[slot + 1];
-		if (ai->ctrlState && ai->IsCopCar != cop->id + 1)
+
+		if (ai->ctrlState == CIVSTATE_EMPTY || ai->IsCopCar == cop->id + 1)
+			continue;
+
+		s = RSIN(cp->direction);
+		c = RCOS(cp->direction);
+		length = OCCUPANCY_SPEED_LENGTH * cp->speed + OCCUPANCY_FRONT_LENGTH;
+
+		stepX = (-MAP_HALF_CELL * s + 2048) >> 12;
+		stepZ = (MAP_HALF_CELL * c + 2048) >> 12;
+
+		originX = cp->location.vx + RoadMapUnitXMid;
+		originZ = RoadMapUnitZMid + MAP_HALF_CELL - cp->location.vz;
+		leftX = originX + ((OCCUPANCY_CAR_HALF_WIDTH * c + OCCUPANCY_CAR_HALF_LENGTH * s + 2048) >> 12);
+		sampleX = originX + ((OCCUPANCY_CAR_HALF_LENGTH * s - OCCUPANCY_CAR_HALF_WIDTH * c + 2048) >> 12);
+		sampleZ = originZ + ((OCCUPANCY_CAR_HALF_WIDTH * s - OCCUPANCY_CAR_HALF_LENGTH * c + 2048) >> 12);
+
+		for (side = 0; side < 2; side++)
 		{
-			side = 0;
-			directionIndex = 2 * (cp->direction & 0xFFF);
-			carLength = 20 * cp->speed + 450;
-			sinDir = rcossin_tbl[directionIndex + 1];
-			negCosDir = -rcossin_tbl[directionIndex];
-			sideStepX = (-750 * rcossin_tbl[directionIndex] + 2048) >> 12;
-			originX = cp->location.vx + RoadMapUnitXMid;
-			leftX = originX + ((180 * sinDir + 900 * rcossin_tbl[directionIndex] + 2048) >> 12);
-			sampleX = originX + ((900 * rcossin_tbl[directionIndex] - 180 * sinDir + 2048) >> 12);
-			originZ = RoadMapUnitZMid + 750 - cp->location.vz;
-			sampleZ = originZ + ((-900 * sinDir + 180 * rcossin_tbl[directionIndex] + 2048) >> 12);
-			while (1)
+			if (side != 0)
 			{
-				if (side)
-				{
-					sampleX = leftX;
-					sampleZ = originZ + ((4 * (45 * negCosDir - 225 * sinDir) + 2048) >> 12);
-				}
-				along = -900;
-				if (carLength > -900)
-					break;
-				if (++side >= 2)
-					break;
+				sampleX = leftX;
+				sampleZ = originZ + ((-OCCUPANCY_CAR_HALF_WIDTH * s - OCCUPANCY_CAR_HALF_LENGTH * c + 2048) >> 12);
 			}
-			if (side < 2)
+
+			for (along = -OCCUPANCY_CAR_HALF_LENGTH; along < length; along += MAP_HALF_CELL)
 			{
-				while (1)
+				// the half-cell position relative to the grid corner
+				gridX = (sampleX + OCCUPANCY_BIAS_CELLS * MAP_HALF_CELL) / MAP_HALF_CELL
+					- 2 * cop->targetX - (OCCUPANCY_BIAS_CELLS - ROUTE_GRID_SIZE);
+				gridZ = (sampleZ + OCCUPANCY_BIAS_CELLS * MAP_HALF_CELL) / MAP_HALF_CELL
+					- 2 * cop->targetZ - (OCCUPANCY_BIAS_CELLS - ROUTE_GRID_SIZE);
+
+				if ((unsigned int)gridX < 2 * ROUTE_GRID_SIZE && (unsigned int)gridZ < 2 * ROUTE_GRID_SIZE)
 				{
-					gridX = (sampleX + 7500000) / 750 - 2 * cop->targetX - 9936;
-					gridZ = (sampleZ + 7500000) / 750 - 2 * cop->targetZ - 9936;
-					if (gridX < 0x80 && gridZ < 0x80)
-					{
-						nodeIndex = (gridX >> 1) + ((gridZ >> 1) << 6);
-						quadrant = (2 * ((((sampleZ + 7500000) / 750) - 2 * LOBYTE(cop->targetZ) + 48) & 1))
-							| (((sampleX + 7500000) / 750) - 2 * LOBYTE(cop->targetX) + 48) & 1;
-						if (quadrant == 1)
-							mask = 36;
-						else if (quadrant < 2)
-							mask = 34;
-						else if (quadrant == 2)
-							mask = 40;
-						else if (quadrant == 3)
-							mask = 48;
-						else
-							mask = 34;
-						routeSearchNodes[4 * nodeIndex + 3] |= (unsigned char)mask;
-					}
-					along += 750;
-					sampleX += sideStepX;
-					sampleZ += (750 * sinDir + 2048) >> 12;
-					if (along >= carLength)
-						break;
+					routeSearchNodes[(gridX >> 1) + ((gridZ >> 1) << ROUTE_GRID_SHIFT)].roadInfo |=
+						ROADINFO_CAR | QUARTER_BIT(((gridZ & 1) << 1) | (gridX & 1));
 				}
+
+				sampleX += stepX;
+				sampleZ += stepZ;
 			}
 		}
-		slotIndex++;
 	}
-	while (slotIndex < 22);
 }
 
 // [0x63114] [D]
-int GetRouteAStar(COP *cop, int dx, int dz, int offset)
+// A* search from the cop's node (dx, dz from the centre; offset is its grid index) to the grid
+// centre. A cop with a route first saves the part from its current node on to
+// routeNodeScratch. Returns ExpandRouteNode's result once the centre is reached, 0 when the
+// cop is too far away, the centre is blocked or the open list runs empty.
+BOOL GetRouteAStar(COP *cop, int dx, int dz, int offset)
 {
-	int adx, adz;
-	int i, heapIndex, nodeIndex;
-	int baseCost, moveCost, newBaseCost, newCost;
-	int nodeX, nodeZ, neighborX, neighborZ;
-	int neighborIndex;
-	int *neighborOffset;
-	unsigned short *neighborNode, *parentNode, *heapParent, *node;
-	unsigned char *startNode, *currentNode;
-	unsigned int heapCount, heapOffset, heapOffset2, cost16;
-	unsigned short heuristic, newCost16;
-	unsigned int blockedDirs, nodeIndexU, neighborNodeIndex, neighborBytes;
-	unsigned char heapPosition;
+	COP_ROUTE_ENTRY *entry;
+	ROUTE_SEARCH_NODE_PSX *node;
+	ROUTE_SEARCH_NODE_PSX *neighbour;
+	unsigned int blocked;
+	int baseCost;
+	int moveCost;
+	int newCost;
 	int inHeap;
-	int result;
+	int adx, adz;
+	int i;
 
-	adx = (dx < 0) ? -dx : dx;
-	if (adx >= 28) return 0;
-	adz = (dz < 0) ? -dz : dz;
-	if (adz >= 28) return 0;
-	if (offset != dx + (dz << 6) + 2080) return 0;
-	if (dx + 32 >= 0x40 || dz + 32 >= 0x40) return 0;
+	adx = dx < 0 ? -dx : dx;
+	if (adx >= ROUTE_MAX_SEARCH)
+		return 0;
+
+	adz = dz < 0 ? -dz : dz;
+	if (adz >= ROUTE_MAX_SEARCH)
+		return 0;
+
+	if (offset != dx + (dz << ROUTE_GRID_SHIFT) + ROUTE_GRID_CENTER)
+		return 0;
+
+	if ((unsigned int)(dx + ROUTE_GRID_HALF) >= ROUTE_GRID_SIZE || (unsigned int)(dz + ROUTE_GRID_HALF) >= ROUTE_GRID_SIZE)
+		return 0;
+
 	if (cop->routeInMemory == 1)
 	{
-		COP_ROUTE_ENTRY *scratchEntry = &routeNodeScratch;
-		COP_ROUTE_ENTRY *routeEntry = cop->route_entries;
-		int skipCount = cop->current_node - 1;
-		int copyIndex;
-		if (cop->current_node)
+		entry = cop->route_entries;
+		for (i = cop->current_node; i != 0; i--)
+			entry = entry->next;
+
+		for (i = 0; i < num_nodes_to_copy; i++)
 		{
-			do
-			{
-				routeEntry = routeEntry->next;
-				--skipCount;
-			}
-			while (skipCount != -1);
-		}
-		for (copyIndex = 0; copyIndex < num_nodes_to_copy; copyIndex++, scratchEntry++)
-		{
-			short value = routeEntry->value;
-			short direction = routeEntry->direction;
-			scratchEntry->next = routeEntry->next;
-			scratchEntry->prev = routeEntry->prev;
-			scratchEntry->x = routeEntry->x;
-			scratchEntry->z = routeEntry->z;
-			scratchEntry->offset = routeEntry->offset;
-			scratchEntry->value = value;
-			scratchEntry->direction = direction;
-			routeEntry = routeEntry->next;
+			routeNodeScratch[i] = *entry;
+			entry = entry->next;
 		}
 	}
-	if (roadCostValues[routeGridCenter[3]] == 4096)
-		return 0;
-	routeHeapSlot0 = (unsigned char **)routeHeapRootNode;
-	routeHeapCount = 0;
-	*routeHeapRootNode = 0;
-	*routeHeapSentinel = 0xFF;
-	for (i = 1; i < 502; i++)
-		(&routeHeapSlot0)[i] = (unsigned char **)routeHeapSentinel;
-	{
-		int absX = (dx < 0) ? -dx : dx;
-		int absZ = (dz < 0) ? -dz : dz;
-		heuristic = (unsigned short)(2 * (absX + absZ));
-	}
-	startNode = &routeSearchNodes[4 * offset];
-	*(unsigned short *)startNode = heuristic;
-	heapCount = (unsigned int)routeHeapCount + 1;
-	routeHeapCount = (int)heapCount;
-	while (1)
-	{
-		parentNode = (unsigned short *)((&routeHeapSlot0)[heapCount >> 1]);
-		heapOffset = 4 * heapCount;
-		if (heuristic >= *parentNode)
-			break;
-		(&routeHeapSlot0)[heapOffset] = (unsigned char **)parentNode;
-		heapCount >>= 1;
-	}
-	(&routeHeapSlot0)[heapOffset] = startNode;
-	startNode[2] = (unsigned char)heapCount;
-	*(unsigned short *)startNode = heuristic;
-	if (!routeHeapCount)
+
+	if (roadCostValues[ROUTE_GRID_CENTRE->roadInfo] == ROAD_COST_BLOCKED)
 		return 0;
 
-heap_loop:
-	node = (unsigned short *)PopRouteNode();
-	currentNode = (unsigned char *)node;
-	blockedDirs = 0;
-	if (node != (unsigned short *)routeGridCenter)
+	// empty heap: slot 0 holds a zero-cost root, the others the max-cost sentinel
+	routeHeap[0] = &routeHeapRootNode;
+	routeHeapCount = 0;
+	routeHeapRootNode.cost = 0;
+	routeHeapSentinel.cost = ROUTE_NODE_UNREACHED;
+	for (i = 1; i < ROUTE_HEAP_SIZE; i++)
+		routeHeap[i] = &routeHeapSentinel;
+
+	node = &routeSearchNodes[offset];
+	node->cost = ROUTE_HEURISTIC_SCALE * (adx + adz);
+	PushRouteNode(node, ROUTE_HEURISTIC_SCALE * (adx + adz));
+
+	while (routeHeapCount != 0)
 	{
-		nodeIndexU = (unsigned int)((currentNode - routeSearchNodes) >> 2);
-		nodeX = (nodeIndexU & 0x3F) - 32;
-		nodeZ = (nodeIndexU >> 6) - 32;
-		if (nodeX < 0) nodeX = -nodeX;
-		if (nodeZ < 0) nodeZ = -nodeZ;
-		baseCost = *(int *)currentNode - 2 * (nodeX + nodeZ);
-		if ((currentNode[-1] & 0x1E)) blockedDirs = 257;
-		if ((currentNode[-253] & 0x1E)) blockedDirs |= 4;
-		if ((currentNode[7] & 0x1E)) blockedDirs |= 0x10;
-		neighborIndex = 7;
-		if ((currentNode[259] & 0x1E)) blockedDirs |= 0x40;
-		neighborOffset = &routeNeighborLastOffset;
-		while (1)
+		node = PopRouteNode();
+
+		if (node == ROUTE_GRID_CENTRE)
+			return ExpandRouteNode(cop, dx, dz);
+
+		baseCost = node->cost - NodeHeuristic(node);
+
+		// a blocked orthogonal neighbour forbids the diagonal clockwise of it
+		// NOTE: the original sets 0x101 for the left neighbour; bit 8 is never tested.
+		blocked = 0;
+		if (node[-1].roadInfo & ROADINFO_ROAD_MASK)
+			blocked = 0x101;
+		if (node[-ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+			blocked |= 1 << 2;
+		if (node[1].roadInfo & ROADINFO_ROAD_MASK)
+			blocked |= 1 << 4;
+		if (node[ROUTE_GRID_SIZE].roadInfo & ROADINFO_ROAD_MASK)
+			blocked |= 1 << 6;
+
+		for (i = 7; i >= 0; i--)
 		{
-			neighborNode = (unsigned short *)&currentNode[4 * *neighborOffset];
-			moveCost = roadCostValues[neighborNode[3]];
-			if (moveCost < 4096)
+			neighbour = &node[routeNeighborTable[i]];
+			moveCost = roadCostValues[neighbour->roadInfo];
+
+			if (moveCost >= ROAD_COST_BLOCKED)
+				continue;
+
+			if ((i & 1) == 0)
 			{
-				neighborBytes = (unsigned int)((unsigned char *)neighborNode - routeSearchNodes);
-				if (neighborIndex & 1)
-					goto check_cost;
-				moveCost += 2;
-				if (((blockedDirs >> neighborIndex) & 1) == 0)
-				{
-					neighborBytes = (unsigned int)((unsigned char *)neighborNode - routeSearchNodes);
-				check_cost:
-					neighborNodeIndex = neighborBytes >> 2;
-					neighborX = (neighborNodeIndex & 0x3F) - 32;
-					neighborZ = (neighborNodeIndex >> 6) - 32;
-					newBaseCost = baseCost + moveCost;
-					if (neighborX < 0) neighborX = -neighborX;
-					if (neighborZ < 0) neighborZ = -neighborZ;
-					newCost = newBaseCost + 2 * (neighborX + neighborZ);
-					heapPosition = ((unsigned char *)neighborNode)[2];
-					inHeap = heapPosition != 0xFF && heapPosition != 0;
-					if (heapPosition == 0 || *(int *)neighborNode >= newCost)
-					{
-						*(int *)neighborNode = newCost;
-						if (!inHeap)
-						{
-							newCost16 = (unsigned short)newCost;
-							cost16 = (unsigned int)newCost;
-							heapIndex = ++routeHeapCount;
-							while (1)
-							{
-								heapParent = (unsigned short *)((&routeHeapSlot0)[heapIndex >> 1]);
-								heapOffset2 = 4 * heapIndex;
-								if (cost16 >= *heapParent)
-									break;
-								(&routeHeapSlot0)[heapOffset2] = (unsigned char **)heapParent;
-								heapIndex >>= 1;
-							}
-							(&routeHeapSlot0)[heapOffset2] = (unsigned char **)neighborNode;
-							((unsigned char *)neighborNode)[2] = (unsigned char)heapIndex;
-							*(int *)neighborNode = newCost16;
-						}
-					}
-				}
+				moveCost += ROUTE_DIAGONAL_EXTRA_COST;
+				if ((blocked >> i) & 1)
+					continue;
 			}
-			--neighborIndex;
-			--neighborOffset;
-			if (neighborIndex == -1)
+
+			newCost = baseCost + moveCost + NodeHeuristic(neighbour);
+
+			// NOTE: heapIndex is a byte, so a heap slot that is a multiple of 256 reads as
+			// "never queued" and slot 255 as closed, as in the original.
+			inHeap = 0;
+			if (neighbour->heapIndex != ROUTE_NODE_CLOSED)
+				inHeap = neighbour->heapIndex != 0;
+
+			if (neighbour->heapIndex == 0 || neighbour->cost >= newCost)
 			{
-				if (!routeHeapCount)
-					return 0;
-				goto heap_loop;
+				// NOTE: a queued node takes the lower cost without moving up the heap, as in
+				// the original.
+				neighbour->cost = newCost;
+				if (!inHeap)
+					PushRouteNode(neighbour, newCost);
 			}
 		}
 	}
-	return ExpandRouteNode(cop, dx, dz);
+
+	return 0;
 }
 
 // [0x635A8] [D]
+// Empty in the release; ControlCops calls it while OverlayOccupancyGrid is set.
 void DisplayOccupancyGrid(void)
 {
 }
