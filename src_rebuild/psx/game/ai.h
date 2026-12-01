@@ -15,7 +15,7 @@ extern int lastRemovedCarSlot;                                                  
 extern int RequestCopCar;                                                       /* 0x96FF4 */
 extern short pre_rotated_boxes[256][4][2];                                      /* 0x978B0 */
 extern unsigned char slowCarFlags[24];                                          /* 0x988B0 */
-extern CIV_STATE civilian_ai_data[24];                                          /* 0x98950 */
+extern CIV_STATE civilian_ai_data[25];                                          /* 0x98950 */
 extern ROADBLOCK Roadblock;                                                     /* 0x99120 */
 extern int barrelRegionOrigins[5][2];                                           /* 0x99158 */
 extern PING_POINT road_ping_points[120];                                        /* 0x99180 */
@@ -90,7 +90,7 @@ int SetLastHitCar(int carId);                                                   
 
 /* In the original, the per-car AI records are addressed as
    &felonyData.reoccurrenceDelay[20 * id + 3]: reoccurrenceDelay sits at 0x2C of the
-   136-byte FELONY_DATA at 0x988C8, and civilian_ai_data (24 x 80 bytes) follows it at
+   136-byte FELONY_DATA at 0x988C8, and civilian_ai_data (25 x 80 bytes) follows it at
    0x98950, so the address is felonyData + 0x38 + 80*id - i.e. civilian_ai_data[id - 1]
    for id >= 1, and felonyData.reoccurrenceDelay[3] for id 0 (the player). The port keeps
    felonyData and civilian_ai_data as separate globals, so the record is computed from

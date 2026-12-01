@@ -81,7 +81,7 @@ int lastRemovedCarSlot;								/* 0x96FF0 */
 int RequestCopCar;									/* 0x96FF4 */
 short pre_rotated_boxes[256][4][2];					/* 0x978B0 */
 unsigned char slowCarFlags[24];						/* 0x988B0 */
-CIV_STATE civilian_ai_data[24];						/* 0x98950 */
+CIV_STATE civilian_ai_data[MAX_CIV_AI_DATA];		/* 0x98950 */
 ROADBLOCK Roadblock;								/* 0x99120 */
 int barrelRegionOrigins[5][2];						/* 0x99158 */
 PING_POINT road_ping_points[MAX_PING_POINTS];					/* 0x99180 */
@@ -166,7 +166,7 @@ int SlowCarInWayCheck(CIV_STATE *ai)
 		record = CivRecord(i);
 		otherId = LOBYTE(record->current);
 
-		if (i == 0 && (ReplayMode == 3 || ReplayMode == 6 || ReplayMode - 1 < 2))
+		if (i == 0 && (ReplayMode == 3 || ReplayMode == 6 || (unsigned int)(ReplayMode - 1) < 2))
 			continue;
 
 		if (i != 0 && (HIBYTE(record->current) == 0 || otherId == id))
@@ -2095,7 +2095,7 @@ void CivilianState_MOVING(CIV_STATE *ai)
 			ai->pathFlags = routeData.flags;
 		}
 
-		if ((ai->field_0d - 1) < 0x7C)
+		if ((unsigned int)((unsigned char)ai->field_0d - 1) < 0x7C)
 			ai->field_0d++;
 		return;
 	}
@@ -2531,6 +2531,7 @@ void TryChangingLanes(CIV_STATE *ai)
 // cell difference along the node axis; start distance 1000). Type 0 skips parked cars and
 // refreshes the others' cells from their positions first, type 1 counts them. Returns the
 // slot, -1 when none within minDist (or when ai->field_14 is set).
+// Type 1 measures nodes 0 and 2 the other way round along z than type 0 (as in the original).
 int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 {
 	CIV_STATE *o;
@@ -2566,7 +2567,12 @@ int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 				gap = o->currentX - ai->currentX;
 			break;
 		case 2:
-			if (ai->currentZ < o->currentZ)
+			if (type == 0)
+			{
+				if (o->currentZ < ai->currentZ)
+					gap = ai->currentZ - o->currentZ;
+			}
+			else if (ai->currentZ < o->currentZ)
 				gap = o->currentZ - ai->currentZ;
 			break;
 		case 3:
@@ -2574,7 +2580,12 @@ int FindCarAhead(CIV_STATE *ai, int minDist, int type)
 				gap = ai->currentX - o->currentX;
 			break;
 		case 0:
-			if (o->currentZ < ai->currentZ)
+			if (type == 0)
+			{
+				if (ai->currentZ < o->currentZ)
+					gap = o->currentZ - ai->currentZ;
+			}
+			else if (o->currentZ < ai->currentZ)
 				gap = ai->currentZ - o->currentZ;
 			break;
 		}
@@ -2736,7 +2747,8 @@ int SetupRoadBlock(ROADBLOCK *rb)
 	return 1;
 }
 
-// [0x197E0] [D]
+// [0x197E0] [D] [A]
+// NOTE: [A] - a failed InstantCivCar (-1) no longer writes civilian_ai_data[-1] (see below).
 // NOTE: D1 roadblock helper. Places numCars civilian cars as a road block at world (vx,vz)
 // on road `road`, stepping one cell per car along `direction` with a lateral spread by
 // difficulty; `flag` skips the second car of a pair when zero and this is the last car.
@@ -2806,7 +2818,7 @@ BOOL AddRoadBlockCar(int vx, int vz, int road, int direction, int numCars, char 
 step:
 			*alongPtr += MAP_CELL_SIZE;
 			rand = Random(i++);
-			*sidePtr += 128 - rand;
+			*sidePtr += 128 - (rand & 0xFF);
 			result = i < numCars;
 		}
 		while (i < numCars);
@@ -3140,7 +3152,7 @@ BOOL PlayerCloseToCar(CAR_DATA *cp)
 		dx = cp->location.vx - car_data[0].location.vx;
 		dz = cp->location.vz - car_data[0].location.vz;
 
-		if (dx + 9000 >= 0x4651)
+		if ((unsigned int)(dx + 9000) >= 0x4651)
 			return 0;
 		if (dz < -9000)
 			return 0;
