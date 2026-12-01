@@ -16,6 +16,23 @@ void HandlePadVibration(void);                                                  
 void SetPadVibration(unsigned char type);                                       /* 0x35B50 */
 void ReadInput(void);                                                           /* 0x514E0 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+
+/* padd / paddp bits (D2 pad.h names) */
+#define MPAD_L2			0x1
+#define MPAD_R2			0x2
+#define MPAD_L1			0x4
+#define MPAD_R1			0x8
+#define MPAD_TRIANGLE	0x10
+#define MPAD_CIRCLE		0x20
+#define MPAD_CROSS		0x40
+#define MPAD_SQUARE		0x80
+#define MPAD_SELECT		0x100
+#define MPAD_START		0x800
+#define MPAD_D_UP		0x1000
+#define MPAD_D_RIGHT	0x2000
+#define MPAD_D_DOWN		0x4000
+#define MPAD_D_LEFT		0x8000
+
 /* ---- end of hand-written ---- */
 
 #endif

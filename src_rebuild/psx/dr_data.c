@@ -16,7 +16,6 @@ int ClearCameras;                                            /* 0x96DD8 TEXT */
 MATRIX2 CompoundMatrix[64];                                  /* 0xA5E3C DATA */
 int CurrentGameMode = 5;	/* 0x96F80 TEXT */
 char CurrentPVS[7996];                                       /* 0xA80C4 DATA */
-int CursorY;                                                 /* 0x97628 DATA */
 PERCENTAGE_BAR DamageBar;                                    /* 0xBE9C4 DATA */
 char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", 0, "MISSIONS\\MISSION.BLK" };	/* 0x8AAFC TEXT */
 unsigned char DebrisTimer;                                   /* 0x9678C TEXT */
@@ -24,7 +23,6 @@ char *DentingFiles[8] = { "DTM.BIN", "DTF.BIN", "DTI.BIN", "DTL.BIN", "DTM.BIN",
 MISSION_TEXT_PSX DirtTrackTexts[6] = { { 369, 13, "Lap" }, { 369, 52, "last: ", 3, (int *)((char *)&mission + 220) }, { 369, 66, "best: ", 3, (int *)((char *)&mission + 236) }, { 24, 38, "Records" }, { 24, 52, "lap: ", 3, (int *)((char *)&mission + 240) }, { 24, 66, "race: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C288 TEXT */
 int DoNotSwap;                                               /* 0x96CB0 TEXT */
 VECTOR Drift;                                                /* 0x8BC70 TEXT */
-int EditMode;                                                /* 0x96DA8 TEXT */
 int EventAtSpeed;                                            /* 0x971D8 DATA */
 unsigned char EventBobTable[32] = { 0, 2, 4, 5, 6, 5, 4, 2, 0, 2, 6, 8, 12, 7, 5, 4, 2, 1, 4, 0, 3, 6, 9, 12, 17, 20, 15, 10, 8, 6, 4, 2 };	/* 0x89EA4 TEXT */
 int EventFinished;                                           /* 0x971D4 DATA */
@@ -41,7 +39,6 @@ PATH_EVENT *EventsLevel6[1];                                 /* 0x89E7C TEXT */
 PATH_EVENT *EventsLevel7[1];                                 /* 0x89E80 TEXT */
 int FBnumPoints;                                             /* 0x96F84 TEXT */
 int FBsegmentFrames = 20;	/* 0x96F74 TEXT */
-int FastForward;                                             /* 0x96DC4 TEXT */
 int FelonyDecreaseTime;                                      /* 0x97750 DATA */
 int FelonyDecreaseTimer;                                     /* 0x97730 DATA */
 int FelonyIncreaseTime;                                      /* 0x97754 DATA */
@@ -72,11 +69,9 @@ int LoadingArea;                                             /* 0x969E8 TEXT */
 unsigned char Low_shake_data[8] = { 160, 160, 70, 70, 10, 10, 10, 10 };	/* 0x89F04 TEXT */
 int MaxPlayerDamage = 8000;	/* 0x96E7C TEXT */
 unsigned char Med_shake_data[12] = { 200, 200, 100, 70, 70, 70, 70, 70, 10, 10, 10 };	/* 0x89EF8 TEXT */
-int MenuOffset;                                              /* 0x97650 DATA */
 SXYPAIR *Music_And_AmbientOffsets;                           /* 0x9723C DATA */
 CAR_MODEL NewCarModel[4];                                    /* 0xAF5B0 DATA */
 unsigned char NewLevel = 1;	/* 0x967BC TEXT */
-PLAYBACKCAMERA *NextChange;                                  /* 0x96DAC TEXT */
 int NightAmbient;                                            /* 0x97128 DATA */
 unsigned char NoPlayerControl;                               /* 0x96899 TEXT */
 int NumAreas;                                                /* 0x97264 DATA */
@@ -90,7 +85,6 @@ int PlayerCar;                                               /* 0x96888 TEXT */
 PERCENTAGE_BAR PlayerDamageBar;                              /* 0xBE9E0 DATA */
 int PolySizes[56] = { 8, 12, 16, 24, 20, 20, 28, 32, 8, 12, 16, 16, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24, 0, 0, 0, 0, 0, 0, 0, 0, 8, 12, 16, 24, 20, 20, 28, 32, 0, 0, 0, 0, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24 };	/* 0x89F1C TEXT */
 char *RegionSpoolInfo;                                       /* 0x97254 DATA */
-int ReplayContinue;                                          /* 0x97678 DATA */
 unsigned char ReplayMode;                                    /* 0x96898 TEXT */
 int ReplaySize;                                              /* 0x96DDC TEXT */
 PADRECORD *ReplayStreams[3];                                 /* 0xBEED4 DATA */
@@ -105,7 +99,6 @@ int RoadMapUnitXMid;                                         /* 0x9E71C DATA */
 int RoadMapUnitZMid;                                         /* 0x9E720 DATA */
 int RoadMapWidth;                                            /* 0x9E714 DATA */
 ROAD *Roads;                                                 /* 0x97044 DATA */
-int SetFastForward;                                          /* 0x96DA4 TEXT */
 SVECTOR ShadowPoints[12] = { { 185, -80, -520 }, { -185, -80, -520 }, { 185, -80, 520 }, { -185, -80, 520 }, { 185, 40, -520 }, { -185, 40, -520 }, { 150, 130, -180 }, { -150, 130, -180 }, { 150, 130, 70 }, { -150, 130, 70 }, { 185, 40, 520 }, { -185, 40, 520 } };	/* 0x86698 TEXT */
 int Song_ID = -1;	/* 0x96C88 TEXT */
 VECTOR StartPositions[8] = { { 134000, 3000, 420740 }, { -101503, 999, 132631 }, { -10500, 3000, -22144 }, { -511645, 0, -200225 }, { 148808, 6163, -112000 }, { -170000, 6163, 361000 }, { -10500, -6163, -22144 }, { -8995, -6163, 63655 } };	/* 0x8531C TEXT */
@@ -194,7 +187,6 @@ DRAW_MODE draw_mode_pal = { 0, 0, 0, 0, 512, 256, 0, 16 };	/* 0x8AB8C TEXT */
 TEXTURE_DETAILS drop_texture;                                /* 0xB90F0 DATA */
 VECTOR dummy;                                                /* 0x8909C TEXT */
 TEXTURE_DETAILS editcam;                                     /* 0xB90C0 DATA */
-int editing_existing_camera;                                 /* 0x96DC0 TEXT */
 int effectsSliderActive = 1;	/* 0x96C9C TEXT */
 int endchunk;                                                /* 0x97224 DATA */
 MATRIX face_camera;                                          /* 0xAF9C0 DATA */
@@ -206,7 +198,6 @@ COLOUR_BAND flagsColour[5] = { { { 80, 80, 80 } }, { { 130, 83, 35 }, 50 }, { { 
 TEXTURE_DETAILS flare_texture;                               /* 0xB9130 DATA */
 RECT16 fontclutpos;                                          /* 0x976A4 DATA */
 TEXTURE_DETAILS forearm1_texture;                            /* 0xB91A0 DATA */
-int frame_advance_count;                                     /* 0x9764C DATA */
 RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 TEXT */
 TEXTURE_DETAILS frameadv;                                    /* 0xB81B8 DATA */
 int frictionLimit[6] = { 5898240, 35389440, 5898240, 29491200, 176947200, 29491200 };	/* 0x866F8 TEXT */
@@ -352,13 +343,6 @@ int maxrevrise = 1600;	/* 0x96C6C TEXT */
 void *mcsCameraParts[4] = { (void *)&mcsData, (void *)((char *)&mcsData + 24), (void *)((char *)&mcsData + 56), (void *)((char *)&mcsData + 80) };	/* 0x8B9F8 TEXT */
 MCS_DATA mcsData;                                            /* 0xC017C DATA */
 VECTOR *mcsLookTargets[4] = { (VECTOR *)&EventTargetPosition, (VECTOR *)((char *)&pedestrians + 1672), (VECTOR *)((char *)&pedestrians + 1584), (VECTOR *)((char *)&pedestrians + 1496) };	/* 0x8B9E8 TEXT */
-unsigned char menu0[4] = { 0, 255 };	/* 0x8B698 TEXT */
-unsigned char menu1[12] = { 1, 8, 2, 3, 20, 4, 5, 7, 9, 255 };	/* 0x8B69C TEXT */
-unsigned char menu2[8] = { 10, 11, 12, 13, 255 };	/* 0x8B6A8 TEXT */
-unsigned char menu3[4] = { 14, 255 };	/* 0x8B6B0 TEXT */
-unsigned char menu4[4] = { 19, 255 };	/* 0x8B6B4 TEXT */
-unsigned char menu5[8] = { 15, 16, 17, 18, 255 };	/* 0x8B6B8 TEXT */
-unsigned char menu6[8] = { 10, 11, 12, 21, 6, 22, 255 };	/* 0x8B6C0 TEXT */
 MLADDER_CMD *mladder_command;                                /* 0x977EC DATA */
 int mladder_flags;                                           /* 0x977E8 DATA */
 int mladder_level;                                           /* 0x96F90 TEXT */
@@ -411,7 +395,6 @@ int region_z;                                                /* 0x97314 DATA */
 int regions_down;                                            /* 0x97374 DATA */
 int regions_unpacked[4];                                     /* 0xAAF90 DATA */
 char *replayBuffer;                                          /* 0x97670 DATA */
-REPLAY_ICON replay_icons[23] = { { 40, 10, (TEXTURE_DETAILS *)&pause, "Pause", 40, 55 }, { 40, 10, (TEXTURE_DETAILS *)&playpause, "Play", 40, 55 }, { 120, 10, (TEXTURE_DETAILS *)&playcam, "Fast Forward", 120, 55 }, { 160, 10, (TEXTURE_DETAILS *)&frameadv, "Frame Advance", 160, 55 }, { 240, 10, (TEXTURE_DETAILS *)&addcam, "Add Camera", 240, 55 }, { 280, 10, (TEXTURE_DETAILS *)&editcam, "Change Camera", 280, 55 }, { 240, 150, (TEXTURE_DETAILS *)&delcam, "Delete Camera", 280, 170 }, { 320, 10, (TEXTURE_DETAILS *)&save2card, "Save Replay", 320, 55 }, { 80, 10, (TEXTURE_DETAILS *)&autocam, 0, 80, 55 }, { 360, 10, (TEXTURE_DETAILS *)&ok, "Exit Director", 360, 55 }, { 240, 38, (TEXTURE_DETAILS *)&incar, "In Car", 280, 58 }, { 240, 66, (TEXTURE_DETAILS *)&chasecar, "Chase Camera", 280, 86 }, { 240, 94, (TEXTURE_DETAILS *)&fixedcam, "Tripod Camera", 280, 114 }, { 240, 122, (TEXTURE_DETAILS *)&ok, "OK to Add Camera", 280, 142 }, { 280, 38, (TEXTURE_DETAILS *)&choosecar, "You or pursuer", 280, 83 }, { 280, 94, (TEXTURE_DETAILS *)&movecampos, "Move Camera", 280, 139 }, { 320, 94, (TEXTURE_DETAILS *)&lookcar, "Lock to Car", 320, 139 }, { 360, 94, (TEXTURE_DETAILS *)&movecam, "Rotate", 360, 139 }, { 400, 94, (TEXTURE_DETAILS *)&lenschan, "Zoom", 400, 139 }, { 280, 66, (TEXTURE_DETAILS *)&movecampos, "Move Camera", 280, 111 }, { 200, 10, (TEXTURE_DETAILS *)&restart, "Rewind to the beginning", 200, 55 }, { 240, 122, (TEXTURE_DETAILS *)&clock, "Move Camera Start", 280, 142 }, { 240, 178, (TEXTURE_DETAILS *)&ok, "Accept", 280, 198 } };	/* 0x8B528 TEXT */
 TEXTURE_DETAILS restart;                                     /* 0xB7EA8 DATA */
 int revsvolDrop = 4000;	/* 0x96C60 TEXT */
 int revsvolIdleMin = 2000;	/* 0x96C64 TEXT */
@@ -456,7 +439,6 @@ unsigned short texture_cluts[128][32];                       /* 0x87030 TEXT */
 int texture_is_icon;                                         /* 0x96CD0 TEXT */
 unsigned short texture_pages[128];                           /* 0x86F30 TEXT */
 CELL_OBJECT **tile_overflow_buffer;                          /* 0x9715C DATA */
-int time_taken;                                              /* 0x9760C DATA */
 RECT16 tpage_send;                                           /* 0x97218 DATA */
 unsigned char tracking_car;                                  /* 0x97658 DATA */
 int transparent;                                             /* 0x96978 TEXT */
@@ -511,5 +493,4 @@ unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 TEXT *
    pointer 89bb0 -> stru_89BB0 (not visible)
    pointer 89dcc -> stru_89DCC (not visible)
    pointer 89d90 -> stru_89D90 (not visible)
-   pointer 10d9c -> byte_10D9C (not visible)
 */

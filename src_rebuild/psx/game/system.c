@@ -629,7 +629,14 @@ void DisableDisplay(void)
 	SetDispMask(0);
 }
 
-// [0x513D4] [D]
+#ifndef PSX
+int gSkipPresent;		// [A] set by GameLoop when the last frame drew no game (Fast Forward)
+#endif
+
+// [0x513D4] [D] [A]
+// NOTE: [A] host build: presents the scene (PsyX_EndScene), except while FadingScreen is set;
+// FadeGameScreen presents it then, after the fade (REDRIVER2 DrawGame). It is not presented
+// either after a Fast Forward frame GameLoop did not draw (gSkipPresent).
 void SwapDrawBuffers(void)
 {
 	if ( (FrameCnt & 1) != 0 )
@@ -661,7 +668,8 @@ void SwapDrawBuffers(void)
 	ClearOTagR((u_long *)current->ot, OTSIZE);
 
 #ifndef PSX
-	PsyX_EndScene();
+	if ( FadingScreen == 0 && gSkipPresent == 0 )
+		PsyX_EndScene();
 #endif
 }
 

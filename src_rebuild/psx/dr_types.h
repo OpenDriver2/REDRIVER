@@ -1943,10 +1943,10 @@ struct PLAYBACKCAMERA
   short gCameraDistance;
   short gCameraMaxDistance;
   short gCameraAngle;
-  char cameraview;
-  char next;
-  char prev;
-  char idx;
+  unsigned char cameraview;
+  unsigned char next;
+  unsigned char prev;
+  unsigned char idx;
 };
 
 struct CUTSCENE_BUFFER

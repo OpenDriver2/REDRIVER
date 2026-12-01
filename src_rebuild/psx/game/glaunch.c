@@ -11,6 +11,10 @@
 #include "../dr_types.h"
 #include "../utils/debugoverlay.h"
 
+#ifndef PSX
+#define FAST_FORWARD_FRAMES		7		/* [A] game frames a drawn frame in Fast Forward (REDRIVER2 steps 7) */
+#endif
+
 extern int gPlayerCopCarType;
 extern DB drawBuffersUnused;
 
@@ -186,7 +190,7 @@ void GameInit(void)
 	{
 		if ( ReplayMode == 8 )
 			_ChaseCarType = 0;
-		InitCar(23, ReplayParameterPtr + 1, *(ReplayParameterPtr + 8), _ChaseCarType, 4);
+		InitCar(23, &ReplayParameterPtr[1], (short)ReplayParameterPtr[4], _ChaseCarType, 4);
 	}
 	gCameraDistance = 1600;
 	gCameraMaxDistance = 1600;
@@ -262,9 +266,17 @@ static void FadeOutWithDrawGame(int *oldPause)
 // PsyCross presents each step, so 2 takes over 2 seconds.
 // NOTE: [A] the PC build replaces the placed camera with the REDRIVER2 free camera when it is on
 // (DoFreeCamera, utils/debugoverlay.c).
+// NOTE: [A] host build: Fast Forward draws the game one frame in FAST_FORWARD_FRAMES and skips
+// the rest, as REDRIVER2 steps the game 7 times a drawn frame; the drawn frames wait for VSync
+// as normal frames do, so Fast Forward runs FAST_FORWARD_FRAMES times the normal speed. The
+// original draws no game and does not wait: it only spools the map and copies the last frame in
+// VRAM (CopyFrameBuffer), which PsyCross never shows.
 void GameLoop(void)
 {
 	static int frame = 0;			// IDB $_frame
+#ifndef PSX
+	int skipFrame = 0;				// [A] this Fast Forward frame draws no game
+#endif
 	int copCar;
 	int v1;
 	int result;
@@ -308,6 +320,10 @@ void GameLoop(void)
 			game_over = 7;
 		if ( gNight != 0 || GameLevel == 3 )
 			PreLampStreak();
+#ifndef PSX
+		gSkipPresent = skipFrame;	// the last frame drew no game: do not present it
+		skipFrame = FastForward != 0 && (FrameCnt % FAST_FORWARD_FRAMES) != 0;
+#endif
 		SwapDrawBuffers();
 		ReadInput();
 		if ( FrameCnt == 3 )
@@ -445,7 +461,11 @@ frameSetup:
 		clear_tile.g0 = NightAmbient;
 		clear_tile.b0 = NightAmbient;
 		combointensity = NightAmbient | (NightAmbient << 8) | (NightAmbient << 16);
+#ifdef PSX
 		if ( FastForward != 0 )
+#else
+		if ( skipFrame != 0 )
+#endif
 			SetupDrawMap();
 		else
 		{
@@ -464,7 +484,9 @@ frameSetup:
 				SetTextColour(8 * blink, 0, 0);
 				PrintStringFeature("Fast Forward", 100, 30, 4096, 4096, 0);
 			}
+#ifdef PSX
 			CopyFrameBuffer();
+#endif
 		}
 		else
 		{
@@ -534,7 +556,11 @@ simulation:
 				}
 				if ( NoPlayerControl != 0 && AttractMode == 0 )
 					ControlReplay();
+#ifdef PSX
 				if ( FastForward == 0 )
+#else
+				if ( skipFrame == 0 )		// [A] each drawn frame waits, Fast Forward too
+#endif
 				{
 					while ( (VSync(-1) - frame) < 2 )
 						;
@@ -586,6 +612,9 @@ simulation:
 		goto simulation;
 	}
 loopDone:
+#ifndef PSX
+	gSkipPresent = 0;
+#endif
 	if ( (ReplayMode == 3 || GameType == GT_DIRTTRACK) && NoPlayerControl == 0 )
 		*ReplayParameterPtr = CameraCnt;
 	StopPadVibration();

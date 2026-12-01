@@ -1,32 +1,197 @@
 #include "driver.h"
-/* Driver 1 PSX - replay director: recorded camera changes, edit menu and icons.
-   IDA folder: GAME\DIRECTOR.C, addresses 0x58A84-0x5C6A8.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - the replay director: recorded camera changes, the Film Director menu, the
+   camera bar and the auto director. IDA folder: GAME\DIRECTOR.C, addresses 0x58A84-0x5C6A8.
+   Laid out like the REDRIVER2 director.c. */
 
 #include <stdio.h>
 #include <string.h>
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   PLAYBACKCAMERA/REPLAY_ICON/TEXTURE_DETAILS to a shared PSX type header. */
+/* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE. */
+#define FIXEDH(a)				((a) >> 12)	/* as REDRIVER2 */
 
-/* 12 */
+#define CAMERA_BAR_CENTRE		256
+#define CAMERA_BAR_LEFT			50		/* marks are drawn at x 50..462 */
+#define CAMERA_BAR_WIDTH		413
+#define CAMERA_BAR_MIN_X		49		/* the camera boxes are clipped to 49..463 */
+#define CAMERA_BAR_MAX_X		463
+#define CAMERA_BAR_TICK			32		/* a tick every 32 frames */
+#define CAMERA_BAR_NO_END		200000	/* the end of the last camera */
 
+/* ControlReplay menu moves. */
+#define MOVE_RIGHT				1
+#define MOVE_LEFT				2
+#define MOVE_UP					3
+#define MOVE_DOWN				4
+#define MOVE_SELECT				5
 
+/* ControlReplay EditMode. */
+#define EDIT_CAMERA_START		1		/* move the frame the camera starts */
+#define EDIT_CHASE_CAMERA		2		/* chase camera distance, angle and height */
+#define EDIT_MOVE_TRIPOD		3		/* move the tripod camera */
+#define EDIT_ROTATE_TRIPOD		4		/* turn the tripod camera */
 
+#define EDIT_SPEED_FAST			8		/* R1 held */
+#define EDIT_STEP				16
+#define EDIT_ANGLE_STEP			4
+#define CHASE_DISTANCE_MIN		1000
+#define CHASE_DISTANCE_MAX		4000
+#define CHASE_HEIGHT_MAX		(-1200)
+#define CHASE_HEIGHT_MIN		(-80)
+#define INDOOR_CAMERA_HEIGHT	450		/* level 2 and indoor roads keep the camera below this */
+#define TRIPOD_MIN_CAR_DIST		500		/* a locked tripod does not move closer to the car */
+#define TRIPOD_MAX_CAR_DIST		19000
+#define TRIPOD_HEIGHT_MIN		250
+#define TRIPOD_HEIGHT_MAX		1500
+#define TRIPOD_PITCH_DOWN		300		/* camera_angle.vx limits */
+#define TRIPOD_PITCH_UP			3900
 
+/* The Film Director menu: menuactive and CursorX in menu1 (see the menu tables). */
+#define MENU_NONE				0
+#define MENU_MAIN				1
+#define MENU_CAMERA				2
+#define MENU_IN_CAR				3
+#define MENU_CHASE				4
+#define MENU_TRIPOD				5
+#define EDIT_MENU_OFFSET		40		/* the Change Camera menu x offset */
 
+#define CURSOR_PLAY				0
+#define CURSOR_AUTO_DIRECTOR	1
+#define CURSOR_FAST_FORWARD		2
+#define CURSOR_FRAME_ADVANCE	3
+#define CURSOR_REWIND			4
+#define CURSOR_ADD_CAMERA		5
+#define CURSOR_EDIT_CAMERA		6
+#define CURSOR_SAVE				7
+#define CURSOR_EXIT				8
+#define FRAME_ADVANCE_DELAY		10
 
+/* PlayMode */
+#define PLAY_NORMAL				0
+#define PLAY_FAST_FORWARD		1
+#define PLAY_FRAME_ADVANCE		2
+#define PLAY_FRAME_STEP			3
 
+/* The auto director: a new camera halfway between the player waypoints. */
+#define AUTO_CAMERA_FRAME		15		/* way_distance / 2 + 15 */
+#define AUTO_CAMERA_DISTANCE	1000
+#define AUTO_CAMERA_HEIGHT		100
+#define AUTO_TRIPOD_HEIGHT		70
+#define AUTO_LEVEL2_HEIGHT		(-200)
+#define WAYPOINT_USED			0x7FFF
+#define CAMERA_CAR_RANGE		8000
+#define CAMERA_VALID_DISTANCE	22000
+#define DEFAULT_CAMERA_HEIGHT	(-300)
+#define MAPINFO_NO_TRIPOD		0x3C000000	/* road map bits where a tripod is not placed */
 
+// [A] cameraview values (camera.c)
+#define CAMERA_VIEW_CHASE		0
+#define CAMERA_VIEW_TRIPOD		1
+#define CAMERA_VIEW_IN_CAR		2
+#define CAMERA_VIEW_ZOOM		5
 
+/* The replay director icons: x, y, texture, text, text x, y. */
+REPLAY_ICON replay_icons[23] =
+{
+	{ 40, 10, &pause, "Pause", 40, 55 },
+	{ 40, 10, &playpause, "Play", 40, 55 },
+	{ 120, 10, &playcam, "Fast Forward", 120, 55 },
+	{ 160, 10, &frameadv, "Frame Advance", 160, 55 },
+	{ 240, 10, &addcam, "Add Camera", 240, 55 },
+	{ 280, 10, &editcam, "Change Camera", 280, 55 },
+	{ 240, 150, &delcam, "Delete Camera", 280, 170 },
+	{ 320, 10, &save2card, "Save Replay", 320, 55 },
+	{ 80, 10, &autocam, "Auto Director", 80, 55 },
+	{ 360, 10, &ok, "Exit Director", 360, 55 },
+	{ 240, 38, &incar, "In Car", 280, 58 },
+	{ 240, 66, &chasecar, "Chase Camera", 280, 86 },
+	{ 240, 94, &fixedcam, "Tripod Camera", 280, 114 },
+	{ 240, 122, &ok, "OK to Add Camera", 280, 142 },
+	{ 280, 38, &choosecar, "You or pursuer", 280, 83 },
+	{ 280, 94, &movecampos, "Move Camera", 280, 139 },
+	{ 320, 94, &lookcar, "Lock to Car", 320, 139 },
+	{ 360, 94, &movecam, "Rotate", 360, 139 },
+	{ 400, 94, &lenschan, "Zoom", 400, 139 },
+	{ 280, 66, &movecampos, "Move Camera", 280, 111 },
+	{ 200, 10, &restart, "Rewind to the beginning", 200, 55 },
+	{ 240, 122, &clock, "Move Camera Start", 280, 142 },
+	{ 240, 178, &ok, "Accept", 280, 198 },
+};										/* 0x8B528 */
 
+/* The icon rows, replay_icons indices ended by 255. */
+unsigned char menu0[4] = { 0, 255 };								/* 0x8B698: paused */
+unsigned char menu1[12] = { 1, 8, 2, 3, 20, 4, 5, 7, 9, 255 };		/* 0x8B69C: CursorX 0..8 */
+unsigned char menu2[8] = { 10, 11, 12, 13, 255 };					/* 0x8B6A8: add camera */
+unsigned char menu3[4] = { 14, 255 };								/* 0x8B6B0: in car */
+unsigned char menu4[4] = { 19, 255 };								/* 0x8B6B4: chase */
+unsigned char menu5[8] = { 15, 16, 17, 18, 255 };					/* 0x8B6B8: tripod */
+unsigned char menu6[8] = { 10, 11, 12, 21, 6, 22, 255 };			/* 0x8B6C0: change camera */
 
-#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
+int SetFastForward;						/* 0x96DA4 */
+int EditMode;							/* 0x96DA8 */
+PLAYBACKCAMERA *NextChange;				/* 0x96DAC */
+PLAYBACKCAMERA *ThisChange;				/* 0x96DB0 */
+PLAYBACKCAMERA *LastChange;				/* 0x96DB4 */
+int editing_existing_camera;			/* 0x96DC0 */
+int FastForward;						/* 0x96DC4 */
+int time_taken;							/* 0x9760C */
+int PlayMode;							/* 0x97618 */
+int CursorX;							/* 0x97624 */
+int CursorY;							/* 0x97628 */
+int frame_advance_count;				/* 0x9764C */
+int MenuOffset;							/* 0x97650 */
+int ReplayContinue;						/* 0x97678 */
+char GreyIcons[MAX_REPLAY_ICONS];		/* 0xBEEBC */
 
-/* Other-file data (addresses from the IDB). */
+// [A]
+// The camera of the next change after frameCount, or keeps NextChange and marks it the last.
+static void FindChangeAfter(int frameCount, int limit)
+{
+	PLAYBACKCAMERA *old;
+	int found;
+	int i;
 
+	old = NextChange;
+	found = 0;
+	NextChange = PlaybackCamera;
+	for (i = 0; i < MAX_REPLAY_CAMERAS; i++)
+	{
+		if (PlaybackCamera[i].FrameCnt >= frameCount && PlaybackCamera[i].FrameCnt < limit)
+		{
+			limit = PlaybackCamera[i].FrameCnt;
+			NextChange = &PlaybackCamera[i];
+			found = 1;
+		}
+	}
+	if (found == 0)
+	{
+		NextChange = old;
+		old->next = CAMERA_LAST;
+	}
+}
+
+// [A]
+// The flashing red of the director messages, 0..128 over 32 frames.
+static int StrobeColour(int count)
+{
+	int strobe;
+
+	strobe = count & 0x1F;
+	if (strobe >= 16)
+		strobe = 32 - strobe;
+	return strobe << 3;
+}
+
+// [A]
+// The random chase camera of the auto director.
+static void RandomChaseCamera(void)
+{
+	gCameraAngle = rand() & 0xFFF;
+	CameraPos.vy = -((rand() & 0xFF) + AUTO_CAMERA_HEIGHT);
+	gCameraDistance = (rand() & 0x7E7) + AUTO_CAMERA_DISTANCE;
+	gCameraMaxDistance = gCameraDistance;
+}
 
 // [0x58A84] [D]
 void setCamera(PLAYBACKCAMERA *Change)
@@ -49,325 +214,216 @@ void setCamera(PLAYBACKCAMERA *Change)
 // [0x58D70] [D]
 int FindNextChange(int frameCount)
 {
-	PLAYBACKCAMERA *oldNext;
-	PLAYBACKCAMERA *scan;
-	int found;
-	int i;
-	int best;
-
-	oldNext = NextChange;
-	best = 100000;
-	found = 0;
-	NextChange = PlaybackCamera;
-	scan = PlaybackCamera;
-	for (i = 0; i < 60; i++)
-	{
-		if (scan->FrameCnt >= frameCount && scan->FrameCnt < best)
-		{
-			best = scan->FrameCnt;
-			NextChange = scan;
-			found = 1;
-		}
-		++scan;
-	}
-	if (!found)
-	{
-		NextChange = oldNext;
-		oldNext->next = -2;
-	}
-	return 254;
+	FindChangeAfter(frameCount, CAMERA_FREE);
+	// NOTE: the original returns the 254 it stores; callers ignore it.
+	return CAMERA_LAST;
 }
 
 // [0x58DE0] [D]
-int CheckCameraChange(int cameraCount)
+// Plays the recorded camera changes; the auto director and an invalid camera record a change.
+int CheckCameraChange(int frameCount)
 {
-	int result;
-	int frameCount;
-	int found;
-	int scanCount;
-	int limit;
-	PLAYBACKCAMERA *oldNext;
-	unsigned char view;
-
-	if (cameraCount != -1)
+	if (frameCount != -1)
 	{
 		DoAutoDirect();
-		if (!gStopPadReads && InvalidCamera(CameraCar))
+		if (gStopPadReads == 0 && InvalidCamera(CameraCar) != 0)
 		{
-			RecordCamera(cameraCount);
+			RecordCamera(frameCount);
 			return 0;
 		}
 	}
-	frameCount = NextChange->FrameCnt;
-	if (frameCount == cameraCount)
-		goto apply_change;
-	if (NextChange->next == 254)
-		return 0;
-	result = 0;
-	if (cameraCount < frameCount)
-		return result;
-apply_change:
-	cameraview = NextChange->cameraview & 7;
-	view = (char)NextChange->cameraview;
-	camera_position.vx = NextChange->position.vx;
-	camera_position.vy = NextChange->position.vy;
-	camera_position.vz = NextChange->position.vz;
-	camera_angle.vx = NextChange->angle.vx;
-	camera_angle.vy = NextChange->angle.vy;
-	camera_angle.vz = NextChange->angle.vz;
-	CameraCar = NextChange->angle.pad;
-	gCameraDistance = NextChange->gCameraDistance;
-	gCameraAngle = NextChange->gCameraAngle;
-	gCameraMaxDistance = NextChange->gCameraMaxDistance;
-	tracking_car = (view & 8) != 0;
-	CameraPos.vy = NextChange->CameraPosvy;
-	if (!InvalidCamera(CameraCar))
+	if (NextChange->FrameCnt != frameCount)
 	{
-		oldNext = NextChange;
-		limit = 100001;
-		found = 0;
-		NextChange = PlaybackCamera;
-		scanCount = 0;
-		for (;;)
-		{
-			int fc = PlaybackCamera[scanCount].FrameCnt;
-			if (fc >= cameraCount + 1 && fc < limit)
-			{
-				limit = fc;
-				NextChange = &PlaybackCamera[scanCount];
-				found = 1;
-			}
-			if (++scanCount >= 60)
-				break;
-		}
-		if (!found)
-		{
-			NextChange = oldNext;
-			oldNext->next = -2;
-		}
+		if (NextChange->next == CAMERA_LAST || frameCount < NextChange->FrameCnt)
+			return 0;
+	}
+	setCamera(NextChange);
+	if (InvalidCamera(CameraCar) == 0)
+	{
+		LastChange = NextChange;
+		FindChangeAfter(frameCount + 1, CAMERA_FREE + 1);
 	}
 	CameraChanged = 1;
-	result = 1;
-	if (PlayMode == 1)
+	if (PlayMode == PLAY_FAST_FORWARD)
 	{
 		SetFastForward = 0;
 		FastForward = 0;
 		pauseflag = 1;
 	}
-	return result;
+	return 1;
+}
+
+// [A]
+// A black LINE_F2 of the camera bar.
+static void CameraBarLine(int x, int y0, int y1)
+{
+	LINE_F2 *bar;
+
+	bar = (LINE_F2 *)current->primptr;
+	setLineF2(bar);
+	setRGB0(bar, 0, 0, 0);
+	setXY2(bar, x, y0, x, y1);
+	addPrim(current->ot, bar);
+	current->primptr += sizeof(LINE_F2);
 }
 
 // [0x58FCC] [D]
-// NOTE: LIBGPU setLineF2/setPolyG4 sequences are expanded with the primitive
-// struct writes; the ot linking uses 24-bit addresses as in the original.
+// The camera bar: a coloured box for each camera change, the frame ticks and the start and
+// end marks, scrolling past the current frame.
 unsigned int CameraBar(int cameraCnt)
 {
-	unsigned char v2 = 0, v3 = 0, v4 = 0;
-	int v5 = 1, v6 = 1;
-	int next = 0;
-	LINE_F2 *primptr;
-	DB *db;
 	PLAYBACKCAMERA *cam;
-	unsigned int result;
-	int frameCnt;
-	int i;
-	int startX, startMark, endMark, mark;
-	PLAYBACKCAMERA *entry;
-	int cameraView;
-	unsigned int colourR, colourG;
-	POLY_G4 *poly;
-	int polyR, polyG, polyB;
+	POLY_G4 *camera;
+	int red, green, blue;
+	int first, last;
+	int min_x, max_x, bar_x;
+	int frame;
+	int idx;
+	int x;
 
-#define ADD_LINE(x0_, y0_, x1_, y1_) do { \
-	LINE_F2 *line = (LINE_F2 *)current->primptr; \
-	setLineF2(line); \
-	setRGB0(line, 0, 0, 0); \
-	setXY2(line, x0_, y0_, x1_, y1_); \
-	addPrim(current->ot, line); \
-	current->primptr += sizeof(LINE_F2); \
-} while (0)
+	red = 0;
+	green = 0;
+	blue = 0;
+	first = 1;
+	last = 1;
+	idx = 0;
 
-	ADD_LINE(256, 12, 256, 22);
-	cam = PlaybackCamera;
-	result = cam->FrameCnt;
-	if (result == 100000)
-		return result;
-	result = 1;
-	while (1)
+	CameraBarLine(CAMERA_BAR_CENTRE, 12, 22);
+	if (PlaybackCamera->FrameCnt == CAMERA_FREE)
+		return CAMERA_FREE;
+
+	do
 	{
-		int done = result == 0;
-		result = 8 * next;
-		if (done)
-			return result;
-		entry = &cam[next];
-		frameCnt = (entry->next >= 60) ? 200000 : cam[entry->next].FrameCnt;
-		if (*ReplayParameterPtr + 1 < frameCnt)
-		{
-			v6 = 2;
-			frameCnt = *ReplayParameterPtr + 1;
-		}
-		startMark = entry->FrameCnt + 256 - (entry->FrameCnt & 0x1F);
-		mark = entry->FrameCnt + 256 - cameraCnt;
-		endMark = frameCnt - cameraCnt + 256;
-		startX = startMark - cameraCnt;
-		if (v5 && mark >= 50 && mark < 463)
-			ADD_LINE(mark, 15, mark, 19);
-		for (i = 0; i < v6; i++)
-		{
-			if (endMark - 50 < 0x19D)
-				ADD_LINE(endMark + i, 15, endMark + i, 19);
-		}
-		if (startX < endMark)
-		{
-			int pos = startX - 50;
-			int x = startX;
-			do
-			{
-				if (pos < 0x19D)
-					ADD_LINE(x, 17, x, 19);
-				x += 32;
-				pos = x - 50;
-			}
-			while (x < endMark);
-		}
-		cameraView = ((int *)cam)[8 * next + 8 + next] & 7;
-		if (cameraView == 1)
-		{
-			v2 = 0;
-			v3 = -1;
-			v4 = 0;
-		}
-		else if (cameraView < 2)
-		{
-			if (cameraView == 0)
-			{
-				v2 = -1;
-				v3 = 0;
-				v4 = 0;
-			}
-			else
-			{
-				polyR = v2; polyG = v3;
-				goto build_poly;
-			}
-		}
-		else if (cameraView == 2)
-		{
-			v2 = 70;
-			v3 = ((int *)cam)[8 * next + 8 + next + 1] ? -1 : 70;
-			v4 = -1;
-		}
-		else if (cameraView == 5)
-		{
-			v2 = -1;
-			v3 = -1;
-			v4 = 0;
-		}
+		cam = &PlaybackCamera[idx];
+		if (cam->next < MAX_REPLAY_CAMERAS)
+			frame = PlaybackCamera[cam->next].FrameCnt;
 		else
+			frame = CAMERA_BAR_NO_END;
+		if (*ReplayParameterPtr + 1 < frame)
 		{
-			polyR = v2; polyG = v3;
-			goto build_poly;
+			last = 2;
+			frame = *ReplayParameterPtr + 1;
 		}
-		polyR = v2; polyG = v3;
-	build_poly:
-		polyB = v4;
-		poly = (POLY_G4 *)current->primptr;
-		setPolyG4(poly);
-		poly->r1 = (unsigned char)(polyR >> 1);
-		poly->g1 = (unsigned char)(polyG >> 1);
-		poly->b1 = (unsigned char)(polyB >> 1);
-		colourR = polyR >> 2;
-		colourG = polyG >> 2;
-		polyB = polyB >> 2;
-		poly->r0 = (unsigned char)polyR;
-		poly->g0 = (unsigned char)polyG;
-		poly->b0 = (unsigned char)v4;
-		poly->r2 = poly->r3 = (unsigned char)colourR;
-		poly->g2 = poly->g3 = (unsigned char)colourG;
-		poly->b2 = poly->b3 = (unsigned char)polyB;
-		next = cam[next].next;
-		result = endMark < 464;
-		if (mark < 464)
+
+		min_x = cam->FrameCnt + CAMERA_BAR_CENTRE - cameraCnt;
+		bar_x = cam->FrameCnt + CAMERA_BAR_CENTRE - (cam->FrameCnt & (CAMERA_BAR_TICK - 1)) - cameraCnt;
+		max_x = frame + CAMERA_BAR_CENTRE - cameraCnt;
+
+		if (first && min_x >= CAMERA_BAR_LEFT && min_x < CAMERA_BAR_MAX_X)
+			CameraBarLine(min_x, 15, 19);
+
+		for (x = 0; x < last; x++)
 		{
-			int draw = endMark >= 49;
-			if (endMark >= 464)
-				endMark = 463;
-			if (mark < 49)
-				mark = 49;
-			if (draw)
-			{
-				poly->x0 = (short)mark;
-				poly->y0 = 15;
-				poly->x1 = (short)endMark;
-				poly->y1 = 15;
-				poly->x2 = (short)mark;
-				poly->y2 = 20;
-				poly->x3 = (short)endMark;
-				poly->y3 = 20;
-				db = current;
-				addPrim(db->ot, poly);
-				v5 = 0;
-				db->primptr += sizeof(POLY_G4);
-			}
-			result = next < 60;
-			if (cam[next].FrameCnt != 100000)
-				continue;
-			return result;
+			if ((unsigned)(max_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
+				CameraBarLine(max_x + x, 15, 19);
 		}
-		cam = PlaybackCamera;
+
+		for (; bar_x < max_x; bar_x += CAMERA_BAR_TICK)
+		{
+			if ((unsigned)(bar_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
+				CameraBarLine(bar_x, 17, 19);
+		}
+
+		switch (cam->cameraview & 7)
+		{
+			case CAMERA_VIEW_TRIPOD:
+				red = 0;
+				green = 255;
+				blue = 0;
+				break;
+			case CAMERA_VIEW_CHASE:
+				red = 255;
+				green = 0;
+				blue = 0;
+				break;
+			case CAMERA_VIEW_IN_CAR:
+				red = 70;
+				green = (cam->angle.pad != 0) ? 255 : 70;
+				blue = 255;
+				break;
+			case CAMERA_VIEW_ZOOM:
+				red = 255;
+				green = 255;
+				blue = 0;
+				break;
+		}
+
+		camera = (POLY_G4 *)current->primptr;
+		setPolyG4(camera);
+		setRGB0(camera, red, green, blue);
+		setRGB1(camera, red >> 1, green >> 1, blue >> 1);
+		setRGB2(camera, red >> 2, green >> 2, blue >> 2);
+		setRGB3(camera, red >> 2, green >> 2, blue >> 2);
+
+		idx = cam->next;
+
+		if (min_x > CAMERA_BAR_MAX_X)
+			return max_x <= CAMERA_BAR_MAX_X;
+		if (max_x > CAMERA_BAR_MAX_X)
+			max_x = CAMERA_BAR_MAX_X;
+		if (max_x >= CAMERA_BAR_MIN_X)
+		{
+			if (min_x < CAMERA_BAR_MIN_X)
+				min_x = CAMERA_BAR_MIN_X;
+			setXY4(camera, min_x, 15, max_x, 15, min_x, 20, max_x, 20);
+			addPrim(current->ot, camera);
+			current->primptr += sizeof(POLY_G4);
+			first = 0;
+		}
 	}
-#undef ADD_LINE
+	while (idx < MAX_REPLAY_CAMERAS && PlaybackCamera[idx].FrameCnt != CAMERA_FREE);
+
+	// NOTE: the original returns its last compare; no caller uses it.
+	return idx < MAX_REPLAY_CAMERAS;
 }
 
 // [0x59658] [D]
 PLAYBACKCAMERA *FindFreeCamera(void)
 {
-	PLAYBACKCAMERA *cam;
-	int i;
+	int count;
 
-	cam = PlaybackCamera;
-	for (i = 0; i < 60; i++, cam++)
+	for (count = 0; count < MAX_REPLAY_CAMERAS; count++)
 	{
-		if (cam->FrameCnt == 100000)
-			return cam;
+		if (PlaybackCamera[count].FrameCnt == CAMERA_FREE)
+			return &PlaybackCamera[count];
 	}
-	return 0;
+	return NULL;
 }
 
 // [0x59698] [D]
+// Frees all cameras and records the current camera at frame 0.
 int DeleteAllCameras(void)
 {
-	int i;
+	int count;
 
-	for (i = 0; i < 60; i++)
+	for (count = 0; count < MAX_REPLAY_CAMERAS; count++)
 	{
-		PlaybackCamera[i].idx = i;
-		PlaybackCamera[i].FrameCnt = 100000;
-		PlaybackCamera[i].next = 127;
-		PlaybackCamera[i].prev = -1;
+		PlaybackCamera[count].idx = count;
+		PlaybackCamera[count].FrameCnt = CAMERA_FREE;
+		PlaybackCamera[count].next = CAMERA_UNLINKED;
+		PlaybackCamera[count].prev = CAMERA_NO_PREV;
 	}
-	LastChange = 0;
+	LastChange = NULL;
 	RecordCamera(0);
 	CheckCameraChange(-1);
-	LastChange->next = 127;
-	LastChange->prev = -1;
+	LastChange->next = CAMERA_UNLINKED;
+	LastChange->prev = CAMERA_NO_PREV;
 	return 255;
 }
 
 // [0x5972C] [D]
+// Draws an icon row; greys the icons that cannot be used now.
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
-	static int FlashCnt = 0;		// IDB _FlashCnt$42
-	int count;
-	int x;
+	static int FlashCnt = 0;			/* IDB FlashCnt$42 */
 	REPLAY_ICON *icon;
-	TEXTURE_DETAILS *texture;
-	SPRT *spr;
+	TEXTURE_DETAILS *Icon_texture;
+	SPRT *sprite;
 	POLY_FT3 *null;
-	int flash;
+	int count;
+	int ramp;
 
 	count = 0;
-	x = x_offset + 1;
 	if (CameraCnt < *ReplayParameterPtr)
 	{
 		GreyIcons[8] = 0;
@@ -379,7 +435,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 	}
 	else
 	{
-		if (!time_taken)
+		if (time_taken == 0)
 			time_taken = vblcounter;
 		SetFastForward = 0;
 		FastForward = 0;
@@ -391,89 +447,72 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		GreyIcons[1] = 1;
 	}
 	GreyIcons[7] = gNoReplaySaveAllowed != 0;
-	GreyIcons[18] = tracking_car == 0 || !OK_To_Zoom();
-	if (FirstCamera())
-	{
-		GreyIcons[21] = 1;
-		GreyIcons[6] = 1;
-	}
-	else
-	{
-		GreyIcons[21] = 0;
-		GreyIcons[6] = 0;
-	}
-	while (*menu != 255)
+	GreyIcons[18] = tracking_car == 0 || OK_To_Zoom() == 0;
+	GreyIcons[21] = FirstCamera() != 0;
+	GreyIcons[6] = GreyIcons[21];
+
+	for (; *menu != 255; menu++, count++)
 	{
 		icon = &replay_icons[*menu];
-		texture = icon->texture;
+		Icon_texture = icon->texture;
 		if (selected == count)
 		{
-			SetTextColour(0xFF, 0xFF, 0x40);
-			PrintString(icon->TextPtr, icon->tx + x, icon->ty);
+			SetTextColour(255, 255, 64);
+			PrintString(icon->TextPtr, icon->tx + x_offset + 1, icon->ty);
 		}
-		spr = (SPRT *)current->primptr;
-		setSprt(spr);
-		if (GreyIcons[*menu])
+
+		sprite = (SPRT *)current->primptr;
+		setSprt(sprite);
+		if (GreyIcons[*menu] != 0)
 		{
-			setSemiTrans(spr, 1);
-			spr->r0 = 32;
-			spr->g0 = 32;
-			spr->b0 = 32;
+			setSemiTrans(sprite, 1);
+			setRGB0(sprite, 32, 32, 32);
 		}
 		else if (selected == count)
 		{
-			flash = FlashCnt & 0xF;
-			if ((FlashCnt & 0xF) >= 8)
-				flash = flash - 7;
+			ramp = FlashCnt & 0xF;
+			if (ramp < 8)
+				ramp = 7 - ramp;
 			else
-				flash = 7 - flash;
-			flash = 28 * flash;
-			if (EditMode)
+				ramp -= 7;
+			if (EditMode != 0)
 			{
-				spr->r0 = (unsigned char)(flash + 30);
-				spr->g0 = (unsigned char)(flash + 30);
-				spr->b0 = (unsigned char)(flash + 30);
-				++FlashCnt;
+				setRGB0(sprite, ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
+				FlashCnt++;
 			}
 			else
 			{
-				spr->r0 = spr->g0 = spr->b0 = 255;
+				setRGB0(sprite, 255, 255, 255);
 				FlashCnt = 0;
 			}
 		}
 		else
 		{
-			spr->r0 = 100;
-			spr->g0 = 100;
-			spr->b0 = 100;
+			setRGB0(sprite, 100, 100, 100);
 		}
-		spr->clut = texture->clutid;
-		spr->u0 = texture->coords.u0;
-		spr->v0 = texture->coords.v0;
-		spr->x0 = icon->x + x;
-		spr->y0 = icon->y + 16;
-		spr->w = texture->coords.u1 - texture->coords.u0 + 1;
-		spr->h = texture->coords.v2 - texture->coords.v0 + 1;
-		addPrim(current->ot, spr);
-
-		/* NOTE: the original reserves 40 bytes (two SPRTs) for the sprite */
-		current->primptr += sizeof(SPRT) * 2;
+		sprite->clut = Icon_texture->clutid;
+		sprite->u0 = Icon_texture->coords.u0;
+		sprite->v0 = Icon_texture->coords.v0;
+		sprite->x0 = icon->x + x_offset + 1;
+		sprite->y0 = icon->y + 16;
+		sprite->w = Icon_texture->coords.u1 - Icon_texture->coords.u0 + 1;
+		sprite->h = Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1;
+		addPrim(current->ot, sprite);
+		// NOTE: the original steps 40 bytes past the 20 byte SPRT before the tpage poly.
+		current->primptr += sizeof(SPRT);
 
 		null = (POLY_FT3 *)current->primptr;
 		setPolyFT3(null);
 		setXY3(null, -1, -1, -1, -1, -1, -1);
-		null->tpage = texture->tpageid;
+		null->tpage = Icon_texture->tpageid;
 		addPrim(current->ot, null);
 		current->primptr += sizeof(POLY_FT3);
-
-		++menu;
-		++count;
 	}
-	if (SetFastForward)
+
+	if (SetFastForward != 0)
 	{
-		int prev = SetFastForward - 1;
-		--SetFastForward;
-		if (!prev)
+		SetFastForward--;
+		if (SetFastForward == 0)
 			FastForward = 1;
 	}
 }
@@ -481,86 +520,174 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 // [0x59B84] [D]
 void ShowReplayOptions(void)
 {
-	if (!quick_replay)
-	{
-		ShowReplayMenu();
-		CameraBar(CameraCnt);
-	}
+	if (quick_replay != 0)
+		return;
+	ShowReplayMenu();
+	CameraBar(CameraCnt);
 }
 
 // [0x59BBC] [D]
 void ShowReplayMenu(void)
 {
-	unsigned char *menu;
-	int selected;
-	int flash;
-
-	if (menuactive > 0 || PlayMode == 2 || PlayMode == 3)
+	if (menuactive > MENU_NONE || PlayMode == PLAY_FRAME_ADVANCE || PlayMode == PLAY_FRAME_STEP)
 	{
 		PauseSound();
-		menu = menu1;
-		selected = (menuactive == 1) ? CursorX : 99;
+		ShowIcons(menu1, (menuactive == MENU_MAIN) ? CursorX : 99, 0);
 	}
 	else
 	{
 		UnPauseSound();
-		menu = menu0;
-		selected = 0;
+		ShowIcons(menu0, 0, 0);
 	}
-	ShowIcons(menu, selected, 0);
-	if (menuactive >= 2)
+
+	if (menuactive >= MENU_CAMERA)
 	{
-		int offset = MenuOffset;
-		if (offset)
-			ShowIcons(menu6, (menuactive == 2) ? CursorY - 1 : 99, offset);
+		if (MenuOffset != 0)
+			ShowIcons(menu6, (menuactive == MENU_CAMERA) ? CursorY - 1 : 99, MenuOffset);
 		else
-			ShowIcons(menu2, (menuactive == 2) ? CursorY - 1 : 99, 0);
+			ShowIcons(menu2, (menuactive == MENU_CAMERA) ? CursorY - 1 : 99, 0);
 	}
-	if (menuactive == 3)
-		ShowIcons(menu3, CursorX - 6, MenuOffset);
-	if (menuactive == 4)
-		ShowIcons(menu4, CursorX - 6, MenuOffset);
-	if (menuactive == 5)
-		ShowIcons(menu5, CursorX - 6, MenuOffset);
-	if (AutoDirect && !pauseflag)
+
+	if (menuactive == MENU_IN_CAR)
+		ShowIcons(menu3, CursorX - CURSOR_EDIT_CAMERA, MenuOffset);
+	if (menuactive == MENU_CHASE)
+		ShowIcons(menu4, CursorX - CURSOR_EDIT_CAMERA, MenuOffset);
+	if (menuactive == MENU_TRIPOD)
+		ShowIcons(menu5, CursorX - CURSOR_EDIT_CAMERA, MenuOffset);
+
+	if (AutoDirect != 0 && pauseflag == 0)
 	{
-		flash = CameraCnt & 0x1F;
-		if ((CameraCnt & 0x1F) >= 0x10)
-			flash = 32 - (CameraCnt & 0x1F);
-		SetTextColour((unsigned char)(8 * flash), 0, 0);
+		SetTextColour(StrobeColour(CameraCnt), 0, 0);
 		PrintString("Auto Director", 100, 30);
 	}
 }
 
+// [A]
+// ControlReplay EditMode 3: moves the tripod camera, along the view or around the player car
+// when it is locked to it.
+static void MoveTripodCamera(int speed)
+{
+	ROUTE_DATA routeData;
+	VECTOR old_camera;
+	int dx, dz, d;
+	int dir;
+	int x, z;
+	int height;
+
+	dx = car_data[0].location.vx - camera_position.vx;
+	dz = car_data[0].location.vz - camera_position.vz;
+	x = 0;
+	z = 0;
+	old_camera.vx = camera_position.vx;
+	old_camera.vz = camera_position.vz;
+	old_camera.vy = camera_position.vy;
+	d = SquareRoot0(dx * dx + dz * dz);
+
+	if (tracking_car != 0)
+		dir = ratan2(dz, dx);
+	else
+		dir = camera_angle.vy;
+
+	if ((padd & MPAD_D_UP) && (tracking_car == 0 || d > TRIPOD_MIN_CAR_DIST))
+		x = -EDIT_STEP * speed;
+	if (padd & MPAD_D_DOWN)
+		x = EDIT_STEP * speed;
+	if ((padd & MPAD_D_LEFT) && (tracking_car == 0 || d > TRIPOD_MIN_CAR_DIST))
+		z = -EDIT_STEP * speed;
+	if (padd & MPAD_D_RIGHT)
+		z = EDIT_STEP * speed;
+	if (tracking_car == 0)
+	{
+		d = z;
+		z = x;
+		x = -d;
+	}
+
+	camera_position.vx += FIXEDH(z * RSIN(dir));
+	camera_position.vz -= FIXEDH(z * RCOS(dir));
+	camera_position.vx -= FIXEDH(x * RCOS(dir));
+	camera_position.vz -= FIXEDH(x * RSIN(dir));
+
+	if (dist(&car_data[0].location, &camera_position) <= TRIPOD_MAX_CAR_DIST)
+	{
+		if (CameraCollisionCheck() != 0)
+		{
+			// try a short step (20 units per speed step) instead
+			camera_position.vy = old_camera.vy;
+			camera_position.vx = old_camera.vx + FIXEDH(20 * (z / speed) * RSIN(dir));
+			camera_position.vz = old_camera.vz - FIXEDH(20 * (z / speed) * RCOS(dir));
+			camera_position.vx -= FIXEDH(20 * (x / speed) * RCOS(dir));
+			camera_position.vz -= FIXEDH(20 * (x / speed) * RSIN(dir));
+			if (CameraCollisionCheck() != 0)
+			{
+				camera_position.vx = old_camera.vx;
+				camera_position.vz = old_camera.vz;
+			}
+		}
+	}
+	else
+	{
+		camera_position.vx = old_camera.vx;
+		camera_position.vy = old_camera.vy;
+		camera_position.vz = old_camera.vz;
+	}
+
+	height = -MapHeight(&camera_position);
+	if (padd & MPAD_L1)
+		camera_position.vy -= EDIT_STEP * speed;
+	if (padd & MPAD_L2)
+		camera_position.vy += EDIT_STEP * speed;
+	if (camera_position.vy > height - TRIPOD_HEIGHT_MIN)
+		camera_position.vy = height - TRIPOD_HEIGHT_MIN;
+	if (camera_position.vy < height - TRIPOD_HEIGHT_MAX)
+		camera_position.vy = height - TRIPOD_HEIGHT_MAX;
+
+	ROADS_GetRouteData(camera_position.vx, camera_position.vz, &routeData);
+	if ((GameLevel == 2 || (modelpointers[routeData.type]->flags2 & MODEL_FLAG_INDOORS))
+		&& camera_position.vy < height - INDOOR_CAMERA_HEIGHT)
+		camera_position.vy = height - INDOOR_CAMERA_HEIGHT;
+
+	if (cameraview == CAMERA_VIEW_TRIPOD && OK_To_Zoom() == 0)
+		cameraview = CAMERA_VIEW_ZOOM;
+}
+
+// [A]
+// ControlReplay: stores the edited camera in the camera being changed.
+static void SaveEditedCamera(void)
+{
+	ThisChange = LastChange;
+	LastChange->cameraview = (cameraview & 7) | (tracking_car << 3);
+	ThisChange->position.vx = camera_position.vx;
+	ThisChange->position.vy = camera_position.vy;
+	ThisChange->position.vz = camera_position.vz;
+	ThisChange->angle.vx = camera_angle.vx;
+	ThisChange->angle.vy = camera_angle.vy;
+	ThisChange->angle.vz = camera_angle.vz;
+	ThisChange->angle.pad = CameraCar;
+	ThisChange->gCameraDistance = gCameraDistance;
+	ThisChange->gCameraMaxDistance = gCameraMaxDistance;
+	ThisChange->gCameraAngle = gCameraAngle;
+	ThisChange->CameraPosvy = CameraPos.vy;
+}
+
 // [0x59D94] [D]
-// NOTE: the original's `if (FirstCamera != 0)` tests a function address (always
-// true); kept as FirstCamera() != 0 here only where it changes menu state.
+// The Film Director: the pad edits the camera (EditMode) and moves the menu cursors; the menu
+// runs while the replay is paused.
 void ControlReplay(void)
 {
-	static int first_time = 0;		// IDB $_first_time
-	static int debounce = 0;		// IDB $_debounce
-	int press = 0;
+	static int debounce = 0;
+	static int first_time = 0;
+	ROUTE_DATA routeData;
+	int move;
 	int speed;
-	int frameCount;
-	int dx, dz, forward, side, carDist;
-	short angle;
-	short *v15, *v16;
-	int ground, ground2;
-	int i;
-	int v18, v21, v22, v23found, v25;
-	PLAYBACKCAMERA *freeCam;
-	int cameraView;
-	short v34;
+	int height;
 	int prev, next;
-	ROUTE_DATA route, pRouteData;
-	int vx, vy, vz;
-	int savedVx, savedVy, savedVz;
-	int adj;
-	PLAYBACKCAMERA *change;
 
-	if (quick_replay || AttractMode)
+	move = 0;
+
+	if (quick_replay != 0 || AttractMode != 0)
 	{
-		if ((padd || CameraCnt >= *ReplayParameterPtr) && CameraCnt >= 3)
+		if ((padd != 0 || CameraCnt >= *ReplayParameterPtr) && CameraCnt > 2)
 		{
 			game_over = 4;
 			pauseflag = 1;
@@ -572,651 +699,547 @@ void ControlReplay(void)
 		}
 		return;
 	}
-	if (padd < 0 && !debounce) { press = 2; debounce = 1; }
-	if ((padd & 0x2000) && !debounce) { press = 1; debounce = 1; }
-	if ((padd & 0x1000) && !debounce) { press = 3; debounce = 1; }
-	if ((padd & 0x4000) && !debounce) { press = 4; debounce = 1; }
-	if ((padd & 0x40) && !debounce)
+
+	// register pads
+	if ((padd & MPAD_D_LEFT) && debounce == 0)
 	{
-		if (menuactive)
-			press = 5;
+		move = MOVE_LEFT;
+		debounce = 1;
+	}
+	if ((padd & MPAD_D_RIGHT) && debounce == 0)
+	{
+		move = MOVE_RIGHT;
+		debounce = 1;
+	}
+	if ((padd & MPAD_D_UP) && debounce == 0)
+	{
+		move = MOVE_UP;
+		debounce = 1;
+	}
+	if ((padd & MPAD_D_DOWN) && debounce == 0)
+	{
+		move = MOVE_DOWN;
+		debounce = 1;
+	}
+	if ((padd & MPAD_CROSS) && debounce == 0)
+	{
+		if (menuactive != MENU_NONE)
+			move = MOVE_SELECT;
 		else
 			pauseflag = 1;
 		FastForward = 0;
 		SetFastForward = 0;
 		debounce = 1;
 	}
-	if (!(padd & 0x8000) && !(padd & 0x7040))
+	if ((padd & (MPAD_D_LEFT | MPAD_D_DOWN | MPAD_D_RIGHT | MPAD_D_UP | MPAD_CROSS)) == 0)
 		debounce = 0;
 
-	if (EditMode && press != 5)
+	// apply editing
+	if (EditMode != 0 && move != MOVE_SELECT)
 	{
-		speed = (padd & 8) ? 8 : 1;
-		if (EditMode == 2)
+		move = 0;
+		speed = (padd & MPAD_R1) ? EDIT_SPEED_FAST : 1;
+
+		if (EditMode == EDIT_CAMERA_START)
 		{
-			if (padd & 0x1000)
+			if ((padd & MPAD_D_RIGHT) && LastChange->FrameCnt < CameraCnt)
+				LastChange->FrameCnt++;
+			if ((padd & MPAD_D_LEFT) && PlaybackCamera[LastChange->prev].FrameCnt < LastChange->FrameCnt)
+				LastChange->FrameCnt--;
+		}
+		else if (EditMode == EDIT_CHASE_CAMERA)
+		{
+			if ((padd & MPAD_D_UP) && gCameraDistance > CHASE_DISTANCE_MIN)
 			{
-				if (gCameraDistance >= 1001)
-				{
-					gCameraDistance -= 16 * speed;
-					gCameraMaxDistance -= 16 * speed;
-				}
+				gCameraDistance -= EDIT_STEP * speed;
+				gCameraMaxDistance -= EDIT_STEP * speed;
 			}
-			if (padd & 0x4000)
+			if ((padd & MPAD_D_DOWN) && gCameraDistance < CHASE_DISTANCE_MAX)
 			{
-				if (gCameraDistance < 4000)
-				{
-					gCameraDistance += 16 * speed;
-					gCameraMaxDistance += 16 * speed;
-				}
+				gCameraDistance += EDIT_STEP * speed;
+				gCameraMaxDistance += EDIT_STEP * speed;
 			}
-			if (padd < 0)
-				gCameraAngle += 16 * speed;
-			if (padd & 0x2000)
-				gCameraAngle -= 16 * speed;
-			if ((padd & 4) && CameraPos.vy >= -1199)
-				CameraPos.vy -= 16 * speed;
-			if ((padd & 1) && CameraPos.vy < -80)
-				CameraPos.vy += 16 * speed;
-			ground = -MapHeight(&camera_position);
-			ROADS_GetRouteData(camera_position.vx, camera_position.vz, &route);
-			if (GameLevel == 2 || (modelpointers[route.type]->flags2 & MODEL_FLAG_INDOORS))
+			if (padd & MPAD_D_LEFT)
+				gCameraAngle += EDIT_STEP * speed;
+			if (padd & MPAD_D_RIGHT)
+				gCameraAngle -= EDIT_STEP * speed;
+			if ((padd & MPAD_L1) && CameraPos.vy > CHASE_HEIGHT_MAX)
+				CameraPos.vy -= EDIT_STEP * speed;
+			if ((padd & MPAD_L2) && CameraPos.vy < CHASE_HEIGHT_MIN)
+				CameraPos.vy += EDIT_STEP * speed;
+
+			height = -MapHeight(&camera_position);
+			ROADS_GetRouteData(camera_position.vx, camera_position.vz, &routeData);
+			if (GameLevel == 2 || (modelpointers[routeData.type]->flags2 & MODEL_FLAG_INDOORS))
 			{
 				camera_position.vy = CameraPos.vy - car_data[0].location.vy;
-				if (camera_position.vy < ground - 450)
+				if (camera_position.vy < height - INDOOR_CAMERA_HEIGHT)
 				{
-					camera_position.vy = ground - 450;
-					CameraPos.vy = ground - 450 + car_data[0].location.vy;
+					camera_position.vy = height - INDOOR_CAMERA_HEIGHT;
+					CameraPos.vy = height - INDOOR_CAMERA_HEIGHT + car_data[0].location.vy;
 				}
 			}
-			press = 0;
-			goto pressed;
 		}
-		if (EditMode < 3)
+		else if (EditMode == EDIT_MOVE_TRIPOD)
 		{
-			press = 0;
-			if (EditMode == 1)
+			MoveTripodCamera(speed);
+		}
+		else if (EditMode == EDIT_ROTATE_TRIPOD)
+		{
+			if (padd & MPAD_D_UP)
 			{
-				if (padd & 0x2000)
-				{
-					frameCount = LastChange->FrameCnt;
-					if (frameCount < CameraCnt)
-						LastChange->FrameCnt = frameCount + 1;
-				}
-				if (padd < 0)
-				{
-					frameCount = LastChange->FrameCnt;
-					if (PlaybackCamera[LastChange->prev].FrameCnt < frameCount)
-						LastChange->FrameCnt = frameCount - 1;
-				}
+				camera_angle.vx += EDIT_ANGLE_STEP * speed;
+				if ((unsigned short)(camera_angle.vx - TRIPOD_PITCH_DOWN) < 1749)
+					camera_angle.vx = TRIPOD_PITCH_DOWN;
 			}
-			goto pressed;
-		}
-		if (EditMode != 3)
-		{
-			press = 0;
-			if (EditMode == 4)
+			if (padd & MPAD_D_DOWN)
 			{
-				if (padd & 0x1000)
-				{
-					camera_angle.vx += 4 * speed;
-					if ((unsigned)(camera_angle.vx - 300) < 0x6D5)
-						camera_angle.vx = 300;
-				}
-				if (padd & 0x4000)
-				{
-					camera_angle.vx -= 4 * speed;
-					if ((unsigned)(camera_angle.vx - 2048) < 0x73D)
-						camera_angle.vx = 3900;
-				}
-				if (padd < 0)
-					camera_angle.vy += 4 * speed;
-				if (padd & 0x2000)
-					camera_angle.vy -= 4 * speed;
-				camera_angle.vx &= 0xFFF;
-				camera_angle.vz &= 0xFFF;
-				camera_angle.vy &= 0xFFF;
+				camera_angle.vx -= EDIT_ANGLE_STEP * speed;
+				if ((unsigned short)(camera_angle.vx - 2048) < 1853)
+					camera_angle.vx = TRIPOD_PITCH_UP;
 			}
-			goto pressed;
+			if (padd & MPAD_D_LEFT)
+				camera_angle.vy += EDIT_ANGLE_STEP * speed;
+			if (padd & MPAD_D_RIGHT)
+				camera_angle.vy -= EDIT_ANGLE_STEP * speed;
+			camera_angle.vx &= 0xFFF;
+			camera_angle.vz &= 0xFFF;
+			camera_angle.vy &= 0xFFF;
 		}
-		dx = car_data[0].location.vx - camera_position.vx;
-		dz = car_data[0].location.vz - camera_position.vz;
-		forward = 0;
-		side = 0;
-		savedVx = vx = camera_position.vx;
-		savedVz = vz = camera_position.vz;
-		savedVy = vy = camera_position.vy;
-		carDist = SquareRoot0(dx * dx + dz * dz);
-		angle = tracking_car ? (short)ratan2(dz, dx) : camera_angle.vy;
-		if ((padd & 0x1000) && (!tracking_car || carDist >= 501))
-			forward = -16 * speed;
-		if (padd & 0x4000)
-			forward = 16 * speed;
-		if (padd < 0 && (!tracking_car || carDist >= 501))
-			side = -16 * speed;
-		if (padd & 0x2000)
-			side = 16 * speed;
-		if (!tracking_car)
-		{
-			adj = forward;
-			forward = -side;
-			side = adj;
-		}
-		v15 = &rcossin_tbl[2 * (angle & 0xFFF)];
-		v16 = &rcossin_tbl[2 * (angle & 0xFFF) + 1];
-		camera_position.vx += (side * rcossin_tbl[2 * (angle & 0xFFF)]) >> 12;
-		camera_position.vz -= (side * rcossin_tbl[2 * (angle & 0xFFF) + 1]) >> 12;
-		camera_position.vx -= (forward * rcossin_tbl[2 * (angle & 0xFFF) + 1]) >> 12;
-		camera_position.vz -= (forward * rcossin_tbl[2 * (angle & 0xFFF)]) >> 12;
-		if (dist(&car_data[0].location, &camera_position) < 19001)
-		{
-			if (CameraCollisionCheck())
-			{
-				camera_position.vy = vy;
-				camera_position.vx = vx + ((20 * (side / speed) * *v15) >> 12);
-				camera_position.vz = vz - ((20 * (side / speed) * *v16) >> 12);
-				camera_position.vx -= (20 * (forward / speed) * *v16) >> 12;
-				camera_position.vz -= (20 * (forward / speed) * *v15) >> 12;
-				if (CameraCollisionCheck())
-				{
-					camera_position.vx = vx;
-					camera_position.vz = vz;
-				}
-			}
-		}
-		else
-		{
-			camera_position.vx = vx;
-			camera_position.vy = vy;
-			camera_position.vz = vz;
-		}
-		ground2 = -MapHeight(&camera_position);
-		if (padd & 4)
-			camera_position.vy -= 16 * speed;
-		if (padd & 1)
-			camera_position.vy += 16 * speed;
-		if (ground2 - 250 < camera_position.vy)
-			camera_position.vy = ground2 - 250;
-		if (camera_position.vy < ground2 - 1500)
-			camera_position.vy = ground2 - 1500;
-		ROADS_GetRouteData(camera_position.vx, camera_position.vz, &pRouteData);
-		if ((GameLevel == 2 || (modelpointers[pRouteData.type]->flags2 & MODEL_FLAG_INDOORS))
-			&& camera_position.vy < ground2 - 450)
-			camera_position.vy = ground2 - 450;
-		press = 0;
-		if (cameraview == 1 && !OK_To_Zoom())
-			cameraview = 5;
 	}
-pressed:
-	if (press == 2)
+
+	// move the director menu cursor
+	if (move == MOVE_LEFT)
 	{
-		if (--CursorX == 7 && menuactive == 1 && gNoReplaySaveAllowed)
-			CursorX = 6;
-		v21 = 0;
-		freeCam = 0;
-		if (CameraCnt >= *ReplayParameterPtr && menuactive == 1 && CursorX == 6)
-			goto limit_cursor_x;
-		do
-		{
-			++v21;
-			if (PlaybackCamera[v21 - 1].FrameCnt == 100000)
-			{
-				freeCam = &PlaybackCamera[v21 - 1];
-				break;
-			}
-		}
-		while (v21 < 60);
-		if (!freeCam && menuactive == 1 && CursorX == 5)
-		{
-		limit_cursor_x:
-			CursorX = 4;
-		}
-		goto after_navigation;
+		CursorX--;
+		if (CursorX == CURSOR_SAVE && menuactive == MENU_MAIN && gNoReplaySaveAllowed != 0)
+			CursorX = CURSOR_EDIT_CAMERA;
+		if ((CameraCnt >= *ReplayParameterPtr && menuactive == MENU_MAIN && CursorX == CURSOR_EDIT_CAMERA)
+			|| (FindFreeCamera() == NULL && menuactive == MENU_MAIN && CursorX == CURSOR_ADD_CAMERA))
+			CursorX = CURSOR_REWIND;
 	}
-	if (press >= 3)
+	else if (move == MOVE_UP)
 	{
-		if (press == 3)
-		{
-			--CursorY;
-			if (FirstCamera() && menuactive == 2 && MenuOffset && CursorY == 5)
-				CursorY = 3;
-		}
-		else if (press == 4)
-		{
-			++CursorY;
-			if (FirstCamera() && menuactive == 2 && MenuOffset && CursorY == 4)
-				CursorY = 6;
-		}
-		goto after_navigation;
+		CursorY--;
+		if (FirstCamera() != 0 && menuactive == MENU_CAMERA && MenuOffset != 0 && CursorY == 5)
+			CursorY = 3;
 	}
-	if (press == 1)
+	else if (move == MOVE_DOWN)
 	{
-		v18 = *ReplayParameterPtr;
-		++CursorX;
-		v23found = 0;
-		if (CameraCnt >= v18 && menuactive == 1 && CursorX == 5)
-			goto clamp_cursor_x;
-		v21 = 0;
-		freeCam = 0;
-		do
-		{
-			++v21;
-			if (PlaybackCamera[v21 - 1].FrameCnt == 100000)
-			{
-				freeCam = &PlaybackCamera[v21 - 1];
-				break;
-			}
-		}
-		while (v21 < 60);
-		if (!freeCam && menuactive == 1)
-		{
-			if (CursorX == 5)
-			{
-			clamp_cursor_x:
-				CursorX = 6;
-			}
-		}
-		if (CursorX == 7 && menuactive == 1 && gNoReplaySaveAllowed)
-			CursorX = 8;
+		CursorY++;
+		if (FirstCamera() != 0 && menuactive == MENU_CAMERA && MenuOffset != 0 && CursorY == 4)
+			CursorY = 6;
 	}
-after_navigation:
-	if (!debounce && PlayMode == 3)
+	else if (move == MOVE_RIGHT)
+	{
+		CursorX++;
+		if (CameraCnt >= *ReplayParameterPtr && menuactive == MENU_MAIN && CursorX == CURSOR_ADD_CAMERA)
+			CursorX = CURSOR_SAVE;
+		else if (FindFreeCamera() == NULL && menuactive == MENU_MAIN && CursorX == CURSOR_ADD_CAMERA)
+			CursorX = CURSOR_EDIT_CAMERA;
+		if (CursorX == CURSOR_SAVE && menuactive == MENU_MAIN && gNoReplaySaveAllowed != 0)
+			CursorX = CURSOR_EXIT;
+	}
+
+	if (debounce == 0 && PlayMode == PLAY_FRAME_STEP)
 		pauseflag = 1;
-	if (pauseflag)
+
+	if (pauseflag == 0)
 	{
-		if (first_time)
-		{
-			if (CameraCnt >= *ReplayParameterPtr && (CursorX < 4 || CursorX == 5))
-				CursorX = 4;
-			menuactive = 1;
-		}
-		first_time = 0;
-		ReplayContinue = 0;
-		switch (menuactive)
-		{
-		case 1:
-			frameCount = *ReplayParameterPtr;
+		first_time = 1;
+		menuactive = MENU_NONE;
+		pauseflag = PlayMode == PLAY_FRAME_ADVANCE;
+		return;
+	}
+
+	if (first_time != 0)
+	{
+		if (CameraCnt >= *ReplayParameterPtr && (CursorX < CURSOR_REWIND || CursorX == CURSOR_ADD_CAMERA))
+			CursorX = CURSOR_REWIND;
+		menuactive = MENU_MAIN;
+	}
+	first_time = 0;
+	ReplayContinue = 0;
+
+	switch (menuactive)
+	{
+		case MENU_MAIN:
 			CursorY = 0;
-			if (CameraCnt >= frameCount)
+			if (CameraCnt >= *ReplayParameterPtr)
 			{
-				if (CursorX < 4) CursorX = 8;
-				if (CursorX >= 9) CursorX = 4;
+				if (CursorX < CURSOR_REWIND)
+					CursorX = CURSOR_EXIT;
+				if (CursorX > CURSOR_EXIT)
+					CursorX = CURSOR_REWIND;
 			}
-			else
+			else if (CursorX < 0)
 			{
-				if (CursorX < 0) CursorX = 8;
-				else if (CursorX >= 9) CursorX = 0;
+				CursorX = CURSOR_EXIT;
 			}
+			else if (CursorX > CURSOR_EXIT)
+			{
+				CursorX = CURSOR_PLAY;
+			}
+
 			switch (CursorX)
 			{
-			case 0:
-				if (press == 5 && CameraCnt < *ReplayParameterPtr)
-				{
-					pauseflag = 0; ReplayContinue = 1; PlayMode = 0;
-					AutoDirect = 0; vblcounter = 0;
-				}
-				break;
-			case 1:
-				if (press == 5 && CameraCnt < *ReplayParameterPtr)
-				{
-					pauseflag = 0; ReplayContinue = 1; PlayMode = 0; AutoDirect = 1;
-				}
-				break;
-			case 2:
-				if (press == 5 && CameraCnt < *ReplayParameterPtr)
-				{
-					ReplayContinue = 1; PlayMode = 1; pauseflag = 0;
-					SetFastForward = 3; AutoDirect = 0;
-				}
-				break;
-			case 3:
-				if (CameraCnt < *ReplayParameterPtr)
-				{
-					if (press == 5)
+				case CURSOR_PLAY:
+					if (move == MOVE_SELECT && CameraCnt < *ReplayParameterPtr)
 					{
-						PlayMode = 2; pauseflag = 0; frame_advance_count = 10; AutoDirect = 0;
+						pauseflag = 0;
+						ReplayContinue = 1;
+						PlayMode = PLAY_NORMAL;
+						AutoDirect = 0;
+						vblcounter = 0;
 					}
-					else if (padd & 0x40)
+					break;
+				case CURSOR_AUTO_DIRECTOR:
+					if (move == MOVE_SELECT && CameraCnt < *ReplayParameterPtr)
 					{
-						if (frame_advance_count)
-							--frame_advance_count;
-						else
+						pauseflag = 0;
+						ReplayContinue = 1;
+						PlayMode = PLAY_NORMAL;
+						AutoDirect = 1;
+					}
+					break;
+				case CURSOR_FAST_FORWARD:
+					if (move == MOVE_SELECT && CameraCnt < *ReplayParameterPtr)
+					{
+						ReplayContinue = 1;
+						PlayMode = PLAY_FAST_FORWARD;
+						pauseflag = 0;
+						SetFastForward = 3;
+						AutoDirect = 0;
+					}
+					break;
+				case CURSOR_FRAME_ADVANCE:
+					if (CameraCnt < *ReplayParameterPtr)
+					{
+						if (move == MOVE_SELECT)
 						{
-							ReplayContinue = 1; pauseflag = 0; PlayMode = 3;
+							PlayMode = PLAY_FRAME_ADVANCE;
+							pauseflag = 0;
+							frame_advance_count = FRAME_ADVANCE_DELAY;
+							AutoDirect = 0;
+						}
+						else if (padd & MPAD_CROSS)
+						{
+							// held: step a frame at a time after the delay
+							if (frame_advance_count != 0)
+							{
+								frame_advance_count--;
+							}
+							else
+							{
+								ReplayContinue = 1;
+								pauseflag = 0;
+								PlayMode = PLAY_FRAME_STEP;
+							}
 						}
 					}
-				}
-				break;
-			case 4:
-				if (press == 5)
-				{
-					game_over = 5;
-					pauseflag = 0; PlayMode = 0;
-				}
-				break;
-			case 5:
-				if (CameraCnt < *ReplayParameterPtr && press == 5)
-				{
-					menuactive = 2; MenuOffset = 0; editing_existing_camera = 0; ++CursorY;
-				}
-				break;
-			case 6:
-				if (press == 5)
-				{
-					menuactive = 2; MenuOffset = 40; editing_existing_camera = 1; ++CursorY;
-				}
-				break;
-			case 7:
-				if (press == 5)
-				{
-					SetDispMask(0); SpoolSYNC(); SwapDrawBuffers(); SwapDrawBuffers();
-					DrawSync(0);
-					LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-					SetupMemCardScreen(1);
-					current = MPBuff; last = &MPBuff[1];
-					MPBuff[0].primptr = MPBuff[0].primtab;
-					MPBuff[1].primptr = MPBuff[1].primtab;
-					CallMemoryCard(5, replayBuffer, 0x3E00);
-					current = MPBuff; last = &MPBuff[1];
-					InitMap(); SpoolSYNC();
-				}
-				break;
-			case 8:
-				if (press == 5)
-				{
-					game_over = 4;
-					pauseflag = 0; PlayMode = 0;
-				}
-				break;
-			default:
-				return;
+					break;
+				case CURSOR_REWIND:
+					if (move == MOVE_SELECT)
+					{
+						game_over = 5;
+						pauseflag = 0;
+						PlayMode = PLAY_NORMAL;
+					}
+					break;
+				case CURSOR_ADD_CAMERA:
+					if (CameraCnt < *ReplayParameterPtr && move == MOVE_SELECT)
+					{
+						menuactive = MENU_CAMERA;
+						MenuOffset = 0;
+						editing_existing_camera = 0;
+						CursorY++;
+					}
+					break;
+				case CURSOR_EDIT_CAMERA:
+					if (move == MOVE_SELECT)
+					{
+						menuactive = MENU_CAMERA;
+						MenuOffset = EDIT_MENU_OFFSET;
+						editing_existing_camera = 1;
+						CursorY++;
+					}
+					break;
+				case CURSOR_SAVE:
+					if (move == MOVE_SELECT)
+					{
+						SetDispMask(0);
+						SpoolSYNC();
+						SwapDrawBuffers();
+						SwapDrawBuffers();
+						DrawSync(0);
+						LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+						SetupMemCardScreen(1);
+						current = &MPBuff[0];
+						last = &MPBuff[1];
+						MPBuff[0].primptr = MPBuff[0].primtab;
+						MPBuff[1].primptr = MPBuff[1].primtab;
+						CallMemoryCard(5, replayBuffer, REPLAY_SAVE_SIZE);
+						current = &MPBuff[0];
+						last = &MPBuff[1];
+						InitMap();
+						SpoolSYNC();
+					}
+					break;
+				case CURSOR_EXIT:
+					if (move == MOVE_SELECT)
+					{
+						game_over = 4;
+						pauseflag = 0;
+						PlayMode = PLAY_NORMAL;
+					}
+					break;
 			}
 			break;
-		case 2:
-			CursorX = 5;
+
+		case MENU_CAMERA:
+			CursorX = CURSOR_ADD_CAMERA;
 			switch (CursorY)
 			{
-			case 0:
-				if (MenuOffset)
-					CursorX = 6;
-				menuactive = 1;
-				if (LastChange)
-				{
-					PLAYBACKCAMERA *lc = LastChange;
-					cameraview = lc->cameraview & 7;
-					camera_position.vx = lc->position.vx;
-					camera_position.vy = lc->position.vy;
-					camera_position.vz = lc->position.vz;
-					camera_angle.vx = lc->angle.vx;
-					camera_angle.vy = lc->angle.vy;
-					camera_angle.vz = lc->angle.vz;
-					CameraCar = lc->angle.pad;
-					gCameraDistance = lc->gCameraDistance;
-					gCameraAngle = lc->gCameraAngle;
-					gCameraMaxDistance = lc->gCameraMaxDistance;
-					tracking_car = (lc->cameraview & 8) != 0;
-					CameraPos.vy = lc->CameraPosvy;
-				}
-				break;
-			case 1:
-				if (press == 5)
-				{
-					menuactive = 3; cameraview = 2; CursorX = CursorX + 1;
-				}
-				break;
-			case 2:
-				if (press == 5)
-				{
-					menuactive = 4; gCameraDistance = 1600; gCameraMaxDistance = 1600;
-					gCameraAngle = 2048;
-					CameraPos.vx = -45; CameraPos.vy = -380; CameraPos.vz = -125;
-					cameraview = 0; CursorX = CursorX + 1;
-				}
-				break;
-			case 3:
-				if (press == 5)
-				{
-					if (cameraview == 2)
+				case 0:
+					// back to the main menu with the camera being changed
+					if (MenuOffset != 0)
+						CursorX = CURSOR_EDIT_CAMERA;
+					menuactive = MENU_MAIN;
+					if (LastChange != NULL)
+						setCamera(LastChange);
+					break;
+				case 1:
+					if (move == MOVE_SELECT)
 					{
-						camera_position.vy = -(car_data[0].location.vy + 500);
-						camera_position.vx = car_data[0].location.vx;
-						camera_position.vz = car_data[0].location.vz;
+						menuactive = MENU_IN_CAR;
+						cameraview = CAMERA_VIEW_IN_CAR;
+						CursorX++;
 					}
-					if (cameraview != 5 && cameraview != 1)
-						cameraview = 1;
-					menuactive = 5; CursorX = CursorX + 1;
-				}
-				break;
-			case 4:
-				if (MenuOffset)
-				{
-					if (LastChange->prev != 255 && press == 5)
+					break;
+				case 2:
+					if (move == MOVE_SELECT)
 					{
-						if (EditMode)
+						menuactive = MENU_CHASE;
+						gCameraDistance = 1600;
+						gCameraMaxDistance = 1600;
+						gCameraAngle = 2048;
+						CameraPos.vx = -45;
+						CameraPos.vy = -380;
+						CameraPos.vz = -125;
+						cameraview = CAMERA_VIEW_CHASE;
+						CursorX++;
+					}
+					break;
+				case 3:
+					if (move == MOVE_SELECT)
+					{
+						if (cameraview == CAMERA_VIEW_IN_CAR)
 						{
-							prev = LastChange->prev;
-							if (LastChange->FrameCnt == PlaybackCamera[prev].FrameCnt)
+							camera_position.vy = -(car_data[0].location.vy + 500);
+							camera_position.vx = car_data[0].location.vx;
+							camera_position.vz = car_data[0].location.vz;
+						}
+						if (cameraview != CAMERA_VIEW_ZOOM && cameraview != CAMERA_VIEW_TRIPOD)
+							cameraview = CAMERA_VIEW_TRIPOD;
+						menuactive = MENU_TRIPOD;
+						CursorX++;
+					}
+					break;
+				case 4:
+					if (MenuOffset != 0)
+					{
+						// Move Camera Start; a second press deletes a camera starting on the
+						// same frame as the one before it
+						if (LastChange->prev != CAMERA_NO_PREV && move == MOVE_SELECT)
+						{
+							if (EditMode != 0)
 							{
-								int before = PlaybackCamera[prev].prev;
-								printf("delete\n");
-								if (before != 255)
+								prev = LastChange->prev;
+								if (LastChange->FrameCnt == PlaybackCamera[prev].FrameCnt)
 								{
-									PlaybackCamera[before].next = PlaybackCamera[LastChange->prev].next;
-									LastChange->prev = before;
-									PlaybackCamera[prev].FrameCnt = 100000;
+									next = PlaybackCamera[prev].prev;
+									printf("delete\n");
+									if (next != CAMERA_NO_PREV)
+									{
+										PlaybackCamera[next].next = PlaybackCamera[LastChange->prev].next;
+										LastChange->prev = next;
+										PlaybackCamera[prev].FrameCnt = CAMERA_FREE;
+									}
 								}
+								EditMode = 0;
 							}
-							EditMode = 0;
+							else
+							{
+								EditMode = EDIT_CAMERA_START;
+							}
+						}
+					}
+					else if (move == MOVE_SELECT)
+					{
+						// OK to Add Camera
+						menuactive = MENU_MAIN;
+						if (editing_existing_camera != 0)
+						{
+							SaveEditedCamera();
 						}
 						else
 						{
-							EditMode = 1;
+							RecordCamera(CameraCnt);
+							if (NoMoreCamerasErrorMessage() != 0)
+								CursorX = CURSOR_EDIT_CAMERA;
 						}
 					}
-				}
-				else if (press == 5)
-				{
-					menuactive = 1;
-					if (!editing_existing_camera)
+					break;
+				case 5:
+					if (move == MOVE_SELECT)
 					{
-						RecordCamera(CameraCnt);
-						if (NoMoreCamerasErrorMessage())
-							CursorX = 6;
-					}
-					else
-					{
-						goto save_existing;
-					}
-				}
-				break;
-			case 5:
-				if (press == 5)
-				{
-					CursorX = 6;
-					prev = LastChange->prev;
-					next = LastChange->next;
-					if (prev != 255)
-					{
-						PlaybackCamera[prev].next = next;
-						PlaybackCamera[next].prev = prev;
-						LastChange->FrameCnt = 100000;
-						setCamera(&PlaybackCamera[prev]);
-						LastChange = &PlaybackCamera[prev];
-					}
-					if (FirstCamera)
+						// Delete Camera
+						CursorX = CURSOR_EDIT_CAMERA;
+						prev = LastChange->prev;
+						next = LastChange->next;
+						if (prev != CAMERA_NO_PREV)
+						{
+							// NOTE: next may be CAMERA_LAST; the original writes the prev past the
+							// cameras then, as here.
+							PlaybackCamera[prev].next = next;
+							PlaybackCamera[next].prev = prev;
+							LastChange->FrameCnt = CAMERA_FREE;
+							setCamera(&PlaybackCamera[prev]);
+							LastChange = &PlaybackCamera[prev];
+						}
+						// NOTE: the original tests the address of FirstCamera, so this always
+						// moves the cursor to Accept.
 						CursorY = 6;
-				}
-				break;
-			case 6:
-				if (press == 5)
-				{
-					CursorX = 6;
-					menuactive = 1;
-					if (!editing_existing_camera)
-					{
-						RecordCamera(CameraCnt);
 					}
-					else
+					break;
+				case 6:
+					if (move == MOVE_SELECT)
 					{
-					save_existing:
-						ThisChange = LastChange;
-						LastChange->cameraview = cameraview & 7 | (8 * tracking_car);
-						change = ThisChange;
-						change->angle.pad = (char)CameraCar;
-						change->gCameraMaxDistance = gCameraMaxDistance;
-						change->gCameraAngle = gCameraAngle;
-						change->gCameraDistance = gCameraDistance;
-						change->position.vx = camera_position.vx;
-						change->position.vy = camera_position.vy;
-						change->position.vz = camera_position.vz;
-						change->angle.vx = camera_angle.vx;
-						change->angle.vy = camera_angle.vy;
-						change->angle.vz = camera_angle.vz;
-						change->CameraPosvy = CameraPos.vy;
+						// Accept
+						CursorX = CURSOR_EDIT_CAMERA;
+						menuactive = MENU_MAIN;
+						if (editing_existing_camera != 0)
+							SaveEditedCamera();
+						else
+							RecordCamera(CameraCnt);
 					}
-				}
-				break;
-			default:
-				break;
+					break;
 			}
-			if (MenuOffset)
+			if (MenuOffset != 0)
 			{
-				if (CursorY >= 7) CursorY = 6;
+				if (CursorY > 6)
+					CursorY = 6;
 			}
-			else if (CursorY >= 5)
+			else if (CursorY > 4)
 			{
 				CursorY = 4;
 			}
 			break;
-		case 3:
+
+		case MENU_IN_CAR:
 			CursorY = 1;
-			if (CursorX == 5)
-				menuactive = 2;
-			else if (CursorX == 6 && press == 5)
+			if (CursorX == CURSOR_ADD_CAMERA)
+				menuactive = MENU_CAMERA;
+			else if (CursorX == CURSOR_EDIT_CAMERA && move == MOVE_SELECT)
 				CameraCar = SelectCameraCar(CameraCar);
-			if (CursorX >= 7) CursorX = 6;
+			if (CursorX > CURSOR_EDIT_CAMERA)
+				CursorX = CURSOR_EDIT_CAMERA;
 			break;
-		case 4:
+
+		case MENU_CHASE:
 			CursorY = 2;
-			if (CursorX == 5)
-				menuactive = 2;
-			else if (CursorX == 6 && press == 5)
-			{
-				EditMode = EditMode ? 0 : 2;
-			}
-			if (CursorX >= 7) CursorX = 6;
+			if (CursorX == CURSOR_ADD_CAMERA)
+				menuactive = MENU_CAMERA;
+			else if (CursorX == CURSOR_EDIT_CAMERA && move == MOVE_SELECT)
+				EditMode = (EditMode != 0) ? 0 : EDIT_CHASE_CAMERA;
+			if (CursorX > CURSOR_EDIT_CAMERA)
+				CursorX = CURSOR_EDIT_CAMERA;
 			break;
-		case 5:
+
+		case MENU_TRIPOD:
 			CursorY = 3;
 			switch (CursorX)
 			{
-			case 5:
-				menuactive = 2;
-				break;
-			case 6:
-				if (press == 5)
-				{
-					if (EditMode)
-						EditMode = 0;
-					else
-						EditMode = 3;
-				}
-				break;
-			case 7:
-				if (press == 5)
-					tracking_car = 1;
-				break;
-			case 8:
-				if (press == 5)
-				{
-					tracking_car = 0;
-					if (EditMode)
-						EditMode = 0;
-					else
-						EditMode = 4;
-				}
-				break;
-			case 9:
-				if (tracking_car && press == 5)
-					cameraview = (cameraview == 1) ? 5 : 1;
-				break;
-			default:
-				break;
+				case 5:
+					menuactive = MENU_CAMERA;
+					break;
+				case 6:
+					// Move Camera
+					if (move == MOVE_SELECT)
+						EditMode = (EditMode != 0) ? 0 : EDIT_MOVE_TRIPOD;
+					break;
+				case 7:
+					// Lock to Car
+					if (move == MOVE_SELECT)
+						tracking_car = 1;
+					break;
+				case 8:
+					// Rotate
+					if (move == MOVE_SELECT)
+					{
+						tracking_car = 0;
+						EditMode = (EditMode != 0) ? 0 : EDIT_ROTATE_TRIPOD;
+					}
+					break;
+				case 9:
+					// Zoom
+					if (tracking_car != 0 && move == MOVE_SELECT)
+						cameraview = (cameraview == CAMERA_VIEW_TRIPOD) ? CAMERA_VIEW_ZOOM : CAMERA_VIEW_TRIPOD;
+					break;
 			}
-			if (tracking_car && OK_To_Zoom())
+			if (tracking_car != 0 && OK_To_Zoom() != 0)
 			{
-				if (CursorX >= 9) CursorX = 9;
+				if (CursorX > 9)
+					CursorX = 9;
 			}
-			else if (CursorX >= 8)
+			else if (CursorX > 8)
 			{
 				CursorX = 8;
 			}
 			break;
-		default:
-			return;
-		}
-	}
-	else
-	{
-		first_time = 1;
-		menuactive = 0;
-		pauseflag = PlayMode == 2;
 	}
 }
 
 // [0x5B784] [D]
+// Quick replay and the Auto Director: a random camera at the next player waypoint, set up
+// half way between the waypoints.
 SXYPAIR *DoAutoDirect(void)
 {
-	unsigned char view;
-	int car;
-	int height;
-	int ground;
-	int mapValue;
 	SXYPAIR *result;
+	int height;
 
-	if ((quick_replay || AutoDirect) && !gStopPadReads)
+	if ((quick_replay != 0 || AutoDirect != 0) && gStopPadReads == 0)
 	{
 		tracking_car = 1;
-		if (TimeToWay == way_distance / 2 + 15
-			&& PlayerWayRecordPtr->x != 0x7FFF && PlayerWayRecordPtr->y != 0x7FFF)
+		if (TimeToWay == way_distance / 2 + AUTO_CAMERA_FRAME
+			&& PlayerWayRecordPtr->x != WAYPOINT_USED && PlayerWayRecordPtr->y != WAYPOINT_USED)
 		{
 			switch (rand() & 7)
 			{
-			case 0:
-				cameraview = 0;
-				gCameraAngle = rand() & 0xFFF;
-				CameraPos.vy = -(rand() + 100);
-				gCameraDistance = (rand() & 0x7E7) + 1000;
-				gCameraMaxDistance = gCameraDistance;
-				break;
-			case 1:
-			case 2:
-				view = 1;
-				goto set_view;
-			case 3:
-			case 4:
-				car = SelectCameraCar(0);
-				if (car)
-				{
-					CameraCar = car;
-					view = 2;
-				}
-				else
-				{
-					view = 1;
-				}
-				goto set_view;
-			case 5:
-				CameraCar = SelectCameraCar(CameraCar);
-				view = 2;
-				goto set_view;
-			case 6:
-			case 7:
-				view = 5;
-			set_view:
-				cameraview = view;
-				break;
+				case 0:
+					cameraview = CAMERA_VIEW_CHASE;
+					RandomChaseCamera();
+					break;
+				case 1:
+				case 2:
+					cameraview = CAMERA_VIEW_TRIPOD;
+					break;
+				case 3:
+				case 4:
+					CameraCar = SelectCameraCar(0);
+					// NOTE: SelectCameraCar 0 (no car) keeps CameraCar 0 and a tripod
+					cameraview = (CameraCar != 0) ? CAMERA_VIEW_IN_CAR : CAMERA_VIEW_TRIPOD;
+					break;
+				case 5:
+					CameraCar = SelectCameraCar(CameraCar);
+					cameraview = CAMERA_VIEW_IN_CAR;
+					break;
+				case 6:
+				case 7:
+					cameraview = CAMERA_VIEW_ZOOM;
+					break;
 			}
+
 			if (*ReplayParameterPtr >= CameraCnt + way_distance)
 			{
 				camera_position.vx = PlayerWayRecordPtr->x << 10;
@@ -1224,212 +1247,176 @@ SXYPAIR *DoAutoDirect(void)
 			}
 			else
 			{
-				cameraview = 0;
+				cameraview = CAMERA_VIEW_CHASE;
 				CameraCar = 0;
 			}
+
 			if (GameLevel == 2)
 			{
-				camera_position.vy = -200;
+				camera_position.vy = AUTO_LEVEL2_HEIGHT;
 			}
 			else
 			{
 				height = MapHeight(&camera_position);
-				camera_position.vy = -70 - height - (rand() & 0x3FF);
+				camera_position.vy = -AUTO_TRIPOD_HEIGHT - height - (rand() & 0x3FF);
 			}
-			ground = -MapHeight(&car_data[CameraCar].location);
-			if (ground < camera_position.vy)
-				camera_position.vy = ground - 100;
+
+			height = -MapHeight(&car_data[CameraCar].location);
+			if (height < camera_position.vy)
+				camera_position.vy = height - 100;
 			cammapht2 = -MapHeight(&camera_position);
 			if (cammapht2 < camera_position.vy)
 				camera_position.vy = cammapht2 - 100;
 			MapHeight(&camera_position);
-			if (savemapinfo)
+			if (savemapinfo != NULL)
 				mapstuff = *savemapinfo;
-			if (!valid_region(PlayerWayRecordPtr->x << 10, PlayerWayRecordPtr->y << 10)
-				|| (cameraview != 2 && cameraview != 0 && savemapinfo && (*savemapinfo & 0x3C000000) == 0x3C000000)
-				|| CameraCollisionCheck())
+
+			if (valid_region(PlayerWayRecordPtr->x << 10, PlayerWayRecordPtr->y << 10) == 0
+				|| (cameraview != CAMERA_VIEW_IN_CAR && cameraview != CAMERA_VIEW_CHASE && savemapinfo != NULL
+					&& (*savemapinfo & MAPINFO_NO_TRIPOD) == MAPINFO_NO_TRIPOD)
+				|| CameraCollisionCheck() != 0)
 			{
-				view = rand() & 2;
-				cameraview = view;
-				if (!view)
-				{
-					gCameraAngle = rand() & 0xFFF;
-					CameraPos.vy = -(rand() + 100);
-					gCameraDistance = (rand() & 0x7E7) + 1000;
-					gCameraMaxDistance = gCameraDistance;
-				}
+				cameraview = rand() & 2;
+				if (cameraview == CAMERA_VIEW_CHASE)
+					RandomChaseCamera();
 				CameraCar = 0;
 			}
-			if (NoMoreCamerasErrorMessage())
+
+			if (NoMoreCamerasErrorMessage() != 0)
 			{
-				cameraview = 0;
-				gCameraAngle = rand() & 0xFFF;
-				CameraPos.vy = -(rand() + 100);
-				gCameraDistance = (rand() & 0x7E7) + 1000;
-				gCameraMaxDistance = gCameraDistance;
+				cameraview = CAMERA_VIEW_CHASE;
+				RandomChaseCamera();
 			}
 			else
 			{
 				RecordCamera(CameraCnt);
 			}
-			PlayerWayRecordPtr->x = 0x7FFF;
-			PlayerWayRecordPtr->y = 0x7FFF;
+			PlayerWayRecordPtr->x = WAYPOINT_USED;
+			PlayerWayRecordPtr->y = WAYPOINT_USED;
 		}
 	}
-	result = TimeToWay - 1;
-	if (TimeToWay)
-		--TimeToWay;
+
+	// NOTE: the original returns its scratch register; no caller uses it.
+	result = NULL;
+	if (TimeToWay != 0)
+	{
+		TimeToWay--;
+	}
 	else
 	{
-		result = PlayerWayRecordPtr + 1;
 		TimeToWay = way_distance;
-		++PlayerWayRecordPtr;
+		PlayerWayRecordPtr++;
+		result = PlayerWayRecordPtr;
 	}
 	return result;
 }
 
 // [0x5BC04] [D]
+// The next pursuing cop after car current within CAMERA_CAR_RANGE of the player, or 0.
 int SelectCameraCar(int current)
 {
-	int carIndex;
-	int i;
-	CAR_DATA *car;
-	int v5;
+	CAR_DATA *cp;
+	int carId;
+	int count;
 	int dx, dz;
 
-	carIndex = current + 1;
-	if (current >= 25)
+	carId = current + 1;
+	if (current >= MAX_CIV_AI_DATA)
 		return 0;
-	car = &car_data[carIndex];
-	v5 = 80 * carIndex - 80;
-	for (i = 0; i < 24; i++)
+	cp = &car_data[carId];
+	for (count = 0; count < MAX_CIV_AI_DATA - 1; count++, carId++, cp++)
 	{
-		if (*((unsigned char *)&civilian_ai_data[0].ctrlState + v5) == 4)
+		if (civilian_ai_data[carId - 1].ctrlState == CIVSTATE_PURSUIT)
 		{
-			dx = car_data[0].location.vx - car->location.vx;
-			dz = car_data[0].location.vz - car->location.vz;
-			if (dx < 0) dx = -dx;
-			if (dz < 0) dz = -dz;
-			if (dx < 8000 && dz < 8000)
-				return carIndex;
+			dx = ABS(car_data[0].location.vx - cp->location.vx);
+			dz = ABS(car_data[0].location.vz - cp->location.vz);
+			if (dx < CAMERA_CAR_RANGE && dz < CAMERA_CAR_RANGE)
+				return carId;
 		}
-		if (carIndex >= 25)
+		if (carId >= MAX_CIV_AI_DATA)
 			return 0;
-		++car;
-		v5 += 80;
-		++carIndex;
 	}
 	return 0;
 }
 
 // [0x5BCE0] [D]
+// Moves a camera too far from the player (the chase car in ReplayMode 3) or out of the loaded
+// map back to the chase or in car view; 1 when it did.
 int InvalidCamera(int carNum)
 {
-	int result;
-	CAR_DATA *car;
-	int close;
+	CAR_DATA *cp;
 
-	result = 0;
-	if (!cameraview)
-		return result;
-	if (cameraview == 2)
+	if (cameraview == CAMERA_VIEW_CHASE)
+		return 0;
+	if (cameraview == CAMERA_VIEW_IN_CAR)
 	{
-		if (!carNum)
+		if (carNum == 0)
 			return 0;
-		if (!HIBYTE(CivRecord(carNum)->current))
+		if (civilian_ai_data[carNum - 1].ctrlState == CIVSTATE_EMPTY)
 		{
 			CameraCar = 0;
-			CameraPos.vy = -300;
+			CameraPos.vy = DEFAULT_CAMERA_HEIGHT;
 			return 1;
 		}
 	}
-	car = (ReplayMode == 3) ? &car_data[23] : car_data;
-	close = Long2DDistance(&car->location, &camera_position) < 22001;
-	result = 1;
-	if (close)
+	cp = (ReplayMode == 3) ? &car_data[MISSION_CAR_ID] : &car_data[0];
+	if (Long2DDistance(&cp->location, &camera_position) <= CAMERA_VALID_DISTANCE)
 	{
-		if (valid_region(camera_position.vx, camera_position.vz))
+		if (valid_region(camera_position.vx, camera_position.vz) != 0)
 			return 0;
-		result = 1;
-		cameraview = 2;
+		cameraview = CAMERA_VIEW_IN_CAR;
 	}
 	else
 	{
-		cameraview = 0;
-		CameraPos.vy = -300;
+		cameraview = CAMERA_VIEW_CHASE;
+		CameraPos.vy = DEFAULT_CAMERA_HEIGHT;
 	}
 	CameraCar = 0;
-	return result;
+	return 1;
 }
 
 // [0x5BDF8] [D]
+// The road map region number + 1 of a position when that region is unpacked, else 0.
 int valid_region(int x, int z)
 {
-	int v2;
-	int v3, v4, v6;
-	int result;
+	int cellX, cellZ;
+	int region;
 
-	v2 = RoadMapUnitZMid + 750 - z;
-	v3 = (x + RoadMapUnitXMid) / 1500;
-	v4 = v2 / 1500;
-	if (v3 < 0)
+	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
+	if (cellX < 0 || cellX >= RoadMapWidth || cellZ < 0 || cellZ >= RoadMapHeight)
 		return 0;
-	result = 0;
-	if (v3 < RoadMapWidth && v4 >= 0)
-	{
-		if (v4 < RoadMapHeight)
-		{
-			v6 = (regions_down - v4 / 60) * road_region_size + v3 / 60;
-			if (v6 == regions_unpacked[0])
-				return v6 + 1;
-			result = v6 + 1;
-			if (v6 != regions_unpacked[1] && v6 != regions_unpacked[2])
-			{
-				result = 0;
-				if (v6 == regions_unpacked[3])
-					return v6 + 1;
-			}
-		}
-	}
-	return result;
+	region = (regions_down - cellZ / MAP_REGION_CELLS) * road_region_size + cellX / MAP_REGION_CELLS;
+	if (region == regions_unpacked[0] || region == regions_unpacked[1]
+		|| region == regions_unpacked[2] || region == regions_unpacked[3])
+		return region + 1;
+	return 0;
 }
 
 // [0x5C458] [D]
 int dist(VECTOR *pos1, VECTOR *pos2)
 {
-	int dz = pos1->vz - pos2->vz;
+	int dx, dz;
 
-	return 16 * SquareRoot0((pos1->vx - pos2->vx) / 16 * ((pos1->vx - pos2->vx) / 16)
-		+ dz / 16 * (dz / 16));
+	dx = (pos1->vx - pos2->vx) / 16;
+	dz = (pos1->vz - pos2->vz) / 16;
+	return SquareRoot0(dx * dx + dz * dz) * 16;
 }
 
 // [0x5C5B0] [D]
+// 1 (and the flashing red text colour) when no camera is free.
 int NoMoreCamerasErrorMessage(void)
 {
-	PLAYBACKCAMERA *cam;
-	int i;
-	int flash;
-
-	cam = PlaybackCamera;
-	for (i = 1; ; i++)
-	{
-		if (cam->FrameCnt == 100000)
-			break;
-		++cam;
-		if (i >= 60)
-			return 0;
-	}
-	flash = FrameCnt & 0x1F;
-	if ((FrameCnt & 0x1F) >= 0x10)
-		flash = 32 - (FrameCnt & 0x1F);
-	SetTextColour((unsigned char)(8 * flash), 0, 0);
+	if (FindFreeCamera() != NULL)
+		return 0;
+	SetTextColour(StrobeColour(FrameCnt), 0, 0);
 	return 1;
 }
 
 // [0x5C660] [D]
 int FirstCamera(void)
 {
-	if (!LastChange)
+	if (LastChange == NULL)
 		return 1;
-	return LastChange->prev == 255;
+	return LastChange->prev == CAMERA_NO_PREV;
 }

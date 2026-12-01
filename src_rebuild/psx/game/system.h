@@ -101,6 +101,10 @@ extern char g_CurrentLevelFileName[64];	/* [A] */
 
 void InitMemoryMap(void);					/* [A] sets the pointers above */
 
+#ifndef PSX
+extern int gSkipPresent;					/* [A] SwapDrawBuffers does not present (Fast Forward) */
+#endif
+
 /* ---- end of hand-written ---- */
 
 #endif

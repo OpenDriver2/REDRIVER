@@ -81,11 +81,21 @@ void SetupScreenFade(int start, int end, int speed)
 	FadingScreen = 1;
 }
 
-// [0x5073C] [D]
+// [0x5073C] [D] [A]
+// NOTE: [A] host build, as REDRIVER2: the fade is presented here (DrawSync, PsyX_EndScene) after
+// the frame SwapDrawBuffers drew; SwapDrawBuffers does not present while FadingScreen is set,
+// otherwise the fade lands under the next frame and the screen flickers.
+// NOTE: [A] host build: when a fade out ends, the frame SwapDrawBuffers last drew (PsyCross draws
+// it when the scene is presented) is covered at the end value and presented, then the frame
+// buffers in VRAM are cleared (as LaunchGame does at its end). Without it that frame showed
+// unfaded under CloseShutters of the next GameLoop; on the PlayStation the display is black then.
 void FadeGameScreen(int flag, int speed)
 {
 	int doFade;
 	int value;
+#ifndef PSX
+	RECT16 rect;
+#endif
 
 	doFade = flag ? screen_fade_end < screen_fade_value : screen_fade_value < screen_fade_end;
 	if ( doFade )
@@ -107,9 +117,30 @@ void FadeGameScreen(int flag, int speed)
 		screen_fade_value = value;
 		DrawPrim(&fade_tpage_poly);
 		DrawPrim(&fade_poly);
+#ifndef PSX
+		DrawSync(0);
+		PsyX_EndScene();
+#endif
 	}
 	else
 	{
+#ifndef PSX
+		if ( FadingScreen != 0 && flag == 0 )
+		{
+			setRGB0(&fade_poly, screen_fade_end, screen_fade_end, screen_fade_end);
+			setRGB1(&fade_poly, screen_fade_end, screen_fade_end, screen_fade_end);
+			setRGB2(&fade_poly, screen_fade_end, screen_fade_end, screen_fade_end);
+			setRGB3(&fade_poly, screen_fade_end, screen_fade_end, screen_fade_end);
+			DrawPrim(&fade_tpage_poly);
+			DrawPrim(&fade_poly);
+			DrawSync(0);
+			PsyX_EndScene();
+
+			setRECT(&rect, 0, 0, 512, 512);
+			ClearImage(&rect, 0, 0, 0);
+			DrawSync(0);
+		}
+#endif
 		FadingScreen = 0;
 	}
 }

@@ -485,6 +485,8 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 
 // [0x25748] [D] [A]
 // NOTE: [A] the PC build draws the debug lines (utils/debugoverlay.c) after the cars.
+// NOTE: [A] host build: the sky is drawn in Fast Forward too, as REDRIVER2 (only the lens flare
+// is skipped); GameLoop draws the game then, where the original draws none.
 void RenderGame(void)
 {
 	int i;
@@ -538,7 +540,11 @@ void RenderGame(void)
 		DrawSnow();
 	}
 	ScaleCamera();
+#ifdef PSX
 	if (!gDoInterview && FastForward == 0)
+#else
+	if (!gDoInterview)
+#endif
 		DrawSkyDome();
 	if (gLoadedMotionCapture)
 		DrawAllPedestrians();

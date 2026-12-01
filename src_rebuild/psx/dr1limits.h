@@ -22,6 +22,10 @@
 #define ROUTE_HEAP_SIZE			502	/* routeHeap[502]: slot 0 the root, 1-501 the open list */
 #define ROUTE_SCRATCH_ENTRIES	8	/* routeNodeScratch[8]: the kept part of the old route */
 
+/* replays (replays.c, director.c) */
+#define MAX_REPLAY_CAMERAS		60	/* PlaybackCamera[60] */
+#define MAX_REPLAY_ICONS		24	/* GreyIcons[24]: replay_icons[23] */
+
 #define MISSION_CAR_ID			23	/* car_data[23]: the mission special car (CarHitByPlayer chase check, recording ghost, Scare_NearMiss) */
 
 #define MAX_JUNCTION_ENTRIES	4	/* JUNCTION.JunctionEntry[4] */
