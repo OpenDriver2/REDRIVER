@@ -13,6 +13,7 @@ void DrawMission(MISSION_PSX *mission);                                         
 /* ---- hand-written, kept by gen_headers.py ---- */
 
 #define MAX_MISSION_TARGETS			6			/* MISSION_PSX.targets[6] */
+#define MAX_MISSION_SOUNDS			3			/* MISSION_PSX.sounds[3] */
 
 /* MISSION_TARGET_PSX.flags */
 #define TARGET_FLAG_ACTIVE			0x01
@@ -37,10 +38,34 @@ void DrawMission(MISSION_PSX *mission);                                         
 
 /* MISSION_PSX.timer_flags */
 #define MISSION_TIMER_SHOW			0x04		/* DrawMission draws the timer */
+#define MISSION_TIMER_RUNNING		0x08		/* MissionHandler counts the timer */
+#define MISSION_TIMER_COUNT_UP		0x80		/* counts up (DMS_COM_TIMEPLAYER), else down to 0 */
+
+/* MISSION_PSX.flags */
+#define MISSION_FLAG_WINDOW			0x01		/* DMS_COM_ENABLEWINDOW: the window is open while window < timer */
+#define MISSION_FLAG_PLAYER_DAMAGE	0x04		/* the mission fails when the player car is wrecked */
+#define MISSION_FLAG_NO_TARGET_PULSE	0x10	/* DMS_COM_DISABLETARGETPULSE; CheckMissionBuildingHit counts while set */
+
+/* MISSION_PSX.target_mode */
+#define MISSION_TARGETS_SCRIPT		0			/* ExecuteMissionScript runs the script */
+#define MISSION_TARGETS_LIST_START	1			/* the script is a target list from the next word */
+#define MISSION_TARGETS_LIST		2			/* x, z pairs up to MISSION_NO_LIMIT, MAX_MISSION_TARGETS at a time */
+
+/* the MISSION_TARGET_PSX defaults (InitialiseMissionDefaults, DMS_COM_SETTARGET and the others) */
+#define TARGET_DEFAULT_RADIUS		750
+#define TARGET_DEFAULT_OUTER_RADIUS	24000
+#define TARGET_DEFAULT_TIMEOUT		450			/* frames, counted with mission.target_timeout */
+#define TARGET_DEFAULT_FIELD_14		10
+#define TARGET_DEFAULT_ARROW_HEIGHT	1000
 
 /* MISSION_PSX.objective */
 #define MISSION_OBJ_FAILED			4080
 #define MISSION_OBJ_COMPLETE		0x7FFF		/* MissionHandler: any objective with 0x8000 set */
+#define MISSION_OBJ_TARGET			2			/* drive to the targets (HandleMissionTarget) */
+#define MISSION_OBJ_SCARE			4			/* scare the passenger (FreakBar, HandleTaxiSounds) */
+#define MISSION_OBJ_CHASE			5			/* the chase target (HandleChaseHQTarget) */
+#define MISSION_OBJ_TARGET_CAR		6			/* wreck mission.targetCar */
+#define MISSION_OBJ_TIMED_OUT		7			/* a target ran out of time (mission.target_timeout) */
 
 /* MISSION_PSX.failed_reason (the message DrawMission shows) */
 #define MISSION_FAIL_TIME_UP		1			/* MissionHandler: the timer ran out */

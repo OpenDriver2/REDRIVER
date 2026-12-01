@@ -34,7 +34,7 @@ extern char gLastScoringPiece;                                                  
 extern int TimeTillSpeed;                                                       /* 0x1E4028 */
 extern int TimeTillAverageSpin;                                                 /* 0x1E4030 */
 extern int trainingObjectCount;                                                 /* 0x1E4038 */
-extern int VisitedZones[13];                                                    /* 0x1E4048 */
+extern int VisitedZones[14];                                                    /* 0x1E4048 */
 extern int ReachedSpeed;                                                        /* 0x1E4080 */
 extern int TurnCount180;                                                        /* 0x1E4088 */
 extern int TurnCount360;                                                        /* 0x1E4090 */
@@ -80,6 +80,12 @@ void RestoreTrainingObjects(void);                                              
 void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound);                /* 0x1E3310 */
 void EndOfTrainingReplay(void);                                                 /* 0x1E333C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* giInterviewState (the training laps use 0-3 too) */
+#define INTERVIEW_START		0
+#define INTERVIEW_RUNNING	1
+#define INTERVIEW_PASSED	2	/* all tasks done, or the training lap ended */
+#define INTERVIEW_OVER		3	/* the time is up, or the car is wrecked */
+#define INTERVIEW_INTRO		4	/* "Show us what you can do..." */
 /* ---- end of hand-written ---- */
 
 #endif

@@ -36,6 +36,10 @@ int DrawMissionTextItem(MISSION_TEXT_PSX *text);                                
 int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count);                       /* 0x6B450 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 
+/* DmsVars entries with side effects (InitMissionVariables, DMS_COM_SET) */
+#define DMSV_MAX_PLAYER_DAMAGE			10		/* MaxPlayerDamage, PlayerDamageBar.max follows it */
+#define DMSV_CHASE_HITS					31		/* gChaseModeHitsRequired (a short), DamageBar.max follows it */
+
 /* DmsVars entries of the mission messages (type 1, text) */
 #define DMSV_TIME_UP_MESSAGE			5
 #define DMSV_WINDOW_MESSAGE				7		/* NOTE: guess: shown for TARGET_FLAG_WINDOW */

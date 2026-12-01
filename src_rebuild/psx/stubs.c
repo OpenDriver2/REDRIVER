@@ -7,15 +7,12 @@
 /* functions of the excluded files */
 BOOL AddCopCar(COP *cop, CIV_STATE *ai) { UNIMPLEMENTED(); return 0; }
 void AddOtherCarsToOccupancyGrid(COP *cop) { UNIMPLEMENTED(); }
-void AddToGhostTrail(void) { UNIMPLEMENTED(); }
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
 COP *AllocateCopCar(CIV_STATE *ai, CAR_DATA *car) { UNIMPLEMENTED(); return 0; }
 void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
 int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target) { UNIMPLEMENTED(); return 0; }
 void CalculatePedestrianInterest(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void CalculateRoadRouteToPlayer(COP *cop) { UNIMPLEMENTED(); }
-void CloseToTrail(void) { UNIMPLEMENTED(); }
-int CompleteInterviewTask(int task) { UNIMPLEMENTED(); return 0; }
 void ControlCopDetectModes(CIV_STATE *ai) { UNIMPLEMENTED(); }
 void ControlCopDetection(void) { UNIMPLEMENTED(); }
 int ControlCopTargetting(COP *cop) { UNIMPLEMENTED(); return 0; }
@@ -23,7 +20,6 @@ void ControlCops(void) { UNIMPLEMENTED(); }
 void ControlCrate(void) { UNIMPLEMENTED(); }
 void ControlGridGeneration(COP *cop, int *dvx, int *dvz, int targetPlayer) { UNIMPLEMENTED(); }
 int ControlMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); return 0; }
-void ControlTrainingReplay(void) { UNIMPLEMENTED(); }
 void CopState_PURSUIT(CIV_STATE *ai) { UNIMPLEMENTED(); }
 int CopyRun(int targetX, int targetZ) { UNIMPLEMENTED(); return 0; }
 void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position) { UNIMPLEMENTED(); }
@@ -48,18 +44,10 @@ int DrawCreditsLogo(int logo, int y_pos) { UNIMPLEMENTED(); return 0; }
 void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fade) { UNIMPLEMENTED(); }
 int DrawCreditsText(char *text, int y_pos, int pen) { UNIMPLEMENTED(); return 0; }
 int DrawCreditsTextWithTexture(int texture_slot, int y_pos) { UNIMPLEMENTED(); return 0; }
-void DrawCrossout(void) { UNIMPLEMENTED(); }
 BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
-void DrawGhostTrail(void) { UNIMPLEMENTED(); }
-void DrawJoypad(int x) { UNIMPLEMENTED(); }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
-void DrawScaledLine(int task) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
-void DrawStopwatch(void) { UNIMPLEMENTED(); }
-void DrawTasks(void) { UNIMPLEMENTED(); }
-void DrawTrainingScore(void) { UNIMPLEMENTED(); }
 void DrawTyreTracks(void) { UNIMPLEMENTED(); }
-void EndOfTrainingReplay(void) { UNIMPLEMENTED(); }
 BOOL ExpandRouteNode(COP *cop, int dx, int dz) { UNIMPLEMENTED(); return 0; }
 CAR_DATA *FindCarHittingPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); return 0; }
 int FindCost(int targetX, int targetZ, int relVelX, int relVelZ) { UNIMPLEMENTED(); return 0; }
@@ -74,25 +62,17 @@ int GetDistanceAlongRoute(COP *cop) { UNIMPLEMENTED(); return 0; }
 int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 BOOL GetRouteAStar(COP *cop, int dx, int dz, int offset) { UNIMPLEMENTED(); return 0; }
 void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
-int HandleCrossouts(int task) { UNIMPLEMENTED(); return 0; }
-void HandleInterviewTasks(void) { UNIMPLEMENTED(); }
 void HandlePedestrians(void) { UNIMPLEMENTED(); }
 void InitCops(void) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
-void InitInterview(void) { UNIMPLEMENTED(); }
-void InitInterviewGhost(void) { UNIMPLEMENTED(); }
-void InitInterviewTasks(void) { UNIMPLEMENTED(); }
 BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
 int InitMiniCutSceneCamera(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
 int InitMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 void InitPedestrianMotion(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 int InitPedestrians(void) { UNIMPLEMENTED(); return 0; }
 void InitShadow(void) { UNIMPLEMENTED(); }
-void InitTrainingCar(void) { UNIMPLEMENTED(); }
-void InitTrainingMode(void) { UNIMPLEMENTED(); }
 void InitTyreTracks(void) { UNIMPLEMENTED(); }
-void InterviewPlaySpeech(SPEECH_QUEUE *pSpeechQueue, int sound) { UNIMPLEMENTED(); }
 BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
@@ -109,7 +89,6 @@ unsigned short *PopRouteNode(void) { UNIMPLEMENTED(); return 0; }
 void ProcessChairLump(SEATED_PEDESTRIANS *chairLump) { UNIMPLEMENTED(); }
 char *ProcessMotionLump(char *lumpPtr, int lumpSize) { UNIMPLEMENTED(); return 0; }
 void RemoveCop(COP *cop) { UNIMPLEMENTED(); }
-void RestoreTrainingObjects(void) { UNIMPLEMENTED(); }
 BOOL RoomForMoreCops(void) { UNIMPLEMENTED(); return 0; }
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room) { UNIMPLEMENTED(); return 0; }
 void RunMissionLadder(void) { UNIMPLEMENTED(); }
@@ -117,13 +96,11 @@ void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
 int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 void SetPedestrianTurn(PEDESTRIAN *pPed, int turn) { UNIMPLEMENTED(); }
-void SetTrainingModels(int lesson) { UNIMPLEMENTED(); }
 void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
 void StartMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void StepPedestrianAnimation(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
-void TrainingHandler(void) { UNIMPLEMENTED(); }
 int TriggerFlag(int flagIndex) { UNIMPLEMENTED(); return 0; }
 void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex) { UNIMPLEMENTED(); }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
@@ -138,7 +115,6 @@ char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z) { UNIMPLEMENTED(); r
 int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type) { UNIMPLEMENTED(); return 0; }
 int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags) { UNIMPLEMENTED(); return 0; }
 int AddWater(int id, short height, int lastSplash) { UNIMPLEMENTED(); return 0; }
-void CheckMissionBuildingHit(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 int CreateBirds(VECTOR *position, int count) { UNIMPLEMENTED(); return 0; }
 void DoWeather(void) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
@@ -151,7 +127,6 @@ void FlashMotelOptionsItem(void) { UNIMPLEMENTED(); }
 void GetSmokeDrift(VECTOR *Wind) { UNIMPLEMENTED(); }
 void HandleDebris(void) { UNIMPLEMENTED(); }
 void InitDebris(void) { UNIMPLEMENTED(); }
-void MissionHandler(MISSION_PSX *mission) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull0(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull1(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull2(void) { UNIMPLEMENTED(); }
@@ -163,7 +138,6 @@ void MotelSfxVolumeUp(void) { UNIMPLEMENTED(); }
 int PlacePoolForCar(int id, CVECTOR *col, int front) { UNIMPLEMENTED(); return 0; }
 void PreLampStreak(void) { UNIMPLEMENTED(); }
 void ResetMotelMenuItem(int item) { UNIMPLEMENTED(); }
-void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data) { UNIMPLEMENTED(); }
 void RoundShadow(VECTOR *position, CVECTOR *colour, short size) { UNIMPLEMENTED(); }
 void SetOptionsMotelControls(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelDetail(void) { UNIMPLEMENTED(); }

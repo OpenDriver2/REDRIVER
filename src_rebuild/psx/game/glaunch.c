@@ -344,17 +344,15 @@ void GameLoop(void)
 				PlaceCameraInCar(CameraCar, 1);
 				goto frameSetup;
 			case 5:
+				/* the fly-by (CurrentGameMode 3) also goes through PlaceCameraAtLocation, which
+				   builds the camera matrix from the fly-by angles (tracking_car is 0) */
 				if ( CurrentGameMode == 3 )
 					RunFlyBy();
-				else
-				{
-					v1 = NoPlayerControl;
-					if ( v1 == 0 && CurrentGameMode == 5 )
-						tracking_car = 1;
-					if ( v1 == 0 )
-						TargetCar = 0;
-					PlaceCameraAtLocation(TargetCar, 0);
-				}
+				else if ( NoPlayerControl == 0 && CurrentGameMode == 5 )
+					tracking_car = 1;
+				if ( NoPlayerControl == 0 )
+					TargetCar = 0;
+				PlaceCameraAtLocation(TargetCar, 0);
 				goto frameSetup;
 			case 6:
 				PlaceCameraMiniCutScene(&mcsData);

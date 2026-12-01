@@ -96,8 +96,8 @@ void RandomInit(int seed1, int seed2)
 		randomTable[i] = (unsigned char)i;
 	for (i = 0; i < 1000; i++)
 	{
-		j = rand();
-		k = rand();
+		j = rand() & 0xFF;
+		k = rand() & 0xFF;
 		tmp = randomTable[j];
 		randomTable[j] = randomTable[k];
 		randomTable[k] = tmp;
@@ -107,5 +107,5 @@ void RandomInit(int seed1, int seed2)
 // [0x4FFE8] [D]
 int Random(unsigned char index)
 {
-	return randomTable[CameraCnt + index] | (randomTable[CameraCnt - index] << 8);
+	return randomTable[(CameraCnt + index) & 0xFF] | (randomTable[(CameraCnt - index) & 0xFF] << 8);
 }
