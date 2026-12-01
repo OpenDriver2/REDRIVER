@@ -1,492 +1,724 @@
 #include "driver.h"
-/* Driver 1 PSX - pedestrians: spawn, steering, animation and car hits.
-   IDA folder: GAME\PEDEST.C, addresses 0x5D974-0x61228.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - the pedestrians: pinged in on the pavements and the chairs near the player,
+   walking along the pavement round the road cells, looking at the player car, knocked over
+   by cars. IDA folder: GAME\PEDEST.C, addresses 0x5D974-0x61220.
+   Up to MAX_PEDESTRIANS in the fixed pedestrians[] array; pedestrian_list[] holds the free
+   slots from pedestrian_count on. They are drawn by DrawCiv (motion_c.c). */
 
+#include <stdint.h>
 #include <string.h>
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   PEDESTRIAN/SEATED_PEDESTRIANS/CAR_COLLISION_BOX to a shared PSX type header. */
+#define FIXEDH(a)			((a) >> 12)	/* as REDRIVER2 */
 
+#define PED_PING_DIST		2000		/* no new pedestrian within this of another (squared below) */
+#define PED_PING_DIST_WIDE	6000		/* ... or of one with PED_FLAG_WIDE_PING */
+#define PED_PING_HEIGHT		2000		/* the start height, before the first MapHeight */
+#define PED_PING_RADIUS_PSX	19			/* cells: the cutout_offsets ring of BuildJunctionPingInfo */
 
+/* the walker ping ring radius in cells. The original ring (19 cells, about 28500) lies beyond
+   PED_DESTROY_DIST, so most walkers are destroyed the frame they appear. */
+#if ENABLE_GAME_FIXES
+#define PED_PING_RADIUS		16			/* [A] about 24000: the walkers stay */
+#else
+#define PED_PING_RADIUS		PED_PING_RADIUS_PSX
+#endif
+#define PED_DESTROY_DIST	27016		/* destroyed this far from the player car (squared below) */
+#define PED_INTEREST_RANGE	6000		/* the player car is interesting nearer than this (x + z) */
+#define PED_INTEREST_LOOK	3000		/* the head turns to the car from this interest on */
+#define PED_INTEREST_STARE	100000		/* NOTE: the head stays on the car only at exactly this */
+#define PED_LOOK_AHEAD		500			/* the pavement test ahead of a walker */
+#define PED_LOOK_ANGLE		1850		/* ... a bit to the right of straight on while turning */
+#define PED_TURN_STEP		128			/* the turn per frame off the pavement */
+#define PED_MAX_TURNS		32			/* doing_turn: turn steps before giving up */
+#define PED_TURN_SETTLE		9			/* finished_turn: frames on the pavement before squaring up */
+#define PED_KERB_NEAR		350			/* the path line from the cell centre, no road beside it */
+#define PED_KERB_FAR		550			/* the path line from the cell centre, a road beside it */
+#define PED_CAR_CLEAR		250			/* no pavement this near the player car */
+#define PED_KERB_TEST		300			/* a pavement point has a road this near */
+#define PED_GRAVITY			8
+#define PED_FALL_SPEED		10			/* velocity.vy on the ground */
+#define PED_FOOT_HEIGHT		40
+#define PED_WALK_SPEED		10
+#define PED_JOG_SPEED		30
+#define PED_STOOD_UP_SPEED	20			/* a sitter knocked off the chair walks on at this */
+#define PED_HIT_SPEED		25
+#define PED_HIT_SPEED_FAST	50			/* once the knocked animation runs */
+#define PED_SEAT_OFFSET		45			/* sitters are placed this far in front of the seat */
+#define PED_CAMERA_REACH	19			/* PedReachedCameraTarget: within this of the camera target */
+#define PED_COLLISION_SIZE	400			/* the half size of a car collision box */
+#define PED_COLLISION_SIREN	1200		/* ... of the player's with the siren on */
+#define PED_FELONY_HIT		1			/* the NoteFelony type for hitting a pedestrian */
+#define PED_NO_SEAT_LEVEL	7			/* no sitters on this level */
+#define SEAT_NEAR_MIN		11			/* a sitter is pinged in at this squared 4096-unit distance... */
+#define SEAT_NEAR_RANGE		29			/* ... up to SEAT_NEAR_MIN + SEAT_NEAR_RANGE - 1 */
+#define SEAT_TRIES			3
 
-/* Other-file data (addresses from the IDB). */
+// [A] NOTE: inlined everywhere in the original. Walks at speed along dir.vy.
+static void PedSetVelocity(PEDESTRIAN *pPed, int speed)
+{
+	pPed->velocity.vx = FIXEDH(speed * RSIN(pPed->dir.vy + 2048));
+	pPed->velocity.vz = FIXEDH(speed * RCOS(pPed->dir.vy + 2048));
+}
 
-extern void _break(unsigned int code, unsigned int info);
+// [A] the road map cell centre of x, z
+static void PedCellCentre(int x, int z, int *cx, int *cz)
+{
+	*cx = MAP_CELL_SIZE * ((x + RoadMapUnitXMid) / MAP_CELL_SIZE) + MAP_HALF_CELL - RoadMapUnitXMid;
+	*cz = RoadMapUnitZMid - MAP_CELL_SIZE * ((RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE);
+}
+
+int seated_count;
+int basic_car_interest;
+int pedestrian_count;
+int num_collision_boxes;
+char ping_in_pedestrians;
+char gPlayerHitPedestrian;
+
+PEDESTRIAN pedestrians[MAX_PEDESTRIANS];
+CAR_DATA *collision_car_ptr[MAX_COLLISION_BOXES];
+CAR_COLLISION_BOX collision_box[MAX_COLLISION_BOXES];
+int pedestrian_list[MAX_PEDESTRIANS];
+PEDESTRIAN_ROADS pedestrian_roads;
+
+/* the body parts: the two bones, the size (width & 0x3F, OT bias >> 5), the end shifts
+   (near & 0xF, far >> 4), the model drawn instead when close, the texture and its palette */
+PED_PART ped_parts[27] = {
+	{ 10, 11, 0x52, 0x44, &gPed2HeadModelPtr, &head1_texture, 0 },
+	{ 11, 8, 0x2A, 0x44, NULL, &chest1_texture, 23 },
+	{ 15, 14, 0x13, 0x41, NULL, &arm1_texture, 24 },
+	{ 14, 13, 0x10, 0x44, NULL, &forearm1_texture, 0 },
+	{ 13, 12, 0x09, 0xF4, NULL, &forearm1_texture, 0 },
+	{ 19, 18, 0x13, 0x41, NULL, &arm1_texture, 24 },
+	{ 18, 17, 0x10, 0x44, NULL, &forearm1_texture, 0 },
+	{ 17, 16, 0x09, 0xF4, NULL, &forearm1_texture, 0 },
+	{ 7, 6, 0x1C, 0x44, NULL, &jeans_texture, 25 },
+	{ 6, 5, 0x18, 0xF4, NULL, &jeans_texture, 25 },
+	{ 4, 5, 0x0A, 0x3F, NULL, &arm1_texture, 0 },
+	{ 3, 2, 0x1C, 0x44, NULL, &jeans_texture, 25 },
+	{ 2, 1, 0x18, 0xF4, NULL, &jeans_texture, 25 },
+	{ 0, 1, 0x0A, 0x3F, NULL, &arm1_texture, 0 },
+	{ 11, 8, 0x28, 0x44, NULL, &chest1_texture, 23 },
+	{ 11, 8, 0x28, 0x14, NULL, &chest1_texture, 23 },
+	{ 11, 8, 0x23, 0x44, NULL, &chest1_texture, 23 },
+	{ 19, 18, 0x12, 0x41, NULL, &arm1_texture, 24 },
+	{ 18, 17, 0x12, 0x44, NULL, &arm1_texture, 24 },
+	{ 15, 14, 0x12, 0x41, NULL, &arm1_texture, 24 },
+	{ 14, 13, 0x12, 0x44, NULL, &arm1_texture, 24 },
+	{ 15, 14, 0x0E, 0x44, NULL, &forearm1_texture, 0 },
+	{ 19, 18, 0x0E, 0x44, NULL, &forearm1_texture, 0 },
+	{ 6, 5, 0x12, 0xF4, NULL, &forearm1_texture, 0 },
+	{ 2, 1, 0x12, 0xF4, NULL, &forearm1_texture, 0 },
+	{ 3, 2, 0x92, 0x44, NULL, &forearm1_texture, 0 },
+	{ 7, 6, 0x92, 0x44, NULL, &forearm1_texture, 0 },
+};
+
+/* the part lists of the looks; DrawCiv draws them in this order (the parts 0, 3, 8 and 11
+   are left out far away, 6 is the head, 7 the chest) */
+PED_PART *ped_part_tables_0[PED_PART_TABLE_SIZE] = {
+	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
+	&ped_parts[1], &ped_parts[4], &ped_parts[3], &ped_parts[2], &ped_parts[7], &ped_parts[6], &ped_parts[5], NULL
+};
+
+PED_PART *ped_part_tables_1[PED_PART_TABLE_SIZE] = {
+	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
+	&ped_parts[14], &ped_parts[4], &ped_parts[20], &ped_parts[19], &ped_parts[7], &ped_parts[18], &ped_parts[17], NULL
+};
+
+PED_PART *ped_part_tables_2[PED_PART_TABLE_SIZE] = {
+	&ped_parts[13], &ped_parts[24], &ped_parts[11], &ped_parts[10], &ped_parts[23], &ped_parts[8], &ped_parts[0],
+	&ped_parts[16], &ped_parts[4], &ped_parts[3], &ped_parts[21], &ped_parts[7], &ped_parts[6], &ped_parts[22], NULL
+};
+
+PED_PART *ped_part_tables_3[PED_PART_TABLE_SIZE] = {
+	&ped_parts[13], &ped_parts[24], &ped_parts[25], &ped_parts[10], &ped_parts[23], &ped_parts[26], &ped_parts[0],
+	&ped_parts[15], &ped_parts[4], &ped_parts[3], &ped_parts[21], &ped_parts[7], &ped_parts[6], &ped_parts[22], NULL
+};
+
+PED_PART *ped_part_tables_4[PED_PART_TABLE_SIZE] = {
+	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
+	&ped_parts[1], &ped_parts[4], &ped_parts[3], &ped_parts[2], &ped_parts[7], &ped_parts[6], &ped_parts[5], NULL
+};
+
+// NOTE: the original table has this one entry; PedestrianRandomAction indexes it with 0..7
+static void (*pedRandomActionFuncs[1])(PEDESTRIAN *pPed) = {
+	PedestrianActionInit_WalkToTarget
+};
 
 // [0x5D974] [D]
 void InitPedestrianMotion(PEDESTRIAN *pPed)
 {
-	int look;
-	int palette;
-	int type;
-	int choice;
+	int a, b;
 
 	pPed->head_rot = 2048;
 	pPed->dir.vx = 0;
 	pPed->dir.vz = 0;
-	look = Random(1);
-	palette = Random(1);
+
+	a = Random(1);
+	b = Random(1);
+
 	pPed->frame1 = 0;
-	pPed->velocity.vy = 10;
-	pPed->speed = 10;
-	type = pPed->type;
-	pPed->pallet = (unsigned char)(look % 5 + 16 * (palette % 5));
-	if (type == 3)
+	pPed->velocity.vy = PED_FALL_SPEED;
+	pPed->speed = PED_WALK_SPEED;
+	pPed->pallet = a % 5 + 16 * (b % 5);
+
+	if (pPed->type == PED_TYPE_JOGGER)
 	{
-		pPed->parts = (void *)ped_part_tables_2;
-		pPed->speed = 30;
-		pPed->motion = MotionCaptureData[2];
+		pPed->parts = ped_part_tables_2;
+		pPed->speed = PED_JOG_SPEED;
+		pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_JOG];
 	}
-	else if (type == 6)
+	else if (pPed->type == PED_TYPE_SEATED)
 	{
-		pPed->motion = MotionCaptureData[3];
+		pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_SIT];
 	}
 	else
 	{
-		pPed->motion = MotionCaptureData[0];
+		pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_WALK];
 	}
-	if (pPed->type == 4)
+
+	if (pPed->type == PED_TYPE_CUTSCENE)
 	{
-		pPed->parts = (void *)ped_part_tables_4;
+		pPed->parts = ped_part_tables_4;
 		return;
 	}
-	if (pPed->type == 3)
+
+	if (pPed->type == PED_TYPE_JOGGER)
 		return;
-	choice = Random(1) % 2;
-	if (choice == 0)
-		pPed->parts = (void *)ped_part_tables_0;
-	else if (choice == 1)
-		pPed->parts = (void *)ped_part_tables_1;
+
+	// NOTE: Random(1) % 2 is never 2: ped_part_tables_3 is not used
+	switch (Random(1) % 2)
+	{
+		case 0:
+			pPed->parts = ped_part_tables_0;
+			break;
+		case 1:
+			pPed->parts = ped_part_tables_1;
+			break;
+		case 2:
+			pPed->parts = ped_part_tables_3;
+			break;
+	}
 }
 
 // [0x5DB30] [D]
 void DrawAllPedestrians(void)
 {
-	PEDESTRIAN *ped;
-	int index;
+	PEDESTRIAN *pPed;
+	int i;
 
-	ped = pedestrians;
-	index = 0;
 	SetFrustrumMatrix();
-	do
+
+	for (i = 0, pPed = pedestrians; i < MAX_PEDESTRIANS; i++, pPed++)
 	{
-		if ((ped->flags & 0x10) && PositionVisible(&ped->position)
-			&& FrustrumCheck(ped, 300) != -1)
-			DrawCiv(ped, index);
-		++index;
-		++ped;
+		// NOTE: the position is passed as the CELL_OBJECT, as in the original
+		if ((pPed->flags & PED_FLAG_ACTIVE) &&
+			PositionVisible(&pPed->position) &&
+			FrustrumCheck((CELL_OBJECT *)pPed, 300) != -1)
+		{
+			DrawCiv(pPed, i);
+		}
 	}
-	while (index < 20);
 }
 
 // [0x5EF08] [D]
 int InitPedestrians(void)
 {
-	PEDESTRIAN *ped;
 	SEATED_PEDESTRIANS *seat;
 	int i;
-	int *slot;
-	short *rotation;
 
-	ped = pedestrians;
-	seat = seated_pedestrian;
 	memset(pedestrians, 0, sizeof(pedestrians));
 	DestroyPedestrians();
+
 	pedestrian_count = 0;
-	for (i = 0, slot = pedestrian_list; i < 20; i++, slot++, ped++)
+
+	for (i = 0; i < MAX_PEDESTRIANS; i++)
 	{
-		*slot = i;
-		ped->index = (short)i;
+		pedestrian_list[i] = i;
+		pedestrians[i].index = i;
 	}
+
+	// free all the seats
 	seated_count = 0;
-	if (seat && seat->rotation != 9999)
+	seat = seated_pedestrian;
+
+	if (seat != NULL)
 	{
-		rotation = &seat->rotation;
-		do
+		while (seat->rotation != SEAT_LIST_END)
 		{
-			rotation[2] = 0;
-			rotation += 6;
+			seat->index = 0;
+			seat->pad = 0;
+			seat++;
+			seated_count++;
 		}
-		while (*rotation != 9999);
 	}
+
 	seated_count = 0;
 	ping_in_pedestrians = 1;
+
 	return 1;
 }
 
 // [0x5EFD0] [D]
-int DestroyPedestrians(void)
+BOOL DestroyPedestrians(void)
 {
 	int i;
-	int *slot;
-	PEDESTRIAN *ped;
-	int result;
 
-	slot = pedestrian_list;
-	ped = pedestrians;
-	result = 0;
-	for (i = 0; i < 20; i++, slot++, ped++)
+	// NOTE: the original destroys pedestrian_list[i] for an active pedestrians[i]
+	for (i = 0; i < MAX_PEDESTRIANS; i++)
 	{
-		if (ped->flags & 0x10)
-			DestroyPedestrian(&pedestrians[*slot]);
-		result = i + 1 < 20;
+		if (pedestrians[i].flags & PED_FLAG_ACTIVE)
+			DestroyPedestrian(&pedestrians[pedestrian_list[i]]);
 	}
-	return result;
+
+	return 0;
 }
 
 // [0x5F06C] [D]
 void DestroyPedestrian(PEDESTRIAN *pPed)
 {
-	int count;
-	int index;
+	SEATED_PEDESTRIANS *seat;
 
-	count = pedestrian_count;
-	index = pPed->index;
 	pPed->flags = 0;
-	pPed->dir.vx = pPed->dir.vy = pPed->dir.vz = 0;
-	pedestrian_count = count - 1;
-	pedestrian_list[count - 1] = index;
-	if (pPed->type == 6)
+	pPed->dir.vz = 0;
+	pPed->dir.vy = 0;
+	pPed->dir.vx = 0;
+
+	pedestrian_list[--pedestrian_count] = pPed->index;
+
+	if (pPed->type == PED_TYPE_SEATED)
 	{
-		if (seated_pedestrian[pPed->seat_index].index)
-			seated_pedestrian[pPed->seat_index].index = 0;
+		seat = &seated_pedestrian[pPed->seat_index];
+
+		if (seat->index != 0)
+			seat->index = 0;
 	}
 }
 
-// [0x5F0EC] [D]
+#if PED_PING_RADIUS != PED_PING_RADIUS_PSX
+// [A] the path cells (no road) on a ring of PED_PING_RADIUS cells round the player car,
+// as GetPingPoints does with cutout_offsets (BuildJunctionPingInfo) for path_ping_points.
+// NOTE: always round car_data[0]; GetPingPoints uses the mission car while a mission is
+// recorded or replayed.
+static int PedGetPingPoints(XZPAIR *points)
+{
+	int angle, ox, oz, lastX, lastZ, cellX, cellZ, x, z, count;
+
+	cellX = (car_data[0].location.vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - car_data[0].location.vz) / MAP_CELL_SIZE;
+
+	count = 0;
+	lastX = lastZ = 0;
+
+	for (angle = 0; angle < ANGLE_CIRCLE && count < MAX_PING_POINTS; angle += 32)
+	{
+		ox = (RSIN(angle) * PED_PING_RADIUS + 2048) >> 12;
+		oz = (RCOS(angle) * PED_PING_RADIUS + 2048) >> 12;
+
+		if (ox == lastX && oz == lastZ)
+			continue;
+
+		lastX = ox;
+		lastZ = oz;
+
+		x = (cellX + ox) * MAP_CELL_SIZE + MAP_HALF_CELL - RoadMapUnitXMid;
+		z = RoadMapUnitZMid - (cellZ + oz) * MAP_CELL_SIZE;
+
+		if (ROADS_GetRoadOrJunction(x, z) != ROAD_NONE)
+			continue;
+
+		points[count].x = x;
+		points[count].z = z;
+		count++;
+	}
+
+	return count;
+}
+#endif
+
+// [0x5F0EC] [D] [A]
+// NOTE: with ENABLE_GAME_FIXES the walkers are pinged in on a nearer ring (PED_PING_RADIUS)
 void PingInPedestrians(void)
 {
-	int pointCount;
-	int *point;
-	int i;
-	PEDESTRIAN *scan;
-	PEDESTRIAN *ped;
-	int bestDist;
-	int slot;
-	int x, z;
+	XZPAIR *point;
+	PEDESTRIAN *pPed;
+	int i, j, dx, dz, dist, slot, numPoints;
 	ROUTE_DATA route;
-	int index;
+#if PED_PING_RADIUS != PED_PING_RADIUS_PSX
+	XZPAIR pedPingPoints[MAX_PING_POINTS];
 
-	pointCount = num_path_ping_points;
+	point = pedPingPoints;
+	numPoints = PedGetPingPoints(pedPingPoints);
+#else
 	point = path_ping_points;
+	numPoints = num_path_ping_points;
+#endif
+
 	FindSeated();
-	for (i = 0; i < pointCount; i++, point += 2)
+
+	for (i = numPoints; i > 0; i--, point++)
 	{
-		if (pedestrian_count >= 20)
+		if (pedestrian_count >= MAX_PEDESTRIANS)
 			return;
-		bestDist = 4002000;
-		scan = pedestrians;
-		for (slot = 19; slot >= 0; slot--, scan++)
+
+		// skip the points near another pedestrian
+		for (j = 0; j < MAX_PEDESTRIANS; j++)
 		{
-			if (scan->flags & 0x10)
+			if ((pedestrians[j].flags & PED_FLAG_ACTIVE) == 0)
+				continue;
+
+			dx = pedestrians[j].position.vx - point->x;
+			dz = pedestrians[j].position.vz - point->z;
+			dist = dx * dx + dz * dz;
+
+			if (pedestrians[j].flags & PED_FLAG_WIDE_PING)
 			{
-				int dist = (scan->position.vx - point[0]) * (scan->position.vx - point[0])
-					+ (scan->position.vz - point[1]) * (scan->position.vz - point[1]);
-				if (scan->flags & 0x200)
-				{
-					if (dist <= 35999999)
-					{
-						bestDist = 1;
-						break;
-					}
-				}
-				else
-				{
-					bestDist = dist;
-					if (dist <= 3999999)
-						break;
-				}
+				if (dist < PED_PING_DIST_WIDE * PED_PING_DIST_WIDE)
+					break;
+			}
+			else if (dist < PED_PING_DIST * PED_PING_DIST)
+			{
+				break;
 			}
 		}
-		if (bestDist <= 3999999)
+
+		if (j < MAX_PEDESTRIANS)
 			continue;
-		if (pedestrian_count >= 20)
-			return;
-		index = pedestrian_list[pedestrian_count++];
-		ped = &pedestrians[index];
-		ped->flags = 16;
-		ped->doing_turn = 0;
-		x = point[0];
-		z = point[1];
-		ped->position.vx = x;
-		ped->position.vz = z;
-		ped->position.vy = 2000;
-		pedestrian_roads.pos = (short)ROADS_GetRoadOrJunction(x, z);
-		pedestrian_roads.north = (short)ROADS_GetRoadOrJunction(x, z - 1500);
-		pedestrian_roads.south = (short)ROADS_GetRoadOrJunction(x, z + 1500);
-		pedestrian_roads.east = (short)ROADS_GetRoadOrJunction(x + 1500, z);
-		pedestrian_roads.west = (short)ROADS_GetRoadOrJunction(x - 1500, z);
-		ROADS_GetRouteData(x, z, &route);
-		if (!(Random(1) & 1) && (modelpointers[route.type]->flags2 & MODEL_FLAG_GRASS))
+
+		slot = pedestrian_list[pedestrian_count++];
+		pedestrians[slot].flags = PED_FLAG_ACTIVE;
+
+		// NOTE: the original checks for slot -1 here, which pedestrian_list never holds
+		pPed = &pedestrians[slot];
+		pPed->doing_turn = 0;
+		pPed->position.vx = point->x;
+		pPed->position.vz = point->z;
+		pPed->position.vy = PED_PING_HEIGHT;
+
+		pedestrian_roads.pos = ROADS_GetRoadOrJunction(pPed->position.vx, pPed->position.vz);
+		pedestrian_roads.north = ROADS_GetRoadOrJunction(pPed->position.vx, pPed->position.vz - MAP_CELL_SIZE);
+		pedestrian_roads.south = ROADS_GetRoadOrJunction(pPed->position.vx, pPed->position.vz + MAP_CELL_SIZE);
+		pedestrian_roads.east = ROADS_GetRoadOrJunction(pPed->position.vx + MAP_CELL_SIZE, pPed->position.vz);
+		pedestrian_roads.west = ROADS_GetRoadOrJunction(pPed->position.vx - MAP_CELL_SIZE, pPed->position.vz);
+
+		// joggers on the grass
+		ROADS_GetRouteData(pPed->position.vx, pPed->position.vz, &route);
+
+		if ((Random(1) & 1) == 0 && (modelpointers[route.type]->flags2 & MODEL_FLAG_GRASS))
 		{
-			ped->type = 3;
-			ped->speed = 30;
+			pPed->type = PED_TYPE_JOGGER;
+			pPed->speed = PED_JOG_SPEED;
 		}
 		else
 		{
-			ped->type = 2;
-			ped->speed = 10;
+			pPed->type = PED_TYPE_WALKER;
+			pPed->speed = PED_WALK_SPEED;
 		}
-		if (!(index & 3))
-			ped->flags |= 0x4000;
-		PedestrianActionInit_WalkToTarget(ped);
-		ped->dir.vy &= 0x3FF;
+
+		if ((slot & 3) == 0)
+			pPed->flags |= PED_FLAG_BIG;
+
+		PedestrianActionInit_WalkToTarget(&pedestrians[slot]);
+
+		pPed->dir.vy &= 0x3FF;
 	}
 }
 
 // [0x5F3F8] [D]
 void HandlePedestrians(void)
 {
-	PEDESTRIAN *ped;
-	int i;
-	int flags;
-	short dir;
-	int index;
-	CAR_DATA *car;
-	int hitSpeed;
-	short scale;
-	int lookX, lookZ;
-	short angle;
-	int type;
+	PEDESTRIAN *pPed;
+	CAR_DATA *cp;
+	int i, speed, dir, turnCheck, finished, turn;
+	int hitSpeed, vx, vz, angle, dx, dz;
 
-	basic_car_interest = (car_data[0].st[7] >> 10) + 0;
+	basic_car_interest = (car_data[0].wheel_speed >> 10) + car_data[0].totalDamage;
+
 	BuildCarCollisionBox();
+
 	if (ping_in_pedestrians)
 		PingInPedestrians();
-	ped = pedestrians;
-	for (i = 19; i >= 0; i--, ped++)
+
+	for (i = 0, pPed = pedestrians; i < MAX_PEDESTRIANS; i++, pPed++)
 	{
-		if (!(ped->flags & 0x10))
+		if ((pPed->flags & PED_FLAG_ACTIVE) == 0)
 			continue;
-		CalculatePedestrianInterest(ped);
-		flags = ped->flags;
-		if (flags & 0x40)
+
+		CalculatePedestrianInterest(pPed);
+
+		if (pPed->flags & PED_FLAG_CAMERA_TARGET)
 		{
-			PedReachedCameraTarget(ped, &mcsData);
+			PedReachedCameraTarget(pPed, &mcsData);
 		}
 		else
 		{
-			if (!(flags & 0x1000))
+			if ((pPed->flags & PED_FLAG_KNOCKED) == 0)
 			{
-				CalculatePedestrianInterest(ped);
-				if (ped->type != 6)
+				// NOTE: the original calls it twice
+				CalculatePedestrianInterest(pPed);
+
+				if (pPed->type != PED_TYPE_SEATED)
 				{
-					int speed = ped->speed;
-					dir = ((*(int *)&ped->speed & 0xFFFF00) == 0x90000) ? ped->dir.vy + 2048 : ped->dir.vy + 1850;
-					lookX = ped->position.vx + ((500 * rcossin_tbl[2 * (dir & 0xFFF)]) >> 12);
-					lookZ = ped->position.vz + ((500 * rcossin_tbl[2 * (dir & 0xFFF) + 1]) >> 12);
-					if (IsPavement(lookX, lookZ))
+					// keep on the pavement: look ahead, turn while it runs out
+					speed = pPed->speed;
+					turnCheck = pPed->doing_turn == 0 && pPed->finished_turn == PED_TURN_SETTLE;
+
+					dir = pPed->dir.vy + (turnCheck ? 2048 : PED_LOOK_ANGLE);
+
+					if (IsPavement(pPed->position.vx + FIXEDH(PED_LOOK_AHEAD * RSIN(dir)),
+								   pPed->position.vz + FIXEDH(PED_LOOK_AHEAD * RCOS(dir))))
 					{
-						ped->doing_turn = 0;
-						ped->finished_turn++;
-						if (ped->finished_turn >= 9)
+						finished = pPed->finished_turn;
+						pPed->doing_turn = 0;
+						pPed->finished_turn = finished + 1;
+
+						// back on the pavement for a while: square up to the road grid
+						if (finished >= PED_TURN_SETTLE)
 						{
-							short newDir = (short)((ped->dir.vy + 512) & 0xFC00);
-							ped->dir.vy = newDir;
-							ped->velocity.vx = (short)((speed * rcossin_tbl[2 * ((newDir + 2048) & 0xFFF)]) >> 12);
-							ped->velocity.vz = (short)((speed * rcossin_tbl[2 * ((newDir + 2048) & 0xFFF) + 1]) >> 12);
-							ped->finished_turn = 9;
+							pPed->dir.vy = (pPed->dir.vy + 512) & 0xFC00;
+							PedSetVelocity(pPed, speed);
+							pPed->finished_turn = PED_TURN_SETTLE;
 						}
 					}
 					else
 					{
-						int turn = -128;
-						if ((*(int *)&ped->speed & 0xFFFF00) == 0x90000)
+						// choose the side to turn to once
+						if (turnCheck)
 						{
-							int check = 2 * ((ped->dir.vy + 2560) & 0xFFF);
-							lookX = ped->position.vx + ((500 * rcossin_tbl[check]) >> 12);
-							lookZ = ped->position.vz + ((500 * rcossin_tbl[check + 1]) >> 12);
-							if (IsPavement(lookX, lookZ))
-								ped->flags |= 0x2000;
+							dir = pPed->dir.vy + 2560;
+
+							if (IsPavement(pPed->position.vx + FIXEDH(PED_LOOK_AHEAD * RSIN(dir)),
+										   pPed->position.vz + FIXEDH(PED_LOOK_AHEAD * RCOS(dir))))
+								pPed->flags |= PED_FLAG_TURN_RIGHT;
 							else
-								ped->flags &= ~0x2000;
+								pPed->flags &= ~PED_FLAG_TURN_RIGHT;
 						}
-						if (ped->flags & 0x2000)
-							turn = 128;
-						if (ped->doing_turn >= 32)
+
+						turn = (pPed->flags & PED_FLAG_TURN_RIGHT) ? PED_TURN_STEP : -PED_TURN_STEP;
+
+						if (pPed->doing_turn >= PED_MAX_TURNS)
 						{
-							ped->velocity.vx = (short)((speed * rcossin_tbl[2 * ((ped->dir.vy + 2048) & 0xFFF)]) >> 12);
-							ped->velocity.vz = (short)((speed * rcossin_tbl[2 * ((ped->dir.vy + 2048) & 0xFFF) + 1]) >> 12);
+							PedSetVelocity(pPed, speed);
 						}
 						else
 						{
-							SetPedestrianTurn(ped, turn);
-							ped->doing_turn++;
+							SetPedestrianTurn(pPed, turn);
+							pPed->doing_turn++;
 						}
-						ped->finished_turn = 0;
+
+						pPed->finished_turn = 0;
 					}
 				}
 			}
-			car = FindCarHittingPedestrian(ped);
-			if (car)
+
+			cp = FindCarHittingPedestrian(pPed);
+
+			if (cp != NULL)
 			{
-				hitSpeed = 25;
-				if (car == car_data && !(ped->flags & 0x1000))
+				hitSpeed = PED_HIT_SPEED;
+
+				if (cp == &car_data[0] && (pPed->flags & PED_FLAG_KNOCKED) == 0)
 				{
-					scale = gPlayerSirenOn ? 2048 : 4096;
-					NoteFelony(&felonyData, 1, scale);
+					NoteFelony(&felonyData, PED_FELONY_HIT, gPlayerSirenOn ? FELONY_SCALE / 2 : FELONY_SCALE);
 					gPlayerHitPedestrian = 1;
 				}
+
+				// thrown along the car, to the side the pedestrian is on
+				vx = cp->st.n.linearVelocity[0];
+				vz = cp->st.n.linearVelocity[2];
+
+				dx = cp->location.vx - pPed->position.vx;
+				dz = cp->location.vz - pPed->position.vz;
+
+				angle = FIXEDH(vz * dx - vx * dz + 2048) >= 0 ? 2048 : 0;
+				angle -= ratan2(vz, vx);
+
+				pPed->dir.vy = angle & 0xFFF;
+				pPed->velocity.vy = 0;
+
+				if (pPed->flags & PED_FLAG_KNOCKED)
+					hitSpeed = pPed->frame1 < 3 ? PED_HIT_SPEED : PED_HIT_SPEED_FAST;
+
+				PedSetVelocity(pPed, hitSpeed);
+
+				if ((pPed->flags & PED_FLAG_KNOCKED) == 0)
 				{
-					int vx = car->st[7];
-					int vz = car->st[9];
-					int cross = (vz * (car->location.vx - ped->position.vx)
-						- vx * (car->location.vz - ped->position.vz) + 2048) >> 12;
-					angle = (short)(((~cross >> 31) & 0x800) - ratan2(vz, vx));
+					pPed->frame1 = 0;
+					pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_KNOCKED];
 				}
-				ped->dir.vy = angle & 0xFFF;
-				ped->velocity.vy = 0;
-				if (ped->flags & 0x1000)
+
+				pPed->flags |= PED_FLAG_KNOCKED;
+
+				if (pPed->type == PED_TYPE_SEATED)
 				{
-					hitSpeed = (ped->frame1 < 3) ? 25 : 50;
-				}
-				ped->velocity.vx = (short)((hitSpeed * rcossin_tbl[2 * ((ped->dir.vy + 2048) & 0xFFF)]) >> 12);
-				ped->velocity.vz = (short)((hitSpeed * rcossin_tbl[2 * ((ped->dir.vy + 2048) & 0xFFF) + 1]) >> 12);
-				if (!(ped->flags & 0x1000))
-				{
-					ped->frame1 = 0;
-					ped->motion = MotionCaptureData[1];
-				}
-				ped->flags |= 0x1000;
-				if (ped->type == 6)
-				{
-					seated_pedestrian[ped->seat_index].index = -1;
-					ped->type = 2;
-					ped->speed = 20;
+					seated_pedestrian[pPed->seat_index].index = -1;
+					pPed->type = PED_TYPE_WALKER;
+					pPed->speed = PED_STOOD_UP_SPEED;
 				}
 			}
 		}
-		switch (ped->type)
+
+		switch (pPed->type)
 		{
-		case 2: case 3: case 4:
-			PedestrianAction_WalkToTarget(ped);
-			break;
-		case 6:
-			StepPedestrianAnimation(ped);
-			break;
-		default:
-			break;
+			case PED_TYPE_WALKER:
+			case PED_TYPE_JOGGER:
+			case PED_TYPE_CUTSCENE:
+				j__PedestrianAction_WalkToTarget(pPed);
+				break;
+			case PED_TYPE_SEATED:
+				j__StepPedestrianAnimation(pPed);
+				break;
 		}
-		if ((ped->flags & 0x10)
-			&& (ped->position.vx - car_data[0].location.vx) * (ped->position.vx - car_data[0].location.vx)
-			 + (ped->position.vz - car_data[0].location.vz) * (ped->position.vz - car_data[0].location.vz) > 729864256)
+
+		if (pPed->flags & PED_FLAG_ACTIVE)
 		{
-			DestroyPedestrian(ped);
+			dx = pPed->position.vx - car_data[0].location.vx;
+			dz = pPed->position.vz - car_data[0].location.vz;
+
+			// NOTE: DestroyPedestrian is inlined here in the original
+			if (dx * dx + dz * dz > PED_DESTROY_DIST * PED_DESTROY_DIST)
+				DestroyPedestrian(pPed);
 		}
 	}
-	(void)index;
-	(void)type;
 }
 
 // [0x5FA9C] [D]
 void CalculatePedestrianInterest(PEDESTRIAN *pPed)
 {
-	int dx, dz;
-	int dist;
-	int interest;
-	int flags;
-	int headAngle;
+	int x, z, dist, interest;
 
-	dx = pPed->position.vx - car_data[0].location.vx;
-	if (dx < 0) dx = -dx;
-	dz = pPed->position.vz - car_data[0].location.vz;
-	if (dz < 0) dz = -dz;
-	dist = dx + dz;
-	interest = (dist < 6001) ? 6000 - dist : 0;
-	flags = pPed->flags;
-	if (flags & 0x1000)
+	x = pPed->position.vx - car_data[0].location.vx;
+	z = pPed->position.vz - car_data[0].location.vz;
+
+	dist = (x < 0 ? -x : x) + (z < 0 ? -z : z);
+	interest = (dist <= PED_INTEREST_RANGE ? PED_INTEREST_RANGE - dist : 0) + basic_car_interest;
+
+	if (pPed->flags & PED_FLAG_KNOCKED)
 	{
-		pPed->head_rot = (short)(-ratan2(dz, dx) - 1024);
+		pPed->head_rot = -ratan2(z, x) - 1024;
 		return;
 	}
-	if (interest + basic_car_interest < 3000 && !(flags & 0x40))
+
+	if (interest < PED_INTEREST_LOOK && (pPed->flags & PED_FLAG_CAMERA_TARGET) == 0)
 	{
-		pPed->head_rot = (short)(pPed->dir.vy + 2048);
+		pPed->head_rot = pPed->dir.vy + 2048;
 		return;
 	}
-	pPed->interest = (short)(interest + basic_car_interest);
-	headAngle = -ratan2(dz, dx) - 1024;
-	pPed->head_rot = (short)headAngle;
-	{
-		int diff = ((pPed->dir.vy - headAngle + 2048) & 0xFFF) - 1201;
-		if ((interest + basic_car_interest) == 100000 && diff >= 0x69F)
-			pPed->head_rot = (short)(pPed->dir.vy + 2048);
-	}
+
+	pPed->interest = interest;
+	pPed->head_rot = -ratan2(z, x) - 1024;
+
+	// NOTE: as in the original the head turns back to the front unless the interest is
+	// exactly PED_INTEREST_STARE and the car is not behind
+	if (interest != PED_INTEREST_STARE || (unsigned int)(((pPed->dir.vy - pPed->head_rot + 2048) & 0xFFF) - 1201) < 0x69F)
+		pPed->head_rot = pPed->dir.vy + 2048;
 }
 
 // [0x5FBE0] [D]
 int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target)
 {
-	int count;
-	int directions;
-	int choice;
-	int mask;
-	int cellX, cellZ;
+	int dirs, count, n, bit, cx, cz;
 
+	// the sides of the cell without a road
+	dirs = 0;
 	count = 0;
-	directions = 0;
-	if (pedestrian_roads.west == -32768) { directions |= 1; count++; }
-	if (pedestrian_roads.east == -32768) { directions |= 2; count++; }
-	if (pedestrian_roads.north == -32768) { directions |= 4; count++; }
-	if (pedestrian_roads.south == -32768) { directions |= 8; count++; }
-	mask = directions & last_dir;
-	if (mask)
+
+	if (pedestrian_roads.west == ROAD_NONE)
 	{
-		directions = mask;
+		dirs = PED_DIR_WEST;
+		count = 1;
+	}
+
+	if (pedestrian_roads.east == ROAD_NONE)
+	{
+		dirs |= PED_DIR_EAST;
+		count++;
+	}
+
+	if (pedestrian_roads.north == ROAD_NONE)
+	{
+		dirs |= PED_DIR_NORTH;
+		count++;
+	}
+
+	if (pedestrian_roads.south == ROAD_NONE)
+	{
+		dirs |= PED_DIR_SOUTH;
+		count++;
+	}
+
+	// keep going the same way, else a random one of them
+	if (dirs & last_dir)
+	{
+		dirs &= last_dir;
 	}
 	else if (count >= 2)
 	{
-		choice = Random(0) % count + 1;
-		mask = 16;
-		while (choice)
+		n = Random(0) % count + 1;
+		bit = 16;
+
+		if (n != 0)
 		{
-			mask >>= 1;
-			if (directions & mask)
-				--choice;
+			do
+			{
+				bit >>= 1;
+
+				if (dirs & bit)
+					n--;
+			} while (n != 0);
 		}
-		directions &= mask;
+
+		dirs &= bit;
 	}
-	cellX = (wx + RoadMapUnitXMid) / 1500;
-	cellZ = (RoadMapUnitZMid + 750 - wz) / 1500;
-	switch (directions)
+
+	cx = (wx + RoadMapUnitXMid) / MAP_CELL_SIZE;
+	cz = (RoadMapUnitZMid + MAP_HALF_CELL - wz) / MAP_CELL_SIZE;
+
+	switch (dirs)
 	{
-	case 1:
-		target->vx = 1500 * (cellX - 1) + 750 - RoadMapUnitXMid;
-		target->vz = RoadMapUnitZMid - (1500 * cellZ + 750);
-		break;
-	case 2:
-		target->vx = 1500 * (cellX + 1) + 750 - RoadMapUnitXMid;
-		target->vz = RoadMapUnitZMid - 1500 * cellZ;
-		break;
-	case 4:
-		target->vx = 1500 * cellX + 750 - RoadMapUnitXMid;
-		target->vz = RoadMapUnitZMid - 1500 * (cellZ + 1);
-		break;
-	case 8:
-		target->vx = 1500 * cellX + 750 - RoadMapUnitXMid;
-		target->vz = RoadMapUnitZMid - 1500 * (cellZ - 1);
-		break;
-	default:
-		break;
+		case PED_DIR_EAST:
+			target->vx = MAP_CELL_SIZE * (cx + 1) + MAP_HALF_CELL - RoadMapUnitXMid;
+			target->vz = RoadMapUnitZMid - MAP_CELL_SIZE * cz;
+			break;
+		case PED_DIR_NORTH:
+			target->vx = MAP_CELL_SIZE * cx + MAP_HALF_CELL - RoadMapUnitXMid;
+			target->vz = RoadMapUnitZMid - MAP_CELL_SIZE * (cz + 1);
+			break;
+		case PED_DIR_SOUTH:
+			target->vx = MAP_CELL_SIZE * cx + MAP_HALF_CELL - RoadMapUnitXMid;
+			target->vz = RoadMapUnitZMid - MAP_CELL_SIZE * (cz - 1);
+			break;
+		case PED_DIR_WEST:
+			// NOTE: the original moves the target by half a cell more on z only here
+			target->vx = MAP_CELL_SIZE * (cx - 1) + MAP_HALF_CELL - RoadMapUnitXMid;
+			target->vz = RoadMapUnitZMid - (MAP_CELL_SIZE * cz + MAP_HALF_CELL);
+			break;
 	}
+
 	target->vy = 0;
-	return directions;
+
+	return dirs;
 }
 
 // [0x5FECC] [D]
 void PedestrianRandomAction(PEDESTRIAN *pPed)
 {
-	int value;
-	int index;
+	int action;
 
-	value = Random(0);
-	index = (value < 0) ? (value + 7) >> 3 : value >> 3;
-	index = value - 8 * index;
-	if (pPed->type >= 1 && pPed->type <= 5)
-		pedRandomActionFuncs[index](pPed);
+	// NOTE: no callers; actions 1..7 read past the one entry of pedRandomActionFuncs
+	action = Random(0) % 8;
+
+	switch (pPed->type)
+	{
+		case 1:
+		case PED_TYPE_WALKER:
+		case PED_TYPE_JOGGER:
+		case PED_TYPE_CUTSCENE:
+		case 5:
+			pedRandomActionFuncs[action](pPed);
+			break;
+	}
 }
 
 // [0x5FF70] [D]
@@ -504,177 +736,221 @@ void j__StepPedestrianAnimation(PEDESTRIAN *pPed)
 // [0x5FFB0] [D]
 void PedestrianActionInit_WalkToTarget(PEDESTRIAN *pPed)
 {
-	int direction;
-	int count;
-	int index;
+	int dir;
 
-	direction = CalcPedestrianDirection(0, pPed->position.vx, pPed->position.vz, &pPed->target);
-	if (direction)
+	dir = CalcPedestrianDirection(0, pPed->position.vx, pPed->position.vz, &pPed->target);
+
+	if (dir != 0)
 	{
-		pPed->last_dir = (short)direction;
+		pPed->last_dir = dir;
+
 		CorrectPathPosition(pPed, &pPed->position);
 		CorrectTargetPosition(pPed, &pPed->target);
 		CorrectPedDirection(pPed);
+
 		InitPedestrianMotion(pPed);
 	}
 	else
 	{
-		count = pedestrian_count;
-		index = pPed->index;
-		pPed->flags = 0;
-		pPed->dir.vx = pPed->dir.vy = pPed->dir.vz = 0;
-		pedestrian_count = count - 1;
-		pedestrian_list[count - 1] = index;
-		if (pPed->type == 6 && seated_pedestrian[pPed->seat_index].index)
-			seated_pedestrian[pPed->seat_index].index = 0;
+		// NOTE: DestroyPedestrian is inlined here in the original
+		DestroyPedestrian(pPed);
 	}
 }
 
 // [0x6009C] [D]
 void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position)
 {
-	int x = 1500 * ((position->vx + RoadMapUnitXMid) / 1500) + 750 - RoadMapUnitXMid;
-	int z = RoadMapUnitZMid - 1500 * ((RoadMapUnitZMid + 750 - position->vz) / 1500);
-	unsigned int north = ROADS_GetRoadOrJunction(x, z - 1500);
-	unsigned int south = ROADS_GetRoadOrJunction(x, z + 1500);
-	unsigned int west = ROADS_GetRoadOrJunction(x - 1500, z);
-	unsigned int east = ROADS_GetRoadOrJunction(x + 1500, z);
-	int lastDir = pPed->last_dir;
+	int cx, cz;
+	int north, south, west, east;
 
-	switch (lastDir)
+	PedCellCentre(position->vx, position->vz, &cx, &cz);
+
+	north = ROADS_GetRoadOrJunction(cx, cz - MAP_CELL_SIZE);
+	south = ROADS_GetRoadOrJunction(cx, cz + MAP_CELL_SIZE);
+	west = ROADS_GetRoadOrJunction(cx - MAP_CELL_SIZE, cz);
+	east = ROADS_GetRoadOrJunction(cx + MAP_CELL_SIZE, cz);
+
+	// walk along the side of the cell, further out when there is a road beside it
+	switch (pPed->last_dir)
 	{
-	case 2:
-		if (south > 0x7FFF) { pPed->flags &= ~0x100; position->vz = z - 350; }
-		else { pPed->flags |= 0x100; position->vz = z + 550; }
-		break;
-	case 1:
-		if (north > 0x7FFF) { pPed->flags &= ~0x100; position->vz = z + 350; }
-		else { pPed->flags |= 0x100; position->vz = z - 550; }
-		break;
-	case 4:
-		if (east > 0x7FFF) { pPed->flags &= ~0x100; position->vx = x - 350; }
-		else { pPed->flags |= 0x100; position->vx = x + 550; }
-		break;
-	case 8:
-		if (west > 0x7FFF) { pPed->flags &= ~0x100; position->vx = x + 350; }
-		else { pPed->flags |= 0x100; position->vx = x - 550; }
-		break;
-	default:
-		break;
+		case PED_DIR_EAST:
+			if ((unsigned int)south > 0x7FFF)
+			{
+				pPed->flags &= ~PED_FLAG_ROAD_SIDE;
+				position->vz = cz - PED_KERB_NEAR;
+			}
+			else
+			{
+				pPed->flags |= PED_FLAG_ROAD_SIDE;
+				position->vz = cz + PED_KERB_FAR;
+			}
+			break;
+		case PED_DIR_NORTH:
+			if ((unsigned int)east > 0x7FFF)
+			{
+				pPed->flags &= ~PED_FLAG_ROAD_SIDE;
+				position->vx = cx - PED_KERB_NEAR;
+			}
+			else
+			{
+				pPed->flags |= PED_FLAG_ROAD_SIDE;
+				position->vx = cx + PED_KERB_FAR;
+			}
+			break;
+		case PED_DIR_SOUTH:
+			if ((unsigned int)west > 0x7FFF)
+			{
+				pPed->flags &= ~PED_FLAG_ROAD_SIDE;
+				position->vx = cx + PED_KERB_NEAR;
+			}
+			else
+			{
+				pPed->flags |= PED_FLAG_ROAD_SIDE;
+				position->vx = cx - PED_KERB_FAR;
+			}
+			break;
+		case PED_DIR_WEST:
+			if ((unsigned int)north > 0x7FFF)
+			{
+				pPed->flags &= ~PED_FLAG_ROAD_SIDE;
+				position->vz = cz + PED_KERB_NEAR;
+			}
+			else
+			{
+				pPed->flags |= PED_FLAG_ROAD_SIDE;
+				position->vz = cz - PED_KERB_FAR;
+			}
+			break;
 	}
 }
 
 // [0x60328] [D]
 void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target)
 {
-	int x = 1500 * ((target->vx + RoadMapUnitXMid) / 1500) + 750 - RoadMapUnitXMid;
-	int z = RoadMapUnitZMid - 1500 * ((RoadMapUnitZMid + 750 - target->vz) / 1500);
+	int cx, cz;
 
-	ROADS_GetRoadOrJunction(x, z - 1500);
-	ROADS_GetRoadOrJunction(x, z + 1500);
-	ROADS_GetRoadOrJunction(x - 1500, z);
-	ROADS_GetRoadOrJunction(x + 1500, z);
+	PedCellCentre(target->vx, target->vz, &cx, &cz);
+
+	// NOTE: the original also looks up the four roads around the cell and does not use them
+
 	switch (pPed->last_dir)
 	{
-	case 2:
-		target->vx = x + 550;
-		target->vz = z + 550;
-		break;
-	case 1:
-		target->vx = x - 550;
-		target->vz = z - 550;
-		break;
-	case 4:
-		target->vx = x - 350;
-		target->vz = z - 350;
-		break;
-	case 8:
-		target->vx = x + 350;
-		target->vz = z + 350;
-		break;
-	default:
-		break;
+		case PED_DIR_WEST:
+			target->vx = cx - PED_KERB_FAR;
+			target->vz = cz - PED_KERB_FAR;
+			// NOTE: falls through to PED_DIR_EAST in the original
+		case PED_DIR_EAST:
+			target->vx = cx + PED_KERB_FAR;
+			target->vz = cz + PED_KERB_FAR;
+			break;
+		case PED_DIR_NORTH:
+			target->vx = cx - PED_KERB_NEAR;
+			target->vz = cz - PED_KERB_NEAR;
+			break;
+		case PED_DIR_SOUTH:
+			target->vx = cx + PED_KERB_NEAR;
+			target->vz = cz + PED_KERB_NEAR;
+			break;
 	}
 }
 
 // [0x604B0] [D]
-int sub_604B0(unsigned char *actionState)
+// NOTE: no callers; 1 for the types PedestrianRandomAction acts on, else -1
+int sub_604B0(PEDESTRIAN *pPed)
 {
-	switch (actionState[86])
+	switch (pPed->type)
 	{
-	case 1: case 2: case 3: case 4: case 5:
-		return 1;
-	default:
-		return -1;
+		case 1:
+		case PED_TYPE_WALKER:
+		case PED_TYPE_JOGGER:
+		case PED_TYPE_CUTSCENE:
+		case 5:
+			return 1;
 	}
+
+	return -1;
 }
 
 // [0x604F8] [D]
 void CorrectPedDirection(PEDESTRIAN *pPed)
 {
-	int vx = pPed->target.vx - pPed->position.vx;
-	int vy = pPed->target.vy - pPed->position.vy;
-	int vz = pPed->target.vz - pPed->position.vz;
-	short angle;
+	int dz;
 
-	pPed->field_14 = vz;
-	pPed->field_10 = vy;
-	pPed->dir.vx = pPed->dir.vz = 0;
-	angle = (short)((-ratan2(vz, vx) - 1024) & 0xFFF);
-	pPed->dir.vy = angle;
-	pPed->velocity.vx = (short)((pPed->speed * rcossin_tbl[2 * ((angle + 2048) & 0xFFF)]) >> 12);
-	pPed->velocity.vz = (short)((pPed->speed * rcossin_tbl[2 * ((angle + 2048) & 0xFFF) + 1]) >> 12);
+	// NOTE: the original keeps the distance to the target in position.pad, field_10 and field_14
+	pPed->position.pad = pPed->target.vx - pPed->position.vx;
+	dz = pPed->target.vz - pPed->position.vz;
+
+	pPed->dir.vx = 0;
+	pPed->dir.vz = 0;
+
+	pPed->field_14 = dz;
+	pPed->field_10 = pPed->target.vy - pPed->position.vy;
+
+	pPed->dir.vy = (-ratan2(dz, pPed->position.pad) - 1024) & 0xFFF;
+
+	PedSetVelocity(pPed, pPed->speed);
 }
 
-// [0x605D8] [D]
+// [0x605D8] [D] [A]
+// NOTE: the traffic car boxes use car_data[i - 1] for civilian_ai_data[i] (car i + 1) as in
+// the original; for i 0 the original reads before car_data, the host skips that box.
 void BuildCarCollisionBox(void)
 {
-	int radius;
-	int i;
-	int slot;
-	int x, z;
-	CAR_DATA *car;
-	CIV_STATE *ai;
-	CAR_COLLISION_BOX *box;
+	CAR_DATA *cp;
+	int i, size, count, x, z;
 
-	radius = gPlayerSirenOn ? 1200 : 400;
-	collision_car_ptr[0] = car_data;
-	x = car_data[0].location.vx + (car_data[0].st[7] >> 8);
-	z = car_data[0].location.vz + (car_data[0].st[9] >> 8);
-	collision_box[0].min_x = x - radius;
-	collision_box[0].min_z = z - radius;
-	collision_box[0].max_x = x + radius;
-	collision_box[0].max_z = z + radius;
-	radius = gPlayerSirenOn ? 1200 : 400;
-	x = car_data[0].location.vx + (car_data[0].st[7] >> 9);
-	z = car_data[0].location.vz + (car_data[0].st[9] >> 9);
-	collision_box[1].min_x = x - radius;
-	collision_box[1].max_x = x + radius;
-	collision_box[1].min_z = z - radius;
-	collision_box[1].max_z = z + radius;
-	i = 2;
-	collision_car_ptr[1] = car_data;
-	slot = CameraCnt & 3;
-	while (slot < 25)
+	size = gPlayerSirenOn ? PED_COLLISION_SIREN : PED_COLLISION_SIZE;
+
+	// two boxes for the player car, ahead along the velocity
+	x = car_data[0].location.vx + (car_data[0].st.n.linearVelocity[0] >> 8);
+	z = car_data[0].location.vz + (car_data[0].st.n.linearVelocity[2] >> 8);
+
+	collision_box[0].min_x = x - size;
+	collision_box[0].min_z = z - size;
+	collision_box[0].max_x = x + size;
+	collision_box[0].max_z = z + size;
+
+	x = car_data[0].location.vx + (car_data[0].st.n.linearVelocity[0] >> 9);
+	z = car_data[0].location.vz + (car_data[0].st.n.linearVelocity[2] >> 9);
+
+	collision_box[1].min_x = x - size;
+	collision_box[1].min_z = z - size;
+	collision_box[1].max_x = x + size;
+	collision_box[1].max_z = z + size;
+
+	collision_car_ptr[0] = &car_data[0];
+	collision_car_ptr[1] = &car_data[0];
+
+	count = 2;
+
+	// a quarter of the traffic each frame
+	for (i = CameraCnt & 3; i < MAX_CIV_AI_DATA; i += 4)
 	{
-		ai = &civilian_ai_data[slot];
-		if (ai->ctrlState)
-		{
-			car = &car_data[slot];
-			radius = gPlayerSirenOn ? 1200 : 400;
-			x = car->location.vx + (car->st[7] >> 8);
-			z = car->location.vz + (car->st[9] >> 8);
-			box = &collision_box[i];
-			box->min_x = x - radius;
-			box->min_z = z - radius;
-			box->max_x = x + radius;
-			box->max_z = z + radius;
-			collision_car_ptr[i] = car;
-			++i;
-		}
-		slot += 4;
+		if (civilian_ai_data[i].ctrlState == 0)
+			continue;
+
+#ifndef PSX
+		if (i == 0)
+			continue;
+#endif
+
+		cp = &car_data[i - 1];
+
+		size = gPlayerSirenOn ? PED_COLLISION_SIREN : PED_COLLISION_SIZE;
+
+		x = cp->location.vx + (cp->st.n.linearVelocity[0] >> 8);
+		z = cp->location.vz + (cp->st.n.linearVelocity[2] >> 8);
+
+		collision_box[count].min_x = x - size;
+		collision_box[count].min_z = z - size;
+		collision_box[count].max_x = x + size;
+		collision_box[count].max_z = z + size;
+
+		collision_car_ptr[count] = cp;
+		count++;
 	}
-	num_collision_boxes = i;
+
+	num_collision_boxes = count;
 }
 
 // [0x607AC] [D]
@@ -687,244 +963,267 @@ CAR_DATA *FindCarHittingPedestrian(PEDESTRIAN *pPed)
 		if (PointInCollisionBox(&pPed->position, &collision_box[i]))
 			return collision_car_ptr[i];
 	}
-	return 0;
+
+	return NULL;
 }
 
 // [0x60840] [D]
 int PointInCollisionBox(VECTOR *pos, CAR_COLLISION_BOX *box)
 {
-	if (pos->vx >= box->min_x && box->max_x >= pos->vx)
-		return pos->vz >= box->min_z && box->max_z >= pos->vz;
-	return 0;
+	return pos->vx >= box->min_x && pos->vx <= box->max_x &&
+		   pos->vz >= box->min_z && pos->vz <= box->max_z;
 }
 
 // [0x608A4] [D]
 void StepPedestrianAnimation(PEDESTRIAN *pPed)
 {
-	if (pPed->wait)
+	unsigned char *motion;
+
+	if (pPed->wait != 0)
 	{
 		pPed->wait--;
+		return;
 	}
-	else
+
+	motion = pPed->motion;
+	pPed->frame1 += motion[1];
+
+	// a random pause at the end of the loop
+	if (pPed->frame1 >= 2 * (motion[0] - 1))
 	{
-		pPed->frame1 += pPed->motion[1];
-		if (pPed->frame1 >= 2 * (*pPed->motion - 1))
-		{
-			pPed->frame1 = 0;
-			pPed->wait = Random(1);
-		}
+		pPed->frame1 = 0;
+		pPed->wait = Random(1);
 	}
 }
 
 // [0x60920] [D]
 void PedestrianAction_WalkToTarget(PEDESTRIAN *pPed)
 {
+	unsigned char *motion;
 	int ground;
-	int speed;
 
 	if (pauseflag)
 		return;
+
 	pPed->position.vx += pPed->velocity.vx;
 	pPed->position.vz += pPed->velocity.vz;
-	ground = MapHeight(&pPed->position);
-	speed = 40 - ground;
-	if (pPed->position.vy < speed || (pPed->flags & 0x1000))
+
+	ground = PED_FOOT_HEIGHT - MapHeight(&pPed->position);
+
+	// fall to the ground (y is down)
+	if (pPed->position.vy < ground || (pPed->flags & PED_FLAG_KNOCKED))
 	{
 		pPed->position.vy += pPed->velocity.vy;
-		pPed->velocity.vy += 8;
+		pPed->velocity.vy += PED_GRAVITY;
 	}
-	if (speed < pPed->position.vy)
+
+	if (ground < pPed->position.vy)
 	{
-		pPed->position.vy = speed;
-		pPed->velocity.vy = 10;
+		pPed->position.vy = ground;
+		pPed->velocity.vy = PED_FALL_SPEED;
 	}
-	if (!(pPed->flags & 0x1000))
-		goto animate;
-	if (pPed->frame1 == 2)
+
+	if (pPed->flags & PED_FLAG_KNOCKED)
 	{
-		pPed->velocity.vx = (short)(2 * pPed->velocity.vx);
-		pPed->velocity.vz = (short)(2 * pPed->velocity.vz);
+		// flung off fast, then slowing down
+		if (pPed->frame1 == 2)
+		{
+			pPed->velocity.vx *= 2;
+			pPed->velocity.vz *= 2;
+		}
+		else if (pPed->frame1 == 14)
+		{
+			pPed->velocity.vx >>= 1;
+			pPed->velocity.vz >>= 1;
+		}
+
+		// back on the feet
+		if (pPed->frame1 >= 2 * (pPed->motion[0] - 2))
+		{
+			NewTarget(pPed);
+
+			if (pPed->type == PED_TYPE_WALKER)
+				pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_WALK];
+			else
+				pPed->motion = (unsigned char *)MotionCaptureData[PED_MOTION_JOG];
+
+			pPed->flags &= ~PED_FLAG_KNOCKED;
+		}
 	}
-	else if (pPed->frame1 == 14)
-	{
-		pPed->velocity.vx >>= 1;
-		pPed->velocity.vz >>= 1;
-	}
-	if (pPed->frame1 >= 2 * (*pPed->motion - 2))
-	{
-		NewTarget(pPed);
-		pPed->motion = (pPed->type == 2) ? MotionCaptureData[0] : MotionCaptureData[2];
-		pPed->flags &= ~0x1000;
-	}
-animate:
-	pPed->frame1 += pPed->motion[1];
-	if (pPed->frame1 >= 2 * (*pPed->motion - 1))
+
+	motion = pPed->motion;
+	pPed->frame1 += motion[1];
+
+	if (2 * (motion[0] - 1) < pPed->frame1)
 		pPed->frame1 = 0;
 }
 
 // [0x60AD4] [D]
-int IsPavement(int x, int z)
+BOOL IsPavement(int x, int z)
 {
-	if (car_data[0].location.vx - 250 >= x || x >= car_data[0].location.vx + 250
-		|| car_data[0].location.vz - 250 >= z || z >= car_data[0].location.vz + 250)
-	{
-		if (ROADS_GetRoadOrJunction(x, z) == -32768)
-		{
-			if ((ROADS_GetRoadOrJunction(x - 300, z - 300) << 16) > 0)
-				return 1;
-			if ((ROADS_GetRoadOrJunction(x + 300, z - 300) << 16) > 0)
-				return 1;
-			return ((ROADS_GetRoadOrJunction(x - 300, z + 300) << 16) > 0)
-				|| ((ROADS_GetRoadOrJunction(x - 300, z + 300) << 16) > 0);
-		}
-	}
-	return 0;
+	if (car_data[0].location.vx - PED_CAR_CLEAR < x && x < car_data[0].location.vx + PED_CAR_CLEAR &&
+		car_data[0].location.vz - PED_CAR_CLEAR < z && z < car_data[0].location.vz + PED_CAR_CLEAR)
+		return 0;
+
+	// off the road, with a road near
+	if (ROADS_GetRoadOrJunction(x, z) != ROAD_NONE)
+		return 0;
+
+	// NOTE: the original tests (x - 300, z + 300) twice and never (x + 300, z + 300)
+	return (short)ROADS_GetRoadOrJunction(x - PED_KERB_TEST, z - PED_KERB_TEST) > 0 ||
+		   (short)ROADS_GetRoadOrJunction(x + PED_KERB_TEST, z - PED_KERB_TEST) > 0 ||
+		   (short)ROADS_GetRoadOrJunction(x - PED_KERB_TEST, z + PED_KERB_TEST) > 0 ||
+		   (short)ROADS_GetRoadOrJunction(x - PED_KERB_TEST, z + PED_KERB_TEST) > 0;
 }
 
 // [0x60C18] [D]
 void SetPedestrianTurn(PEDESTRIAN *pPed, int turn)
 {
-	int vx, vz;
-	short dir;
+	pPed->dir.vy = (pPed->dir.vy + turn) & 0xFFF;
 
-	vx = pPed->position.vx;
-	vz = pPed->velocity.vz;
-	dir = (short)((pPed->dir.vy + turn) & 0xFFF);
-	pPed->dir.vy = dir;
-	pPed->position.vz -= vz;
+	// step back and walk on the new way
+	pPed->position.vz -= pPed->velocity.vz;
 	pPed->position.vx -= pPed->velocity.vx;
-	pPed->velocity.vx = (short)((pPed->speed * rcossin_tbl[2 * ((dir + 2048) & 0xFFF)]) >> 12);
-	pPed->velocity.vz = (short)((pPed->speed * rcossin_tbl[2 * ((dir + 2048) & 0xFFF) + 1]) >> 12);
+
+	PedSetVelocity(pPed, pPed->speed);
 }
 
 // [0x60C9C] [D]
 void PedReachedCameraTarget(PEDESTRIAN *pPed, MCS_DATA *mcs)
 {
-	int speed = pPed->speed;
-	int dz = mcs->cameras[0].field_20 - pPed->position.vz;
-	int dx = mcs->cameras[0].field_18 - pPed->position.vx;
-	int distance;
-	int count;
-	int index;
-	short angle;
+	int speed, dx, dz;
 
-	if (mcs->field_70 == pPed && (mcs->cameras[0].field_36 & 3) == 1)
+	speed = pPed->speed;
+
+	dz = mcs->cameras[0].field_20 - pPed->position.vz;
+	dx = mcs->cameras[0].field_18 - pPed->position.vx;
+
+	if (mcs->field_70 == &pPed->position && (mcs->cameras[0].field_36 & 3) == 1)
 		SetMCSCameraProgress(mcs->cameras, &pPed->position);
-	distance = dx + 19;
-	if (distance < 0x27 && dz < 20)
+
+	if (dx >= -PED_CAMERA_REACH && dx <= PED_CAMERA_REACH && dz >= -PED_CAMERA_REACH && dz <= PED_CAMERA_REACH)
 	{
-		if (dz >= -19)
-		{
-			count = pedestrian_count;
-			index = pPed->index;
-			pPed->flags = 0;
-			pPed->dir.vx = pPed->dir.vy = pPed->dir.vz = 0;
-			pedestrian_count = count - 1;
-			pedestrian_list[count - 1] = index;
-			if (pPed->type == 6 && seated_pedestrian[pPed->seat_index].index)
-				seated_pedestrian[pPed->seat_index].index = 0;
-			--mcs->field_d0;
-		}
+		// NOTE: DestroyPedestrian is inlined here in the original
+		DestroyPedestrian(pPed);
+		mcs->field_d0--;
 	}
-	angle = (short)((-ratan2(dz, dx) - 1024) & 0xFFF);
-	pPed->dir.vy = angle;
-	pPed->velocity.vx = (short)((speed * rcossin_tbl[2 * ((angle + 2048) & 0xFFF)]) >> 12);
-	pPed->velocity.vz = (short)((speed * rcossin_tbl[2 * ((angle + 2048) & 0xFFF) + 1]) >> 12);
+
+	// walk on to the camera target
+	pPed->dir.vy = (-ratan2(dz, dx) - 1024) & 0xFFF;
+	PedSetVelocity(pPed, speed);
 }
 
 // [0x60E4C] [D]
 SEATED_PEDESTRIANS *FindSeated(void)
 {
 	SEATED_PEDESTRIANS *seat;
-	int tries;
+	int tries, dx, dz;
 
-	if (GameLevel == 7)
-		return 0;
-	if (!seated_pedestrian)
-		return 0;
-	if (!(Random((unsigned char)seated_pedestrian) & 1))
-		return 0;
-	tries = 3;
+	if (GameLevel == PED_NO_SEAT_LEVEL)
+		return NULL;
+
+	if (seated_pedestrian == NULL)
+		return NULL;
+
+	// NOTE: the original passes the low byte of the seated_pedestrian pointer; it differs on the host
+	if ((Random((char)(intptr_t)seated_pedestrian) & 1) == 0)
+		return NULL;
+
+	tries = SEAT_TRIES;
+
 	while (1)
 	{
 		seat = &seated_pedestrian[++seated_count];
-		if (seat->rotation == 9999)
+
+		if (seat->rotation == SEAT_LIST_END)
 		{
 			seated_count = 0;
 			seat = seated_pedestrian;
 		}
-		if (!seat->index)
+
+		// a free seat not too near and not too far
+		if (seat->index == 0)
 		{
-			--tries;
-			int dx = (seat->x - car_data[0].location.vx) >> 12;
-			int dz = (seat->z - car_data[0].location.vz) >> 12;
-			if (dx * dx + dz * dz - 11 < 0x1D)
+			tries--;
+
+			dx = (seat->x - car_data[0].location.vx) >> 12;
+			dz = (seat->z - car_data[0].location.vz) >> 12;
+
+			if ((unsigned int)(dx * dx + dz * dz - SEAT_NEAR_MIN) < SEAT_NEAR_RANGE)
 				break;
 		}
-		if (!tries)
-			return 0;
+
+		if (tries == 0)
+			return NULL;
 	}
-	add_seated(seat, (unsigned char)seated_count);
+
+	add_seated(seat, seated_count);
+
 	return seat;
 }
 
 // [0x60F54] [D]
 void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex)
 {
+	PEDESTRIAN *pPed;
 	int slot;
-	PEDESTRIAN *ped;
 
-	if (pedestrian_count >= 20)
+	if (pedestrian_count >= MAX_PEDESTRIANS)
 		return;
+
 	slot = pedestrian_list[pedestrian_count++];
-	ped = &pedestrians[slot];
-	ped->flags = 16;
-	if (slot != -1)
-	{
-		seat->index = (char)(slot + 1);
-		ped->type = 6;
-		ped->speed = 0;
-		ped->velocity.vx = ped->velocity.vy = ped->velocity.vz = 0;
-		ped->dir.vy = seat->rotation;
-		ped->position.vx = seat->x - ((45 * rcossin_tbl[2 * (seat->rotation & 0xFFF)]) >> 11);
-		ped->position.vz = seat->z - ((45 * rcossin_tbl[2 * (seat->rotation & 0xFFF) + 1]) >> 11);
-		ped->position.vy = -MapHeight(&ped->position);
-		ped->index = (short)slot;
-		ped->seat_index = seatIndex;
-		InitPedestrianMotion(ped);
-	}
+
+	pPed = &pedestrians[slot];
+	pPed->flags = PED_FLAG_ACTIVE;
+
+	// NOTE: the original checks for slot -1 here, which pedestrian_list never holds
+	seat->index = slot + 1;
+
+	pPed->type = PED_TYPE_SEATED;
+	pPed->speed = 0;
+	pPed->velocity.vx = 0;
+	pPed->velocity.vy = 0;
+	pPed->velocity.vz = 0;
+	pPed->dir.vy = seat->rotation;
+
+	pPed->position.vx = seat->x - ((PED_SEAT_OFFSET * RSIN(seat->rotation)) >> 11);
+	pPed->position.vz = seat->z - ((PED_SEAT_OFFSET * RCOS(seat->rotation)) >> 11);
+	pPed->position.vy = -MapHeight(&pedestrians[slot].position);
+
+	pPed->index = slot;
+	pPed->seat_index = seatIndex;
+
+	InitPedestrianMotion(&pedestrians[slot]);
 }
 
 // [0x610A4] [D]
 void NewTarget(PEDESTRIAN *pPed)
 {
-	int speed;
-	int index;
-	short newDir;
-	char turns;
-	int x, z;
+	int speed, dir;
 
 	speed = pPed->speed + 7;
+
+	// turn until there is pavement ahead
 	while (1)
 	{
-		index = 2 * ((pPed->dir.vy + 2048) & 0xFFF);
-		x = pPed->position.vx + ((125 * rcossin_tbl[index]) >> 9);
-		z = pPed->position.vz + ((125 * rcossin_tbl[index + 1]) >> 9);
-		if (IsPavement(x, z))
+		dir = pPed->dir.vy + 2048;
+
+		if (IsPavement(pPed->position.vx + ((125 * RSIN(dir)) >> 9),
+					   pPed->position.vz + ((125 * RCOS(dir)) >> 9)))
 			break;
-		newDir = (short)(pPed->dir.vy + 128);
-		turns = pPed->doing_turn + 1;
-		pPed->doing_turn = turns;
-		pPed->dir.vy = newDir;
-		if (turns >= 32)
+
+		pPed->dir.vy += PED_TURN_STEP;
+
+		if (++pPed->doing_turn >= PED_MAX_TURNS)
 			return;
 	}
+
 	pPed->position.vx -= pPed->velocity.vx;
 	pPed->position.vz -= pPed->velocity.vz;
-	index = 2 * ((pPed->dir.vy + 2048) & 0xFFF);
-	pPed->velocity.vx = (short)((speed * rcossin_tbl[index]) >> 12);
-	pPed->velocity.vz = (short)((speed * rcossin_tbl[index + 1]) >> 12);
-	pPed->doing_turn = 32;
+
+	PedSetVelocity(pPed, speed);
+
+	pPed->doing_turn = PED_MAX_TURNS;
 }
 
 // [0x61214] [D]

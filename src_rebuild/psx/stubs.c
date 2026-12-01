@@ -6,24 +6,14 @@
 
 /* functions of the excluded files */
 void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
-void BuildCarCollisionBox(void) { UNIMPLEMENTED(); }
-int CalcPedestrianDirection(int last_dir, int wx, int wz, VECTOR *target) { UNIMPLEMENTED(); return 0; }
-void CalculatePedestrianInterest(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 void ControlCrate(void) { UNIMPLEMENTED(); }
 int ControlMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); return 0; }
-void CorrectPathPosition(PEDESTRIAN *pPed, VECTOR *position) { UNIMPLEMENTED(); }
-void CorrectPedDirection(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target) { UNIMPLEMENTED(); }
 void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
-void DestroyPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-BOOL DestroyPedestrians(void) { UNIMPLEMENTED(); return 0; }
 char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords) { UNIMPLEMENTED(); return 0; }
 void DisplaySplashes(void) { UNIMPLEMENTED(); }
 int Distance3D(VECTOR *posA, VECTOR *posB) { UNIMPLEMENTED(); return 0; }
 void DoLightning(void) { UNIMPLEMENTED(); }
-void DrawAllPedestrians(void) { UNIMPLEMENTED(); }
 void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
-void DrawCiv(PEDESTRIAN *pPed, int index) { UNIMPLEMENTED(); }
 void DrawCrate(void) { UNIMPLEMENTED(); }
 int DrawCredits(void) { UNIMPLEMENTED(); return 0; }
 void DrawCreditsBackground(void) { UNIMPLEMENTED(); }
@@ -36,49 +26,31 @@ BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
 void DrawTyreTracks(void) { UNIMPLEMENTED(); }
-CAR_DATA *FindCarHittingPedestrian(PEDESTRIAN *pPed) { UNIMPLEMENTED(); return 0; }
-SEATED_PEDESTRIANS *FindSeated(void) { UNIMPLEMENTED(); return 0; }
 BOOL FlagTriggered(int flagIndex) { UNIMPLEMENTED(); return 0; }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
 int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
-void HandlePedestrians(void) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
 BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
 int InitMiniCutSceneCamera(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
 int InitMissionLadder(void) { UNIMPLEMENTED(); return 0; }
-void InitPedestrianMotion(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-int InitPedestrians(void) { UNIMPLEMENTED(); return 0; }
 void InitShadow(void) { UNIMPLEMENTED(); }
 void InitTyreTracks(void) { UNIMPLEMENTED(); }
-BOOL IsPavement(int x, int z) { UNIMPLEMENTED(); return 0; }
 int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
-void NewTarget(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void PedReachedCameraTarget(PEDESTRIAN *pPed, MCS_DATA *mcs) { UNIMPLEMENTED(); }
-void PedestrianActionInit_WalkToTarget(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void PedestrianAction_WalkToTarget(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void PedestrianRandomAction(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
-void PingInPedestrians(void) { UNIMPLEMENTED(); }
 void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
-int PointInCollisionBox(VECTOR *pos, CAR_COLLISION_BOX *box) { UNIMPLEMENTED(); return 0; }
-void ProcessChairLump(SEATED_PEDESTRIANS *chairLump) { UNIMPLEMENTED(); }
-char *ProcessMotionLump(char *lumpPtr, int lumpSize) { UNIMPLEMENTED(); return 0; }
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room) { UNIMPLEMENTED(); return 0; }
 void RunMissionLadder(void) { UNIMPLEMENTED(); }
 void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
 int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
-void SetPedestrianTurn(PEDESTRIAN *pPed, int turn) { UNIMPLEMENTED(); }
 void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
 void StartMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
-void StepPedestrianAnimation(PEDESTRIAN *pPed) { UNIMPLEMENTED(); }
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
 int TriggerFlag(int flagIndex) { UNIMPLEMENTED(); return 0; }
-void add_seated(SEATED_PEDESTRIANS *seat, unsigned char seatIndex) { UNIMPLEMENTED(); }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }

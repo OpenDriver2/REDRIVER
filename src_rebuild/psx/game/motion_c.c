@@ -1,476 +1,386 @@
 #include "driver.h"
-/* IDA folder: GAME\MOTION_C.C, addresses 0x5D89C-0x5EEB0.
-   Driver 1 PSX - motion capture lump loading and pedestrian model drawing.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: the GTE coprocessor sequences are written as the equivalent PsyQ macro
-   calls (SetRotMatrix/gte_ldv3/gte_rtpt/...), which load the same Cop2
-   registers as the original inline assembly. */
+/* Driver 1 PSX - the pedestrian motion capture lumps and the pedestrian drawing.
+   IDA folder: GAME\MOTION_C.C, addresses 0x5D89C-0x5EEB0.
+   A pedestrian is a skeleton of packed bones (one motion lump per animation), drawn as one
+   textured quad per body part between two bones, plus a head model when close. */
 
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../stubs.h"		// RoundShadow is not translated yet
 
+#define ONE					4096	/* 1.0 in the 4096 fixed point, as PsyQ libgte.h */
+#define FIXED_ROUND(a)		(((a) + 2048) >> 12)	/* a 4096 fixed product, rounded */
 
-extern void _break(unsigned int code, unsigned int info);
-extern void RoundShadow(VECTOR *pos, CVECTOR *colour, short size);
+/* The motion lump: [0] frame count, [1] frame step (motionLumpFlags), [2] bone count,
+   [4..] a short offset per frame to its packed bones (one word per bone: x 11 bits,
+   y 10 bits, z 11 bits). frame1 counts half frames. */
+#define MOTION_NUM_FRAMES(m)	((m)[0])
+#define MOTION_NUM_BONES(m)		((m)[2])
+#define MOTION_FRAME(m, f)		((unsigned int *)((m) + *(short *)((m) + 4 + ((f) & ~1))))
 
-/* PsyQ GTE macros used by DrawCiv (provided by the platform layer). */
+#define PED_PART_HEAD		6			/* the head sprite, its texture turned to the camera */
+#define PED_PART_CHEST		7			/* widened as the body turns from the camera */
+#define PED_HEAD_TEX_SHIFT	7			/* head texture offset: 32 steps per circle */
+#define PED_NEAR_DEPTH		50			/* nothing more is drawn once a part is closer */
+#define PED_SHADOW_Y		30			/* the shadow height above the position */
+#define PED_SHADOW_SIZE		80			/* the shadow grows to 95 and back with the walk */
+#define PED_TEX_PAL_UPPER	25			/* texPal: the upper pallet nibble (the jeans), else the lower */
 
-static unsigned char *motionLumpFlags;	/* NOTE: IDA name not resolved; flags per motion lump */
+// [A] NOTE: the original inlines this three times (body, head and the head's neck tilt).
+// The rotation matrix from the angles a (y axis), b and c; every product is rounded.
+static void PedAngleMatrix(MATRIX *m, int a, int b, int c)
+{
+	int sa, ca, sb, cb, sc, cc;
+
+	sa = RSIN(a);
+	ca = RCOS(a);
+	sb = RSIN(b);
+	cb = RCOS(b);
+	sc = RSIN(c);
+	cc = RCOS(c);
+
+	m->m[1][0] = sb;
+	m->m[0][0] = FIXED_ROUND(ca * cb);
+	m->m[0][2] = FIXED_ROUND(cc * sa) + FIXED_ROUND(FIXED_ROUND(ca * sc) * sb);
+	m->m[1][1] = FIXED_ROUND(cc * cb);
+	m->m[1][2] = -FIXED_ROUND(cb * sc);
+	m->m[2][0] = -FIXED_ROUND(sa * cb);
+	m->m[0][1] = FIXED_ROUND(-cc * FIXED_ROUND(ca * sb)) + FIXED_ROUND(sc * sa);
+	m->m[2][1] = FIXED_ROUND(m->m[0][2] * m->m[1][0]) - FIXED_ROUND(m->m[0][0] * m->m[1][2]);
+	m->m[2][2] = FIXED_ROUND(m->m[0][0] * m->m[1][1]) - FIXED_ROUND(m->m[0][1] * m->m[1][0]);
+}
+
+// [A] NOTE: inlined twice in the original. The pedestrian rotation without the camera:
+// all three angles when tilted, else a y rotation, or the matrixtable entry for a 64th angle.
+static MATRIX *PedDirMatrix(PEDESTRIAN *pPed, MATRIX *m)
+{
+	if (pPed->dir.vx != 0 || pPed->dir.vz != 0)
+	{
+		PedAngleMatrix(m, pPed->dir.vy, pPed->dir.vz, pPed->dir.vx);
+		return m;
+	}
+
+	if (pPed->dir.vy & 0x3F)
+	{
+		m->m[0][1] = 0;
+		m->m[1][0] = 0;
+		m->m[1][2] = 0;
+		m->m[2][1] = 0;
+		m->m[1][1] = ONE;
+		m->m[0][0] = m->m[2][2] = RCOS(pPed->dir.vy);
+		m->m[0][2] = RSIN(pPed->dir.vy);
+		m->m[2][0] = -m->m[0][2];
+		return m;
+	}
+
+	return &matrixtable[(pPed->dir.vy & 0xFC0) >> 6];
+}
+
+unsigned char motionLumpFlags[MAX_MOTION_CAPTURES] = { 1, 1, 2, 1, 1, 0, 0, 0 };
+char *MotionCaptureData[MAX_MOTION_CAPTURES];
+CVECTOR ped_shadow_colour = { 48, 48, 48, 0 };
 
 // [0x5D89C] [D]
 char *ProcessMotionLump(char *lumpPtr, int lumpSize)
 {
-	int slot;
-	char *dst;
-
 	memcpy(mallocptr, lumpPtr, lumpSize);
-	slot = ThisMotion;
-	dst = mallocptr;
-	MotionCaptureData[slot] = mallocptr;
-	dst[1] = motionLumpFlags[slot];
-	if ( ++ThisMotion == 8 && FrameCnt != 2019902241 )
-		_break(1u, 0);
-	dst = mallocptr + lumpSize;
+
+	MotionCaptureData[ThisMotion] = mallocptr;
+	mallocptr[1] = motionLumpFlags[ThisMotion];
+
+	// NOTE: the original breaks into the debugger when this reaches MAX_MOTION_CAPTURES
+	ThisMotion++;
+
 	mallocptr += lumpSize;
-	return dst;
+	return mallocptr;
 }
 
 // [0x5DBDC] [D]
 void DrawCiv(PEDESTRIAN *pPed, int index)
 {
-	PEDESTRIAN *ped;
-	SVECTOR *bone;
-	int relX;
-	int shadowPhase;
-	int shadowSize;
-	int yaw;
-	MATRIX *rotationMatrix;
-	int yawIdx, pitchIdx, rollIdx;
-	int sinYaw, cosYaw, sinPitch, cosPitch, sinRoll, cosRoll;
-	PEDESTRIAN *pedLoop;
-	int frame;
+	int frame, numBones, boneIndex, partIndex;
+	int partScale, spriteScale;
+	int count;
 	unsigned char *motion;
-	int numBones;
 	unsigned int *frameA, *frameB;
-	int boneCount;
-	unsigned int packed, packedA;
-	PED_PART *part;
-	POLY_FT4 *limb;
-	PED_PART *headPart;
-	int partDepth;
-	int baseScale, partScale;
-	int partIndex;
-	unsigned int xyMask;
-	int currentBone, nextBone;
-	TEXTURE_DETAILS *texture;
-	int vertex0, vertex1;
-	int palette, clut;
-	int upperPalette, lowerPalette;
-	DVECTOR screen0, screen1;
-	int x0Fixed, y0Fixed, x1Fixed, y1Fixed;
-	int depth0, depth1;
-	int dx, dy;
-	int depthSum;
-	int angle, dimensions, zBias, width;
-	int offsetY, offsetX;
-	int adjustment, shiftNear, dyNear, dyFar, dxNear, dxFar;
-	int headTexOffset;
-	int sinIdx;
-	int spriteScale;
-	DB *db;
-	unsigned int otIndex;
-	MODEL *headModel;
-	SVECTOR *headBone, *neckBone;
-	int headVariant;
-	MATRIX bodyRotation;
-	MATRIX headRotation;
-	VECTOR relativePos, position;
+	unsigned int a, b;
+	SVECTOR *bone;
+	PED_PART **parts;
+	PED_PART *part, *headPart;
+	MATRIX bodyRotation, headRotation;
+	MATRIX *rotation;
+	VECTOR relativePos, position, headOrigin;
 	SVECTOR headPosition;
-	VECTOR normal, ignored;
-	CVECTOR shadowColour;
-	short headOriginX = 0, headOriginY = 0, headOriginZ = 0;
-	short headYawFinal, head_rot, headPitchFinal;
-	int bone0Z, bone1Y, bone0Y, headTilt;
-	int headRotIdx, headPitchIdx, headRollIdx;
-	int sinHeadRot, cosHeadRot, sinHeadPitch, cosHeadPitch, sinHeadRoll, cosHeadRoll;
-	int rotProduct0, rotProduct1, rotProduct2, rotProduct3, rotProduct4, m00;
-	DVECTOR sxy[3];
-	int sz, sz0, sz1, sz2;
-	int i;
-	int foundPalette;
+	SVECTOR *headBone, *neckBone;
+	CVECTOR colour;
+	MODEL *headModel;
 
-	ped = pPed;
-	bone = scratchpad.ped.bones;
-	currentBone = 0;
-	headPart = 0;
-	relX = pPed->position.vx - camera_position.vx;
-	relativePos.vx = relX;
+	SetRotMatrix(&inv_camera_matrix);
+
+	relativePos.vx = pPed->position.vx - camera_position.vx;
 	relativePos.vy = pPed->position.vy - camera_position.vy;
 	relativePos.vz = pPed->position.vz - camera_position.vz;
-	SetRotMatrix(&inv_camera_matrix);
-	position.vy = relativePos.vy - 30;
-	position.vx = relX;
+
+	position.vx = relativePos.vx;
+	position.vy = relativePos.vy - PED_SHADOW_Y;
 	position.vz = relativePos.vz;
-	if ( gNight == 0 && (pPed->flags & 0x1000) == 0 )
+
+	if (gNight == 0 && (pPed->flags & PED_FLAG_KNOCKED) == 0)
 	{
 		int phase;
-		shadowColour = ped_shadow_colour;
+
+		colour = ped_shadow_colour;
 		phase = 2 * (pPed->frame1 & 0xF);
-		shadowSize = phase < 16 ? phase + 80 : 112 - phase;
-		RoundShadow(&position, &shadowColour, shadowSize);
+		RoundShadow(&position, &colour, phase < 16 ? phase + PED_SHADOW_SIZE : PED_SHADOW_SIZE + 32 - phase);
 	}
-	ped = pPed;
+
 	MatrixRotate(&relativePos);
 	gte_ldtr(relativePos.vx, relativePos.vy, relativePos.vz);
-	if ( ped->dir.vx != 0 || ped->dir.vz != 0 )
-	{
-		yawIdx = 2 * (ped->dir.vy & 0xFFF);
-		pitchIdx = 2 * (ped->dir.vz & 0xFFF);
-		rollIdx = 2 * (ped->dir.vx & 0xFFF);
-		sinYaw = rcossin_tbl[yawIdx + 1];
-		cosYaw = rcossin_tbl[yawIdx];
-		sinPitch = rcossin_tbl[pitchIdx + 1];
-		cosPitch = rcossin_tbl[pitchIdx];
-		sinRoll = rcossin_tbl[rollIdx + 1];
-		cosRoll = rcossin_tbl[rollIdx];
-		bodyRotation.m[1][0] = cosPitch;
-		bodyRotation.m[0][2] = ((sinRoll * cosYaw + 2048) >> 12)
-		                    + ((((sinYaw * cosRoll + 2048) >> 12) * cosPitch + 2048) >> 12);
-		bodyRotation.m[1][1] = (sinRoll * sinPitch + 2048) >> 12;
-		bodyRotation.m[0][0] = (sinYaw * sinPitch + 2048) >> 12;
-		bodyRotation.m[1][2] = -((sinPitch * cosRoll + 2048) >> 12);
-		bodyRotation.m[2][0] = -((cosYaw * sinPitch + 2048) >> 12);
-		bodyRotation.m[0][1] = (((-sinRoll * ((sinYaw * cosPitch + 2048) >> 12) + 2048) >> 12)
-		                    + ((cosRoll * cosYaw + 2048) >> 12));
-		bodyRotation.m[2][1] = ((bodyRotation.m[0][2] * cosPitch + 2048) >> 12)
-		                    - ((bodyRotation.m[0][0] * -((sinPitch * cosRoll + 2048) >> 12) + 2048) >> 12);
-		bodyRotation.m[2][2] = ((bodyRotation.m[0][0] * bodyRotation.m[1][1] + 2048) >> 12)
-		                    - ((bodyRotation.m[0][1] * cosPitch + 2048) >> 12);
-		rotationMatrix = &bodyRotation;
-	}
-	else
-	{
-		yaw = ped->dir.vy;
-		if ( (yaw & 0x3F) != 0 )
-		{
-			bodyRotation.m[1][0] = 0;
-			*(int *)&bodyRotation.m[1][1] = 4096;
-			bodyRotation.m[2][2] = rcossin_tbl[2 * (ped->dir.vy & 0xFFF) + 1];
-			*(int *)&bodyRotation.m[0][0] = bodyRotation.m[2][2];
-			bodyRotation.m[0][2] = rcossin_tbl[2 * (ped->dir.vy & 0xFFF)];
-			*(int *)&bodyRotation.m[2][0] = -bodyRotation.m[0][2];
-			rotationMatrix = &bodyRotation;
-		}
-		else
-		{
-			rotationMatrix = &matrixtable[(yaw & 0xFC0) >> 1];
-		}
-	}
-	MulMatrix0(&inv_camera_matrix, rotationMatrix, &bodyRotation);
+
+	rotation = PedDirMatrix(pPed, &bodyRotation);
+	MulMatrix0(&inv_camera_matrix, rotation, &bodyRotation);
 	SetRotMatrix(&bodyRotation);
-	pedLoop = ped;
-	frame = ped->frame1;
-	motion = ped->motion;
-	numBones = motion[2];
-	frameA = (unsigned int *)&motion[*(unsigned char *)&motion[(frame & 0xFFFFFFFE) + 4]];
-	boneCount = numBones;
-	if ( (frame & 1) != 0 )
+
+	// decode the bones of this frame; an odd half frame averages two frames
+	frame = pPed->frame1;
+	motion = pPed->motion;
+	numBones = MOTION_NUM_BONES(motion);
+	frameA = MOTION_FRAME(motion, frame);
+	bone = scratchpad.ped.bones;
+
+	if (frame & 1)
 	{
-		if ( frame >= 2 * (*motion - 1) )
-		{
-			frameB = (unsigned int *)&motion[*(unsigned char *)&motion[2]];
-			boneCount = motion[2];
-		}
+		if (frame >= 2 * (MOTION_NUM_FRAMES(motion) - 1))
+			frameB = MOTION_FRAME(motion, 0);
 		else
+			frameB = MOTION_FRAME(motion, frame + 1);
+
+		for (count = numBones; count > 0; count--, bone++)
 		{
-			frameB = (unsigned int *)&motion[*(unsigned char *)&motion[((frame + 1) & 0xFFFFFFFE) + 4]];
-		}
-		for ( bone = scratchpad.ped.bones; boneCount > 0; ++bone )
-		{
-			SVECTOR *outZ;
-			--boneCount;
-			packed = *frameB++;
-			packedA = *frameA++;
-			outZ = (SVECTOR *)((char *)bone + 2);
-			bone->vx = ((packed & 0x7FF) + (packedA & 0x7FF) - 2048) >> 1;
-			outZ->vy = (((packed >> 11) & 0x3FF) + ((packedA >> 11) & 0x3FF) - 1024) >> 1;
-			outZ->vz = ((packed >> 21) + (packedA >> 21) - 2048) >> 1;
+			a = *frameA++;
+			b = *frameB++;
+			bone->vx = (int)((b & 0x7FF) + (a & 0x7FF) - 2048) >> 1;
+			bone->vy = (int)(((b >> 11) & 0x3FF) + ((a >> 11) & 0x3FF) - 1024) >> 1;
+			bone->vz = (int)((b >> 21) + (a >> 21) - 2048) >> 1;
 		}
 	}
 	else
 	{
-		for ( bone = scratchpad.ped.bones; boneCount > 0; ++bone )
+		for (count = numBones; count > 0; count--, bone++)
 		{
-			SVECTOR *outZ;
-			--boneCount;
-			packed = *frameA++;
-			outZ = (SVECTOR *)((char *)bone + 2);
-			bone->vx = (packed & 0x7FF) - 1024;
-			outZ->vy = ((packed >> 11) & 0x3FF) - 512;
-			outZ->vz = (packed >> 21) - 1024;
+			a = *frameA++;
+			bone->vx = (a & 0x7FF) - 1024;
+			bone->vy = ((a >> 11) & 0x3FF) - 512;
+			bone->vz = (a >> 21) - 1024;
 		}
 	}
+
+	// project the bones three at a time, one batch ahead of the parts
+	boneIndex = 0;
 	gte_ldv3(&scratchpad.ped.bones[0], &scratchpad.ped.bones[1], &scratchpad.ped.bones[2]);
 	gte_rtpt();
-	gte_stsz(&sz);
-	part = *ped->parts++;
-	partDepth = scratchpad.ped.depth[0] + (scr_z >> 2);
-	baseScale = (scr_z << 12) / partDepth;
-	partScale = baseScale;
-	if ( (pedLoop->flags & 0x4000) != 0 )
-		partScale = (5 * baseScale) >> 2;
+
+	parts = pPed->parts;
+	part = *parts++;
+
+	gte_stsz(&scratchpad.ped.depth[0]);
+
+	partScale = (scr_z << 12) / (scratchpad.ped.depth[0] + (scr_z >> 2));
+
+	if (pPed->flags & PED_FLAG_BIG)
+		partScale = (partScale * 5) >> 2;
+
+	headPart = NULL;
 	partIndex = 0;
-	if ( part != 0 )
+
+	while (part != NULL)
 	{
-		xyMask = 0xFFFF0000;
-		do
+		if (boneIndex < numBones)
 		{
-			texture = part->texture;
-			currentBone = currentBone;
-			if ( currentBone < numBones )
+			gte_stsxy3(&scratchpad.ped.screen[boneIndex], &scratchpad.ped.screen[boneIndex + 1], &scratchpad.ped.screen[boneIndex + 2]);
+			gte_stsz3(&scratchpad.ped.depth[boneIndex], &scratchpad.ped.depth[boneIndex + 1], &scratchpad.ped.depth[boneIndex + 2]);
+		}
+
+		if (boneIndex < numBones - 3)
+		{
+			boneIndex += 3;
+			gte_ldv3(&scratchpad.ped.bones[boneIndex], &scratchpad.ped.bones[boneIndex + 1], &scratchpad.ped.bones[boneIndex + 2]);
+			gte_rtpt();
+		}
+
+		// far away the head, the upper arm and both thighs are left out
+		if (scratchpad.ped.depth[0] < switch_detail_distance ||
+			(partIndex != 0 && partIndex != 3 && partIndex != 8 && partIndex != 11))
+		{
+			if (part->model == NULL || (switch_detail_distance >> 2) < scratchpad.ped.depth[0])
 			{
-				gte_stsxy3(&sxy[0], &sxy[1], &sxy[2]);
-				gte_stsz3(&sz0, &sz1, &sz2);
-				scratchpad.ped.screen[currentBone + 0] = sxy[0];
-				scratchpad.ped.screen[currentBone + 1] = sxy[1];
-				scratchpad.ped.screen[currentBone + 2] = sxy[2];
-				scratchpad.ped.depth[currentBone + 0] = sz0;
-				scratchpad.ped.depth[currentBone + 1] = sz1;
-				scratchpad.ped.depth[currentBone + 2] = sz2;
-			}
-			nextBone = currentBone + 3;
-			if ( currentBone < numBones - 3 )
-			{
-				currentBone = nextBone;
-				gte_ldv3(&scratchpad.ped.bones[nextBone], &scratchpad.ped.bones[nextBone + 1],
-				         &scratchpad.ped.bones[nextBone + 2]);
-				gte_rtpt();
-			}
-			vertex0 = part->vertex0;
-			vertex1 = part->vertex1;
-			if ( scratchpad.ped.depth[0] < switch_detail_distance
-			     || partIndex != 0 && partIndex != 3 && partIndex != 8 && partIndex != 11 )
-			{
-				if ( part->model == 0 || (switch_detail_distance >> 2) < scratchpad.ped.depth[0] )
+				TEXTURE_DETAILS *texture;
+				POLY_FT4 *poly;
+				unsigned int clut, tpage, packed, xy;
+				int pal;
+				int x0, y0, x1, y1, dx, dy, depth0, depthSum;
+				int angle, nearShift, farShift, width, zBias, offX, offY;
+
+				texture = part->texture;
+
+				// the texPal parts take the pedestrian's colours
+				if (part->texPal == PED_TEX_PAL_UPPER)
+					pal = pPed->pallet >> 4;
+				else if (part->texPal != 0)
+					pal = pPed->pallet & 0xF;
+				else
+					pal = 0;
+
+				// NOTE: the original index is 298 + 10 * texture_number + 2 * pal: the second
+				// paletted page, palette pal - 1 (our reading of the table layout)
+				if (pal != 0)
+					clut = (u_int)civ_clut[CIV_CLUT_PER_PAGE + CIV_CLUT_PER_TEXTURE * texture->texture_number + 2 * (pal - 1)] << 16;
+				else
+					clut = (u_int)texture->clutid << 16;
+
+				tpage = (u_int)texture->tpageid << 16;
+				poly = (POLY_FT4 *)current->primptr;
+
+				// the screen words: y in the upper half, x shifted up
+				packed = *(u_int *)&scratchpad.ped.screen[part->vertex0];
+				y0 = packed & 0xFFFF0000;
+				x0 = packed << 16;
+
+				packed = *(u_int *)&scratchpad.ped.screen[part->vertex1];
+				y1 = packed & 0xFFFF0000;
+				x1 = packed << 16;
+
+				depth0 = scratchpad.ped.depth[part->vertex0];
+
+				if (depth0 < PED_NEAR_DEPTH)
+					return;
+
+				dx = x0 - x1;
+				dy = y0 - y1;
+				depthSum = depth0 + scratchpad.ped.depth[part->vertex1];
+
+				angle = -ratan2(dx, dy);
+
+				nearShift = part->adj & 0xF;
+				farShift = part->adj >> 4;
+
+				*(u_int *)&poly->r0 = combointensity;
+
+				spriteScale = partScale;
+
+				if (partIndex == PED_PART_HEAD)
 				{
-					palette = pedLoop->pallet;
-					db = current;
-					screen0 = scratchpad.ped.screen[vertex0];
-					screen1 = scratchpad.ped.screen[vertex1];
-					x0Fixed = screen0.vx & xyMask;
-					y0Fixed = screen0.vy << 16;
-					x1Fixed = screen1.vx & xyMask;
-					depth0 = scratchpad.ped.depth[vertex0];
-					y1Fixed = screen1.vy << 16;
-					if ( depth0 < 50 )
-						return;
-					dx = x0Fixed - x1Fixed;
-					dy = y0Fixed - y1Fixed;
-					depth1 = scratchpad.ped.depth[vertex1];
-					angle = -ratan2(dy, dx);
-					adjustment = part->adj;
-					shiftNear = adjustment & 0xF;
-					dyNear = dy >> shiftNear;
-					adjustment >>= 4;
-					dyFar = dy >> adjustment;
-					dxNear = dx >> shiftNear;
-					dxFar = dx >> adjustment;
-					depthSum = depth0 + depth1;
-					limb = (POLY_FT4 *)db->primptr;
-					/* the clut: a civilian palette chosen by pedLoop->pallet (high nibble for
-					   texPal 25, low nibble for the others), else the texture's own.
-					   NOTE: the original reads it as a word at civ_clut + 0x254 + 20 * texture_number
-					   + 4 * index; written here as the u_short element that word starts with. */
-					{
-						int pal = palette;
-						int index = 0;
-						if ( part->texPal == 25 )
-							index = pal >> 4;
-						else if ( part->texPal != 0 )
-							index = pal & 0xF;
-						if ( index != 0 )
-							limb->clut = civ_clut[298 + 10 * texture->texture_number + 2 * index];
-						else
-							limb->clut = texture->clutid;
-					}
-					limb->tpage = texture->tpageid;
-					*(unsigned int *)&limb->r0 = combointensity;
-					/* the head texture is offset by its rotation; the u/v halfwords are added to */
-					if ( partIndex == 6 )
-					{
-						headTexOffset = ((camera_angle.vy + pedLoop->head_rot + 2048) & 0xFFF) >> 7;
-						*(unsigned short *)&limb->u0 = *(unsigned short *)&texture->coords.u0 + headTexOffset;
-						*(unsigned short *)&limb->u1 = *(unsigned short *)&texture->coords.u1 + headTexOffset;
-						*(unsigned short *)&limb->u2 = *(unsigned short *)&texture->coords.u2 + headTexOffset;
-						*(unsigned short *)&limb->u3 = *(unsigned short *)&texture->coords.u3 + headTexOffset;
-					}
-					else
-					{
-						if ( partIndex == 7 )
-							partScale += (*(&rcossin_tbl[1] + ((8 * (pedLoop->dir.vy + camera_angle.vy)) & 0x3FF8)) >> 6);
-						*(unsigned short *)&limb->u0 = *(unsigned short *)&texture->coords.u0;
-						*(unsigned short *)&limb->u1 = *(unsigned short *)&texture->coords.u1;
-						*(unsigned short *)&limb->u2 = *(unsigned short *)&texture->coords.u2;
-						*(unsigned short *)&limb->u3 = *(unsigned short *)&texture->coords.u3;
-					}
-					sinIdx = 2 * (angle & 0xFFF);
-					dimensions = part->dimensions;
-					zBias = dimensions >> 5;
-					width = dimensions & 0x3F;
-					offsetY = partScale * 3 * rcossin_tbl[sinIdx + 1] * width;
-					offsetX = partScale * rcossin_tbl[sinIdx] * width;
-					setPolyFT4(limb);
-					/* NOTE: each xy is stored as one word; the packing expressions are as Hex-Rays gives them, not checked */
-					*(int *)&limb->x0 = ((x0Fixed + (offsetX >> 8) + dxNear) & xyMask) + ((y0Fixed + (offsetY >> 9) + dyNear) >> 16);
-					*(int *)&limb->x1 = ((x0Fixed - (offsetX >> 8) + dxNear) & xyMask) + ((y0Fixed - (offsetY >> 9) + dyNear) >> 16);
-					*(int *)&limb->x2 = ((x1Fixed + (offsetX >> 8) - dxFar) & xyMask) + ((y1Fixed + (offsetY >> 9) - dyFar) >> 16);
-					*(int *)&limb->x3 = ((x1Fixed - (offsetX >> 8) - dxFar) & xyMask) + ((y1Fixed - (offsetY >> 9) - dyFar) >> 16);
-					otIndex = (depthSum >> 4) + zBias;
-					addPrim(&db->ot[otIndex], limb);
-					db->primptr += sizeof(POLY_FT4);
-					goto nextPart;
+					int texOffset;
+
+					// NOTE: the original uses the texture offset as the sprite angle too
+					texOffset = ((camera_angle.vy + pPed->head_rot + 2048) & 0xFFF) >> PED_HEAD_TEX_SHIFT;
+					angle = texOffset;
+
+					*(u_int *)&poly->u0 = (*(u_short *)&texture->coords.u0 | clut) + texOffset;
+					*(u_int *)&poly->u1 = (*(u_short *)&texture->coords.u1 | tpage) + texOffset;
+					*(u_int *)&poly->u2 = *(u_short *)&texture->coords.u2 + texOffset;
+					*(u_int *)&poly->u3 = *(u_short *)&texture->coords.u3 + texOffset;
 				}
-			}
-			headPart = part;
-			foundPalette = 0;
-			if ( part->texPal == 25 )
-			{
-				upperPalette = palette >> 4;
-				if ( upperPalette != 0 )
+				else
 				{
-					clut = civ_clut[10 * texture->texture_number + 298 + 2 * upperPalette] << 16;
-					foundPalette = 1;
+					if (partIndex == PED_PART_CHEST)
+						spriteScale += RCOS(2 * (pPed->dir.vy + camera_angle.vy)) >> 6;
+
+					*(u_int *)&poly->u0 = *(u_short *)&texture->coords.u0 | clut;
+					*(u_int *)&poly->u1 = *(u_short *)&texture->coords.u1 | tpage;
+					*(u_int *)&poly->u2 = *(u_short *)&texture->coords.u2;
+					*(u_int *)&poly->u3 = *(u_short *)&texture->coords.u3;
 				}
+
+				width = part->dimensions & 0x3F;
+				zBias = part->dimensions >> 5;
+
+				offY = spriteScale * 3 * RCOS(angle) * width;
+				offX = spriteScale * RSIN(angle) * width;
+
+				setPolyFT4(poly);
+
+				// each vertex as the original's packed word (a negative x borrows from y)
+				xy = ((y0 + (offX >> 8) + (dy >> nearShift)) & 0xFFFF0000) + ((x0 + (offY >> 9) + (dx >> nearShift)) >> 16);
+				poly->x0 = (short)xy;
+				poly->y0 = (short)(xy >> 16);
+
+				xy = ((y0 - (offX >> 8) + (dy >> nearShift)) & 0xFFFF0000) + ((x0 - (offY >> 9) + (dx >> nearShift)) >> 16);
+				poly->x1 = (short)xy;
+				poly->y1 = (short)(xy >> 16);
+
+				xy = ((y1 + (offX >> 8) - (dy >> farShift)) & 0xFFFF0000) + ((x1 + (offY >> 9) - (dx >> farShift)) >> 16);
+				poly->x2 = (short)xy;
+				poly->y2 = (short)(xy >> 16);
+
+				xy = ((y1 - (offX >> 8) - (dy >> farShift)) & 0xFFFF0000) + ((x1 - (offY >> 9) - (dx >> farShift)) >> 16);
+				poly->x3 = (short)xy;
+				poly->y3 = (short)(xy >> 16);
+
+				addPrim(current->ot + (depthSum >> 4) + zBias, poly);
+				current->primptr += sizeof(POLY_FT4);
 			}
 			else
 			{
-				lowerPalette = palette & 0xF;
-				if ( part->texPal != 0 && lowerPalette != 0 )
-				{
-					clut = civ_clut[10 * texture->texture_number + 298 + 2 * lowerPalette] << 16;
-					foundPalette = 1;
-				}
+				headPart = part;
 			}
-			if ( !foundPalette )
-				clut = texture->clutid << 16;
-			(void)clut;
-nextPart:
-			++partIndex;
-			part = *ped->parts++;
 		}
-		while ( part != 0 );
+
+		partIndex++;
+		part = *parts++;
 	}
-	if ( headPart == 0 )
+
+	if (headPart == NULL)
 		return;
-	headModel = (MODEL *)*headPart->model;
+
+	// NOTE: the original also reads *headPart->model and throws it away
+	switch (index & 3)
+	{
+		case 1:
+			headModel = gPed2HeadModelPtr;
+			break;
+		case 2:
+			headModel = gPed3HeadModelPtr;
+			break;
+		case 3:
+			headModel = gPed4HeadModelPtr;
+			break;
+		default:
+			headModel = gPed1HeadModelPtr;
+			break;
+	}
+
+	if (headModel == NULL)
+		headModel = gPed2HeadModelPtr;
+
 	headBone = &scratchpad.ped.bones[headPart->vertex1];
 	neckBone = &scratchpad.ped.bones[headPart->vertex0];
-	headVariant = index & 3;
-	if ( headVariant == 1 )
-		headModel = gPed2HeadModelPtr;
-	else if ( headVariant == 2 )
-		headModel = gPed3HeadModelPtr;
-	else if ( headVariant == 3 )
-		headModel = gPed4HeadModelPtr;
-	else
-		headModel = gPed1HeadModelPtr;
-	if ( headModel == 0 )
-		headModel = gPed2HeadModelPtr;
-	if ( pedLoop->dir.vx != 0 || pedLoop->dir.vz != 0 )
-	{
-		yawIdx = 2 * (pedLoop->dir.vy & 0xFFF);
-		pitchIdx = 2 * (pedLoop->dir.vz & 0xFFF);
-		rollIdx = 2 * (pedLoop->dir.vx & 0xFFF);
-		sinYaw = rcossin_tbl[yawIdx + 1];
-		cosYaw = rcossin_tbl[yawIdx];
-		sinPitch = rcossin_tbl[pitchIdx + 1];
-		cosPitch = rcossin_tbl[pitchIdx];
-		sinRoll = rcossin_tbl[rollIdx + 1];
-		cosRoll = rcossin_tbl[rollIdx];
-		headRotation.m[1][1] = (sinRoll * sinPitch + 2048) >> 12;
-		headRotation.m[1][0] = cosPitch;
-		headRotation.m[0][2] = ((sinRoll * cosYaw + 2048) >> 12)
-		                    + ((((sinYaw * cosRoll + 2048) >> 12) * cosPitch + 2048) >> 12);
-		headRotation.m[0][0] = (sinYaw * sinPitch + 2048) >> 12;
-		headRotation.m[1][2] = -((sinPitch * cosRoll + 2048) >> 12);
-		headRotation.m[2][0] = -((cosYaw * sinPitch + 2048) >> 12);
-		headRotation.m[0][1] = (((-sinRoll * ((sinYaw * cosPitch + 2048) >> 12) + 2048) >> 12)
-		                    + ((cosRoll * cosYaw + 2048) >> 12));
-		headRotation.m[2][1] = ((headRotation.m[0][2] * cosPitch + 2048) >> 12)
-		                    - ((headRotation.m[0][0] * -((sinPitch * cosRoll + 2048) >> 12) + 2048) >> 12);
-		headRotation.m[2][2] = ((headRotation.m[0][0] * headRotation.m[1][1] + 2048) >> 12)
-		                    - ((headRotation.m[0][1] * cosPitch + 2048) >> 12);
-		SetRotMatrix(&headRotation);
-	}
-	else
-	{
-		yaw = pedLoop->dir.vy;
-		if ( (yaw & 0x3F) != 0 )
-		{
-			headRotation.m[1][0] = 0;
-			*(int *)&headRotation.m[1][1] = 4096;
-			headRotation.m[2][2] = rcossin_tbl[2 * (pedLoop->dir.vy & 0xFFF) + 1];
-			*(int *)&headRotation.m[0][0] = headRotation.m[2][2];
-			headRotation.m[0][2] = rcossin_tbl[2 * (pedLoop->dir.vy & 0xFFF)];
-			*(int *)&headRotation.m[2][0] = -headRotation.m[0][2];
-			SetRotMatrix(&headRotation);
-		}
-		else
-		{
-			SetRotMatrix(&matrixtable[(yaw & 0xFC0) >> 1]);
-		}
-	}
+
+	// the head bone in the world, then in the camera
+	SetRotMatrix(PedDirMatrix(pPed, &headRotation));
+
 	gte_ldv0(headBone);
 	gte_rtv0();
-	gte_stlvnl(&normal);
-	/* NOTE: the decompiler never shows headOriginX/Y/Z being assigned; the
-	   three words are the low halves of the normal vector produced here. */
-	headOriginX = normal.vx;
-	headOriginY = normal.vy;
-	headOriginZ = normal.vz;
+	gte_stlvnl(&headOrigin);
+
 	SetRotMatrix(&inv_camera_matrix);
-	headPosition.vx = headOriginX + (short)pedLoop->position.vx - (short)camera_position.vx;
-	headPosition.vy = headOriginY + (short)pedLoop->position.vy - (short)camera_position.vy;
-	headPosition.vz = headOriginZ + (short)pedLoop->position.vz - (short)camera_position.vz;
+
+	headPosition.vx = headOrigin.vx + pPed->position.vx - camera_position.vx;
+	headPosition.vy = headOrigin.vy + pPed->position.vy - camera_position.vy;
+	headPosition.vz = headOrigin.vz + pPed->position.vz - camera_position.vz;
+
 	gte_ldv0(&headPosition);
 	gte_rtv0();
-	gte_stlvnl(&ignored);
-	bone0Z = neckBone->vz;
-	bone1Y = headBone->vy;
-	bone0Y = neckBone->vy;
-	headYawFinal = pedLoop->dir.vx - ratan2(headBone->vz - bone0Z, bone1Y - bone0Y);
-	head_rot = pedLoop->head_rot;
-	headTilt = ratan2(headBone->vx - neckBone->vx, headBone->vy - neckBone->vy);
-	headRotIdx = 2 * (head_rot & 0xFFF);
-	headPitchFinal = pedLoop->dir.vz - headTilt;
-	headPitchIdx = 2 * (headPitchFinal & 0xFFF);
-	sinHeadRot = rcossin_tbl[headRotIdx + 1];
-	cosHeadPitch = rcossin_tbl[headPitchIdx];
-	sinHeadPitch = rcossin_tbl[headPitchIdx + 1];
-	headRollIdx = 2 * (headYawFinal & 0xFFF);
-	sinHeadRoll = rcossin_tbl[headRollIdx + 1];
-	cosHeadRot = rcossin_tbl[headRotIdx];
-	cosHeadRoll = rcossin_tbl[headRollIdx];
-	rotProduct0 = sinHeadRot * sinHeadPitch;
-	rotProduct1 = -sinHeadRoll * ((sinHeadRot * cosHeadPitch + 2048) >> 12);
-	rotProduct2 = cosHeadRoll * cosHeadRot;
-	rotProduct3 = ((sinHeadRot * cosHeadRoll + 2048) >> 12) * cosHeadPitch;
-	rotProduct4 = sinHeadPitch * cosHeadRoll;
-	m00 = (rotProduct0 + 2048) >> 12;
-	headRotation.m[1][0] = cosHeadPitch;
-	headRotation.m[1][1] = (sinHeadRoll * sinHeadPitch + 2048) >> 12;
-	headRotation.m[0][2] = ((sinHeadRoll * cosHeadRot + 2048) >> 12) + ((rotProduct3 + 2048) >> 12);
-	headRotation.m[0][0] = m00;
-	headRotation.m[1][2] = -((rotProduct4 + 2048) >> 12);
-	headRotation.m[2][0] = -((cosHeadRot * sinHeadPitch + 2048) >> 12);
-	headRotation.m[0][1] = ((rotProduct1 + 2048) >> 12) + ((rotProduct2 + 2048) >> 12);
-	headRotation.m[2][1] = ((headRotation.m[0][2] * cosHeadPitch + 2048) >> 12)
-	                    - ((m00 * -((rotProduct4 + 2048) >> 12) + 2048) >> 12);
-	headRotation.m[2][2] = ((m00 * headRotation.m[1][1] + 2048) >> 12)
-	                    - ((headRotation.m[0][1] * cosHeadPitch + 2048) >> 12);
+	gte_stlvnl(&position);
+
+	// the head turns to head_rot and follows the neck
+	PedAngleMatrix(&headRotation, pPed->head_rot,
+		(short)(pPed->dir.vz - ratan2(headBone->vx - neckBone->vx, headBone->vy - neckBone->vy)),
+		(short)(pPed->dir.vx - ratan2(headBone->vz - neckBone->vz, headBone->vy - neckBone->vy)));
+
 	SetRotMatrix(&headRotation);
-	((unsigned char *)&model_draw_flag)[0] = 0;
+
+	*(unsigned char *)&model_draw_flag = 0;		// the low byte only
 	RenderModel(headModel, &headRotation, &position, 0);
-	(void)i;
 }

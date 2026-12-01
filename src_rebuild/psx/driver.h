@@ -46,6 +46,7 @@
 #define USE_CRT_MALLOC			0
 
 #define USE_CD_FILESYSTEM		1	/* use always */
+#define ENABLE_GAME_FIXES		1	/* [A] as REDRIVER2: the intentional changes of the original game behaviour (0: as the original) */
 
 #ifdef PSX
 

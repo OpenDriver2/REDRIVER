@@ -17,6 +17,7 @@ void ROADS_CalculateBends(void);                                                
 void ROADS_InitOneWayRoads(void);                                               /* 0x21DE8 */
 void ROADS_InitLaneLookup(void);                                                /* 0x21F5C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+#define ROAD_NONE				(-32768)	/* ROADS_GetRoadOrJunction: no road or junction there */
 /* ---- end of hand-written ---- */
 
 #endif

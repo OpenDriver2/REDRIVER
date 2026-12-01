@@ -362,7 +362,6 @@ extern char padRecordingActive[4];
 extern int pad_connected;
 extern TEXTURE_DETAILS pause;
 extern int pauseflag;
-extern PEDESTRIAN pedestrians[20];
 extern TEXTURE_DETAILS playcam;
 extern CAR_COSMETICS player_car_cosmetics[48];
 extern int player_damage_factor;

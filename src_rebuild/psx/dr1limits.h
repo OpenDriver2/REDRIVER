@@ -39,6 +39,12 @@
 #define CIV_CLUT_PER_PAGE		300	/* civ_clut entries per paletted texture page (first_paletised_page on) */
 #define CIV_CLUT_PER_TEXTURE	10	/* civ_clut entries per texture: two per palette 2..6 */
 
+/* pedestrians (pedest.c, motion_c.c) */
+#define MAX_PEDESTRIANS			20	/* pedestrians[20], pedestrian_list[20] */
+#define MAX_COLLISION_BOXES		12	/* collision_box[12] / collision_car_ptr[12]: 2 for the player car, up to 7 for traffic */
+#define MAX_MOTION_CAPTURES		8	/* MotionCaptureData[8], motionLumpFlags[8] */
+#define PED_PART_TABLE_SIZE		15	/* ped_part_tables_N[15]: 14 parts and a NULL end */
+
 /* traffic lights (ROADS_InitTrafficLights / ROADS_ControlTrafficLights / CheckRedLights) */
 #define TRAFFIC_LIGHT_PHASES	4	/* the phases cycle 1..4 */
 #define LIGHT_LONG_PERIOD		300	/* JunctionLightsTimer for the red/amber phases */
