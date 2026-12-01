@@ -6,5 +6,4 @@ cred/credits.c
 game/shadow.c
 game/job_fx.c
 game/minicut.c
-mission/mladder.c
 game/effects.c

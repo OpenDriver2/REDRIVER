@@ -1,245 +1,238 @@
 #include "driver.h"
-/* Driver 1 PSX - mission ladder.
-   IDA folder: GAME/MLADDER.C, addresses 0x6EACC-0x6F20C.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - mission ladder: the command list of data\mladder.psx that
+   links the cities, the answerphone rooms, the missions and the renders.
+   IDA folder: GAME/MLADDER.C, addresses 0x6EACC-0x6F2DC. */
 
-#include "../dr_types.h"
+/* DoFlat results below 0 */
+#define FLAT_QUIT				(-1)	/* any other negative value: Take A Ride */
 
-/* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
-   shared MLADDER_* / MISSION_PSX / SAVE_DATA types to a common header. */
-/* Only the objective field of MISSION_PSX is read here (offset 0x104). */
-typedef struct MISSION_VIEW { char pad[0x104]; int objective; } MISSION_VIEW;
+/* PlayXA types (GetXAData flags) */
+#define XA_PLAY_MISSION			8		/* MV%d.XA, file / channel */
+#define XA_PLAY_CUTS			16		/* CUTS.XA, channel */
+#define XA_CHANNELS				8		/* channels per MV%d.XA */
+#define MLADDER_XA_CUTS			100		/* MLADDER_RENDER.xa from here on: CUTS.XA channel xa - 100 */
 
+/* Take A Ride from a room: the free-roam mission of the city */
+#define TAKEARIDE_MIAMI			132
+#define TAKEARIDE_FRISCO		135
+#define TAKEARIDE_LA			136
+#define TAKEARIDE_NEWYORK		139
 
+/* NOTE: guessed names - a message with this data also plays render 33 after it is chosen. */
+#define MLADDER_MSG_EXTRA_RENDER	19
+#define MLADDER_EXTRA_RENDER		33
 
+#define MLADDER_TABLE_END		(-1)
 
-/* Data in address order. All are global in the IDB. */
-int mladder_level;					/* 0x96F90, NOTE: owned here (only the ladder writes it) */
+/* Data in address order. */
+int mladder_level;						/* 0x96F90 */
 MLADDER_ROOM_PSX *mladder_rooms;		/* 0x977E0 */
-MLADDER_ROOM_PSX *mladder_room;		/* 0x977E4 */
-int mladder_flags;					/* 0x977E8 */
-MLADDER_CMD *mladder_command;		/* 0x977EC */
-MLADDER_CMD *mladder_commands;		/* 0x977F0 */
+MLADDER_ROOM_PSX *mladder_room;			/* 0x977E4 */
+int mladder_flags;						/* 0x977E8 */
+MLADDER_CMD *mladder_command;			/* 0x977EC */
+MLADDER_CMD *mladder_commands;			/* 0x977F0 */
 
-/* NOTE: constant tables at 0x8D0EC (15 entries, -1 terminator) and 0x8D1A0
-   (7 entries, -1 terminator), read-only data of this folder. */
-static const MLADDER_RENDER mladder_renders[15] =
+/* 0x8D0EC: render + XA played on entering a room whose first message data matches .mission */
+static MLADDER_RENDER mladder_renders[15] =
 {
 	{ 5, 51, 4 }, { 10, 51, 8 }, { 14, 55, 103 }, { 20, 55, 16 },
 	{ 21, 55, 17 }, { 22, 55, 106 }, { 28, 57, 23 }, { 29, 57, 24 },
 	{ 30, 57, 25 }, { 37, 58, 32 }, { 40, 58, 35 }, { 41, 58, 36 },
-	{ 42, 58, 37 }, { 43, 58, 38 }, { -1, -1, 0 }
+	{ 42, 58, 37 }, { 43, 58, 38 }, { MLADDER_TABLE_END, -1, 0 }
 };
-static const MLADDER_RENDER mladder_msg_renders[7] =
+
+/* 0x8D1A0: render + XA played after the player picks a message whose data matches .mission */
+static MLADDER_RENDER mladder_msg_renders[7] =
 {
 	{ 8, 59, 100 }, { 11, 59, 101 }, { 12, 59, 102 }, { 15, 60, 104 },
-	{ 17, 60, 105 }, { 39, 62, 105 }, { -1, -1, 0 }
+	{ 17, 60, 105 }, { 39, 62, 105 }, { MLADDER_TABLE_END, -1, 0 }
 };
 
-/* NOTE: 0x1FE000 is one load area for data\mladder.psx (0xEE8 bytes):
-   [0] command count (182 in the IDB), then MLADDER_CMD[n] from +4, then the
-   room table. IDA had split off +4 as a separate byte item; it is gone now. */
-unsigned char mladder_file[0xEE8];	/* 0x1FE000 */
+// [A] plays a render with its XA speech; the shared body of both RunLadderRoom tables
+static void PlayLadderRender(MLADDER_RENDER *r)
+{
+	unsigned int sp;
 
-/* [0x6EACC] [D] */
-// NOTE: guessed name - loads data\mladder.psx and resets ladder state.
+	sp = GetSp();
+	PlayRender(r->render);
+	SetSp(sp);
+	ReInitSystem();
+	PrepareXA();
+
+	if (r->xa >= MLADDER_XA_CUTS)
+		PlayXA(XA_PLAY_CUTS, 0, r->xa - MLADDER_XA_CUTS);
+	else
+		PlayXA(XA_PLAY_MISSION, r->xa / XA_CHANNELS, r->xa % XA_CHANNELS);
+
+	while (XAPrepared() != 0)
+	{
+		ReadInput();
+		if (paddp != 0)
+			StopXA();
+	}
+}
+
+// [0x6EACC] [D]
+// NOTE: guessed name - loads data\mladder.psx and resets the ladder state.
 int LoadMissionLadder(void)
 {
-	Loadfile("data\\mladder.psx", (char *)mladder_file);
-	mladder_commands = (MLADDER_CMD *)(mladder_file + 4);
+	Loadfile("data\\mladder.psx", mladder_file);
+
+	/* [0] command count, MLADDER_CMD[count], one more dword, then the rooms */
+	mladder_commands = (MLADDER_CMD *)((int *)mladder_file + 1);
 	mladder_flags = 0;
 	gSaveData.mladder_index = 0;
 	gSaveData.mladder_flags = 0;
 	gSaveData.mladder_level = 0;
-	mladder_rooms = (MLADDER_ROOM_PSX *)(mladder_file + 4 * *(int *)mladder_file + 2);
+	mladder_rooms = (MLADDER_ROOM_PSX *)((char *)&mladder_commands[*(int *)mladder_file] + sizeof(int));
+
 	return 1;
 }
 
-/* [0x6EB48] [D] */
+// [0x6EB48] [D]
 int InitMissionLadder(void)
 {
-	return Loadfile("data\\mladder.psx", (char *)mladder_file);
+	return Loadfile("data\\mladder.psx", mladder_file);
 }
 
-/* [0x6EB74] [D] */
-// NOTE: returns -1 in $v0, no caller uses it.
+// [0x6EB74] [D]
 void RunMissionLadder(void)
 {
-	int running = 1;
+	int running;
 	int next_cmd;
-	int cmd_index;
-	int level;
-	int flags;
-	int index;
-	int i;
-	int xa;
-	int missionNum;
-	int render;
 
+	running = 1;
 	mladder_command = &mladder_commands[gSaveData.mladder_index];
 	mladder_level = gSaveData.mladder_level;
 	mladder_flags = gSaveData.mladder_flags;
-	while (running)
+
+	do
 	{
 		switch (mladder_command->type)
 		{
-		case MLC_SETCITY:
-			mladder_level = mladder_command->data;
-			if (gNumCitiesOpen < mladder_level + 1)
-				gNumCitiesOpen = mladder_level + 1;
-			next_cmd = mladder_command->next_cmd;
-			goto set_command;
-		case MLC_ROOM:
-			gSaveData.numCitiesOpen = gNumCitiesOpen;
-			gSaveData.mladder_index = mladder_command - mladder_commands;
-			gSaveData.mladder_flags = mladder_flags;
-			gSaveData.mladder_level = mladder_level;
-			mladder_room = &mladder_rooms[mladder_command->data];
-			mladder_command = RunLadderRoom(mladder_room);
-			if (mladder_command == 0)
-			{
-				gLadderState = 0;
+			case MLC_SETCITY:
+				mladder_level = mladder_command->data;
+				if (gNumCitiesOpen < mladder_level + 1)
+					gNumCitiesOpen = mladder_level + 1;
+				next_cmd = mladder_command->next_cmd;
+				goto set_command;
+			case MLC_ROOM:
+				gSaveData.numCitiesOpen = gNumCitiesOpen;
+				gSaveData.mladder_index = mladder_command - mladder_commands;
+				gSaveData.mladder_flags = mladder_flags;
+				gSaveData.mladder_level = mladder_level;
+				mladder_room = &mladder_rooms[mladder_command->data];
+				mladder_command = RunLadderRoom(mladder_room);
+				if (mladder_command == NULL)
+				{
+					gLadderState = 0;
+					running = 0;
+				}
+				break;
+			case MLC_MISSION:
+				GameType = GT_MISSION;
+				GameLevel = mladder_level;
+				gCurrentMissionNumber = mladder_command->data;
+				GameStart();
+				GameType = GT_AFTERMISSION;
+				next_cmd = mladder_command->next_cmd;
+				goto set_command;
+			case MLC_RENDER:
+				GameType = GT_RENDER;
+				gRenderToPlay = mladder_command->data;
+				GameStart();
+				if (gExitLadder == 1)
+				{
+					gLadderState = 0;
+					running = 0;
+				}
+				goto next_command;
+			case MLC_TRIGGER:
+				TriggerFlag(mladder_command->data);
+				goto next_command;
+			case MLC_IF:
+				if (FlagTriggered(mladder_command->data))
+					goto next_command;
+				next_cmd = mladder_command->else_cmd;
+				goto set_command;
+			case MLC_IFOK:
+				if (mission.objective != MISSION_OBJ_FAILED)
+					goto next_command;
+				next_cmd = mladder_command->else_cmd;
+				goto set_command;
+			case MLC_JUMP:
+				goto next_command;
+			case MLC_RETRY:
+			case MLC_QUITONFAIL:
+				if (mission.objective != MISSION_OBJ_FAILED)
+					goto next_command;
+
+				/* back to the last room */
+				if (mladder_command->type == MLC_QUITONFAIL)
+				{
+					running = 0;
+					gLadderState = 0;
+				}
+				mladder_command = &mladder_commands[gSaveData.mladder_index];
+				mladder_level = gSaveData.mladder_level;
+				mladder_flags = gSaveData.mladder_flags;
+				break;
+			default:
 				running = 0;
-			}
-			goto tail;
-		case MLC_MISSION:
-			missionNum = mladder_command->data;
-			GameType = GT_MISSION;
-			GameLevel = mladder_level;
-			gCurrentMissionNumber = missionNum;
-			GameStart();
-			GameType = GT_AFTERMISSION;
-			next_cmd = mladder_command->next_cmd;
-			goto set_command;
-		case MLC_RENDER:
-			render = mladder_command->data;
-			GameType = GT_RENDER;
-			gRenderToPlay = render;
-			GameStart();
-			if (gExitLadder == 1)
-			{
-				gLadderState = 0;
-				running = 0;
-			}
-			goto next_command;
-		case MLC_TRIGGER:
-			TriggerFlag(mladder_command->data);
-			goto next_command;
-		case MLC_IF:
-			if (FlagTriggered(mladder_command->data))
-				goto next_command;
-			next_cmd = mladder_command->else_cmd;
-			goto set_command;
-		case MLC_IFOK:
-			if (mission.objective != 4080)
-				goto next_command;
-			next_cmd = mladder_command->else_cmd;
-			goto set_command;
-		case MLC_JUMP:
-			goto next_command;
-		case MLC_RETRY:
-			if (mission.objective != 4080)
-				goto next_command;
-			cmd_index = gSaveData.mladder_index;
-			level = gSaveData.mladder_level;
-			flags = gSaveData.mladder_flags;
-			goto restore;
-		case MLC_QUITONFAIL:
-			if (mission.objective == 4080)
-			{
-				cmd_index = gSaveData.mladder_index;
-				level = gSaveData.mladder_level;
-				flags = gSaveData.mladder_flags;
-				running = 0;
-				gLadderState = 0;
-restore:
-				mladder_command = &mladder_commands[cmd_index];
-				mladder_level = level;
-				mladder_flags = flags;
-			}
-			else
-				goto next_command;
-			goto tail;
-		default:
-			running = 0;
-			goto tail;
+				break;
+			next_command:
+				next_cmd = mladder_command->next_cmd;
+			set_command:
+				mladder_command = &mladder_commands[next_cmd];
+				break;
 		}
-next_command:
-		next_cmd = mladder_command->next_cmd;
-set_command:
-		mladder_command = &mladder_commands[next_cmd];
-tail:
+
 		if (gExitLadder == -1)
 		{
 			gLadderState = 0;
 			running = 0;
 		}
-	}
+	} while (running);
 }
 
-/* [0x6EE90] [D] */
-// NOTE: sets bit n in the mission ladder flags; PC TriggerFlag role.
+// [0x6EE90] [D]
 int TriggerFlag(int flagIndex)
 {
 	mladder_flags |= 1 << flagIndex;
 	return 1 << flagIndex;
 }
 
-/* [0x6EEAC] [D] */
-// NOTE: tests bit n in the mission ladder flags; PC FlagTriggered role.
-int FlagTriggered(int flagIndex)
+// [0x6EEAC] [D]
+BOOL FlagTriggered(int flagIndex)
 {
 	return (mladder_flags & (1 << flagIndex)) != 0;
 }
 
-/* [0x6EEC4] [D] */
-// NOTE: name from Driver PC (RunLadderRoom); runs a ladder room command
-// (loads FRONTEND.BIN / MCARD.BIN) and returns the chosen command, 0 on quit.
+// [0x6EEC4] [D]
+// Returns the command of the chosen message, NULL when the player quits.
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room)
 {
 	MLADDER_ROOM_PSX copy;
+	MLADDER_RENDER *r;
 	int choice;
-	int i;
-	int sp;
-	int played;
-	int msg;
-	int xa;
-	int v;
-	int missionNum;
 	int oldState;
+	unsigned int sp;
 
-	for (i = 0; i < 4; i++)
-		copy.messages[i] = room->messages[i];
+	copy = *room;
 	StopAllChannels();
 	FreeXM();
 	GameLevel = mladder_level;
 
-	for (i = 0; mladder_renders[i].mission != -1; i++)
+	/* a room that is only a render: play it and go on with its first message */
+	for (r = mladder_renders; r->mission != MLADDER_TABLE_END; r++)
 	{
-		if (copy.messages[0].data == mladder_renders[i].mission)
-			break;
-	}
-	if (mladder_renders[i].mission != -1)
-	{
-		sp = (int)GetSp();
-		PlayRender(mladder_renders[i].render);
-		SetSp((unsigned int)sp);
-		ReInitSystem();
-		PrepareXA();
-		xa = mladder_renders[i].xa;
-		if (xa >= 100)
-			PlayXA(16, 0, xa - 100);
-		else
-			PlayXA(8, xa / 8, xa % 8);
-		while (XAPrepared() != 0)
+		if (copy.messages[0].data == r->mission)
 		{
-			ReadInput();
-			if (paddp != 0)
-				StopXA();
+			PlayLadderRender(r);
+			SetDispMask(0);
+			Loadfile("data\\mladder.psx", mladder_file);
+			return &mladder_commands[room->messages[0].command];
 		}
-		SetDispMask(0);
-		Loadfile("data\\mladder.psx", (char *)mladder_file);
-		return &mladder_commands[room->messages[0].command];
 	}
 
 	while (1)
@@ -247,70 +240,60 @@ MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room)
 		GameLevel = mladder_level;
 		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 		LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+
 		choice = DoFlat(&copy);
 		if (choice >= 0)
 			break;
-		if (choice == -1)
-			return 0;
-		{
-			oldState = gLadderState;
+		if (choice == FLAT_QUIT)
+			return NULL;
 
-			GameType = GT_TAKEARIDE;
-			gLadderState = 3;
-			if (mladder_level == 0)
-				missionNum = 132;
-			else if (mladder_level == 1)
-				missionNum = 135;
-			else if (mladder_level == 2)
-				missionNum = 136;
-			else
-				missionNum = 139;
-			gCurrentMissionNumber = missionNum;
-			GameStart();
-			gLadderState = oldState;
-			GameType = GT_AFTERMISSION;
-			PauseSound();
-			FreeXM();
-		}
-	}
-	played = 0;
-	if (mladder_msg_renders[0].mission != -1)
-	{
-		for (i = 0; mladder_msg_renders[i].mission != -1; i++)
+		/* Take A Ride */
+		oldState = gLadderState;
+		GameType = GT_TAKEARIDE;
+		gLadderState = 3;
+
+		switch (mladder_level)
 		{
-			if (room->messages[choice].data == mladder_msg_renders[i].mission)
-			{
-				sp = (int)GetSp();
-				PlayRender(mladder_msg_renders[i].render);
-				SetSp((unsigned int)sp);
-				ReInitSystem();
-				PrepareXA();
-				xa = mladder_msg_renders[i].xa;
-				if (xa >= 100)
-					PlayXA(16, 0, xa - 100);
-				else
-					PlayXA(8, xa / 8, xa % 8);
-				while (XAPrepared() != 0)
-				{
-					ReadInput();
-					if (paddp != 0)
-						StopXA();
-				}
-				Loadfile("data\\mladder.psx", (char *)mladder_file);
-				played = 1;
+			case 0:
+				gCurrentMissionNumber = TAKEARIDE_MIAMI;
 				break;
-			}
+			case 1:
+				gCurrentMissionNumber = TAKEARIDE_FRISCO;
+				break;
+			case 2:
+				gCurrentMissionNumber = TAKEARIDE_LA;
+				break;
+			case 3:
+				gCurrentMissionNumber = TAKEARIDE_NEWYORK;
+				break;
+		}
+
+		GameStart();
+		gLadderState = oldState;
+		GameType = GT_AFTERMISSION;
+		PauseSound();
+		FreeXM();
+	}
+
+	for (r = mladder_msg_renders; r->mission != MLADDER_TABLE_END; r++)
+	{
+		if (room->messages[choice].data == r->mission)
+		{
+			PlayLadderRender(r);
+			Loadfile("data\\mladder.psx", mladder_file);
+			break;
 		}
 	}
-	msg = choice;
-	if (room->messages[msg].data == 19)
+
+	if (room->messages[choice].data == MLADDER_MSG_EXTRA_RENDER)
 	{
-		sp = (int)GetSp();
-		PlayRender(33);
-		SetSp((unsigned int)sp);
+		sp = GetSp();
+		PlayRender(MLADDER_EXTRA_RENDER);
+		SetSp(sp);
 		ReInitSystem();
 	}
-	Loadfile("data\\mladder.psx", (char *)mladder_file); // IDA user comment: Redundant
-	v = room->messages[msg].command;
-	return &mladder_commands[v];
+
+	Loadfile("data\\mladder.psx", mladder_file);	/* redundant in the original */
+
+	return &mladder_commands[room->messages[choice].command];
 }

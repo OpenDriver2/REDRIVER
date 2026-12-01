@@ -327,9 +327,6 @@ int maxrevrise = 1600;	/* 0x96C6C TEXT */
 void *mcsCameraParts[4] = { (void *)&mcsData, (void *)((char *)&mcsData + 24), (void *)((char *)&mcsData + 56), (void *)((char *)&mcsData + 80) };	/* 0x8B9F8 TEXT */
 MCS_DATA mcsData;                                            /* 0xC017C DATA */
 VECTOR *mcsLookTargets[4] = { (VECTOR *)&EventTargetPosition, (VECTOR *)((char *)&pedestrians + 1672), (VECTOR *)((char *)&pedestrians + 1584), (VECTOR *)((char *)&pedestrians + 1496) };	/* 0x8B9E8 TEXT */
-MLADDER_CMD *mladder_command;                                /* 0x977EC DATA */
-int mladder_flags;                                           /* 0x977E8 DATA */
-int mladder_level;                                           /* 0x96F90 TEXT */
 CELL_OBJECT *model_object_ptrs[256];                         /* 0xA76AC DATA */
 char *model_spool_buffer;                                    /* 0x97238 DATA */
 MODEL *modelpointers[804];                                   /* 0xA0E20 DATA */

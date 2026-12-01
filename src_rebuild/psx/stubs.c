@@ -26,7 +26,6 @@ BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
 void DrawTyreTracks(void) { UNIMPLEMENTED(); }
-BOOL FlagTriggered(int flagIndex) { UNIMPLEMENTED(); return 0; }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
 int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
 void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
@@ -34,15 +33,11 @@ void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
 BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
 int InitMiniCutSceneCamera(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
-int InitMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 void InitShadow(void) { UNIMPLEMENTED(); }
 void InitTyreTracks(void) { UNIMPLEMENTED(); }
-int LoadMissionLadder(void) { UNIMPLEMENTED(); return 0; }
 int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
 void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
-MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room) { UNIMPLEMENTED(); return 0; }
-void RunMissionLadder(void) { UNIMPLEMENTED(); }
 void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
 int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
@@ -50,7 +45,6 @@ void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
 void StartMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
-int TriggerFlag(int flagIndex) { UNIMPLEMENTED(); return 0; }
 int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
 void clippedPoly(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
