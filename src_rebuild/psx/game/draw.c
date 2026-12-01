@@ -1797,7 +1797,104 @@ void PlotMDL_less_than_128(MODEL *model)
 	}
 }
 
-// [0x2E230] RenderModel
+// [0x2E230] [D]
+// Draws a model at pos with matrix (relative to the camera): the vertices are transformed into
+// scratchpad.model.verts/depth (zBias added to each depth), then each polygon goes to its
+// PolygonDrawFunction handler, or with gCarPalette set to modelPolyDrawFuncs (the car low
+// detail models, poly[0] & 7). gTempCarUVPtr steps once per polygon.
+// NOTE: the original writes each triple's depths one loop pass late from the stack, so with
+// fewer than three vertices it also writes three stale shorts just before
+// scratchpad.model.depth; that write is left out here. A single leftover vertex gets its depth
+// without zBias, as in the original.
+void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias)
+{
+	SVECTOR *vertices;
+	DVECTOR *verts;
+	short *depth;
+	unsigned char *poly_block;
+	MATRIX combined;
+	int i, n;
+	int z0, z1, z2;
+
+	verts = scratchpad.model.verts;
+	depth = scratchpad.model.depth;
+
+	gte_ldtr(pos->vx, pos->vy, pos->vz);
+	MulMatrix0(&inv_camera_matrix, matrix, &combined);
+	SetRotMatrix(&combined);
+
+	vertices = (SVECTOR *)model->vertices;
+	n = model->num_vertices;
+
+	/* three vertices at a time */
+	for (i = 0; i + 3 <= n; i += 3)
+	{
+		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
+		gte_rtpt();
+		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
+		gte_stsz3(&z0, &z1, &z2);
+		depth[i] = (z0 >> 3) + zBias;
+		depth[i + 1] = (z1 >> 3) + zBias;
+		depth[i + 2] = (z2 >> 3) + zBias;
+	}
+
+	/* the last one or two */
+	if (n - i == 1)
+	{
+		gte_ldv0(&vertices[i]);
+		gte_rtps();
+		gte_stsxy(&verts[i]);
+		gte_stsz(&z0);
+		depth[i] = z0 >> 3;
+	}
+	else if (n - i == 2)
+	{
+		gte_ldv0(&vertices[i]);
+		gte_rtps();
+		gte_stsxy(&verts[i]);
+		gte_stsz(&z0);
+		depth[i] = (z0 >> 3) + zBias;
+
+		gte_ldv0(&vertices[i + 1]);
+		gte_rtps();
+		gte_stsxy(&verts[i + 1]);
+		gte_stsz(&z0);
+		depth[i + 1] = (z0 >> 3) + zBias;
+	}
+
+	poly_block = (unsigned char *)model->poly_block;
+	scratchpad.model.model = model;
+	scratchpad.model.depth_ptr = scratchpad.model.depth;
+
+	if (gCarPalette != 0)
+	{
+		for (i = 0; i < model->num_polys; i++)
+		{
+			scratchpad.model.poly = poly_block;
+
+			if (modelPolyDrawFuncs[*poly_block & 7] != NULL)
+				modelPolyDrawFuncs[*poly_block & 7]();
+
+			gTempCarUVPtr++;
+			poly_block += PolySizes[*poly_block];
+		}
+	}
+	else
+	{
+		for (i = 0; i < model->num_polys; i++)
+		{
+			scratchpad.model.poly = poly_block;
+
+			if (PolygonDrawFunction[*poly_block] != NULL)
+				PolygonDrawFunction[*poly_block]();
+
+			gTempCarUVPtr++;
+			poly_block += PolySizes[*poly_block];
+		}
+	}
+
+	transparent = 0;
+}
 
 /* The model polygon handlers. They take no arguments: the polygon is scratchpad.model.poly,
    the screen vertices scratchpad.model.verts and their depths scratchpad.model.depth_ptr
@@ -2277,6 +2374,103 @@ void (*PolygonDrawFunction[56])(void) = {
 	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_2, DrawPOLYGT4_2
 };	/* 0x89FFC */
 
+// [A]
+// NOTE: added - the clut of a car polygon (texture set poly[1], texture id u16 at poly + 2) in
+// the palette gCarPalette: texture_cluts for palette 1, else the civ_clut entry made by
+// ProcessCarModelLump (CIV_CLUT_PER_PAGE per page, CIV_CLUT_PER_TEXTURE per texture, two per
+// palette from palette 2); inline in DrawPOLYGT3_CAR and DrawPOLYGT4_CAR.
+static unsigned short CarPolyClut(unsigned char *poly)
+{
+	int texture = *(unsigned short *)(poly + 2);
+
+	if (gCarPalette == 1)
+		return texture_cluts[poly[1]][texture];
+
+	return civ_clut[(poly[1] - first_paletised_page) * CIV_CLUT_PER_PAGE
+		+ texture * CIV_CLUT_PER_TEXTURE + (gCarPalette - 2) * 2];
+}
+
+// [0x38DA4] [D]
+// A car low detail model triangle (modelPolyDrawFuncs[6]): as DrawPOLYGT3_2, but the u values
+// are moved by the car's dent uv offset (gTempCarUVPtr) and the clut is the car palette
+// (texture_cluts with gCarPalette 1, else civ_clut).
+void DrawPOLYGT3_CAR(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
+	int ot_index;
+	unsigned char du;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		setPolyGT3(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(6);
+		/* uv at bytes 12, 14, 16 */
+		du = gTempCarUVPtr->u3;
+		prim->u0 = poly[12] + du;
+		prim->v0 = poly[13];
+		prim->u1 = poly[14] + du;
+		prim->v1 = poly[15];
+		prim->u2 = poly[16] + du;
+		prim->v2 = poly[17];
+		prim->clut = CarPolyClut(poly);
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH3(4, 5, 6);
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT3);
+	}
+}
+
+// [0x390C8] [D]
+// A car low detail model quad (modelPolyDrawFuncs[7]), see DrawPOLYGT3_CAR.
+void DrawPOLYGT4_CAR(void)
+{
+	unsigned char *poly = scratchpad.model.poly;
+	short *depth_ptr = scratchpad.model.depth_ptr;
+	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
+	int ot_index;
+	unsigned char du;
+
+	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
+	{
+		*(unsigned int *)&prim->r0 = combointensity;
+		*(unsigned int *)&prim->r1 = combointensity;
+		*(unsigned int *)&prim->r2 = combointensity;
+		*(unsigned int *)&prim->r3 = combointensity;
+		setPolyGT4(prim);
+		*(int *)&prim->x0 = MDL_SXY(4);
+		*(int *)&prim->x1 = MDL_SXY(5);
+		*(int *)&prim->x2 = MDL_SXY(7);
+		*(int *)&prim->x3 = MDL_SXY(6);
+		/* uv at bytes 12..19 */
+		du = gTempCarUVPtr->u3;
+		prim->u0 = poly[12] + du;
+		prim->v0 = poly[13];
+		prim->u1 = poly[14] + du;
+		prim->v1 = poly[15];
+		prim->u2 = poly[18] + du;
+		prim->v2 = poly[19];
+		prim->u3 = poly[16] + du;
+		prim->v3 = poly[17];
+		prim->clut = CarPolyClut(poly);
+		prim->tpage = texture_pages[poly[1]];
+		ot_index = MDL_DEPTH4;
+		addPrim(current->ot + ot_index, prim);
+		current->primptr += sizeof(POLY_GT4);
+	}
+}
+
+/* indexed by poly[0] & 7 for the car low detail models (RenderModel with gCarPalette set) */
+void (*modelPolyDrawFuncs[8])(void) = {
+	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_CAR, DrawPOLYGT4_CAR
+};	/* 0x8A1BC */
+
 #undef MDL_SXY
 #undef MDL_DEPTH3
 #undef MDL_DEPTH4
@@ -2284,5 +2478,3 @@ void (*PolygonDrawFunction[56])(void) = {
 // [0x3837C] DrawPOLYGT3_nolight
 // [0x3881C] DrawPOLYGT4_nolight
 // [0x38D9C] SkipDrawPOLY
-// [0x38DA4] DrawPOLYGT3_CAR
-// [0x390C8] DrawPOLYGT4_CAR

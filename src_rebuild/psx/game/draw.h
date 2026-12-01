@@ -68,6 +68,7 @@ void DrawPOLYGT3_CAR(void);                                                     
 void DrawPOLYGT4_CAR(void);                                                     /* 0x390C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 extern void (*PolygonDrawFunction[56])(void);						/* 0x89FFC */
+extern void (*modelPolyDrawFuncs[8])(void);							/* 0x8A1BC */
 /* ---- end of hand-written ---- */
 
 #endif

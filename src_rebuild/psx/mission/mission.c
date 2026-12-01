@@ -1,399 +1,425 @@
 #include "driver.h"
-/* Driver 1 PSX - mission state, HUD and target drawing.
-   IDA folder: GAME/MISSION.C, addresses 0x55CA0-0x6B77C.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* IDA folder: GAME\MISSION.C, addresses 0x55CA0-0x6B97C.
+   Driver 1 PSX - the mission state, the mission target markers (overhead map arrow, world
+   arrow, map blips) and the mission HUD.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. Names follow REDRIVER2 mission.c
+   where D2 has the function (DrawMission, DrawWorldTarget, DrawOverheadTarget).
+   InitialiseMissionDefaults (0x68384, in this IDA folder) lives in dms.c. */
+
+#include <stdio.h>
 
 #include "../dr_types.h"
 
-/* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
-   shared MISSION_PSX / CAR_DATA / VECTOR / POLY_G* types to a common header. */
-/* Only primptr/ot/primptr/id matter here (DRAWENV/DISPENV follow in IDA). */
-extern void _break(unsigned int code, unsigned int info);
+/* DrawOverheadTarget: the arrow is TARGET_ARROW_LENGTH map units long at most */
+#define TARGET_ARROW_LENGTH		46
 
-/* NOTE: the D1 mission state (0xC6F04), owned here per psx/names/data.tsv. */
-MISSION_PSX mission;
+/* the mission HUD colours */
+#define HUD_TEXT_R				255
+#define HUD_TEXT_G				255
+#define HUD_TEXT_B				64
+#define HUD_VALUE_GREY			128
 
+/* the world arrow bobs up by this much every 16 frames */
+#define TARGET_BOB_STEP			64
 
-/* [0x55CA0] [D] */
-// NOTE: overmap (guess): target position relative to the player, scaled by
-// overlaidmaps[GameLevel] and clamped with Long2DDistance.
-char *DrawOverheadTarget(int *target)
+MISSION_PSX mission;					/* 0xC6F04 */
+
+// [0x55CA0] [D]
+// The overhead map arrow from the player to a target: a triangle, or a quad cut at the map
+// edge when the target is off the map.
+char *DrawOverheadTarget(VECTOR *target)
 {
-	int dx = 2 - (*target - car_data[0].location.vx);
-	int dz;
-	int distance;
+	// [0], [1]: the arrow base across the player, [2]: the tip, [3]: the second tip of the quad
+	VECTOR pts[4];
 	OVERMAP *map;
-	int scale;
-	int scaled;
-	unsigned int v7;
 	OTTYPE *ot;
+	DR_TPAGE *tp;
 	unsigned char colour;
-	int v10;
-	VECTOR pos;
-	VECTOR point;
-	int nx, nz;
-	POLY_G3 *tri;
-	POLY_G4 *quad;
-	DR_TPAGE *p;
+	int dist, scaled;
 
-	point.vx = *target - car_data[0].location.vx;
-	dz = target[2];
-	pos.vz = dx >> 2;
-	point.vz = dz - car_data[0].location.vz;
-	pos.vx = (dz - car_data[0].location.vz + 2) >> 2;
-	distance = Long2DDistance(&dummy, &pos);
+	// the base half-width: a quarter of the target offset turned by 90 degrees
+	pts[2].vx = target->vx - car_data[0].location.vx;
+	pts[2].vz = target->vz - car_data[0].location.vz;
+
+	pts[0].vz = (2 - pts[2].vx) >> 2;
+	pts[0].vx = (pts[2].vz + 2) >> 2;
+
 	map = &overlaidmaps[GameLevel];
-	scale = map->scale;
-	if (distance == 0x80000000 && scale == -1)
-		_break(6u, 0);
-	scaled = distance / scale;
+
+	scaled = Long2DDistance(&dummy, &pts[0]) / map->scale;
+
 	if (scaled > overheadMapScale)
 	{
-		if (scaled == 0)
-			_break(7u, 0);
-		if (scaled == -1 && pos.vx * overheadMapScale == 0x80000000)
-			_break(6u, 0);
-		if (scaled == -1 && pos.vz * overheadMapScale == 0x80000000)
-			_break(6u, 0);
-		pos.vx = pos.vx * overheadMapScale / scaled;
-		pos.vz = pos.vz * overheadMapScale / scaled;
+		pts[0].vx = pts[0].vx * overheadMapScale / scaled;
+		pts[0].vz = pts[0].vz * overheadMapScale / scaled;
 	}
-	nx = -pos.vx;
-	nz = -pos.vz;
-	v7 = (unsigned int)map->scale;
+
+	pts[1].vx = -pts[0].vx;
+	pts[1].vz = -pts[0].vz;
+
 	ot = current->ot;
-	colour = (unsigned char)-76;
-	v10 = Long2DDistance(&dummy, &point);
-	if (gNight != 0)
-		colour = 75;
-	if (46 * v7 >= (unsigned int)v10)
+
+	colour = gNight ? 75 : 180;
+
+	dist = Long2DDistance(&dummy, &pts[2]);
+
+	if ((unsigned int)dist <= TARGET_ARROW_LENGTH * (unsigned int)map->scale)
 	{
-		WorldToOverheadMapPositions(&pos, &pos, 3, 1, 0);
-		tri = (POLY_G3 *)current->primptr;
-		setPolyG3(tri);
-		tri->x0 = (short)pos.vx;
-		tri->y0 = (short)pos.vz;
-		tri->x1 = (short)point.vx;
-		tri->y1 = (short)point.vz;
-		tri->x2 = (short)nx;
-		tri->r0 = 0; tri->g0 = 0; tri->b0 = 0;
-		tri->r1 = colour; tri->g1 = colour; tri->b1 = colour;
-		tri->r2 = 0; tri->g2 = 0; tri->b2 = 0;
-		tri->y2 = (short)nz;
-		setSemiTrans(tri, 1);
-		addPrim(ot, tri);
+		POLY_G3 *poly;
+
+		WorldToOverheadMapPositions(pts, pts, 3, 1, 0);
+
+		poly = (POLY_G3 *)current->primptr;
+		setPolyG3(poly);
+
+		poly->x0 = pts[0].vx;
+		poly->y0 = pts[0].vz;
+		poly->x1 = pts[2].vx;
+		poly->y1 = pts[2].vz;
+		poly->x2 = pts[1].vx;
+		poly->y2 = pts[1].vz;
+
+		poly->r0 = poly->g0 = poly->b0 = 0;
+		poly->r1 = poly->g1 = poly->b1 = colour;
+		poly->r2 = poly->g2 = poly->b2 = 0;
+
+		setSemiTrans(poly, 1);
+		addPrim(ot, poly);
+
 		current->primptr += sizeof(POLY_G3);
 	}
 	else
 	{
-		int v11 = v10 / v7;
-		int v12 = 46 * (point.vx - nx);
-		int v13 = 46 * (point.vz - nz);
-		int v14;
-		int px, pz;
+		POLY_G4 *poly;
 
-		if (v11 == -1 && v12 == 0x80000000)
-			_break(6u, 0);
-		if (v11 == -1 && v13 == 0x80000000)
-			_break(6u, 0);
-		v14 = v13 / v11;
-		if (v11 == -1 && 46 * (point.vx - pos.vx) == 0x80000000)
-			_break(6u, 0);
-		if (v11 == -1 && 46 * (point.vz - pos.vz) == 0x80000000)
-			_break(6u, 0);
-		px = nx + v12 / v11;
-		pz = nz + v14;
-		point.vx = pos.vx + 46 * (point.vx - pos.vx) / v11;
-		point.vz = pos.vz + 46 * (point.vz - pos.vz) / v11;
-		WorldToOverheadMapPositions(&pos, &pos, 4, 1, 0);
-		quad = (POLY_G4 *)current->primptr;
-		setPolyG4(quad);
-		quad->x0 = (short)pos.vx;
-		quad->y0 = (short)pos.vz;
-		quad->x1 = (short)point.vx;
-		quad->y1 = (short)point.vz;
-		quad->x2 = (short)nx;
-		quad->y2 = (short)nz;
-		quad->x3 = (short)px;
-		quad->r0 = 0; quad->g0 = 0; quad->b0 = 0;
-		quad->r1 = colour; quad->g1 = colour; quad->b1 = colour;
-		quad->r2 = 0; quad->g2 = 0; quad->b2 = 0;
-		quad->r3 = colour; quad->g3 = colour; quad->b3 = colour;
-		quad->y3 = (short)pz;
-		setSemiTrans(quad, 1);
-		addPrim(ot, quad);
+		// cut the arrow TARGET_ARROW_LENGTH map units from the player
+		dist /= (int)map->scale;
+
+		pts[3].vx = pts[1].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[1].vx) / dist;
+		pts[3].vz = pts[1].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[1].vz) / dist;
+
+		pts[2].vx = pts[0].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[0].vx) / dist;
+		pts[2].vz = pts[0].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[0].vz) / dist;
+
+		WorldToOverheadMapPositions(pts, pts, 4, 1, 0);
+
+		poly = (POLY_G4 *)current->primptr;
+		setPolyG4(poly);
+
+		poly->x0 = pts[0].vx;
+		poly->y0 = pts[0].vz;
+		poly->x1 = pts[2].vx;
+		poly->y1 = pts[2].vz;
+		poly->x2 = pts[1].vx;
+		poly->y2 = pts[1].vz;
+		poly->x3 = pts[3].vx;
+		poly->y3 = pts[3].vz;
+
+		poly->r0 = poly->g0 = poly->b0 = 0;
+		poly->r1 = poly->g1 = poly->b1 = colour;
+		poly->r2 = poly->g2 = poly->b2 = 0;
+		poly->r3 = poly->g3 = poly->b3 = colour;
+
+		setSemiTrans(poly, 1);
+		addPrim(ot, poly);
+
 		current->primptr += sizeof(POLY_G4);
 	}
-	/* semi-transparency mode 2 (subtractive) for the marker, drawn before it */
-	p = (DR_TPAGE *)current->primptr;
-	setDrawTPage(p, 1, 1, 0x40);
-	addPrim(ot, p);
+
+	// subtractive semi-transparency for the arrow (drawn before it)
+	tp = (DR_TPAGE *)current->primptr;
+	setDrawTPage(tp, 1, 1, 0x40);
+	addPrim(ot, tp);
+
 	current->primptr += sizeof(DR_TPAGE);
+
 	return current->primptr;
 }
 
-/* [0x56A18] [D] */
-// NOTE: overlays (guess): draws the arrow model above the mission target,
-// selected by target flags and bobbing with CameraCnt.
+// [0x56A18] [D]
+// The arrow model above a mission target (or above mission_target_pos when target is NULL).
 void DrawWorldTarget(MISSION_TARGET_PSX *target)
 {
-	TARGET_ARROW_MODEL *model = targetArrowModel;
+	TARGET_ARROW_MODEL *model;
 	VECTOR pos;
-	int flags = 0;
+	int flags;
 
-	if (target == 0)
+	model = &targetArrowModel[0];
+
+	if (target == NULL)
 	{
-		pos = mission_target_pos;
+		flags = 0;
+		pos.vx = mission_target_pos.vx;
+		pos.vy = mission_target_pos.vy;
+		pos.vz = mission_target_pos.vz;
 	}
 	else
 	{
 		flags = target->flags;
-		if ((flags & 0x20) == 0 && target->position != 0)
-		{
-			GetTargetPosition(target, &pos);
-			pos.vx += target->offset[0];
-			pos.vy += target->offset[1];
-			pos.vz += target->offset[2];
-			if ((flags & 4) != 0)
-				model = &targetArrowModel[1];
-			else if ((flags & 2) != 0)
-				model = &targetArrowModel[2];
-			else if ((flags & 8) != 0)
-				model = &targetArrowModel[3];
-		}
-		else
-		{
+
+		if ((flags & TARGET_FLAG_HIDDEN) || target->position == NULL)
 			return;
-		}
+
+		GetTargetPosition(target, &pos);
+
+		pos.vx += target->offset[0];
+		pos.vy += target->offset[1];
+		pos.vz += target->offset[2];
+
+		if (flags & TARGET_FLAG_LOSE_TAIL)
+			model = &targetArrowModel[1];
+		else if (flags & TARGET_FLAG_WINDOW)
+			model = &targetArrowModel[2];
+		else if (flags & TARGET_FLAG_MAX_SPEED)
+			model = &targetArrowModel[3];
 	}
-	pos.vy -= (CameraCnt % 16) << 6;
-	DrawTargetArrowModel(model, &pos, flags & 0x80);
+
+	pos.vy -= (CameraCnt % 16) * TARGET_BOB_STEP;
+
+	DrawTargetArrowModel(model, &pos, flags & TARGET_FLAG_NO_STOP_ZONE);
 }
 
-/* [0x57458] [D] */
-// NOTE: overmap (guess): blips for active mission targets (flag & 0x11 == 1).
+// [0x57458] [D]
+// The map blips of the active mission targets.
 void DrawOverheadTargets(MISSION_PSX *mission)
 {
-	VECTOR positions[6];
-	VECTOR *out = positions;
-	MISSION_TARGET_PSX *target = mission->targets;
-	int count = 0;
-	int i;
+	VECTOR positions[MAX_MISSION_TARGETS];
+	MISSION_TARGET_PSX *target;
+	int count;
 
-	for (i = 0; i < 6; i++, target++)
+	count = 0;
+
+	for (target = mission->targets; target < &mission->targets[MAX_MISSION_TARGETS]; target++)
 	{
-		if ((target->flags & 0x11) == 1)
-		{
-			*out = *target->position;
-			++out;
-			++count;
-		}
+		if ((target->flags & (TARGET_FLAG_ACTIVE | TARGET_FLAG_DONE)) == TARGET_FLAG_ACTIVE)
+			positions[count++] = *target->position;
 	}
+
 	if (count != 0)
 		DrawTargetBlip(positions, count, map_blip_grey, 4, 1, 0x20);
 }
 
-/* [0x67E58] [D] */
-// NOTE: overlays (guess): target world position; y from data or MapHeight
-// when 0x7FFFFFFF; negated when flag 0x40 is set.
+// [0x67E58] [D]
+// The target position; the height is negated with TARGET_FLAG_NEGATE_Y, or taken from the
+// ground when it is TARGET_Y_GROUND.
 void GetTargetPosition(MISSION_TARGET_PSX *target, VECTOR *pos)
 {
-	VECTOR *position = target->position;
-	int y;
+	VECTOR *position;
+
+	position = target->position;
 
 	pos->vx = position->vx;
 	pos->vz = position->vz;
-	if ((target->flags & 0x40) != 0)
-		y = -position->vy;
-	else if (position->vy == 0x7FFFFFFF)
-		y = -MapHeight(pos);
+
+	if (target->flags & TARGET_FLAG_NEGATE_Y)
+		pos->vy = -position->vy;
+	else if (position->vy == TARGET_Y_GROUND)
+		pos->vy = -MapHeight(pos);
 	else
-		y = position->vy;
-	pos->vy = y;
+		pos->vy = position->vy;
 }
 
-/* [0x6AF48] [D] */
-// NOTE: D1 DrawTimer is larger than D2 (extra lap/split output); draws the
-// Trailblazer HUD coloured by flagsColour rather than a plain timer.
-int DrawTimer(int *missionCounts, short x, short y)
+// [A]
+// NOTE: added - the font colour for value in the flagsColour bands (blending into the band above, flashing
+// with OverlayFlashValue); inline twice in DrawTimer.
+static void SetFlagsColour(COLOUR_BAND *band, int value)
 {
-	COLOUR_BAND *band;
 	COLOUR_BAND *prev;
-	int value;
-	int v15, v16, v17;
-	int v22, v23, v24;
-	unsigned char len;
-	char buffer[8], string[8];
-	short textY;
+	int t;
 
-	short ret = DrawMissionTexts(TrailblazerTexts, 4);
-	band = flagsColour;
-	while (band->value < missionCounts[9])
-		++band;
 	prev = band - 1;
-	value = missionCounts[9];
+
 	if (band->flags == 2)
 		value = prev->value + OverlayFlashValue * (band->value - prev->value) / 8;
-	v15 = (value - prev->value) << 12;
-	v16 = band->value - prev->value;
-	if (v16 == 0)
-		_break(7u, 0);
-	if (v16 == -1 && v15 == 0x80000000)
-		_break(6u, 0);
-	v17 = v15 / v16;
-	gFontColour.r = (unsigned char)(((4096 - v17) * prev->colour.r + v17 * band->colour.r) >> 12);
-	gFontColour.g = (unsigned char)(((4096 - v17) * prev->colour.g + v17 * band->colour.g) >> 12);
-	gFontColour.b = (unsigned char)(((4096 - v17) * prev->colour.b + v17 * band->colour.b) >> 12);
-	sprintf(buffer, "%d", missionCounts[9]);
-	PrintString(buffer, ret, TrailblazerTexts[3].y);
-	value = *missionCounts;
-	band = flagsColour;
-	while (band->value < value)
-		++band;
-	prev = band - 1;
-	if (prev->flags == 2)
-		value = prev[-1].value + OverlayFlashValue * (prev->value - prev[-1].value) / 8;
-	v22 = (value - prev[-1].value) << 12;
-	v23 = prev->value - prev[-1].value;
-	if (v23 == 0)
-		_break(7u, 0);
-	if (v23 == -1 && v22 == 0x80000000)
-		_break(6u, 0);
-	v24 = v22 / v23;
-	gFontColour.r = (unsigned char)(((4096 - v24) * prev[-1].colour.r + v24 * prev->colour.r) >> 12);
-	gFontColour.g = (unsigned char)(((4096 - v24) * prev[-1].colour.g + v24 * prev->colour.g) >> 12);
-	gFontColour.b = (unsigned char)(((4096 - v24) * prev[-1].colour.b + v24 * prev->colour.b) >> 12);
-	len = (unsigned char)sprintf(string, "%d", *missionCounts);
-	textY = (short)PrintDigit((short)(x + 25 + 26 * (2 - len)), y, string);
-	SetTextColour(0x80, 0x80, 0x80);
-	if (missionCounts[1] == 0x7FFFFFFF)
-		sprintf(string, "/~");
-	else
-		sprintf(string, "/%d", missionCounts[1]);
-	PrintString(string, textY, (short)(y + 13));
-	return ret;
+
+	t = ((value - prev->value) << 12) / (band->value - prev->value);
+
+	gFontColour.r = ((4096 - t) * prev->colour.r + t * band->colour.r) >> 12;
+	gFontColour.g = ((4096 - t) * prev->colour.g + t * band->colour.g) >> 12;
+	gFontColour.b = ((4096 - t) * prev->colour.b + t * band->colour.b) >> 12;
 }
 
-/* [0x6B4AC] [D] */
-// NOTE: D1 counterpart of D2 DrawMission (mission HUD: timer, Best, +sec bonus).
-void DrawMission(MISSION_PSX *mission)
+// [0x6AF48] [D]
+// The Trailblazer HUD: the flag count and the total, coloured by flagsColour. counts is
+// &mission->count (counts[1] is mission->total, counts[9] mission->record_count).
+int DrawTimer(int *counts, short x, short y)
 {
-	int message_var = -1;
-	char *data;
+	COLOUR_BAND *band;
 	char buffer[8], string[8];
-	unsigned char len;
-	short x;
-	int timer;
-	unsigned char th;
-	int objective;
-	int failed_reason;
-	DMSVariable *var;
-	int value;
+	short textX;
+	int len;
 
-	SetTextColour(0xFF, 0xFF, 0x40);
+	textX = DrawMissionTexts(TrailblazerTexts, 4);
+
+	// the record
+	// NOTE: when counts[9] is in the first band, the original reads flagsColour[-1] as the band
+	// below (as here)
+	for (band = flagsColour; band->value < counts[9]; band++)
+		;
+
+	SetFlagsColour(band, counts[9]);
+
+	sprintf(buffer, "%d", counts[9]);
+	PrintString(buffer, textX, TrailblazerTexts[3].y);
+
+	// the count
+	for (band = flagsColour; band->value < counts[0]; band++)
+		;
+
+	SetFlagsColour(band, counts[0]);
+
+	len = sprintf(string, "%d", counts[0]) & 0xFF;
+	textX = PrintDigit(x + 25 + 26 * (2 - len), y, string);
+
+	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+
+	if (counts[1] == MISSION_NO_LIMIT)
+		sprintf(string, "/~");
+	else
+		sprintf(string, "/%d", counts[1]);
+
+	return PrintString(string, textX, y + 13);
+}
+
+// [A]
+// NOTE: added - the "count/total" HUD value right aligned at 407 (Checkpoint and Dirt Track); inline twice
+// in DrawMission.
+static void DrawCountOfTotal(char *buffer, int count, int total)
+{
+	short textX;
+	int len;
+
+	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+
+	len = sprintf(buffer, "%d", count) & 0xFF;
+	textX = PrintDigit(26 * (1 - len) + 407, 24, buffer);
+
+	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+
+	if (total == MISSION_NO_LIMIT)
+		sprintf(buffer, "/~");
+	else
+		sprintf(buffer, "/%d", total);
+
+	PrintString(buffer, textX, 37);
+}
+
+// [0x6B4AC] [D] [A]
+// NOTE: [A] the text buffers are 16 bytes, the original's 8 byte buffers overrun into the spare
+// stack ("+255 sec" and the MM:SS:hh time take 9 bytes).
+void DrawMission(MISSION_PSX *pMission)
+{
+	DMSVariable *var;
+	char buffer[16], string[16];
+	char *message;
+	int message_var;
+	int timer;
+	short textX;
+
+	message_var = -1;
+
+	SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
+
 	switch (GameType)
 	{
-	case GT_TRAILBLAZER:
-		DrawTimer(&mission->count, 369, 24);
-		break;
-	case GT_CHECKPOINT:
-		DrawMissionTexts(CheckpointTexts, 2);
-		SetTextColour(0x80, 0x80, 0x80);
-		len = (unsigned char)sprintf(buffer, "%d", mission->count);
-		x = (short)PrintDigit((short)(26 * (1 - len) + 407), 24, buffer);
-		SetTextColour(0x80, 0x80, 0x80);
-		value = mission->total;
-		if (value == 0x7FFFFFFF)
-			sprintf(buffer, "/~");
-		else
-			sprintf(buffer, "/%d", value);
-		PrintString(buffer, x, 37);
-		break;
-	case GT_DIRTTRACK:
-		DrawMissionTexts(DirtTrackTexts, 6);
-		SetTextColour(0x80, 0x80, 0x80);
-		len = (unsigned char)sprintf(string, "%d", mission->lap_count);
-		x = (short)PrintDigit((short)(26 * (1 - len) + 407), 24, string);
-		SetTextColour(0x80, 0x80, 0x80);
-		if (mission->num_laps == 0x7FFFFFFF)
-			sprintf(string, "/~");
-		else
-			sprintf(string, "/%d", mission->num_laps);
-		PrintString(string, x, 37);
-		break;
-	case GT_SURVIVAL:
-		x = (short)PrintString("Best: ", 369, 13);
-		FormatTimeString(buffer, mission->record_time, 1);
-		PrintString(buffer, x, 13);
-		break;
-	default:
-		break;
+		case GT_TRAILBLAZER:
+			DrawTimer(&pMission->count, 369, 24);
+			break;
+		case GT_CHECKPOINT:
+			DrawMissionTexts(CheckpointTexts, 2);
+			DrawCountOfTotal(buffer, pMission->count, pMission->total);
+			break;
+		case GT_DIRTTRACK:
+			DrawMissionTexts(DirtTrackTexts, 6);
+			DrawCountOfTotal(string, pMission->lap_count, pMission->num_laps);
+			break;
+		case GT_SURVIVAL:
+			textX = PrintString("Best: ", 369, 13);
+			FormatTimeString(buffer, pMission->record_time, 1);
+			PrintString(buffer, textX, 13);
+			break;
 	}
-	if (mission->status_text != 0)
-		PrintString(mission->status_text, 16, 200);
-	if (mission->bonus_timer != 0)
+
+	if (pMission->status_text != NULL)
+		PrintString(pMission->status_text, 16, 200);
+
+	if (pMission->bonus_timer != 0)
 	{
-		sprintf(buffer, "+%d sec", mission->bonus_seconds);
+		sprintf(buffer, "+%d sec", pMission->bonus_seconds);
 		PrintStringCentred(buffer, 50);
 	}
-	if ((mission->timer_flags & 4) != 0 && CurrentGameMode == 5)
+
+	// NOTE: from here the original reads the global mission for some fields (as here); the
+	// argument is always &mission
+	if ((mission.timer_flags & MISSION_TIMER_SHOW) && CurrentGameMode == 5)
 	{
-		timer = mission->timer;
-		SetTextColour(0x80, 0x80, 0x80);
-		th = (unsigned char)FormatTimeString(buffer, timer, 0);
-		x = (short)PrintDigit(187, 24, buffer);
+		SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+
+		timer = FormatTimeString(buffer, mission.timer, 0) & 0xFF;
+		textX = PrintDigit(187, 24, buffer);
+
 		sprintf(buffer, ":%02d", timer);
-		PrintString(buffer, x, 37);
-		SetTextColour(0xFF, 0xFF, 0x40);
+		PrintString(buffer, textX, 37);
+
+		SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
 	}
-	objective = mission->objective;
-	if (objective == 4080 || objective == 0x7FFF)
+
+	if (pMission->objective == MISSION_OBJ_FAILED || pMission->objective == MISSION_OBJ_COMPLETE)
 	{
-		failed_reason = mission->failed_reason;
-		mission->inform_count = 1;
-		switch (failed_reason)
+		pMission->inform_count = 1;
+
+		switch (pMission->failed_reason)
 		{
-		case 1: message_var = 5; break;
-		case 2: message_var = 21; break;
-		case 3: message_var = 22; break;
-		case 5: message_var = 64; break;
-		case 6: message_var = 65; break;
+			case MISSION_FAIL_TIME_UP:
+				message_var = DMSV_TIME_UP_MESSAGE;
+				break;
+			case MISSION_FAIL_WRECKED:
+				message_var = DMSV_WRECKED_MESSAGE;
+				break;
+			case MISSION_FAIL_LOST_TARGET:
+				message_var = DMSV_LOST_TARGET_MESSAGE;
+				break;
+			case MISSION_CHASE_HIT_DELAYED:
+				message_var = DMSV_CHASE_HIT_DELAYED_MESSAGE;
+				break;
+			case MISSION_CHASE_HIT:
+				message_var = DMSV_CHASE_HIT_MESSAGE;
+				break;
 		}
 	}
-	else if ((mission->targets[0].flags & 1) != 0)
+	else if (mission.targets[0].flags & TARGET_FLAG_ACTIVE)
 	{
-		if ((mission->targets[0].flags & 2) != 0)
-			message_var = 7;
-		else if ((mission->targets[0].flags & 4) != 0)
-			message_var = 20;
-		else if ((mission->targets[0].flags & 8) != 0)
-			message_var = 36;
+		if (mission.targets[0].flags & TARGET_FLAG_WINDOW)
+			message_var = DMSV_WINDOW_MESSAGE;
+		else if (mission.targets[0].flags & TARGET_FLAG_LOSE_TAIL)
+			message_var = DMSV_LOSE_TAIL_MESSAGE;
+		else if (mission.targets[0].flags & TARGET_FLAG_MAX_SPEED)
+			message_var = DMSV_SLOW_DOWN_MESSAGE;
 	}
-	if (mission->inform_count != 0)
-	{
-		if (message_var >= 0)
-		{
-			var = &DmsVars[message_var];
-			data = (char *)var->data;
-			if (data == 0)
-			{
-				data = var->default_str;
-				if (data == 0)
-					return;
-			}
-			if (pauseflag != 0)
-				return;
-			PrintStringCentred(data, 84);
-			return;
-		}
-		data = mission->message;
-		if (data != 0 && pauseflag != 1)
-			PrintStringCentred(data, 84);
-	}
-	else
+
+	if (mission.inform_count == 0)
 	{
 		if (CurrentGameMode == 2)
 			CurrentGameMode = 3;
-		mission->message = 0;
+
+		mission.message = NULL;
+		return;
+	}
+
+	if (message_var >= 0)
+	{
+		var = &DmsVars[message_var];
+
+		message = (char *)var->data;
+
+		if (message == NULL)
+			message = var->default_str;
+
+		if (message != NULL && pauseflag == 0)
+			PrintStringCentred(message, 84);
+	}
+	else if (mission.message != NULL && pauseflag != 1)
+	{
+		PrintStringCentred(mission.message, 84);
 	}
 }

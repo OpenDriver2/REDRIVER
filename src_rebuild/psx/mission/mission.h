@@ -11,6 +11,43 @@ void GetTargetPosition(MISSION_TARGET_PSX *target, VECTOR *pos);                
 int DrawTimer(int *missionCounts, short x, short y);                            /* 0x6AF48 */
 void DrawMission(MISSION_PSX *mission);                                         /* 0x6B4AC */
 /* ---- hand-written, kept by gen_headers.py ---- */
+
+#define MAX_MISSION_TARGETS			6			/* MISSION_PSX.targets[6] */
+
+/* MISSION_TARGET_PSX.flags */
+#define TARGET_FLAG_ACTIVE			0x01
+#define TARGET_FLAG_WINDOW			0x02		/* NOTE: guess from the IDB note ("window"); DrawMission shows DmsVars[7] */
+#define TARGET_FLAG_LOSE_TAIL		0x04		/* "Lose the tail!" */
+#define TARGET_FLAG_MAX_SPEED		0x08		/* "Slow down" */
+#define TARGET_FLAG_DONE			0x10		/* NOTE: guess: DrawOverheadTargets skips the active targets that have it */
+#define TARGET_FLAG_HIDDEN			0x20		/* DrawWorldTarget draws no arrow */
+#define TARGET_FLAG_NEGATE_Y		0x40		/* GetTargetPosition negates the height */
+#define TARGET_FLAG_NO_STOP_ZONE	0x80		/* passed to DrawTargetArrowModel */
+
+#define TARGET_Y_GROUND				0x7FFFFFFF	/* the target height is the ground height (MapHeight) */
+#define MISSION_NO_LIMIT			0x7FFFFFFF	/* a total or lap count without limit, drawn as "~" */
+#define MISSION_TIME_SECOND		0x4000		/* mission times are 18.14 fixed point seconds */
+
+/* MISSION_TEXT_PSX.type */
+#define MISSION_TEXT_LEFT		0		/* text at x, y */
+#define MISSION_TEXT_RIGHT		1		/* text right aligned at x */
+#define MISSION_TEXT_CENTRED	2		/* text centred on the screen at y */
+#define MISSION_TEXT_TIME		3		/* text, then *value as MM:SS:hh */
+#define MISSION_TEXT_FORMAT		4		/* text is a printf format for *value */
+
+/* MISSION_PSX.timer_flags */
+#define MISSION_TIMER_SHOW			0x04		/* DrawMission draws the timer */
+
+/* MISSION_PSX.objective */
+#define MISSION_OBJ_FAILED			4080
+#define MISSION_OBJ_COMPLETE		0x7FFF		/* MissionHandler: any objective with 0x8000 set */
+
+/* MISSION_PSX.failed_reason (the message DrawMission shows) */
+#define MISSION_FAIL_TIME_UP		1			/* MissionHandler: the timer ran out */
+#define MISSION_FAIL_WRECKED		2			/* the player car damage reached MaxPlayerDamage */
+#define MISSION_FAIL_LOST_TARGET	3			/* the target got beyond its outer radius */
+#define MISSION_CHASE_HIT_DELAYED	5			/* NOTE: guess: HandleChaseHQTarget, the lead car is hit while ChaseHitDelay runs */
+#define MISSION_CHASE_HIT			6			/* NOTE: guess: HandleChaseHQTarget, the lead car is hit */
 /* ---- end of hand-written ---- */
 
 #endif

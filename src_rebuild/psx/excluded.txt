@@ -7,7 +7,6 @@ iview/interview.c
 game/pedest.c
 game/cop_ai.c
 game/shadow.c
-mission/mission.c
 game/job_fx.c
 game/motion_c.c
 game/minicut.c

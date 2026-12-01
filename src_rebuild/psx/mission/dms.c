@@ -105,10 +105,13 @@ static const signed char DmsCommandSize[115] =
 	16, 4, 4, 4, 4, 16, -8, 8, 8, 4, 8, 16, 8, 8, 16, 12, 8
 };
 
-static const MISSION_LOOKUP MissionLookup[] =
+/* The script index in MISSION.BLK by mission number: missions up to last start at index
+   end - (last - missionnum). */
+MISSION_LOOKUP MissionLookup[12] =
 {
-	{ 44, 43 }, { 64, 55 }, { 73, 59 }, { (short)0x7FFF, 0 }
-};
+	{ 44, 43 }, { 64, 55 }, { 73, 59 }, { 87, 67 }, { 97, 75 }, { 103, 79 },
+	{ 117, 87 }, { 127, 95 }, { 139, 105 }, { 158, 113 }, { 174, 118 }, { 183, 122 }
+};	/* 0x8C1E8 */
 
 /* Data in address order (0x96FBC..0xBE9B4). All are global in the IDB. */
 char gWaitForTargetCar;			/* 0x96FBC */
@@ -198,7 +201,7 @@ void InitialiseMissionDefaults(MISSION_PSX *mission)
 // NOTE: D2/PC name. Loads mission from MISSIONS\MISSION.BLK and pre-scans it.
 void LoadMission(int missionnum)
 {
-	MISSION_LOOKUP *lookup = (MISSION_LOOKUP *)MissionLookup;
+	MISSION_LOOKUP *lookup = MissionLookup;
 	int offset[2];
 	int *end;
 
@@ -389,6 +392,86 @@ void InitMissionVariables(void)
 // [0x6A60C] AddMissionZone
 // [0x6A6C8] UpdateMissionSounds
 // [0x6A934] MissionHandler
-// [0x6ACC8] FormatTimeString
-// [0x6B320] DrawMissionTextItem
-// [0x6B450] DrawMissionTexts
+
+// [0x6ACC8] [D]
+// NOTE: name guessed (no D2 equivalent). Formats a mission time (MISSION_TIME_SECOND units per
+// second) as MM:SS, plus :hh when hundredths is set; returns the hundredths. MISSION_NO_LIMIT
+// prints "--:--" (and ":--").
+int FormatTimeString(char *buffer, int time, char hundredths)
+{
+	int seconds;
+	int hund;
+	int len;
+
+	if (time == MISSION_NO_LIMIT)
+	{
+		len = sprintf(buffer, "--:--");
+
+		if (hundredths != 0)
+			sprintf(buffer + len, ":--");
+
+		return 0;
+	}
+
+	hund = 100 * (time % MISSION_TIME_SECOND) / MISSION_TIME_SECOND;
+	seconds = time / MISSION_TIME_SECOND;
+
+	len = sprintf(buffer, "%02d:%02d", seconds / 60, seconds % 60);
+
+	if (hundredths != 0)
+		sprintf(buffer + len, ":%02d", hund);
+
+	return hund;
+}
+
+// [0x6B320] [D] [A]
+// NOTE: name guessed. Prints one mission HUD text item by its type (MISSION_TEXT_*); returns
+// the x after the text for MISSION_TEXT_LEFT and MISSION_TEXT_TIME.
+// NOTE: [A] the right aligned and centred items return 0; the original returns whatever the
+// void print call left in v0 (no caller uses it there).
+int DrawMissionTextItem(MISSION_TEXT_PSX *text)
+{
+	char string[16];
+	char buffer[128];
+	int value;
+	int y;
+	short textX;
+
+	switch (text->type)
+	{
+		case MISSION_TEXT_LEFT:
+			return PrintString(text->text, text->x, text->y);
+		case MISSION_TEXT_RIGHT:
+			PrintStringRightAligned(text->text, text->x, text->y);
+			break;
+		case MISSION_TEXT_CENTRED:
+			PrintStringCentred(text->text, text->y);
+			break;
+		case MISSION_TEXT_TIME:
+			y = text->y;
+			value = *text->value;
+			textX = PrintString(text->text, text->x, y);
+			FormatTimeString(string, value, 1);
+			return PrintString(string, textX, y);
+		case MISSION_TEXT_FORMAT:
+			sprintf(buffer, text->text, *text->value);
+			PrintString(buffer, text->x, text->y);
+			break;
+	}
+
+	return 0;
+}
+
+// [0x6B450] [D]
+// NOTE: name guessed. Prints count mission HUD text items; returns the last item's result.
+int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count)
+{
+	int result;
+
+	result = 0;
+
+	while (count-- != 0)
+		result = DrawMissionTextItem(texts++);
+
+	return result;
+}

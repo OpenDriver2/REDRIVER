@@ -24,6 +24,10 @@
 #define MAP_HALF_CELL			(MAP_CELL_SIZE / 2)	/* 750: the cell centre offset */
 #define MAP_REGION_CELLS		60	/* the road map is a 60x60 cell grid per region */
 
+/* civ_clut[600]: the car palette cluts, built by ProcessCarModelLump */
+#define CIV_CLUT_PER_PAGE		300	/* civ_clut entries per paletted texture page (first_paletised_page on) */
+#define CIV_CLUT_PER_TEXTURE	10	/* civ_clut entries per texture: two per palette 2..6 */
+
 /* traffic lights (ROADS_InitTrafficLights / ROADS_ControlTrafficLights / CheckRedLights) */
 #define TRAFFIC_LIGHT_PHASES	4	/* the phases cycle 1..4 */
 #define LIGHT_LONG_PERIOD		300	/* JunctionLightsTimer for the red/amber phases */

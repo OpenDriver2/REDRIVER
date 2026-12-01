@@ -11,6 +11,7 @@ int BackWheelRotation[25];                                   /* 0xAB6C4 DATA */
 int CameraCar;                                               /* 0x9688C TEXT */
 VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC TEXT */
 int CheatCodes[6][14] = { { 0, 1, 2, 3, 0, 2, 3, 1, 2, 3, 0, 1, 2, -1 }, { 1, 1, 3, 3, 1, 3, 1, 0, 3, 2, 1, 0, 0, -1 }, { 0, 1, 2, 2, 2, 2, 1, 1, 2, 2, 0, 0, 3, -1 }, { 2, 2, 2, 3, 1, 2, 3, 1, 0, 3, 2, 1, 0, -1 }, { 2, 3, 2, 3, 0, 1, 2, 3, 0, 2, 1, 1, 1, -1 }, { 3, 1, 2, 3, 1, 0, 3, 3, 1, 1, 0, 3, 2, -1 } };	/* 0x8671C TEXT */
+MISSION_TEXT_PSX CheckpointTexts[2] = { { 369, 13, "Checkpoint" }, { 369, 52, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 TEXT */
 int ClearCameras;                                            /* 0x96DD8 TEXT */
 MATRIX2 CompoundMatrix[64];                                  /* 0xA5E3C DATA */
 int CopsCanSeePlayer;                                        /* 0x97704 DATA */
@@ -21,6 +22,7 @@ PERCENTAGE_BAR DamageBar;                                    /* 0xBE9C4 DATA */
 char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", 0, "MISSIONS\\MISSION.BLK" };	/* 0x8AAFC TEXT */
 unsigned char DebrisTimer;                                   /* 0x9678C TEXT */
 char *DentingFiles[8] = { "DTM.BIN", "DTF.BIN", "DTI.BIN", "DTL.BIN", "DTM.BIN", "DTN.BIN", "DTM.BIN", "DTC.BIN" };	/* 0x86F00 TEXT */
+MISSION_TEXT_PSX DirtTrackTexts[6] = { { 369, 13, "Lap" }, { 369, 52, "last: ", 3, (int *)((char *)&mission + 220) }, { 369, 66, "best: ", 3, (int *)((char *)&mission + 236) }, { 24, 38, "Records" }, { 24, 52, "lap: ", 3, (int *)((char *)&mission + 240) }, { 24, 66, "race: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C288 TEXT */
 int DoNotSwap;                                               /* 0x96CB0 TEXT */
 VECTOR Drift;                                                /* 0x8BC70 TEXT */
 int EditMode;                                                /* 0x96DA8 TEXT */
@@ -110,6 +112,7 @@ VECTOR StartPositions[8] = { { 134000, 3000, 420740 }, { -101503, 999, 132631 },
 SURFACEINFO *SurfacePtrs[900];                               /* 0x9D904 DATA */
 int TargetCar;                                               /* 0x96890 TEXT */
 int TheRecordingCar;                                         /* 0x96884 TEXT */
+MISSION_TEXT_PSX TrailblazerTexts[4] = { { 369, 13, "Flags" }, { 369, 52, "best" }, { 369, 80, "time: ", 3, (int *)((char *)&mission + 232) }, { 369, 66, "flags: ", 0, (int *)((char *)&mission + 244) } };	/* 0x8C248 TEXT */
 SVECTOR TramSparkOffsets[4] = { { -600, -40, 350 }, { 600, -40, -350 }, { -600, -40, 350 }, { 600, -40, 350 } };	/* 0x89EC4 TEXT */
 int TriggerBomb;                                             /* 0x9776C DATA */
 int VABID = -1;	/* 0x96C8C TEXT */
@@ -200,6 +203,7 @@ MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A
 FELONY_DATA felonyData;                                      /* 0x988C8 DATA */
 int first_paletised_page;                                    /* 0x975CC DATA */
 TEXTURE_DETAILS fixedcam;                                    /* 0xBB520 DATA */
+COLOUR_BAND flagsColour[5] = { { { 80, 80, 80 } }, { { 130, 83, 35 }, 50 }, { { 110, 110, 118 }, 75 }, { { 150, 128, 50 }, 99 }, { { 150, 128, 110 }, 4096, 2 } };	/* 0x8C2E8 TEXT */
 TEXTURE_DETAILS flare_texture;                               /* 0xB9130 DATA */
 RECT16 fontclutpos;                                          /* 0x976A4 DATA */
 TEXTURE_DETAILS forearm1_texture;                            /* 0xB91A0 DATA */
@@ -339,6 +343,7 @@ int loadbank_read;                                           /* 0x97268 DATA */
 int loadbank_write;                                          /* 0x97244 DATA */
 short loading_region[4];                                     /* 0x9728C DATA */
 TEXTURE_DETAILS lookcar;                                     /* 0xBBDC0 DATA */
+char loseTailTargetArrowTris[24] = { 7, 8, 9, 7, 9, 10, 11, 12, 13, 11, 13, 14, 18, 11, 14, 18, 14, 15, 17, 18, 15, 17, 15, 16 };	/* 0x8B4AC TEXT */
 int main_cop_light_pos;                                      /* 0x97488 DATA */
 unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C TEXT */
 VECTOR map_translate = { 448, 190 };	/* 0x10C84 TEXT */
@@ -356,7 +361,6 @@ unsigned char menu3[4] = { 14, 255 };	/* 0x8B6B0 TEXT */
 unsigned char menu4[4] = { 19, 255 };	/* 0x8B6B4 TEXT */
 unsigned char menu5[8] = { 15, 16, 17, 18, 255 };	/* 0x8B6B8 TEXT */
 unsigned char menu6[8] = { 10, 11, 12, 21, 6, 22, 255 };	/* 0x8B6C0 TEXT */
-MISSION_PSX mission;                                         /* 0xC6F04 DATA */
 MLADDER_CMD *mladder_command;                                /* 0x977EC DATA */
 int mladder_flags;                                           /* 0x977E8 DATA */
 int mladder_level;                                           /* 0x96F90 TEXT */
@@ -376,6 +380,7 @@ int nTPchunks_reading;                                       /* 0x9720C DATA */
 int nTPchunks_writing;                                       /* 0x97210 DATA */
 int new_area_location;                                       /* 0x97230 DATA */
 unsigned short *newmodels;                                   /* 0x972D0 DATA */
+char normalTargetArrowTris[9] = { 0, 1, 2, 0, 2, 6, 5, 3, 4 };	/* 0x8B4A0 TEXT */
 MATRIX norot;                                                /* 0xB8FE8 DATA */
 int ntpages;                                                 /* 0x97220 DATA */
 int num_active_cops;                                         /* 0x97764 DATA */
@@ -387,6 +392,7 @@ int num_samples;                                             /* 0x97228 DATA */
 int num_straddlers;                                          /* 0x97350 DATA */
 TEXTURE_DETAILS ok;                                          /* 0xB736C DATA */
 int old_region;                                              /* 0x97324 DATA */
+int overheadMapScale = 15;	/* 0x96D58 TEXT */
 char *packed_cell_pointers;                                  /* 0x9724C DATA */
 char padRecordingActive[4];                                  /* 0x96DA0 TEXT */
 int pad_connected = 1;	/* 0x96A08 TEXT */
@@ -445,6 +451,8 @@ VECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 
 TEXTURE_DETAILS sun_texture;                                 /* 0xB9240 DATA */
 int switch_detail_distance = 10000;	/* 0x96A48 TEXT */
 int switch_spooltype;                                        /* 0x97204 DATA */
+TARGET_ARROW_MODEL targetArrowModel[4] = { { (SVECTOR *)&targetArrowVerts, (char *)&normalTargetArrowTris, 3 }, { (SVECTOR *)&targetArrowVerts, (char *)&loseTailTargetArrowTris, 8 }, { (SVECTOR *)&targetArrowVerts, (char *)&windowTargetArrowTris, 10 }, { (SVECTOR *)&targetArrowVerts, "#$%#%&*#&*&')*')'(", 6 } };	/* 0x8B4F8 TEXT */
+SVECTOR targetArrowVerts[43] = { { -230, -768 }, { 230, -768 }, { 230, -307 }, { 460, -307 }, { 0 }, { -460, -307 }, { -230, -307 }, { -153, -768 }, { 153, -768 }, { 153, -216 }, { -153, -216 }, { 140, -60 }, { 57, -8 }, { -57, -8 }, { -140, -60 }, { -140, -132 }, { -57, -184 }, { 57, -184 }, { 140, -132 }, { 283, -119 }, { 116, -15 }, { -116, -15 }, { -283, -119 }, { -283, -265 }, { -116, -369 }, { 116, -369 }, { 283, -265 }, { -76, -384 }, { -76, -432 }, { -153, -432 }, { -153, -480 }, { 153, -480 }, { 153, -432 }, { 76, -432 }, { 76, -384 }, { 353, -149 }, { 145, -19 }, { -145, -19 }, { -353, -149 }, { -353, -331 }, { -145, -461 }, { 145, -461 }, { 353, -331 } };	/* 0x8B348 TEXT */
 char *target_address;                                        /* 0x971F0 DATA */
 unsigned char target_barrel_region;                          /* 0x97328 DATA */
 unsigned short texture_cluts[128][32];                       /* 0x87030 TEXT */
@@ -479,6 +487,7 @@ int view_dist;                                               /* 0x9735C DATA */
 int wetness;                                                 /* 0x97424 DATA */
 int wheelheight[4];                                          /* 0x9B094 DATA */
 int whichCP;                                                 /* 0x973B0 DATA */
+char windowTargetArrowTris[30] = { 19, 20, 21, 19, 21, 22, 26, 19, 22, 26, 22, 23, 25, 26, 23, 25, 23, 24, 27, 28, 34, 28, 33, 34, 29, 30, 31, 29, 31, 32 };	/* 0x8B4C4 TEXT */
 VECTOR x;                                                    /* 0xC6CD8 DATA */
 unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 TEXT */
 

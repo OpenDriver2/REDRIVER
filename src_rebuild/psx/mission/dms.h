@@ -3,6 +3,7 @@
 #define DR_MISSION_DMS_H
 
 extern DMSVariable DmsVars[73];                                                 /* 0x8BD58 */
+extern MISSION_LOOKUP MissionLookup[12];                                        /* 0x8C1E8 */
 extern char gWaitForTargetCar;                                                  /* 0x96FBC */
 extern int mission_target_set;                                                  /* 0x975DC */
 extern int showMissionTarget;                                                   /* 0x975EC */
@@ -34,6 +35,16 @@ int FormatTimeString(char *buffer, int time, char hundredths);                  
 int DrawMissionTextItem(MISSION_TEXT_PSX *text);                                /* 0x6B320 */
 int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count);                       /* 0x6B450 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+
+/* DmsVars entries of the mission messages (type 1, text) */
+#define DMSV_TIME_UP_MESSAGE			5
+#define DMSV_WINDOW_MESSAGE				7		/* NOTE: guess: shown for TARGET_FLAG_WINDOW */
+#define DMSV_LOSE_TAIL_MESSAGE			20		/* "Lose the tail!" */
+#define DMSV_WRECKED_MESSAGE			21		/* "You`ve wrecked your car!" */
+#define DMSV_LOST_TARGET_MESSAGE		22		/* "You lost your target!" */
+#define DMSV_SLOW_DOWN_MESSAGE			36		/* "Slow down" */
+#define DMSV_CHASE_HIT_DELAYED_MESSAGE	64
+#define DMSV_CHASE_HIT_MESSAGE			65
 /* ---- end of hand-written ---- */
 
 #endif
