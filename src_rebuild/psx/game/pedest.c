@@ -13,7 +13,6 @@
 
 
 /* Other-file data (addresses from the IDB). */
-extern int *path_ping_points;			/* 0x99720 */
 
 extern void _break(unsigned int code, unsigned int info);
 

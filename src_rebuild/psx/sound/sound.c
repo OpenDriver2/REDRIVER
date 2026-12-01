@@ -37,7 +37,9 @@ int *listenerPosition;
 /* NOTE: constant banksize table at 0x8AA24, read-only data of this folder. */
 static const int banksize[5] = { 163840, 1024, 102400, 65536, 137216 };
 
-/* [0x4D3DC] [D] */
+/* [0x4D3DC] [D] [A] */
+/* NOTE: [A] XM_OnceOffInit takes the video mode (PAL or NTSC) instead of the fixed 0 (NTSC),
+   as REDRIVER2. */
 void InitSound(void)
 {
 	int i;
@@ -57,7 +59,7 @@ void InitSound(void)
 	for (i = 0; i < 16; i++)
 		*lookup++ = 1U << i;
 	ResetSound();
-	XM_OnceOffInit(0);
+	XM_OnceOffInit(GetVideoMode());	// [A] PAL or NTSC here
 	SetMasterVolume(gMasterVolume);
 	VSyncCallback(VsyncProc);
 	SpuSetMute(0);

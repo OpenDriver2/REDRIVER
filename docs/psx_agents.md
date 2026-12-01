@@ -137,57 +137,27 @@ what and why:
   `- psx: dr_data, stubs - regenerate for ...` for the generated files.
 - Commit with `git commit --only -F <msgfile> -- <files>`, listing the task files and the
   regenerated files that the task changed.
-- Never commit `src_rebuild/dependency/*` (local SDKs), the unrelated `sound/sound.c` change
-  (`XM_NTSC`), or the untracked `inline_n.h` of the PC tree.
+- Never commit `src_rebuild/dependency/*` (local SDKs) or the untracked `inline_n.h` of the PC
+  tree.
 - Show "Ready for review" with the file list and the full message, and wait for the user's
   approval.
 
-## Current state and open tasks (2026-11-30)
+## Current state and open tasks (2026-12-01)
 
-Done, not committed yet (`mission/dms.c`, `game/overlay.c`, `mission/mission.c`, the
-regenerated headers, `dr_data.c/h`, `stubs.c`):
-
-- `InitialiseMissionDefaults` (0x68384) and `InitMissionVariables` (0x68B88) are in `dms.c`.
-  `DmsVars` points at the real variables, and `FelonyBar` and `FreakBar` are global. Car damage
-  counts again (`player_damage_factor` was 0), and the Felony bar shows.
+Traffic (GAME/AI.C, `game/ai.c`) is done: every function is translated and checked against the
+IDB, cars drive on the roads and collide with each other. `civilian_ai_data` is `CIV_STATE[25]`
+(`MAX_CIV_AI_DATA`); records of car ids are read through `CivRecord` (`ai.h`). `CIV_STATE` field
+names follow the IDB, not PC (`driving`/`turning` vs PC `InJunction`/`driving`).
 
 Open, in the order the user wants them:
 
-1. **Traffic (GAME/AI.C, `game/ai.c`).** All 57 functions except `InitPlayerCarPosition` are
-   stubs, so `ControlAI` (called from `main.c`) and `InitialiseAI` (`glaunch.c`) do nothing.
-   Start with spawning:
-   - `InitialiseAI` 16CE4 and `BuildPreRotatedBoxes` 1250C (table `unk_978B0`, 256 × 4 corners,
-     also read by `SlowCarInWayCheck`);
-   - `GetPingPoints` 143CC: `road_ping_points` 0x99180 (12-byte entries) and
-     `path_ping_points` 0x99720 are untyped in the IDB (`cutout_offsets` 0x99B08). Work out the
-     layouts from the stores; use the PC `PING_POINT` type for orientation;
-   - `AddCarRelativeToPlayer` 16B24, `AddCivilianCar` 17A64, `RoomForMoreCars` 17A50;
-   - `AllocateAndPlaceCar` 154A8, `GetTargetLaneCoords` 14FC4, `GetLaneOffset` 15338,
-     `SelectNextRoad` 16F0C, `CarsOnRoads` 13A90;
-   - `RemoveCivilianCar` 17C50, `EnsureFreeCarSlot` 17AA0, `InitCar` 1AF2C, `InitCopState`
-     1548C;
-   - `ControlAI` 1A30C. Its `CivilianStateFunction` table holds the `CivilianState_*`
-     functions.
-
-   Then the driving functions: `ControlSpeed`, `ControlMaxSpeed`, `FindCarAhead`,
-   `SafeToEnterRoadGiveWay`, `RoadNotSafeToEnter`, `SafeToSpeedUp`, `SlowCarInWayCheck`, the
-   `CivilianState_*` functions, `SetWheelAngle`, `SteerCarIntoAllignment`, and the
-   lane/parking functions. The roadblock functions come last. The roads helpers
-   (`game/roadbits.c`) are done.
-
-   Notes:
-   - `CIV_STATE` is 80 bytes. Its field names in the IDB differ from PC (`driving`/`turning` vs
-     PC `InJunction`/`driving`); use the IDB names.
-   - `RemoveCop(&(&unk_C4690)[490 * IsCopCar])` is `&cop_data[IsCopCar - 1]` (`COP` is 1960
-     bytes, `cop_data` is at 0xC4E38); check it in the disassembly.
-   - `cop_ai.c` is excluded. `AllocateCopCar`, `RemoveCop` and `ControlCopDetectModes` are
-     stubs for now.
-   - Test: cars appear around the player on `-mission 120`, and cars far behind are removed.
-2. **Smash sound.** `game/objanim.c` is excluded, so `InitAnimatingObjects` never fills
+1. **Smash sound.** `game/objanim.c` is excluded, so `InitAnimatingObjects` never fills
    `smashable[i].modelIdx`, and every smashed object plays the default sound. Review
    `objanim.c` (it has broken `extern char "TLIGHT01"[]` lines) and take it off the list.
-3. **Debris** (`game/debris.c`). Only `InitDebrisNames` is done: `Setup_Debris`,
+2. **Debris** (`game/debris.c`). Only `InitDebrisNames` is done: `Setup_Debris`,
    `Setup_Sparks`, `HandleDebris` and the rest are missing.
+3. **Cops** (`game/cop_ai.c`, excluded). `AllocateCopCar`, `RemoveCop` and
+   `ControlCopDetectModes` are stubs. `RemoveCop(&(&unk_C4690)[490 * IsCopCar])` in `ai.c` is
+   `&cop_data[IsCopCar - 1]` (`COP` is 1960 bytes, `cop_data` is at 0xC4E38).
 4. The rest of `mission/mission.c` and `mission/dms.c` (`ExecuteMissionScript`,
-   `MissionHandler`, ...), `game/cop_ai.c`, `game/pedest.c`, and the other files in
-   `excluded.txt`.
+   `MissionHandler`, ...), `game/pedest.c`, and the other files in `excluded.txt`.
