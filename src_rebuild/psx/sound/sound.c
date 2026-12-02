@@ -5,18 +5,6 @@
 
 #include "xmplay.h"
 
-/* NOTE: file-local PsyQ SPU layouts from IDA (psx/types/game.h); propose
-   moving them to a shared PsyQ header when one becomes editable. */
-
-
-
-
-/* NOTE: XMSONG is only used as an opaque pointer here. */
-
-
-
-
-
 /* Data in address order. */
 char banks[48];					/* 0xBC9DC */
 unsigned int channel_lookup[16];		/* 0xBCA0C */
@@ -171,7 +159,7 @@ int StartSound(int channel, int bank, int sample, int volume, int pitch)
 
 	if (chan < 0)
 		chan = GetFreeChannel();
-	if (chan >= 16)
+	if ((unsigned int)chan >= 16)	/* sltiu: -1 (no free channel) fails too */
 		return -1;
 	channels[chan].srcvolume = volume;
 	return CompleteSoundSetup(chan, bank, sample, pitch);
@@ -185,7 +173,7 @@ int Start3DTrackingSound(int channel, int bank, int sample, VECTOR *position, in
 
 	if (chan < 0)
 		chan = GetFreeChannel();
-	if (chan >= 16)
+	if ((unsigned int)chan >= 16)	/* sltiu: -1 (no free channel) fails too */
 		return -1;
 	ch = &channels[chan];
 	ch->srcposition = position;
@@ -203,7 +191,7 @@ int Start3DSoundVolPitch(int channel, int bank, int sample, int x, int y, int z,
 
 	if (chan < 0)
 		chan = GetFreeChannel();
-	if (chan >= 16)
+	if ((unsigned int)chan >= 16)	/* sltiu: -1 (no free channel) fails too */
 		return -1;
 	ch = &channels[chan];
 	ch->srcposition = &ch->position;
@@ -223,7 +211,7 @@ int Start3DSound(int channel, int bank, int sample, int x, int y, int z)
 
 	if (chan < 0)
 		chan = GetFreeChannel();
-	if (chan >= 16)
+	if ((unsigned int)chan >= 16)	/* sltiu: -1 (no free channel) fails too */
 		return -1;
 	ch = &channels[chan];
 	ch->srcposition = &ch->position;
@@ -238,17 +226,18 @@ int Start3DSound(int channel, int bank, int sample, int x, int y, int z)
 int CompleteSoundSetup(int channel, int bank, int sample, int pitch)
 {
 	SAMPLE_DATA *s = &samples[bank][sample];
-	long long v6 = (long long)s->samplerate * pitch;
-	int v7 = (int)(v6 / 44100);
-	unsigned int v8;
+	int v6 = s->samplerate * pitch;	/* 32 bit (mflo) */
+	int v7 = v6 / 44100;
+	int v8;
 	int v10;
 	CHANNEL_DATA *ch;
 
 	if (v7 >= 0x4000)
 		v7 = 0x3FFF;
-	v8 = (unsigned int)((v6 >> 12) / 60);
-	/* NOTE: IDA emitted a bogus division-overflow test here; dropped. */
-	v10 = (int)(s->length / v8);
+	v8 = (v6 >> 12) / 60;
+	if (v8 == 0)
+		return -1;	/* too low a pitch: no sound */
+	v10 = (int)((unsigned int)s->length / (unsigned int)v8);	/* divu */
 	UpdateVolumeAttributesM(channel);
 	ch = &channels[channel];
 	ch->attr.mask = 159;
@@ -275,7 +264,7 @@ void SetChannelPitch(int channel, int pitch)
 	CHANNEL_DATA *ch;
 	int v4;
 
-	if (channel >= 16 || sound_paused != 0)
+	if ((unsigned int)channel >= 16 || sound_paused != 0)
 		return;
 	ch = &channels[channel];
 	if (ch->time == 0 || pitch < 129)
@@ -294,7 +283,7 @@ void SetChannelVolume(int channel, int volume)
 {
 	CHANNEL_DATA *ch;
 
-	if (channel >= 16 || sound_paused != 0)
+	if ((unsigned int)channel >= 16 || sound_paused != 0)
 		return;
 	ch = &channels[channel];
 	if (ch->time != 0)
@@ -307,11 +296,12 @@ void SetChannelVolume(int channel, int volume)
 }
 
 /* [0x4DBF8] [D] */
-// NOTE: sound: D2 ComputeDoppler; GTE square-sum replaced by plain C
-// arithmetic (platform helpers need not be bit-exact).
+// NOTE: sound: D2 ComputeDoppler. The squares are taken by the GTE (gte_sqr0 on IR1-3), so only
+// the low 16 bits of each difference count, as in the original.
 void ComputeDoppler(CHANNEL_DATA *ch)
 {
 	VECTOR *src = ch->srcposition;
+	VECTOR d;
 	int dist;
 	int rel;
 
@@ -320,18 +310,22 @@ void ComputeDoppler(CHANNEL_DATA *ch)
 		ch->dopplerScale = 4096;
 		return;
 	}
-	{
-		int dx = src->vx - lis_pos.vx;
-		int dy = src->vy + lis_pos.vy;
-		int dz = src->vz - lis_pos.vz;
-		dist = SquareRoot0(dx * dx + dy * dy + dz * dz);
-	}
-	{
-		int dx = src->vx - lis_pos.vx + *ch->srcvelocity - lis_vel.vx;
-		int dy = src->vy + lis_pos.vy + ch->srcvelocity[1] - lis_vel.vy;
-		int dz = src->vz - lis_pos.vz + ch->srcvelocity[2] - lis_vel.vz;
-		rel = SquareRoot0(dx * dx + dy * dy + dz * dz);
-	}
+	d.vx = src->vx - lis_pos.vx;
+	d.vy = src->vy + lis_pos.vy;
+	d.vz = src->vz - lis_pos.vz;
+	gte_ldlvl(&d);
+	gte_sqr0();
+	gte_stlvnl(&d);
+	dist = SquareRoot0(d.vx + d.vy + d.vz);
+
+	d.vx = ch->srcposition->vx - lis_pos.vx + ch->srcvelocity[0] - lis_vel.vx;
+	d.vy = ch->srcposition->vy + lis_pos.vy + ch->srcvelocity[1] - lis_vel.vy;
+	d.vz = ch->srcposition->vz - lis_pos.vz + ch->srcvelocity[2] - lis_vel.vz;
+	gte_ldlvl(&d);
+	gte_sqr0();
+	gte_stlvnl(&d);
+	rel = SquareRoot0(d.vx + d.vy + d.vz);
+
 	ch->cameradist = dist;
 	ch->dopplerScale = (unsigned short)(4096 - 2 * (rel - dist));
 }
@@ -341,7 +335,7 @@ void SetChannelPosition3(int channel, VECTOR *position, int *velocity, int volum
 {
 	CHANNEL_DATA *ch;
 
-	if (channel >= 16 || sound_paused != 0)
+	if ((unsigned int)channel >= 16 || sound_paused != 0)
 		return;
 	if (velocity == 0)
 		velocity = channels[channel].velocity;
@@ -356,48 +350,41 @@ void SetChannelPosition3(int channel, VECTOR *position, int *velocity, int volum
 	SetChannelPitch(channel, pitch);
 }
 
-/* NOTE: PauseSFX and PauseSound copy the first 16 bytes of four channel
-   attributes into a local array of SpuVoiceAttr (64-byte stride), then mute
-   only the first of those; preserved with byte-level copies. */
-static void mute_channel_attrs(int channelIndex, SpuVoiceAttr *arg)
+// [A] mutes one channel: a copy of its voice attributes with the volume 0 (inlined twice in
+// PauseSFX and PauseSound); the channel keeps its own volume for UnPauseSFX.
+static void MuteChannel(int channel)
 {
-	char *src = (char *)&channels[channelIndex];
-	char *dst = (char *)arg;
+	SpuVoiceAttr arg;
 
-	while (src != (char *)&channels[channelIndex].loop)
-	{
-		memcpy(dst, src, 16);
-		src += 16;
-		dst += sizeof(SpuVoiceAttr);
-	}
-	arg[0].volume.left = 0;
-	arg[0].volume.right = 0;
-	arg[0].mask = 15;
-	SpuSetVoiceAttr(arg);
+	arg = channels[channel].attr;
+	arg.volume.left = 0;
+	arg.volume.right = 0;
+	arg.mask = 15;
+	SpuSetVoiceAttr(&arg);
 }
 
 /* [0x4DE58] [D] */
 void PauseSFX(void)
 {
-	SpuVoiceAttr arg[4];
+	SpuVoiceAttr arg;
 	int i;
 
 	if (sound_paused != 0)
 		return;
 	sound_paused = 1;
-	arg[0].voice = 0xFFFFFF;
-	arg[0].mask = 3;
-	arg[0].volume.left = 0;
-	arg[0].volume.right = 0;
-	SpuSetVoiceAttr(arg);
+	arg.voice = 0xFFFFFF;
+	arg.mask = 3;
+	arg.volume.left = 0;
+	arg.volume.right = 0;
+	SpuSetVoiceAttr(&arg);
 	for (i = 0; i < 16; i++)
-		mute_channel_attrs(i, arg);
+		MuteChannel(i);
 }
 
 /* [0x4DF28] [D] */
 void PauseSound(void)
 {
-	SpuVoiceAttr arg[4];
+	SpuVoiceAttr arg;
 	int i;
 
 	if (music_paused == 0)
@@ -409,13 +396,13 @@ void PauseSound(void)
 	if (sound_paused == 0)
 	{
 		sound_paused = 1;
-		arg[0].voice = 0xFFFFFF;
-		arg[0].mask = 3;
-		arg[0].volume.left = 0;
-		arg[0].volume.right = 0;
-		SpuSetVoiceAttr(arg);
+		arg.voice = 0xFFFFFF;
+		arg.mask = 3;
+		arg.volume.left = 0;
+		arg.volume.right = 0;
+		SpuSetVoiceAttr(&arg);
 		for (i = 0; i < 16; i++)
-			mute_channel_attrs(i, arg);
+			MuteChannel(i);
 	}
 }
 
@@ -460,7 +447,7 @@ void UnPauseSound(void)
 // NOTE: D1 StopChannel - no VSync/SpuGetKeyStatus wait as in D2.
 void StopChannel(int channel)
 {
-	if (channel < 16)
+	if ((unsigned int)channel < 16)
 	{
 		SpuSetKey(0, channels[channel].attr.voice);
 		ClearChannelFields(channel);
@@ -486,7 +473,7 @@ void StopAllChannels(void)
 /* [0x4E1DC] [D] */
 void LockChannel(int channel)
 {
-	if (channel < 16)
+	if ((unsigned int)channel < 16)
 		channels[channel].locked = 1;
 }
 
@@ -495,7 +482,7 @@ void LockChannel(int channel)
 // D1 has no LoadSoundBankDynamic; UpdateXMSamples is inlined.
 int LoadSoundBank(char *address, int length, int bank)
 {
-	int numSamples = *(unsigned char *)address;
+	int numSamples = *(int *)address;	/* the bank header word (lw) */
 	int v6 = bank << 9;
 	int i;
 	int base = bankaddr[bank];
@@ -591,7 +578,7 @@ int GetFreeChannel(void)
 			time = channels[i].time;
 		}
 	}
-	if (best < 16)
+	if ((unsigned int)best < 16)	/* sltiu: not for -1 */
 	{
 		SpuSetKey(0, channels[best].attr.voice);
 		ClearChannelFields(best);
@@ -620,20 +607,24 @@ void UpdateVolumeAttributesM(int channel)
 }
 
 /* [0x4E67C] [D] */
-// NOTE: GTE square-sum replaced with plain C arithmetic.
+// NOTE: the squares are taken by the GTE (gte_sqr0), see ComputeDoppler.
 int CalculateVolume(int channel)
 {
 	CHANNEL_DATA *ch = &channels[channel];
 	VECTOR *src = ch->srcposition;
 	int v3 = ch->srcvolume + 10000;
 	int v5, v6, v7, v8;
+	VECTOR d;
 
 	if (src != 0)
 	{
-		int dx = src->vx - lis_pos.vx;
-		int dy = src->vy + lis_pos.vy;
-		int dz = src->vz - lis_pos.vz;
-		v5 = SquareRoot0(dx * dx + dy * dy + dz * dz);
+		d.vx = src->vx - lis_pos.vx;
+		d.vy = src->vy + lis_pos.vy;
+		d.vz = src->vz - lis_pos.vz;
+		gte_ldlvl(&d);
+		gte_sqr0();
+		gte_stlvnl(&d);
+		v5 = SquareRoot0(d.vx + d.vy + d.vz);
 		if (v5 < 1024)
 			v5 = 1024;
 		v6 = v5 - 9000;

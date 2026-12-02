@@ -16,11 +16,6 @@ struct XA_TRACK
 DR_SIZE(XA_TRACK, 8);
 /* ---- end of IDB types ---- */
 
-/* NOTE: file-local PsyQ LIBCD types (layouts from IDA); propose moving them
-   to a shared PsyQ header when one becomes editable. */
-
-
-
 typedef void (*CdlCB)(int intr);	/* NOTE: PsyQ has (u_char, u_char *); only stored/restored here. */
 
 #ifndef PSX
@@ -31,8 +26,6 @@ void SsSetSerialVol(char s_num, short voll, short volr)
 {
 }
 #endif
-
-
 
 /* Data in address order. Only XAPLAY.C uses these three (psx/audit). */
 static unsigned int finished_count;	/* 0x96F94 */
@@ -121,32 +114,30 @@ void SetXAVolume(int volume)
 int FadeOutXA(void)
 {
 	int v;
-	int q;
 	short vol;
-	int result;
+	int more;
 
-	result = gMusicVolume < -9999;
-	if (gMusicVolume >= -9999)
+	if (gMusicVolume < -9999)
+		return 1;
+
+	v = gMusicVolume - 1000;
+	do
 	{
-		v = gMusicVolume - 1000;
-		do
-		{
-			/* (v * -770891565) >> 32 - signed 64-bit multiply from the original */
-			q = (int)(((long long)v * -770891565LL) >> 32);
-			if (v < -10000)
-			{
-				v = -10000;
-				q = 1794;
-			}
-			vol = (short)(127 - ((v >> 31) - ((q + v) >> 6)));
-			SsSetSerialVol(0, vol, vol);
-			VSync(2);
-			result = v < -9999;
-			v -= 1000;
-		}
-		while (v >= -9999);
+		if (v < -10000)
+			v = -10000;
+
+		/* the original divides by 78 with a multiply (as SetXAVolume); -10000 gives -1 */
+		vol = (short)(127 + v / 78);
+		SsSetSerialVol(0, vol, vol);
+		VSync(2);
+
+		/* tested before the step: the last pass is at -10000 */
+		more = v >= -9999;
+		v -= 1000;
 	}
-	return result;
+	while (more);
+
+	return 1;
 }
 
 /* [0x6F57C] [D] */

@@ -5,13 +5,8 @@
 
 #include "../dr_types.h"
 
-/* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
-   shared CAR_DATA/CIV_STATE/VECTOR/SPEECH_QUEUE types to a common header. */
-
-
-/* NOTE: invented name; 88 bytes of per-condition shorts just before mission
-   (0xC6EA8). Each 8-byte block is { init, init, limit, heldFrames }.
-   Propose owning this global in a shared mission header. */
+/* NOTE: invented name; 0xC6EA8, 11 blocks of { initial, bonus, limit, held frames } shorts.
+   gPlayerCarDamaged, gPlayerHitPedestrian and gPlayerWrongWayFast follow it at 0xC6F00. */
 unsigned char taxiScareFlags[88];
 
 /* NOTE: reconstructed tables at 0x8C324 / 0x8C33C (eleven shorts each),
@@ -50,7 +45,10 @@ int InitTaxiSounds(short *scareCounters)
 	return 1;
 }
 
-/* [0x6B9D8] [D] */
+/* [0x6B9D8] [D] [A] */
+// NOTE: [A] the original clears scareFlags[88..90], which are gPlayerCarDamaged,
+// gPlayerHitPedestrian and gPlayerWrongWayFast (0xC6F00..0xC6F02, right after taxiScareFlags);
+// here those globals live in other files, so they are cleared by name.
 // NOTE: invented name (D1 scare-the-passenger mission): mission type 4
 // (FreakBar/scare_target); runs the condition table on car_data[0], a condition
 // held long enough adds to the meter and plays passenger speech 100..106;
@@ -58,41 +56,33 @@ int InitTaxiSounds(short *scareCounters)
 int HandleTaxiSounds(unsigned char *scareFlags, CAR_DATA *car, short scareMeter)
 {
 	int (**conditionFunc)(CAR_DATA *, unsigned char *);
-	unsigned char *counter;
-	int i;
+	short *counter;	/* per condition: { initial, bonus, limit, held frames } */
+	short bonus;
 
-	conditionFunc = scareConditions;
-	counter = scareFlags + 6;
-	for (i = 0; i < 11; i++, conditionFunc++, counter += 8)
+	counter = (short *)scareFlags;
+	for (conditionFunc = scareConditions; conditionFunc < &scareConditions[11]; conditionFunc++, counter += 4)
 	{
-		if (!(*conditionFunc)(car, scareFlags))
-			continue;
-		/* signed short limit at +4, unsigned short counter at +6 */
+		/* the condition result is tested as a short */
+		if ((short)(*conditionFunc)(car, scareFlags) != 0)
 		{
-			short limit = (short)(counter[-2] | (counter[-1] << 8));
-			int held = (unsigned short)(counter[0] | (counter[1] << 8)) + 1;
+			counter[3]++;
+			if (counter[3] < counter[2])
+				continue;	/* not held long enough yet */
 
-			*(short *)(counter - 2) = (short)held;
-			if (held >= limit)
+			/* held: a big enough bonus scares the passenger, then halves */
+			bonus = counter[1];
+			if (bonus >= 11)
 			{
-				short bonus = *(short *)(counter - 2);
-
-				if (bonus < 11)
-				{
-					short index = (short)(scareMeter + bonus);
-					int rnd = Random((char)index);
-
-					scareMeter = (short)(scareMeter + bonus);
-					PlaySpeech(&gSpeechQueue, rnd % 7 + 100);
-					*(short *)(counter - 2) = (short)(bonus >> 1);
-				}
-				*(short *)counter = 0;
+				scareMeter += bonus;
+				PlaySpeech(&gSpeechQueue, Random(scareMeter) % 7 + 100);
+				counter[1] = bonus >> 1;
 			}
 		}
+		counter[3] = 0;
 	}
-	scareFlags[88] = 0;
-	scareFlags[89] = 0;
-	scareFlags[90] = 0;
+	gPlayerCarDamaged = 0;
+	gPlayerHitPedestrian = 0;
+	gPlayerWrongWayFast = 0;
 	return scareMeter;
 }
 
@@ -139,11 +129,12 @@ int Scare_BigSpin(CAR_DATA *car, unsigned char *scareFlags)
 	return angularVelocity > 0x12C000;
 }
 
-/* [0x6BBBC] [D] */
-// NOTE: invented name: flag +88 of the scare state, set in ApplyDamage.
+/* [0x6BBBC] [D] [A] */
+// NOTE: invented name: the player car was damaged (set in ApplyDamage).
+// NOTE: [A] reads gPlayerCarDamaged by name; the original reads it as scareFlags[88].
 int Scare_Damaged(CAR_DATA *car, unsigned char *scareFlags)
 {
-	return scareFlags[88];
+	return (unsigned char)gPlayerCarDamaged;
 }
 
 /* [0x6BBC8] [D] */
@@ -153,18 +144,20 @@ int Scare_InAir(CAR_DATA *car, unsigned char *scareFlags)
 	return MapHeight(&car->location) + 204 < car->location.vy;
 }
 
-/* [0x6BC00] [D] */
-// NOTE: invented name: flag +89 of the scare state, set in HandlePedestrians.
+/* [0x6BC00] [D] [A] */
+// NOTE: invented name: the player hit a pedestrian (set in HandlePedestrians).
+// NOTE: [A] reads gPlayerHitPedestrian by name; the original reads it as scareFlags[89].
 int Scare_Pedestrian(CAR_DATA *car, unsigned char *scareFlags)
 {
-	return scareFlags[89];
+	return (unsigned char)gPlayerHitPedestrian;
 }
 
-/* [0x6BC0C] [D] */
-// NOTE: invented name: flag +90 of the scare state, set in CheckPlayerMiscFelonies.
+/* [0x6BC0C] [D] [A] */
+// NOTE: invented name: the player drove fast on the wrong side (set in CheckPlayerMiscFelonies).
+// NOTE: [A] reads gPlayerWrongWayFast by name; the original reads it as scareFlags[90].
 int Scare_Felony(CAR_DATA *car, unsigned char *scareFlags)
 {
-	return scareFlags[90];
+	return (unsigned char)gPlayerWrongWayFast;
 }
 
 /* [0x6BC18] [D] */

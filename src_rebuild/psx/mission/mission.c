@@ -188,7 +188,7 @@ char *DrawOverheadTarget(VECTOR *target)
 		POLY_G4 *poly;
 
 		// cut the arrow TARGET_ARROW_LENGTH map units from the player
-		dist /= (int)map->scale;
+		dist = (unsigned int)dist / (unsigned int)map->scale;	/* divu */
 
 		pts[3].vx = pts[1].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[1].vx) / dist;
 		pts[3].vz = pts[1].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[1].vz) / dist;

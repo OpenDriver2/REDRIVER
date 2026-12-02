@@ -50,9 +50,10 @@ static const unsigned char LevelSFXLumps[28] =
 	1, 1, 3, 3, 11, 2, 17, 1, 18, 4, 20, 7, 21, 1, 37, 7,
 	43, 5, 44, 6, 54, 2, 62, 7, 174, 0, 0xFF, 0xFF
 };
-static const unsigned short coptrackpos[16] =
+/* 0x8AA04: one word per track; SoundTasks reads the low half (lhu) */
+static const int coptrackpos[8] =
 {
-	11, 12, 11, 11, 8, 11, 15, 12, 128, 2, 1024, 4, 400, 1, 24, 153
+	11, 12, 11, 11, 8, 11, 15, 12
 };
 static const GEAR_DESC geard[4] =
 {
@@ -397,7 +398,6 @@ void DoDopplerSFX(void)
 		--sirens;
 		channels[sirens + 5].time = 50;
 		SetChannelPosition3(sirens + 5, mission.sfx_position, &dummy.vx, -2000, gMissionSfxPitch);
-		--sirens;
 	}
 	for (i = sirens - 1; i >= 0; i--)
 		SetChannelVolume(i + 5, -10000);
@@ -427,7 +427,7 @@ void SoundTasks(void)
 
 	if (copmusic == 0 && FelonyRating >= 659)
 	{
-		pos = coptrackpos[current_music_id];
+		pos = (unsigned short)coptrackpos[current_music_id];
 		copmusic = 1;
 		XM_SetSongPos(Song_ID, pos);
 	}
@@ -472,7 +472,7 @@ void SoundTasks(void)
 			{
 				StartSound(9, 4, sample - 100, 0, 4096);
 			}
-			channels[9].time = (unsigned short)(int)(((long long)channels[9].time * 0xD5555557LL) >> 32);
+			channels[9].time = channels[9].time * 5 / 6;
 		}
 		TimeSinceLastSpeech = 0;
 	}

@@ -95,6 +95,10 @@ int gCarCarCollision;										/* 0x1E3358 */
 int giInterviewState;										/* 0x1E335C */
 int BrakeCount;												/* 0x1E3360 */
 int ReverseCount;											/* 0x1E3364 */
+/* 0x1E3368..0x1E3370 are never read. */
+static int interview_unused_1E3368;
+static int interview_unused_1E336C;
+static int interview_unused_1E3370;
 short CrossoutPositions[9][2] =								/* 0x1E3374 */
 {
 	{ 400, 30 }, { 397, 40 }, { 399, 52 }, { 403, 63 }, { 403, 74 },
@@ -124,6 +128,7 @@ INTERVIEW_TASK_PSX InterviewZoneTasks[6] =					/* 0x1E33F4 */
 	{ 12, 20, { 0, 6, 7, 8, 9, 10, 0, 1, 2, 3, 4, 5, 0 } },
 };
 int InterviewTime = 30;										/* 0x1E3450 */
+/* 0x1E3454 and 0x1E348C: zero words before 8 byte aligned arrays (alignment). */
 char *TrainingModelNames[8] =								/* 0x1E3458 */
 {
 	"CONE_TASTIC1", "CONE_TASTIC2", "CONE_TASTIC3", "CONE_TASTIC4",
