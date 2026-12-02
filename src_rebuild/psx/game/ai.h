@@ -104,6 +104,8 @@ int SetLastHitCar(int carId);                                                   
 /* the same record as CIV_STATE (for car 0 its fields overlap felonyData.reoccurrenceDelay[3..]) */
 #define CivState(id)	((CIV_STATE *)(void *)CivRecord(id))
 
+#define STATEFLAGS_LIGHTS_ON	0x40	/* CIV_STATE.stateFlags: the headlights are on (set from gLightsOn in DrawCar) */
+
 /* ---- end of hand-written ---- */
 
 #endif

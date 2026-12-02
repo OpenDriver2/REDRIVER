@@ -1,14 +1,47 @@
 #include "driver.h"
-/* IDA folder: GAME\CARS.C, addresses 0x3A45C-0x52808.
-   Driver 1 PSX - car model construction, drawing, wheels, lighting and cosmetics.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. Written close to REDRIVER2 cars.c. */
+/* Driver 1 PSX - car model construction, drawing, wheels, lighting and cosmetics.
+   IDA folder: GAME\CARS.C (0x3A45C-0x3E540, InitCarCosmetics at 0x52620).
+   Written close to REDRIVER2 cars.c. */
 
 #include <string.h>
 
 #include "../dr_types.h"
-#include "../stubs.h"		// the effect functions not translated yet
 
 #define MAX_CAR_POLYS		666		/* carPolyBuffer has one entry more: an F4 adds two */
+
+#define CAR_ARCH_OT			28		/* the OT entry of the wheel arch (F3) polygons */
+#define CAR_BODY_OT			8		/* the OT offset of the body polygons */
+#define WHEEL_OT			9		/* the OT offset of the wheel polygons */
+#define CAR_STACK_SCRATCH	776		/* DrawCarObject runs plotNewCarModel with the stack in the scratchpad (0x308) */
+
+#define CAR_INTENSITY_LEVEL3	0x282828	/* combointensity of the cars on GameLevel 3 */
+#define CAR_FRUSTUM_RADIUS	800
+#define MINICARS_LIFT		120		/* the mini cars cheat draws the car this much higher */
+#define STILTS_LIFT			180		/* with the stilts cheat */
+#define LOD_LEVEL2_SCALE	5		/* GameLevel 2 switches to the low detail cars 5 times farther */
+
+#define WATER_DEPTH			220		/* a car below this height on a water cell is in the water */
+#define WATER_SPLASH_HEIGHT	100
+#define TIME_IN_WATER		25		/* gTimeInWater out of the water */
+#define SINKING_TIME		100		/* gSinkingTimer out of the water */
+
+#define LIGHT_DAMAGE_DIM	500		/* LeftLight / RightLight: 2 below this damage, 1 below LIGHT_DAMAGE_BROKEN, 0 broken */
+#define LIGHT_DAMAGE_BROKEN	1000
+#define ENGINE_HEAVY_DAMAGE	3000	/* black smoke (and exhaust smoke) above this damage */
+#define ENGINE_DAMAGE		2000	/* white smoke above this damage */
+#define FLAME_SPEED			59999	/* engine flames and exhaust smoke while abs(speed << 13) is within this */
+#define SMOKE_SPEED			399999	/* engine smoke while abs(speed << 13) is within this */
+#define INDICATOR_SPEED		199		/* PlayerCarFX: the indicators while wheel_speed is within -199..0x4B0C6 */
+#define INDICATOR_SPEED_MAX	0x4B0C6
+#define INDICATOR_ANGLE		200		/* the indicator shows beyond this wheel_angle */
+#define REPLAY_MODE_GHOST	8		/* NOTE: guess - ReplayMode of a replay with the mission car drawn transparent */
+
+#define WHEEL_RADIUS		101		/* the rim vertices of the wheel models */
+#define WHEELSPIN_ROTATION	700		/* the back wheels turn this fast while spinning */
+#define FAST_WHEEL_SPEED	500		/* the fast (blurred) wheel model beyond this rotation step */
+#define WHEEL_TRACK_OFFSET	25		/* the wheels sit this much outside wheelDisp */
+#define WHEEL_SUSPENSION	50		/* the wheel height below wheelDisp before susCompression */
+#define PSX_RAM_SIZE		0x800000
 
 // NOTE: [A] helper (the inline copy at the three places of DrawCar): the draw matrix of the car
 // is its body matrix with rows 0 and 2 bit-inverted (~m, as REDRIVER2), the translation is not
@@ -41,7 +74,7 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 	_pg.primptr = (unsigned char *)current->primptr;
 	_pg.pciv_clut = civ_clut;
 	_pg.intensity = 0;
-	_pg.ShineyTPageASL16 = (texture_pages[ShinyTexturePage] | 0x20) << 16;
+	_pg.ShineyTPageASL16 = (texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD) << 16;
 	_pg.ShineyClutASL16 = texture_cluts[ShinyTexturePage][0] << 16;
 	_pg.ghost = ghost;
 	_pg.damageLevel = (unsigned char *)gTempCarUVPtr;
@@ -54,12 +87,12 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 	// the PC) and the plotters cast it back.
 
 	// draw wheel arches
-	_pg.ot = (int *)(current->ot + 28);
+	_pg.ot = (int *)(current->ot + CAR_ARCH_OT);
 	plotCarPolyFT3(car->numF3, car->pF3, car->vlist, &_pg, 0, 0);
 
 	// draw car body
 	_pg.intensity = combointensity & 0xffffff;
-	_pg.ot = (int *)(current->ot + 8);
+	_pg.ot = (int *)(current->ot + CAR_BODY_OT);
 
 	if (gDoCrates != 0 && car == NewCarModel)
 		_pg.ot = (int *)(current->ot + trayoffset);
@@ -67,7 +100,7 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 	plotCarPolyFT3(car->numFT3, car->pFT3, car->vlist, &_pg, 0, 0);
 	plotCarPolyFT4(car->numFT4, car->pFT4, car->vlist, &_pg, 0, 0);
 
-	_pg.ot = (int *)(current->ot + 8);
+	_pg.ot = (int *)(current->ot + CAR_BODY_OT);
 
 	// paletted (civilian) polygons
 	plotCarPolyFT3(car->numGT3, car->pGT3, car->vlist, &_pg, gCarPalette, 0);
@@ -103,14 +136,14 @@ void DrawCar(int id, int slot)
 	modelSlot = slot & 3;
 
 	if (GameLevel == 3)
-		combointensity = 0x282828;
+		combointensity = CAR_INTENSITY_LEVEL3;
 
 	// in-car camera: only the lights
 	if (cameraview == 2 && id == CameraCar)
 	{
 		if (modelSlot == 0 && ROADS_GetRouteData(car_data[0].location.vx, car_data[0].location.vz, &route))
 		{
-			if ((modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && car_data[0].location.vy < 220)
+			if ((modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && car_data[0].location.vy < WATER_DEPTH)
 			{
 				if (pauseflag == 0)
 				{
@@ -123,22 +156,22 @@ void DrawCar(int id, int slot)
 			}
 			else
 			{
-				gTimeInWater = 25;
-				gSinkingTimer = 100;
+				gTimeInWater = TIME_IN_WATER;
+				gSinkingTimer = SINKING_TIME;
 			}
 		}
 
 		SetDrawCarMatrix(id);
 
-		if (car_data[id].damage[0] < 500)
+		if (car_data[id].damage[0] < LIGHT_DAMAGE_DIM)
 			LeftLight = 2;
 		else
-			LeftLight = car_data[id].damage[0] < 1000;
+			LeftLight = car_data[id].damage[0] < LIGHT_DAMAGE_BROKEN;
 
-		if (car_data[id].damage[1] < 500)
+		if (car_data[id].damage[1] < LIGHT_DAMAGE_DIM)
 			RightLight = 2;
 		else
-			RightLight = car_data[id].damage[1] < 1000;
+			RightLight = car_data[id].damage[1] < LIGHT_DAMAGE_BROKEN;
 
 		// NOTE: col is passed unset, as the original.
 		if (gLightsOn != 0)
@@ -161,14 +194,14 @@ void DrawCar(int id, int slot)
 
 	if (gCheatFlags.MiniCars != 0)
 	{
-		pos.vy = -cp->location.vy + 120;
+		pos.vy = -cp->location.vy + MINICARS_LIFT;
 
 		if (gCheatFlags.Stilts != 0)
-			pos.vy = -cp->location.vy + 180;
+			pos.vy = -cp->location.vy + STILTS_LIFT;
 	}
 
 	SetFrustrumMatrix();
-	visibility = FrustrumCheck((CELL_OBJECT *)&pos, 800);
+	visibility = FrustrumCheck((CELL_OBJECT *)&pos, CAR_FRUSTUM_RADIUS);
 
 	pos.vx -= camera_position.vx;
 	pos.vy -= camera_position.vy;
@@ -196,10 +229,10 @@ void DrawCar(int id, int slot)
 	{
 		PlayerCarFX(car_data, 0);
 	}
-	else if (id != 23)
+	else if (id != MISSION_CAR_ID)
 	{
 		// LOD switching
-		detailDistance = GameLevel == 2 ? switch_detail_distance * 5 : switch_detail_distance;
+		detailDistance = GameLevel == 2 ? switch_detail_distance * LOD_LEVEL2_SCALE : switch_detail_distance;
 
 		if (pos.vz > detailDistance || gForceLowDetailCars != 0)
 		{
@@ -217,27 +250,27 @@ void DrawCar(int id, int slot)
 
 	if (cp->totalDamage >= MaxPlayerDamage)
 	{
-		if (WheelSpeed + 59999U < 119999)
+		if (WheelSpeed + FLAME_SPEED < 2U * FLAME_SPEED + 1)
 			AddFlamingEngine(id);
 
-		if (WheelSpeed + 399999U < 1199999)
+		if (WheelSpeed + SMOKE_SPEED < 2U * SMOKE_SPEED + 1)
 			AddSmokingEngine(id, 1, WheelSpeed);
 	}
-	else if (cp->damage[0] > 3000 || cp->damage[1] > 3000)
+	else if (cp->damage[0] > ENGINE_HEAVY_DAMAGE || cp->damage[1] > ENGINE_HEAVY_DAMAGE)
 	{
-		if (WheelSpeed + 399999U < 1199999)
+		if (WheelSpeed + SMOKE_SPEED < 2U * SMOKE_SPEED + 1)
 			AddSmokingEngine(id, 1, WheelSpeed);
 	}
-	else if (cp->damage[0] > 2000 || cp->damage[1] > 2000)
+	else if (cp->damage[0] > ENGINE_DAMAGE || cp->damage[1] > ENGINE_DAMAGE)
 	{
-		if (WheelSpeed + 399999U < 1199999)
+		if (WheelSpeed + SMOKE_SPEED < 2U * SMOKE_SPEED + 1)
 			AddSmokingEngine(id, 0, WheelSpeed);
 	}
 
-	if (WheelSpeed + 59999U < 119999)
+	if (WheelSpeed + FLAME_SPEED < 2U * FLAME_SPEED + 1)
 	{
 		if (id == 0 ? gTrainingDemo == 0 : civilian_ai_data[id - 1].ctrlState != 1 && gDoSmoke != 0)
-			AddExhaustSmoke(id, WheelSpeed, cp->damage[0] > 3000 || cp->damage[1] > 3000);
+			AddExhaustSmoke(id, WheelSpeed, cp->damage[0] > ENGINE_HEAVY_DAMAGE || cp->damage[1] > ENGINE_HEAVY_DAMAGE);
 	}
 
 	if (modelSlot != 0)
@@ -250,7 +283,7 @@ void DrawCar(int id, int slot)
 	{
 		if (ROADS_GetRouteData(cp->location.vx, cp->location.vz, &route))
 		{
-			if (GameLevel != 1 && (modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && cp->location.vy < 220)
+			if (GameLevel != 1 && (modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && cp->location.vy < WATER_DEPTH)
 			{
 				// in the water: splash, slow down, no shadow
 				if (pauseflag == 0)
@@ -258,7 +291,7 @@ void DrawCar(int id, int slot)
 					if (gTimeInWater != 0)
 						gTimeInWater--;
 
-					AddWater(id, route.height + 100, gTimeInWater == 0);
+					AddWater(id, route.height + WATER_SPLASH_HEIGHT, gTimeInWater == 0);
 
 					car_data[id].st.n.linearVelocity[0] -= car_data[id].st.n.linearVelocity[0] >> 4;
 					car_data[id].st.n.linearVelocity[2] -= car_data[id].st.n.linearVelocity[2] >> 4;
@@ -266,8 +299,8 @@ void DrawCar(int id, int slot)
 			}
 			else
 			{
-				gTimeInWater = 25;
-				gSinkingTimer = 100;
+				gTimeInWater = TIME_IN_WATER;
+				gSinkingTimer = SINKING_TIME;
 				PlaceShadowForCar(id);
 			}
 		}
@@ -280,7 +313,7 @@ void DrawCar(int id, int slot)
 
 	MulMatrix0(&inv_camera_matrix, &drawCarMat[id], &workmatrix);
 
-	if (ReplayMode == 8 && id == 23 && gTrainingDemo == 0)
+	if (ReplayMode == REPLAY_MODE_GHOST && id == MISSION_CAR_ID && gTrainingDemo == 0)
 		transparent = 1;
 
 	if (id != 0 || gTrainingDemo != 1)
@@ -300,12 +333,12 @@ lights:
 		if (ai->ctrlState != 1 && (unsigned char)Random(id) == 0)
 		{
 			if (gLightsOn != 0)
-				ai->stateFlags |= 0x40;
+				ai->stateFlags |= STATEFLAGS_LIGHTS_ON;
 			else
-				ai->stateFlags &= ~0x40;
+				ai->stateFlags &= ~STATEFLAGS_LIGHTS_ON;
 		}
 
-		if (civilian_ai_data[id - 1].stateFlags & 0x40)
+		if (civilian_ai_data[id - 1].stateFlags & STATEFLAGS_LIGHTS_ON)
 			AddNightLights(id);
 	}
 	else if (gLightsOn != 0)
@@ -328,7 +361,7 @@ void DrawCarObject(CAR_MODEL *car, MATRIX *matrix, VECTOR *pos)
 	SetRotMatrix(matrix);
 
 	if (GameLevel != 3)
-		savedSP = SetSp((unsigned int)&scratchpad.raw[776]);
+		savedSP = SetSp((unsigned int)&scratchpad.raw[CAR_STACK_SCRATCH]);
 
 	plotNewCarModel(car, transparent);
 
@@ -366,7 +399,7 @@ void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmetics
 		carCos = &car_cosmetics[0];
 
 	if (cp->wheelspin != 0)
-		BackWheelIncrement = -700;
+		BackWheelIncrement = -WHEELSPIN_ROTATION;
 
 	if (cp->wheel[0].locked != 0)
 		FrontWheelIncrement = 0;
@@ -380,19 +413,19 @@ void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmetics
 		BackWheelRotation[id] = (BackWheelRotation[id] + BackWheelIncrement) & 0xfff;
 	}
 
-	if (FrontWheelIncrement + 500U < 1001)
+	if (FrontWheelIncrement + FAST_WHEEL_SPEED < 2U * FAST_WHEEL_SPEED + 1)
 		WheelModelFront = gCleanWheelModelPtr;
 	else
 		WheelModelFront = gFastWheelModelPtr;
 
-	if (BackWheelIncrement + 500U < 1001)
+	if (BackWheelIncrement + FAST_WHEEL_SPEED < 2U * FAST_WHEEL_SPEED + 1)
 		WheelModelBack = gCleanWheelModelPtr;
 	else
 		WheelModelBack = gFastWheelModelPtr;
 
 	// rotate wheel verts
-	FW1z = (RCOS(FrontWheelRotation[id]) * 101) >> 12;
-	FW2z = (RSIN(FrontWheelRotation[id]) * 101) >> 12;
+	FW1z = (RCOS(FrontWheelRotation[id]) * WHEEL_RADIUS) >> 12;
+	FW2z = (RSIN(FrontWheelRotation[id]) * WHEEL_RADIUS) >> 12;
 
 	VertPtr = (SVECTOR *)WheelModelFront->vertices;
 
@@ -416,8 +449,8 @@ void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmetics
 	VertPtr[11].vz = -FW1z;
 	VertPtr[12].vz = -FW1z;
 
-	BW1z = (RCOS(BackWheelRotation[id]) * 101) >> 12;
-	BW2z = (RSIN(BackWheelRotation[id]) * 101) >> 12;
+	BW1z = (RCOS(BackWheelRotation[id]) * WHEEL_RADIUS) >> 12;
+	BW2z = (RSIN(BackWheelRotation[id]) * WHEEL_RADIUS) >> 12;
 
 	VertPtr = (SVECTOR *)WheelModelBack->vertices;
 
@@ -443,7 +476,7 @@ void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmetics
 
 	SteerMatrix.m[0][0] = RCOS(cp->wheel_angle);
 	SteerMatrix.m[0][2] = RSIN(cp->wheel_angle);
-	SteerMatrix.m[1][1] = 4096;
+	SteerMatrix.m[1][1] = ONE;
 	SteerMatrix.m[2][1] = 0;
 	SteerMatrix.m[1][2] = 0;
 	SteerMatrix.m[1][0] = 0;
@@ -467,11 +500,11 @@ void DrawCarWheels(int id, MATRIX *matrix, VECTOR *pos, int zclip, int cosmetics
 			model = gDamWheelModelPtr;
 
 		if ((wheelnum & 2) == 0)
-			sWheelPos.vx = 25 - carCos->wheelDisp[wheelnum].vx;
+			sWheelPos.vx = WHEEL_TRACK_OFFSET - carCos->wheelDisp[wheelnum].vx;
 		else
-			sWheelPos.vx = -25 - carCos->wheelDisp[wheelnum].vx;
+			sWheelPos.vx = -WHEEL_TRACK_OFFSET - carCos->wheelDisp[wheelnum].vx;
 
-		sWheelPos.vy = -carCos->wheelDisp[wheelnum].vy - ((unsigned char)cp->wheel[wheelnum].susCompression + 50);
+		sWheelPos.vy = -carCos->wheelDisp[wheelnum].vy - ((unsigned char)cp->wheel[wheelnum].susCompression + WHEEL_SUSPENSION);
 		sWheelPos.vz = -carCos->wheelDisp[wheelnum].vz;
 
 		gte_SetRotMatrix(matrix);
@@ -515,7 +548,7 @@ void DrawWheelObject(MODEL *model, SVECTOR *verts, int transparent)
 
 	i = model->num_polys - 1;
 
-	tpage = (texture_pages[src->texture_set] | 0x20) << 16;
+	tpage = (texture_pages[src->texture_set] | TPAGE_SEMITRANS_ADD) << 16;
 	clut = texture_cluts[src->texture_set][*(u_short *)&src->texture_id] << 16;
 
 	while (i != -1)
@@ -544,7 +577,7 @@ void DrawWheelObject(MODEL *model, SVECTOR *verts, int transparent)
 
 			setPolyFT4(poly);
 			setSemiTrans(poly, transparent);
-			addPrim(current->ot + (otZ >> 1) + 9, poly);
+			addPrim(current->ot + (otZ >> 1) + WHEEL_OT, poly);
 
 			gte_stsxy3(&poly->x1, &poly->x3, &poly->x2);
 
@@ -582,11 +615,11 @@ void PlayerCarFX(CAR_DATA *cp, int id)
 	if (WheelSpeed < 0 && cp->thrust < 0)
 		AddReverseLight(id);
 
-	if (WheelSpeed + 199U < 0x4b0c7)
+	if (WheelSpeed + INDICATOR_SPEED < INDICATOR_SPEED + INDICATOR_SPEED_MAX + 1U)
 	{
-		if (cp->wheel_angle > 200)
+		if (cp->wheel_angle > INDICATOR_ANGLE)
 			AddIndicatorLight(id, 1);
-		else if (cp->wheel_angle < -200)
+		else if (cp->wheel_angle < -INDICATOR_ANGLE)
 			AddIndicatorLight(id, 0);
 	}
 }
@@ -623,8 +656,8 @@ void ComputeCarLightingLevels(int id, unsigned char *normal_out)
 		gte_rtv0();
 		gte_stsv(&lightNorm);
 
-		out[0] = (4096 - lightNorm.vx) / 128 + orX;
-		out[1] = (4096 - lightNorm.vz) / 128 + orZ;
+		out[0] = (ONE - lightNorm.vx) / 128 + orX;
+		out[1] = (ONE - lightNorm.vz) / 128 + orZ;
 
 		out += 2;
 		norms++;
@@ -707,7 +740,7 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 		whichCP = 0;
 
 #ifdef PSX
-	if (model == NULL || ((u_int)model & 0xfffffff) > 0x800000)
+	if (model == NULL || ((u_int)model & 0xfffffff) > PSX_RAM_SIZE)
 #else
 	if (model == NULL)
 #endif

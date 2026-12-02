@@ -41,7 +41,6 @@
 #define STATEFLAGS_BUSY			9	/* bits 0+3: a special target is being followed */
 #define STATEFLAGS_PARKING_IN	0x11	/* NEW_TARGET + the kerb spot bit */
 #define STATEFLAGS_PARKING_OUT	0x23	/* NEW_TARGET + bits 1 and 5, leaving a parking spot */
-#define STATEFLAGS_LIGHTS_ON	0x40
 
 
 /* Data in address order (0x852FC..0x99B08). All are global in the IDB. */
