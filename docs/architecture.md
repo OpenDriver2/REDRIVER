@@ -473,6 +473,15 @@ The PC menus are not drawn with Glide polygons:
   which waits until the thread has moved its source and buffers; the track goes on in the next
   context. The videos (`FMV/mpeg.c`) play in it too, while `PlayRender` has the sound system shut
   down. No sound device, no music and silent videos. The game thread only leaves requests.
+- [A] PSX music (`OPENDRIVER_PSX_MUSIC`, `dr_globals.h`): with `Music\MUSIC.BIN` the game
+  (`PlayGameMusic`) plays XM song `mission % 8` instead of the CD track; the frontend, the flat
+  and the credits keep theirs. `eax/xmplay.c` is the PSX XMPLAY library from REDRIVER2, its SPU calls go to
+  `XMSpu_*` in `eax/psxmusic.c`: a source per voice as in PsyCross, a buffer per bank sample
+  converted from PSX ADPCM on load, the loop from its block flags. It all runs as the ticker of
+  `eax/alstream.cpp` (`MusicStream_PlayTicker`) on the stream thread, `XM_Update` at 60 Hz;
+  it frees its voices before the context goes and starts the song again in the next one. Every
+  voice sends to an EFX reverb slot of its own.
+  `FunkUpDaBGMTunez(1)` (from `ControlCopDetection`) moves the song to its pursuit part once.
 - Game sounds (`gsound.c`): `StartGameSounds` locks fixed channels (0 / 1 the player's engine
   idle / under load, 2 horn or siren, 5 / 6 the engines and 7 / 8 the sirens of the two closest
   pursuing cops, 15 speech) and starts them silent; `SoundTasks` (every frame) pitches the

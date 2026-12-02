@@ -10,4 +10,8 @@
 
 #include "dr_types.h"
 
+// [A] the XM songs of the PSX version (Music\MUSIC.BIN) during the game instead of the CD tracks,
+// eax/psxmusic.c; comment out for the original music
+#define OPENDRIVER_PSX_MUSIC
+
 #endif // DR_GLOBALS_H

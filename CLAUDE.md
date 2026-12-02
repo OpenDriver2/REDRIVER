@@ -26,6 +26,7 @@ belongs to the other project; do not touch it here.
 
 | File | Contents |
 |---|---|
+| [docs/psx_platform_update.md](docs/psx_platform_update.md) | The plan of this branch: the PC engine with the PSX content, the PSX game step 1:1 |
 | [docs/psx.md](docs/psx.md) | Generated files, declarations, primitives, GTE, memory, file I/O, host glue, PsyCross pitfalls |
 | [docs/psx_agents.md](docs/psx_agents.md) | Agent workflow: sources of truth, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, current state and open tasks |
 | [docs/architecture.md](docs/architecture.md) | The PC rebuild: main flow, Glide pointer table, CPU-drawn frontend, input/timing, data blocks per file |
