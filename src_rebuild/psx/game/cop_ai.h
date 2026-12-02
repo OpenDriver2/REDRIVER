@@ -2,6 +2,24 @@
 #ifndef DR_GAME_COP_AI_H
 #define DR_GAME_COP_AI_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct COP_DATA COP_DATA;
+
+struct COP_DATA
+{
+  int autoMaxPowerScaleLimit;
+  int autoDesiredSpeedScaleLimit;
+  int autoRespawnScaleLimit;
+  int autoBatterPlayerTrigger;
+  int immortal;
+  int roadblockTrigger;
+  int cutOffPowerScale;
+  int cutOffDistance;
+  short trigger[5];
+};
+DR_SIZE(COP_DATA, 44);
+/* ---- end of IDB types ---- */
+
 extern short initialOccurrenceDelay[12];                                        /* 0x8BB6C */
 extern short initialReccurrenceDelay[12];                                       /* 0x8BB84 */
 extern FELONY_VALUE initialFelonyValue[11];                                     /* 0x8BB9C */

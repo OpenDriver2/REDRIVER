@@ -2,6 +2,30 @@
 #ifndef DR_GAME_TEXT_H
 #define DR_GAME_TEXT_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct OUT_FONTINFO OUT_FONTINFO;
+typedef struct FONT_DIGIT FONT_DIGIT;
+
+struct OUT_FONTINFO
+{
+  unsigned char x;
+  unsigned char y;
+  char offx;
+  char offy;
+  unsigned char width;
+  unsigned char height;
+  unsigned short pad;
+};
+DR_SIZE(OUT_FONTINFO, 8);
+
+struct FONT_DIGIT
+{
+  unsigned char xOffset;
+  unsigned char width;
+};
+DR_SIZE(FONT_DIGIT, 2);
+/* ---- end of IDB types ---- */
+
 extern FONT_DIGIT fontDigit[12];                                                /* 0x8B6EC */
 extern char *LanguageFileName;                                                  /* 0x96E30 */
 extern int gFontOTIndex;                                                        /* 0x96E34 */

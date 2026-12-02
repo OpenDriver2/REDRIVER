@@ -2,6 +2,19 @@
 #ifndef DR_GAME_BCOLLIDE_H
 #define DR_GAME_BCOLLIDE_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CRET2D CRET2D;
+
+struct CRET2D
+{
+  VECTOR hit;
+  VECTOR surfNormal;
+  int penetration;
+  int neverfree;
+};
+DR_SIZE(CRET2D, 40);
+/* ---- end of IDB types ---- */
+
 extern int player_damage_factor;                                                /* 0x977B0 */
 extern CDATA2D cd[2];                                                           /* 0xB70C4 */
 extern CRET2D collisionResult;                                                  /* 0xB7184 */

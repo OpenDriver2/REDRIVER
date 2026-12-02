@@ -6,6 +6,19 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct ANSWERPHONE_MESSAGE ANSWERPHONE_MESSAGE;
+
+struct ANSWERPHONE_MESSAGE
+{
+  int xa_type;
+  int mission;
+  int xa_file;
+  int xa_channel;
+};
+DR_SIZE(ANSWERPHONE_MESSAGE, 16);
+/* ---- end of IDB types ---- */
+
 /* Extra types needed only by this file (proposed for a shared PSX type header). */
 /* NOTE: layout from psx/types/game.h (IDA ANSWERPHONE_MESSAGE / MLADDER_MESSAGE_PSX /
    TEXTURE_DETAILS). */

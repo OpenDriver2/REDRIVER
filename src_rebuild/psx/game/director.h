@@ -2,6 +2,21 @@
 #ifndef DR_GAME_DIRECTOR_H
 #define DR_GAME_DIRECTOR_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct REPLAY_ICON REPLAY_ICON;
+
+struct REPLAY_ICON
+{
+  short x;
+  short y;
+  TEXTURE_DETAILS *texture;
+  char *TextPtr;
+  short tx;
+  short ty;
+};
+DR_SIZE(REPLAY_ICON, 16);
+/* ---- end of IDB types ---- */
+
 extern REPLAY_ICON replay_icons[23];                                            /* 0x8B528 */
 extern unsigned char menu0[4];                                                  /* 0x8B698 */
 extern unsigned char menu1[12];                                                 /* 0x8B69C */

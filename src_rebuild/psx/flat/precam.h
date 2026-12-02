@@ -2,6 +2,31 @@
 #ifndef DR_FLAT_PRECAM_H
 #define DR_FLAT_PRECAM_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MOTEL_CAM_FRAME MOTEL_CAM_FRAME;
+typedef struct MOTEL_CAM_PATH MOTEL_CAM_PATH;
+
+struct MOTEL_CAM_FRAME
+{
+  int posx;
+  int posy;
+  int posz;
+  int targetx;
+  int targety;
+  int targetz;
+  int roll;
+};
+DR_SIZE(MOTEL_CAM_FRAME, 28);
+
+struct MOTEL_CAM_PATH
+{
+  int unknown[10];
+  int num_frames;
+  struct MOTEL_CAM_FRAME frames[1];
+};
+DR_SIZE(MOTEL_CAM_PATH, 72);
+/* ---- end of IDB types ---- */
+
 extern unsigned char *motel_camera_data;                                        /* 0x1D3150 */
 extern MOTEL_CAM_PATH *motel_cam_paths[10];                                     /* 0x1D3160 */
 extern MOTEL_CAM_FRAME *motel_cam_frames[10];                                   /* 0x1D3190 */

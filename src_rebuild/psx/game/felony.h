@@ -2,6 +2,19 @@
 #ifndef DR_GAME_FELONY_H
 #define DR_GAME_FELONY_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct FELONY_DATA FELONY_DATA;
+
+struct FELONY_DATA
+{
+  FELONY_DELAY occurrenceDelay[11];
+  FELONY_DELAY reoccurrenceDelay[11];
+  FELONY_VALUE value[11];
+  int pursuitFelonyScale;
+};
+DR_SIZE(FELONY_DATA, 136);
+/* ---- end of IDB types ---- */
+
 extern unsigned int slu[4];                                                     /* 0x8BBC8 */
 extern int FelonyRating;                                                        /* 0x97708 */
 extern int FelonyDecreaseTimer;                                                 /* 0x97730 */

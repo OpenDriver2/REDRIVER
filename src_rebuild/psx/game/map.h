@@ -2,6 +2,70 @@
 #ifndef DR_GAME_MAP_H
 #define DR_GAME_MAP_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct AREA_LOAD_INFO AREA_LOAD_INFO;
+typedef struct JENTRY JENTRY;
+typedef struct JUNCTION JUNCTION;
+typedef struct ROAD ROAD;
+typedef struct ROADBOUNDS ROADBOUNDS;
+
+struct AREA_LOAD_INFO
+{
+  int xoffset;
+  int zoffset;
+};
+DR_SIZE(AREA_LOAD_INFO, 8);
+
+struct JENTRY
+{
+  short FromJunction;
+  short ViaRoad;
+  short JunctionFlags;
+  short ExtraInfo;
+};
+DR_SIZE(JENTRY, 8);
+
+struct JUNCTION
+{
+  short ID;
+  char Type;
+  char JWH;
+  short LightTimer;
+  char LightsNS;
+  char LightsWE;
+  JENTRY JunctionEntry[4];
+  short x;
+  short z;
+};
+DR_SIZE(JUNCTION, 44);
+
+struct ROAD
+{
+  short ID;
+  short JunctionA;
+  short JunctionB;
+  char NumLanes;
+  char LaneDirs;
+  short Length;
+  char Flags;
+  char IsOneWay;
+  short x;
+  short z;
+};
+DR_SIZE(ROAD, 16);
+
+struct ROADBOUNDS
+{
+  int x1;
+  int y1;
+  int x2;
+  int y2;
+  char dir;
+  char pad[3];
+};
+DR_SIZE(ROADBOUNDS, 20);
+/* ---- end of IDB types ---- */
+
 extern int NumRoads;                                                            /* 0x967A8 */
 extern int NumJunctions;                                                        /* 0x967AC */
 extern int cells_across;                                                        /* 0x96A24 */

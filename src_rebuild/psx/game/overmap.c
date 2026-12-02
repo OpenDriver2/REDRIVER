@@ -1,4 +1,17 @@
 #include "driver.h"
+
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MAPTEX MAPTEX;
+
+struct MAPTEX
+{
+  short u;
+  short w;
+  short v;
+  short h;
+};
+DR_SIZE(MAPTEX, 8);
+/* ---- end of IDB types ---- */
 /* Driver 1 PSX - overhead/fullscreen map: tile streaming, blips and compass.
    IDA folder: GAME\OVERMAP.C, addresses 0x539C8-0x67F60.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */

@@ -2,6 +2,52 @@
 #ifndef DR_IVIEW_INTERVIEW_H
 #define DR_IVIEW_INTERVIEW_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct INTERVIEW_TASK_PSX INTERVIEW_TASK_PSX;
+typedef struct GHOST_TRAIL_PSX GHOST_TRAIL_PSX;
+typedef struct JOYPAD_BUTTON_PSX JOYPAD_BUTTON_PSX;
+typedef struct TRAINING_OBJECT_PSX TRAINING_OBJECT_PSX;
+
+struct INTERVIEW_TASK_PSX
+{
+  unsigned char count;
+  unsigned char score;
+  unsigned char zones[13];
+};
+DR_SIZE(INTERVIEW_TASK_PSX, 15);
+
+struct GHOST_TRAIL_PSX
+{
+  VECTOR left;
+  VECTOR right;
+  SVECTOR view_left;
+  SVECTOR view_right;
+  int depth;
+  unsigned char r;
+  unsigned char g;
+  unsigned char b;
+  unsigned char pad;
+};
+DR_SIZE(GHOST_TRAIL_PSX, 56);
+
+struct JOYPAD_BUTTON_PSX
+{
+  int mask;
+  short x;
+  short y;
+};
+DR_SIZE(JOYPAD_BUTTON_PSX, 8);
+
+struct TRAINING_OBJECT_PSX
+{
+  CELL_OBJECT *cop;
+  int vx;
+  int vy;
+  int vz;
+};
+DR_SIZE(TRAINING_OBJECT_PSX, 16);
+/* ---- end of IDB types ---- */
+
 extern int gTrainingDemo;                                                       /* 0x96874 */
 extern int TheRecordingCar;                                                     /* 0x96884 */
 extern TEXTURE_DETAILS gLineTexture;                                            /* 0xB90E0 */

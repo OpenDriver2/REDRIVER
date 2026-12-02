@@ -2,6 +2,44 @@
 #ifndef DR_GAME_PAUSE_H
 #define DR_GAME_PAUSE_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct PAUSE_TEXT PAUSE_TEXT;
+typedef struct PAUSE_ITEM PAUSE_ITEM;
+
+typedef enum PAUSEMODE_PSX
+{
+  PM_PAUSE = 0x0,
+  PM_COMPLETE = 0x1,
+  PM_GAMEOVER = 0x2,
+} PAUSEMODE_PSX;
+
+struct PAUSE_TEXT
+{
+  short x;
+  short y;
+  unsigned char justify;
+  unsigned char pad[3];
+  char *text;
+  unsigned char r;
+  unsigned char g;
+  unsigned char b;
+  unsigned char a;
+};
+DR_SIZE(PAUSE_TEXT, 16);
+
+struct PAUSE_ITEM
+{
+  void (*selfunc)();
+  void (*unselfunc)();
+  int (*func)();
+  unsigned char l;
+  unsigned char r;
+  unsigned char u;
+  unsigned char d;
+};
+DR_SIZE(PAUSE_ITEM, 16);
+/* ---- end of IDB types ---- */
+
 extern int gTrainingLessonPassed;                                               /* 0x967CC */
 extern int gShowMap;                                                            /* 0x967E8 */
 extern int pauseflag;                                                           /* 0x9687C */

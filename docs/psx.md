@@ -12,7 +12,7 @@ by hand.
 
 | File | Generator | Contents |
 |---|---|---|
-| `dr_types.h` | `psx/tools/gen_types.py` | every IDB local type except the SDK ones, with size checks |
+| `dr_types.h` | `psx/tools/gen_types.py` | the IDB local types shared by several modules (or not used yet), except the SDK ones and the Driver 2 only ones (`psx/tools/d2_types.txt`), with size checks |
 | `<dir>/<file>.h`, `dr_game.h` | `psx/tools/gen_headers.py` | prototypes of the functions a file defines (by its `[0xADDR]` marks) and externs of the IDB data it defines |
 
 - Regenerate everything with `sh psx/tools/regen.sh` (run it twice when new data pointers appear).
@@ -27,8 +27,14 @@ by hand.
 
 ## Declarations
 
-- No file-local copies of game or SDK types in `.c` files; types come from `dr_types.h` and the
-  PsyQ/PsyCross headers (`RECT16`, `OTTYPE`, `POLY_*`, ...).
+- An IDB type that only one `.c` uses is defined in that file; one that only one module uses
+  (its `.c`, its header, other `.c` files) is defined in the module header. Both sit between
+  `/* ---- IDB types, checked by psx/tools/check_types.py ---- */` and
+  `/* ---- end of IDB types ---- */`, as `gen_types.py` prints them (forward typedefs, bodies,
+  `DR_SIZE` checks); `regen.sh` leaves them out of `dr_types.h` and stops when one differs from
+  the IDB. A type change is made in the IDB and copied into the block. Every other type comes from
+  `dr_types.h` or the PsyQ/PsyCross headers (`RECT16`, `OTTYPE`, `POLY_*`, ...); no file-local
+  copies.
 - No local `extern`s or prototypes of anything a header declares (`psx/tools/strip_externs.py`
   removes them), and no `static` copy of another file's global (`psx/tools/find_statics.py`).
 - `xmplay.c`/`xmplay.h` are a REDRIVER2 copy and are not edited; their types are excluded from

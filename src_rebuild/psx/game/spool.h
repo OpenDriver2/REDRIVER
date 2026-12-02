@@ -2,6 +2,65 @@
 #ifndef DR_GAME_SPOOL_H
 #define DR_GAME_SPOOL_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct Spool Spool;
+typedef struct SPOOLQ SPOOLQ;
+typedef struct AreaDataStr AreaDataStr;
+typedef struct SPL_REGIONINFO_D1 SPL_REGIONINFO_D1;
+
+struct Spool
+{
+  unsigned short offset;
+  unsigned char connected_areas[2];
+  unsigned char pvs_size;
+  unsigned char cell_data_size[3];
+  unsigned char super_region;
+  unsigned char num_connected_areas;
+  unsigned char roadm_size;
+  unsigned char roadh_size;
+};
+DR_SIZE(Spool, 12);
+
+struct SPOOLQ
+{
+  unsigned char type;
+  unsigned char data;
+  unsigned short nsectors;
+  unsigned int sector;
+  char *addr;
+  void (*func)();
+};
+DR_SIZE(SPOOLQ, 16);
+
+struct AreaDataStr
+{
+  unsigned short gfx_offset;
+  unsigned short model_offset;
+  unsigned short music_offset;
+  unsigned short ambient_offset;
+  unsigned char model_size;
+  unsigned char pad;
+  unsigned char num_tpages;
+  unsigned char ambient_size;
+  unsigned char music_size;
+  unsigned char music_samples_size;
+  unsigned char music_id;
+  unsigned char ambient_id;
+};
+DR_SIZE(AreaDataStr, 16);
+
+struct SPL_REGIONINFO_D1
+{
+  unsigned short region_to_unpack;
+  unsigned short target_barrel_region;
+  int nsectors;
+  char *cell_addr;
+  char *roadm_addr;
+  char *roadi_addr;
+};
+DR_SIZE(SPL_REGIONINFO_D1, 20);
+/* ---- end of IDB types ---- */
+
 extern unsigned short cd_icon[288];                                             /* 0x89104 */
 extern int LoadingArea;                                                         /* 0x969E8 */
 extern int spoolpos_reading;                                                    /* 0x969EC */

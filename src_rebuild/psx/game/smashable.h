@@ -2,6 +2,29 @@
 #ifndef DR_GAME_SMASHABLE_H
 #define DR_GAME_SMASHABLE_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct DAMAGED_LAMP DAMAGED_LAMP;
+typedef struct DAMAGED_OBJECT DAMAGED_OBJECT;
+
+struct DAMAGED_LAMP
+{
+  CELL_OBJECT *cop;
+  char damage;
+};
+DR_SIZE(DAMAGED_LAMP, 8);
+
+struct DAMAGED_OBJECT
+{
+  struct CELL_OBJECT *cop;
+  unsigned char damage;
+  char pad[3];
+  int rot_speed;
+  SVECTOR velocity;
+  int vx;
+};
+DR_SIZE(DAMAGED_OBJECT, 24);
+/* ---- end of IDB types ---- */
+
 extern MATRIX smashableFaceCamera;                                              /* 0x1064C */
 extern int model_draw_flag;                                                     /* 0x971C0 */
 extern int NextDamagedPmeter;                                                   /* 0x9741C */

@@ -2,6 +2,27 @@
 #ifndef DR_GAME_DENTING_H
 #define DR_GAME_DENTING_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct HUBCAP HUBCAP;
+
+struct HUBCAP
+{
+  int Present[4];
+  VECTOR Offset[4];
+  MATRIX Orientation;
+  MATRIX LocalOrientation;
+  VECTOR Position;
+  VECTOR Direction;
+  float Height;
+  int Duration;
+};
+DR_SIZE(HUBCAP, 184);
+
+typedef unsigned char DENT_ZONE_VERTS[6][50];
+
+typedef unsigned char DENT_ZONE_POLYS[6][70];
+/* ---- end of IDB types ---- */
+
 extern unsigned char (*DentingPlayerZoneVerts[8])[6][50];                       /* 0x8A6BC */
 extern unsigned char (*DentingCarZoneVerts[8])[6][50];                          /* 0x8A6DC */
 extern unsigned char (*DentingPlayerZonePolys[8])[6][70];                       /* 0x8A6FC */

@@ -2,6 +2,137 @@
 #ifndef DR_GAME_DEBRIS_H
 #define DR_GAME_DEBRIS_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct RGB16 RGB16;
+typedef struct BVECTOR BVECTOR;
+typedef struct SMOKE SMOKE;
+typedef struct DEBRIS DEBRIS;
+typedef struct LEAF LEAF;
+typedef struct TRI_POINT TRI_POINT;
+typedef struct TRI_POINT_LONG TRI_POINT_LONG;
+typedef struct RAIN_TYPE RAIN_TYPE;
+typedef struct LAMP_STREAK LAMP_STREAK;
+typedef struct FLAREREC FLAREREC;
+typedef struct BIRD BIRD;
+
+struct RGB16
+{
+  short r;
+  short g;
+  short b;
+  short pad;
+};
+DR_SIZE(RGB16, 8);
+
+struct BVECTOR
+{
+  char vx;
+  char vy;
+  char vz;
+  char pad;
+};
+DR_SIZE(BVECTOR, 4);
+
+struct SMOKE
+{
+  VECTOR position;
+  VECTOR drift;
+  SVECTOR drift_change;
+  VECTOR final_tail_pos;
+  short start_w;
+  short final_w;
+  short transparency;
+  short t_step;
+  int step;
+  char life;
+  char halflife;
+  int flags;
+  short num;
+};
+DR_SIZE(SMOKE, 80);
+
+struct DEBRIS
+{
+  VECTOR position;
+  SVECTOR direction;
+  unsigned short life;
+  unsigned short flags;
+  unsigned short num;
+  unsigned short pos;
+  RGB rgb;
+  char step;
+  char type;
+};
+DR_SIZE(DEBRIS, 40);
+
+struct LEAF
+{
+  VECTOR position;
+  SVECTOR direction;
+  unsigned short life;
+  unsigned short flags;
+  unsigned short num;
+  unsigned short pos;
+  RGB rgb;
+  char step;
+  char type;
+  short sin_index1;
+  short sin_index2;
+  char sin_addition1;
+  char sin_addition2;
+};
+DR_SIZE(LEAF, 44);
+
+struct TRI_POINT
+{
+  BVECTOR v0;
+  BVECTOR v1;
+  BVECTOR v2;
+};
+DR_SIZE(TRI_POINT, 12);
+
+struct TRI_POINT_LONG
+{
+  VECTOR_NOPAD v0;
+  VECTOR_NOPAD v1;
+  VECTOR_NOPAD v2;
+};
+DR_SIZE(TRI_POINT_LONG, 36);
+
+struct RAIN_TYPE
+{
+  VECTOR_NOPAD position;
+  SVECTOR oldposition;
+};
+DR_SIZE(RAIN_TYPE, 20);
+
+struct LAMP_STREAK
+{
+  SXYPAIR light_trails[4];
+  int id;
+  short clock;
+  char set;
+};
+DR_SIZE(LAMP_STREAK, 24);
+
+struct FLAREREC
+{
+  RGB16 transparency;
+  char size;
+  short gapmod;
+};
+DR_SIZE(FLAREREC, 12);
+
+struct BIRD
+{
+  VECTOR position;
+  SVECTOR direction;
+  short life;
+  short step;
+};
+DR_SIZE(BIRD, 28);
+/* ---- end of IDB types ---- */
+
 extern VECTOR dummy;                                                            /* 0x8909C */
 extern char PoolPrimData[16];                                                   /* 0x8A73C */
 extern TRI_POINT *debris_rot_table[5];                                          /* 0x8A75C */

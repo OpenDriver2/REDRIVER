@@ -2,6 +2,37 @@
 #ifndef DR_GAME_TEXTURE_H
 #define DR_GAME_TEXTURE_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct TPAN TPAN;
+typedef struct TEXINF TEXINF;
+typedef struct TP TP;
+
+struct TPAN
+{
+  unsigned char texture_page;
+  unsigned char texture_number;
+};
+DR_SIZE(TPAN, 2);
+
+struct TEXINF
+{
+  unsigned short id;
+  unsigned short nameoffset;
+  unsigned char x;
+  unsigned char y;
+  unsigned char width;
+  unsigned char height;
+};
+DR_SIZE(TEXINF, 8);
+
+struct TP
+{
+  unsigned int flags;
+  unsigned int offset;
+};
+DR_SIZE(TP, 8);
+/* ---- end of IDB types ---- */
+
 extern unsigned short texture_pages[128];                                       /* 0x86F30 */
 extern unsigned short texture_cluts[128][32];                                   /* 0x87030 */
 extern int ShinyTexturePage;                                                    /* 0x974B4 */

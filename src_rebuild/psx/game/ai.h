@@ -2,6 +2,56 @@
 #ifndef DR_GAME_AI_H
 #define DR_GAME_AI_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct ROADBLOCK ROADBLOCK;
+typedef struct XZPAIR XZPAIR;
+typedef struct ROAD_LANE_INFO ROAD_LANE_INFO;
+typedef struct PING_POINT PING_POINT;
+
+struct ROADBLOCK
+{
+  VECTOR position;
+  ADJACENT_ROAD_INFO adjacentRoadInfo;
+  short RoadToBlock;
+  short AdjacentRoad;
+  short RoadblockTimer;
+  int copRespawnTime;
+  char NumCarsNeededForRoad;
+  char NumCarsNeededForAdjacentRoad;
+  char NumCarsSavedForBlock;
+  char DirectionToRoadblock;
+  char status;
+  char AI_Slot[13];
+};
+DR_SIZE(ROADBLOCK, 56);
+
+struct XZPAIR
+{
+  int x;
+  int z;
+};
+DR_SIZE(XZPAIR, 8);
+
+struct ROAD_LANE_INFO
+{
+  char lanes[4];
+  SXYPAIR bounds[4];
+};
+DR_SIZE(ROAD_LANE_INFO, 20);
+
+struct PING_POINT
+{
+  short field_00;
+  char field_02;
+  char field_03;
+  int x;
+  int z;
+};
+DR_SIZE(PING_POINT, 12);
+
+typedef void (*CIV_STATE_CALLBACK)(CIV_STATE *ai);
+/* ---- end of IDB types ---- */
+
 extern VECTOR StartPositions[8];                                                /* 0x8531C */
 extern CIV_STATE_CALLBACK CivilianStateFunction[11];                            /* 0x8539C */
 extern int gUseCopModel;                                                        /* 0x96770 */

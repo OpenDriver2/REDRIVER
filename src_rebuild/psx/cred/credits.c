@@ -7,6 +7,21 @@
 
 #include "../dr_types.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CREDITS_INFO_PSX CREDITS_INFO_PSX;
+
+typedef u_short DECDCTTAB[34816];
+
+struct CREDITS_INFO_PSX
+{
+  short type;
+  unsigned char data;
+  unsigned char slot;
+  char *text;
+};
+DR_SIZE(CREDITS_INFO_PSX, 8);
+/* ---- end of IDB types ---- */
+
 /* Credit strings at 0x1A0000..0x1A1AB8, in address order. */
 static char asc_1A05C4[] = "...";
 static char credits_empty_text[] = "";

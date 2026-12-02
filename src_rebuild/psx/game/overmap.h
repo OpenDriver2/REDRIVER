@@ -2,6 +2,22 @@
 #ifndef DR_GAME_OVERMAP_H
 #define DR_GAME_OVERMAP_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct OVERMAP OVERMAP;
+
+struct OVERMAP
+{
+  int x_offset;
+  int y_offset;
+  int width;
+  int height;
+  unsigned char toptile;
+  unsigned char dummy;
+  int scale;
+};
+DR_SIZE(OVERMAP, 24);
+/* ---- end of IDB types ---- */
+
 extern VECTOR map_translate;                                                    /* 0x10C84 */
 extern int carTpages[8][8];                                                     /* 0x8ABAC */
 extern OVERMAP overlaidmaps[8];                                                 /* 0x8B080 */

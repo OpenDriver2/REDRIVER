@@ -2,6 +2,41 @@
 #ifndef DR_GAME_OBJANIM_H
 #define DR_GAME_OBJANIM_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct ANIMATED_OBJECT ANIMATED_OBJECT;
+typedef struct SMASHABLE_OBJECT SMASHABLE_OBJECT;
+typedef struct GARAGE_DOOR GARAGE_DOOR;
+
+struct ANIMATED_OBJECT
+{
+  int internal_id;
+  int model_num;
+  char *name;
+  char LitPoly;
+};
+DR_SIZE(ANIMATED_OBJECT, 16);
+
+struct SMASHABLE_OBJECT
+{
+  int modelIdx;
+  char *name;
+  int sound;
+  int volume;
+  int pitch;
+};
+DR_SIZE(SMASHABLE_OBJECT, 20);
+
+struct GARAGE_DOOR
+{
+  CELL_OBJECT *cop;
+  VECTOR_NOPAD old_pos;
+  VECTOR_NOPAD pos;
+  short rotation;
+  char yang;
+};
+DR_SIZE(GARAGE_DOOR, 32);
+/* ---- end of IDB types ---- */
+
 extern ANIMATED_OBJECT Lev0AnimObjects[7];                                      /* 0x8ACAC */
 extern ANIMATED_OBJECT Lev1AnimObjects[6];                                      /* 0x8AD1C */
 extern ANIMATED_OBJECT Lev2AnimObjects[5];                                      /* 0x8AD7C */

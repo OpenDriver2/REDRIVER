@@ -1,4 +1,16 @@
 #include "driver.h"
+
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MLADDER_RENDER MLADDER_RENDER;
+
+struct MLADDER_RENDER
+{
+  int mission;
+  int render;
+  int xa;
+};
+DR_SIZE(MLADDER_RENDER, 12);
+/* ---- end of IDB types ---- */
 /* Driver 1 PSX - mission ladder: the command list of data\mladder.psx that
    links the cities, the answerphone rooms, the missions and the renders.
    IDA folder: GAME/MLADDER.C, addresses 0x6EACC-0x6F2DC. */

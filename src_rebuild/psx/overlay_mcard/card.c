@@ -5,6 +5,29 @@
 
 #include "../dr_types.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MCARD_ICON_TIM MCARD_ICON_TIM;
+
+struct MCARD_ICON_TIM
+{
+  unsigned int id;
+  unsigned int flag;
+  unsigned int clutLen;
+  short clutX;
+  short clutY;
+  short clutW;
+  short clutH;
+  unsigned short clut[16];
+  unsigned int pixLen;
+  short pixX;
+  short pixY;
+  short pixW;
+  short pixH;
+  unsigned char pixels[128];
+};
+DR_SIZE(MCARD_ICON_TIM, 192);
+/* ---- end of IDB types ---- */
+
 
 
 

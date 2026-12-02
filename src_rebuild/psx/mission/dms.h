@@ -2,6 +2,27 @@
 #ifndef DR_MISSION_DMS_H
 #define DR_MISSION_DMS_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct DMSVariable DMSVariable;
+typedef struct MISSION_LOOKUP MISSION_LOOKUP;
+
+struct DMSVariable
+{
+  int type;
+  void *data;
+  char *default_str;
+  int default_val;
+};
+DR_SIZE(DMSVariable, 16);
+
+struct MISSION_LOOKUP
+{
+  short last;
+  short end;
+};
+DR_SIZE(MISSION_LOOKUP, 4);
+/* ---- end of IDB types ---- */
+
 extern VECTOR *mcsLookTargets[4];                                               /* 0x8B9E8 */
 extern DMSVariable DmsVars[73];                                                 /* 0x8BD58 */
 extern MISSION_LOOKUP MissionLookup[12];                                        /* 0x8C1E8 */

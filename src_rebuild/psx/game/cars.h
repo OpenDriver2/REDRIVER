@@ -2,6 +2,57 @@
 #ifndef DR_GAME_CARS_H
 #define DR_GAME_CARS_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CAR_POLY CAR_POLY;
+typedef struct CAR_MODEL CAR_MODEL;
+typedef struct plotCarGlobals plotCarGlobals;
+
+struct CAR_POLY
+{
+  int vindices;
+  int nindices;
+  int clut_uv0;
+  int tpage_uv1;
+  int uv3_uv2;
+  int originalindex;
+};
+DR_SIZE(CAR_POLY, 24);
+
+struct CAR_MODEL
+{
+  int numFT3;
+  CAR_POLY *pFT3;
+  int numFT4;
+  CAR_POLY *pFT4;
+  int numGT3;
+  CAR_POLY *pGT3;
+  int numGT4;
+  CAR_POLY *pGT4;
+  int numGT3ref;
+  CAR_POLY *pGT3ref;
+  int numGT4ref;
+  CAR_POLY *pGT4ref;
+  int numF3;
+  CAR_POLY *pF3;
+  SVECTOR *vlist;
+};
+DR_SIZE(CAR_MODEL, 60);
+
+struct plotCarGlobals
+{
+  unsigned char *primptr;
+  int *ot;
+  unsigned int intensity;
+  unsigned short *pciv_clut;
+  unsigned int ShineyTPageASL16;
+  unsigned int ShineyClutASL16;
+  unsigned char *damageLevel;
+  unsigned char *shineyTable;
+  int ghost;
+};
+DR_SIZE(plotCarGlobals, 36);
+/* ---- end of IDB types ---- */
+
 extern CAR_COSMETICS player_car_cosmetics[48];                                  /* 0x853D8 */
 extern int transparent;                                                         /* 0x96978 */
 extern int trayoffset;                                                          /* 0x96A3C */

@@ -2,6 +2,41 @@
 #ifndef DR_GAME_EVENT_H
 #define DR_GAME_EVENT_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct EVENT_NODE EVENT_NODE;
+typedef struct PATH_EVENT PATH_EVENT;
+
+struct EVENT_NODE
+{
+  int x;
+  int z;
+};
+DR_SIZE(EVENT_NODE, 8);
+
+struct PATH_EVENT
+{
+  EVENT_NODE *node;
+  unsigned int flags;
+  short speed;
+  short maxSpeed;
+  char *modelName;
+  MODEL *model;
+  VECTOR_NOPAD position;
+  SVECTOR rotation;
+  short modelIdx;
+  unsigned char nodeIdx;
+  char field_2b;
+  short timer;
+  short waitTime;
+  short startY;
+  short field_32;
+  short turnSpeed;
+  short field_36;
+  int field_38;
+};
+DR_SIZE(PATH_EVENT, 60);
+/* ---- end of IDB types ---- */
+
 extern PATH_EVENT *EventsLevel0[15];                                            /* 0x89E08 */
 extern PATH_EVENT *EventsLevel1[8];                                             /* 0x89E44 */
 extern PATH_EVENT *EventsLevel2[1];                                             /* 0x89E64 */

@@ -2,6 +2,69 @@
 #ifndef DR_GAME_HANDLING_H
 #define DR_GAME_HANDLING_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct BOUND_BOX BOUND_BOX;
+typedef struct CAR_LOCALS CAR_LOCALS;
+typedef struct PLANE_PSX PLANE_PSX;
+typedef struct SIPOLY SIPOLY;
+
+struct BOUND_BOX
+{
+  int x0;
+  int y0;
+  int z0;
+  int x1;
+  int y1;
+  int z1;
+};
+DR_SIZE(BOUND_BOX, 24);
+
+struct CAR_LOCALS
+{
+  int field_00[4];
+  int field_04;
+  int where[3];
+  LONGVECTOR vel;
+  LONGVECTOR acc;
+  LONGVECTOR avel;
+  LONGVECTOR aacc;
+  int extraangulardamping;
+};
+DR_SIZE(CAR_LOCALS, 100);
+
+typedef int LONGQUATERNION[4];
+
+typedef enum CAR_PAD
+{
+  CAR_PAD_FASTSTEER = 0x4,
+  CAR_PAD_HORN = 0x8,
+  CAR_PAD_HANDBRAKE = 0x10,
+  CAR_PAD_WHEELSPIN = 0x20,
+  CAR_PAD_ACCEL = 0x40,
+  CAR_PAD_BRAKE = 0x80,
+  CAR_PAD_RIGHT = 0x2000,
+  CAR_PAD_LEFT = 0x8000,
+} CAR_PAD;
+
+struct PLANE_PSX
+{
+  int a;
+  int b;
+  int c;
+  int d;
+};
+DR_SIZE(PLANE_PSX, 16);
+
+struct SIPOLY
+{
+  XYPAIR xz[4];
+  PLANE_PSX normals;
+  short num_vertices;
+  short pad;
+};
+DR_SIZE(SIPOLY, 52);
+/* ---- end of IDB types ---- */
+
 extern VECTOR sparkVelocity;                                                    /* 0x10034 */
 extern VECTOR debrisVelocity;                                                   /* 0x10044 */
 extern SVECTOR ShadowPoints[12];                                                /* 0x86698 */

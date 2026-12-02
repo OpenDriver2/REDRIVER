@@ -2,6 +2,23 @@
 #ifndef DR_GAME_SHADOW_H
 #define DR_GAME_SHADOW_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct TYRE_TRACK TYRE_TRACK;
+
+struct TYRE_TRACK
+{
+  char type;
+  char shade;
+  char shade_type;
+  char surface;
+  VECTOR_NOPAD p1;
+  VECTOR_NOPAD p2;
+  VECTOR_NOPAD p3;
+  VECTOR_NOPAD p4;
+};
+DR_SIZE(TYRE_TRACK, 52);
+/* ---- end of IDB types ---- */
+
 extern VECTOR tyreGrassSmokePos;                                                /* 0x10420 */
 extern UV shadowuv;                                                             /* 0x97174 */
 extern POLY_F3 *spolys;                                                         /* 0x9717C */

@@ -2,6 +2,19 @@
 #ifndef DR_GAME_PEDEST_H
 #define DR_GAME_PEDEST_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CAR_COLLISION_BOX CAR_COLLISION_BOX;
+
+struct CAR_COLLISION_BOX
+{
+  int min_x;
+  int max_x;
+  int min_z;
+  int max_z;
+};
+DR_SIZE(CAR_COLLISION_BOX, 16);
+/* ---- end of IDB types ---- */
+
 extern PED_PART ped_parts[27];                                                  /* 0x8B70C */
 extern PED_PART *ped_part_tables_0[15];                                         /* 0x8B8BC */
 extern PED_PART *ped_part_tables_1[15];                                         /* 0x8B8F8 */

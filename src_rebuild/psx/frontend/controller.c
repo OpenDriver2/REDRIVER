@@ -7,6 +7,38 @@
 #include <stddef.h>
 #include "frontend.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct PAD PAD;
+
+struct PAD
+{
+  unsigned char active;
+  unsigned char type;
+  unsigned char dualshock;
+  unsigned char reserved1;
+  unsigned short direct;
+  unsigned short dirnew;
+  char diranalog[4];
+  unsigned short mapped;
+  unsigned short mapnew;
+  char mapanalog[4];
+  MAPPING mappings;
+  unsigned char alarmShakeCounter;
+  unsigned char asd;
+  unsigned char sdf;
+  unsigned char dfg;
+  unsigned char delay;
+  unsigned char port;
+  unsigned char state;
+  unsigned char dsactive;
+  unsigned char *shakeptr;
+  unsigned char motors[2];
+  unsigned char shake_type;
+  unsigned char vibrate;
+};
+DR_SIZE(PAD, 72);
+/* ---- end of IDB types ---- */
+
 /* NOTE: file-local copies of PSX SDK/shared types (psx/types). They are
    duplicated here only until a common PSX header is added to this tree;
    shared-type proposals are listed in psx/agents_fe1/report.md. */

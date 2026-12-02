@@ -5,6 +5,17 @@
 
 #include "../dr_types.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct XA_TRACK XA_TRACK;
+
+struct XA_TRACK
+{
+  int start;
+  int end;
+};
+DR_SIZE(XA_TRACK, 8);
+/* ---- end of IDB types ---- */
+
 /* NOTE: file-local PsyQ LIBCD types (layouts from IDA); propose moving them
    to a shared PsyQ header when one becomes editable. */
 

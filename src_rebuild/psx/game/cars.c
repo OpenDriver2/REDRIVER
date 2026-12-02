@@ -7,6 +7,93 @@
 
 #include "../dr_types.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct POLYFT4 POLYFT4;
+typedef struct POLYFT3 POLYFT3;
+typedef struct POLYGT3 POLYGT3;
+typedef struct POLYGT4 POLYGT4;
+
+struct POLYFT4
+{
+  unsigned char id;
+  unsigned char texture_set;
+  unsigned char texture_id;
+  unsigned char spare;
+  unsigned char v0;
+  unsigned char v1;
+  unsigned char v2;
+  unsigned char v3;
+  UV_INFO uv0;
+  UV_INFO uv1;
+  UV_INFO uv2;
+  UV_INFO uv3;
+  RGB color;
+};
+DR_SIZE(POLYFT4, 20);
+
+struct POLYFT3
+{
+  unsigned char id;
+  unsigned char texture_set;
+  unsigned char texture_id;
+  unsigned char spare;
+  unsigned char v0;
+  unsigned char v1;
+  unsigned char v2;
+  unsigned char pad;
+  UV_INFO uv0;
+  UV_INFO uv1;
+  UV_INFO uv2;
+  UV_INFO pad2;
+  RGB color;
+};
+DR_SIZE(POLYFT3, 20);
+
+struct POLYGT3
+{
+  u_char id;
+  u_char texture_set;
+  u_char texture_id;
+  u_char spare;
+  u_char v0;
+  u_char v1;
+  u_char v2;
+  u_char pad;
+  u_char n0;
+  u_char n1;
+  u_char n2;
+  u_char pad2;
+  UV_INFO uv0;
+  UV_INFO uv1;
+  UV_INFO uv2;
+  UV_INFO pad3;
+  RGB color;
+};
+DR_SIZE(POLYGT3, 24);
+
+struct POLYGT4
+{
+  u_char id;
+  u_char texture_set;
+  u_char texture_id;
+  u_char spare;
+  u_char v0;
+  u_char v1;
+  u_char v2;
+  u_char v3;
+  u_char n0;
+  u_char n1;
+  u_char n2;
+  u_char n3;
+  UV_INFO uv0;
+  UV_INFO uv1;
+  UV_INFO uv2;
+  UV_INFO uv3;
+  RGB color;
+};
+DR_SIZE(POLYGT4, 24);
+/* ---- end of IDB types ---- */
+
 #define MAX_CAR_POLYS		666		/* carPolyBuffer has one entry more: an F4 adds two */
 
 #define CAR_ARCH_OT			28		/* the OT entry of the wheel arch (F3) polygons */

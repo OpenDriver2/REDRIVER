@@ -2,6 +2,97 @@
 #ifndef DR_GAME_SYSTEM_H
 #define DR_GAME_SYSTEM_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MODEL_PLOT MODEL_PLOT;
+typedef struct PED_PLOT PED_PLOT;
+typedef struct SHINY_PLOT SHINY_PLOT;
+typedef struct MOTEL_PLOT MOTEL_PLOT;
+typedef struct MESH_PLOT MESH_PLOT;
+typedef union SCRATCHPAD SCRATCHPAD;
+
+struct MODEL_PLOT
+{
+  char pad00[24];
+  MODEL *model;
+  short *depth_ptr;
+  char pad20[24];
+  unsigned char *lighting;
+  unsigned char *poly;
+  int pad40;
+  DVECTOR verts[127];
+  short depth[128];
+  int pad340;
+  MATRIX light_matrix;
+};
+DR_SIZE(MODEL_PLOT, 868);
+
+struct PED_PLOT
+{
+  char pad00[16];
+  DVECTOR screen[32];
+  SVECTOR bones[48];
+  int depth[32];
+};
+DR_SIZE(PED_PLOT, 656);
+
+struct SHINY_PLOT
+{
+  DVECTOR verts[4];
+  char pad10[48];
+  unsigned short uv[4][2];
+  char pad50[16];
+  int u_offset;
+  int v_offset;
+};
+DR_SIZE(SHINY_PLOT, 104);
+
+struct MOTEL_PLOT
+{
+  MOTEL_POLYFUNC polyfunc[4];
+  unsigned char polyidx[4];
+  unsigned char edgeidx[12];
+  unsigned char subquad[4];
+  signed char subquadidx[28];
+  int pad40;
+  MOTEL_VERTEX verts[64];
+  DVECTOR sxy[4];
+  unsigned char pad254[16];
+  unsigned int sz[4];
+  unsigned char pad274[396];
+};
+DR_SIZE(MOTEL_PLOT, 1024);
+
+struct MESH_PLOT
+{
+  union
+  {
+    unsigned int ot_save[4];
+    char pad00[92];
+  };
+  DVECTOR screen[25];
+  unsigned char uv[25][2];
+  short depth[25];
+  DVECTOR clip_quad[4];
+  unsigned char clip_uv[4][2];
+  char pad13c[180];
+  unsigned int clip_colour;
+  unsigned int clip_colour2;
+};
+DR_SIZE(MESH_PLOT, 504);
+
+union SCRATCHPAD
+{
+  _pct plot;
+  MODEL_PLOT model;
+  PED_PLOT ped;
+  SHINY_PLOT shiny;
+  unsigned char raw[1024];
+  MOTEL_PLOT motel;
+  MESH_PLOT mesh;
+};
+DR_SIZE(SCRATCHPAD, 1024);
+/* ---- end of IDB types ---- */
+
 extern char *LevelFiles[8];                                                     /* 0x86EC0 */
 extern char *DataFiles[4];                                                      /* 0x8AAFC */
 extern DRAW_MODE draw_mode_pal;                                                 /* 0x8AB8C */

@@ -2,6 +2,37 @@
 #ifndef DR_GAME_DRAW_H
 #define DR_GAME_DRAW_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct POLYFT4LIT POLYFT4LIT;
+typedef struct MATRIX2 MATRIX2;
+
+struct POLYFT4LIT
+{
+  unsigned char id;
+  unsigned char texture_set;
+  unsigned char texture_id;
+  unsigned char spare;
+  unsigned char v0;
+  unsigned char v1;
+  unsigned char v2;
+  unsigned char v3;
+  UV_INFO uv0;
+  UV_INFO uv1;
+  UV_INFO uv2;
+  UV_INFO uv3;
+  RGB color;
+};
+DR_SIZE(POLYFT4LIT, 20);
+
+struct MATRIX2
+{
+  short m[3][3];
+  short computed;
+  char null[12];
+};
+DR_SIZE(MATRIX2, 32);
+/* ---- end of IDB types ---- */
+
 extern MATRIX fixedMeshMatrix;                                                  /* 0x890BC */
 extern int PolySizes[56];                                                       /* 0x89F1C */
 extern CELL_OBJECT **groundDebrisPtr;                                           /* 0x9697C */

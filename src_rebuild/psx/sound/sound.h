@@ -2,6 +2,40 @@
 #ifndef DR_SOUND_SOUND_H
 #define DR_SOUND_SOUND_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CHANNEL_DATA CHANNEL_DATA;
+typedef struct SAMPLE_DATA SAMPLE_DATA;
+
+struct CHANNEL_DATA
+{
+  SpuVoiceAttr attr;
+  unsigned char loop;
+  unsigned char locked;
+  unsigned short time;
+  int samplerate;
+  int srcvolume;
+  int volumeScale;
+  unsigned short srcpitch;
+  unsigned short dopplerScale;
+  int cameradist;
+  int lastcameradist;
+  VECTOR *srcposition;
+  VECTOR position;
+  int *srcvelocity;
+  int velocity[4];
+};
+DR_SIZE(CHANNEL_DATA, 132);
+
+struct SAMPLE_DATA
+{
+  unsigned int address;
+  unsigned int length;
+  unsigned int loop;
+  unsigned int samplerate;
+};
+DR_SIZE(SAMPLE_DATA, 16);
+/* ---- end of IDB types ---- */
+
 extern int music_paused;                                                        /* 0x96C78 */
 extern int *listenerPosition;                                                   /* 0x96C84 */
 extern int Song_ID;                                                             /* 0x96C88 */

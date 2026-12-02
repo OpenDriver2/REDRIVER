@@ -2,6 +2,25 @@
 #ifndef DR_GAME_CAMERA_H
 #define DR_GAME_CAMERA_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct COLLISION_PACKET COLLISION_PACKET;
+
+struct COLLISION_PACKET
+{
+  short type;
+  short xpos;
+  short ypos;
+  short zpos;
+  short flags;
+  short yang;
+  short empty;
+  short xsize;
+  short ysize;
+  short zsize;
+};
+DR_SIZE(COLLISION_PACKET, 20);
+/* ---- end of IDB types ---- */
+
 extern VECTOR CameraPos;                                                        /* 0x8A1DC */
 extern MATRIX face_camera_work;                                                 /* 0x8A1EC */
 extern VECTOR camera_position;                                                  /* 0x8A8F0 */

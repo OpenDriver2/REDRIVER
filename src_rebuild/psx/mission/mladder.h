@@ -2,6 +2,33 @@
 #ifndef DR_MISSION_MLADDER_H
 #define DR_MISSION_MLADDER_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct MLADDER_CMD MLADDER_CMD;
+
+typedef enum MLADDER_CMD_TYPE
+{
+  MLC_SETCITY = 0x0,
+  MLC_ROOM = 0x1,
+  MLC_MISSION = 0x2,
+  MLC_RENDER = 0x3,
+  MLC_TRIGGER = 0x4,
+  MLC_IF = 0x5,
+  MLC_IFOK = 0x6,
+  MLC_JUMP = 0x7,
+  MLC_RETRY = 0x8,
+  MLC_QUITONFAIL = 0x9,
+} MLADDER_CMD_TYPE;
+
+struct MLADDER_CMD
+{
+  enum MLADDER_CMD_TYPE type;
+  int data;
+  int next_cmd;
+  int else_cmd;
+};
+DR_SIZE(MLADDER_CMD, 16);
+/* ---- end of IDB types ---- */
+
 extern SAVE_DATA gSaveData;                                                     /* 0x868DC */
 extern int gLadderState;                                                        /* 0x96814 */
 extern int mladder_level;                                                       /* 0x96F90 */

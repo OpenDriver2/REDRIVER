@@ -2,6 +2,18 @@
 #ifndef DR_GAME_ROADBITS_H
 #define DR_GAME_ROADBITS_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct ROUTE_DATA ROUTE_DATA;
+
+struct ROUTE_DATA
+{
+  short type;
+  short height;
+  short objectAngle;
+};
+DR_SIZE(ROUTE_DATA, 6);
+/* ---- end of IDB types ---- */
+
 extern unsigned char lanes[9];                                                  /* 0x86710 */
 extern unsigned char headings[4];                                               /* 0x967B4 */
 extern char JunctionLightsChanged;                                              /* 0x97038 */

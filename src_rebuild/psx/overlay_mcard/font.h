@@ -2,6 +2,43 @@
 #ifndef DR_OVERLAY_MCARD_FONT_H
 #define DR_OVERLAY_MCARD_FONT_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct FE_TEXT_PARAMS FE_TEXT_PARAMS;
+typedef struct FE_FONTRANGE FE_FONTRANGE;
+typedef struct FE_FONTDEF FE_FONTDEF;
+
+struct FE_TEXT_PARAMS
+{
+  unsigned char justify;
+  unsigned char font;
+  short x;
+  short y;
+  short startx;
+  RGB colour;
+};
+DR_SIZE(FE_TEXT_PARAMS, 12);
+
+struct FE_FONTRANGE
+{
+  unsigned char first;
+  unsigned char last;
+  unsigned char u;
+  unsigned char v;
+  unsigned short tpageid;
+  unsigned short clutid;
+};
+DR_SIZE(FE_FONTRANGE, 8);
+
+struct FE_FONTDEF
+{
+  FE_FONTRANGE ranges[2];
+  short height;
+  short spacing;
+  FE_CHARDATA chars[256];
+};
+DR_SIZE(FE_FONTDEF, 1044);
+/* ---- end of IDB types ---- */
+
 extern FE_TEXT_PARAMS feTextParams;                                             /* 0xED530 */
 extern FE_FONTDEF feFonts[4];                                                   /* 0xED8B0 */
 

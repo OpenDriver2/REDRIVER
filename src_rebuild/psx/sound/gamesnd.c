@@ -7,6 +7,20 @@
 #include "xmplay.h"
 #include "xmcompat.h"
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct GEAR_DESC GEAR_DESC;
+
+struct GEAR_DESC
+{
+  int lowidl_ws;
+  int low_ws;
+  int hi_ws;
+  int ratio_ac;
+  int ratio_id;
+};
+DR_SIZE(GEAR_DESC, 20);
+/* ---- end of IDB types ---- */
+
 
 /* NOTE: VOICES.BLK load buffer at 0x80100000; outside this folder. */
 

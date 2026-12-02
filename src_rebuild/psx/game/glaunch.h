@@ -2,6 +2,42 @@
 #ifndef DR_GAME_GLAUNCH_H
 #define DR_GAME_GLAUNCH_H
 
+/* ---- IDB types, checked by psx/tools/check_types.py ---- */
+typedef struct CHEATS CHEATS;
+
+struct CHEATS
+{
+  int RearWheelSteer;
+  int MiniCars;
+  int Stilts;
+  int LowGravity;
+  int Australia;
+  int MagicMirror;
+};
+DR_SIZE(CHEATS, 24);
+
+typedef enum GAME_TYPE
+{
+  GT_NEWGAME = 0x0,
+  GT_UNK1 = 0x1,
+  GT_CHEATS = 0x2,
+  GT_TRAINING = 0x3,
+  GT_UNK4 = 0x4,
+  GT_MISSION = 0x5,
+  GT_DEMO = 0x7,
+  GT_RENDER = 0x8,
+  GT_LOADEDREPLAY = 0x10,
+  GT_TRAILBLAZER = 0x11,
+  GT_CHECKPOINT = 0x12,
+  GT_SURVIVAL = 0x13,
+  GT_PURSUIT = 0x14,
+  GT_GETAWAY = 0x15,
+  GT_DIRTTRACK = 0x16,
+  GT_TAKEARIDE = 0x17,
+  GT_AFTERMISSION = 0x20,
+} GAME_TYPE;
+/* ---- end of IDB types ---- */
+
 extern int CheatCodes[8][14];                                                   /* 0x8671C */
 extern char *DentingFiles[8];                                                   /* 0x86F00 */
 extern MATRIX aspect;                                                           /* 0x8AA38 */
