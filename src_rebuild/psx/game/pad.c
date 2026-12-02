@@ -193,7 +193,8 @@ void SetPadVibration(unsigned char type)
 
 // [0x514E0] [D] [A]
 // NOTE: [A] on the PC the PsyCross key/button mapping is switched here, as REDRIVER2 does in
-// UpdatePadData: the menu mapping in the frontend, the flat and the pause menu, else the game one.
+// UpdatePadData: the menu mapping in the frontend, the flat, the pause menu and the replay director
+// (the replays GameLoop runs ControlReplay for, as REDRIVER2 GAMEMODE_DIRECTOR), else the game one.
 void ReadInput(void)
 {
 	short changed;
@@ -207,6 +208,6 @@ void ReadInput(void)
 	paddp = Pads[0].mapped & changed;
 
 #ifndef PSX
-	SwitchMappings(gInFrontend || gInMotel || pauseflag);
+	SwitchMappings(gInFrontend || gInMotel || pauseflag || (NoPlayerControl != 0 && AttractMode == 0));
 #endif
 }
