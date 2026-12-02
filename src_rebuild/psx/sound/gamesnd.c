@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "xmcompat.h"
 
 /* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
    shared CAR_DATA/CIV_STATE/VECTOR/SPEECH_QUEUE/SAMPLE_DATA types to a common header. */
@@ -474,9 +475,13 @@ void SoundTasks(void)
 	}
 }
 
-/* [0x4D208] [D] */
+/* [0x4D208] [D] [A] */
 // NOTE: gamesnd: D2 InitMusic; MUSIC.BIN entry is three ints
 // (song, samples, end), VAB loaded as sound bank 2.
+// NOTE: [A] XM_HA = 0 before XM_SetFileHeaderAddress. The D1 XM library sets slot 0 there
+// (XM_HeaderAddress[0] = addr, XM_HA = 1); the REDRIVER2 xmplay.c appends to the next slot.
+// InitXMData reads slot 0, so from the second level on it wrote the XM header to the heap of
+// the first level, over the new level's data (the menu after the attract demo, Take a Ride).
 void InitMusic(int musicnum)
 {
 	int mode;
@@ -515,6 +520,7 @@ void InitMusic(int musicnum)
 			VABID = XM_GetFreeVAB();
 			LoadSoundBank(address, sample_len, 2);
 			FileHeaderSize = XM_GetFileHeaderSize();
+			XM_HA = 0;	// [A] slot 0, as the D1 XM library
 			XM_SetFileHeaderAddress((unsigned char *)mallocptr);
 			mallocptr += FileHeaderSize;
 			SongSize = XM_GetSongSize();
