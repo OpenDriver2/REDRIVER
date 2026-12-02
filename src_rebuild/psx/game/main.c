@@ -364,6 +364,12 @@ int gStartMission = -1;
 int gStartGameType = -1;
 int gStartLevel = -1;
 
+// [A] set by "-replay [n]" (redriver2_psxpc.cpp): play attract replay n, as REDRIVER2 -replay
+// plays a replay file (0: not set)
+int gStartReplay = 0;
+
+#define NUM_ATTRACT_REPLAYS	4	/* REPLAYS\ATTRACT1..4.R: the demo replays of the frontend (GT_DEMO 1..4) */
+
 // [A] set by "-startpos <x> <z>" (redriver2_psxpc.cpp): the player start position, as REDRIVER2
 int gStartPosX = 0;
 int gStartPosZ = 0;
@@ -479,6 +485,20 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 			GameLevel = gStartLevel;
 		else if (takearide)
 			GameLevel = takearide_levels[gStartMission - 120];
+		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+		GameStart();
+	}
+
+	// NOTE: [A] -replay: play an attract replay straight from the command line, as the frontend
+	// demo (StartDemoGame) and the Play Chase menu do: GT_DEMO with the replay number, which
+	// GameStart maps to missions 180..183 and GameInit loads as REPLAYS\ATTRACTn.R. Like REDRIVER2
+	// -replay (which takes a replay file); the frontend follows when it ends; for testing.
+	if (gStartReplay >= 1 && gStartReplay <= NUM_ATTRACT_REPLAYS)
+	{
+		ReInitSystem();
+		GameType = GT_DEMO;
+		GameLevel = 0;
+		gCurrentMissionNumber = gStartReplay;
 		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 		GameStart();
 	}

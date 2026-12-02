@@ -24,6 +24,7 @@ extern "C" int gStartInMotel;
 extern "C" int gStartMission;
 extern "C" int gStartGameType;
 extern "C" int gStartLevel;
+extern "C" int gStartReplay;
 extern "C" int gStartPosX;
 extern "C" int gStartPosZ;
 extern "C" int gUnlockAll;
@@ -322,6 +323,13 @@ int main(int argc, char** argv)
 		{
 			// [A] the level for -mission
 			gStartLevel = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-replay"))
+		{
+			// [A] REDRIVER2 -replay: play attract replay [n] (1..4, REPLAYS\ATTRACTn.R), 1 by default
+			gStartReplay = 1;
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				gStartReplay = atoi(argv[++i]);
 		}
 		else if (!strcmp(argv[i], "-startpos") && i + 2 < argc)
 		{
