@@ -1,0 +1,3 @@
+[submodule "src_rebuild/dependency/PsyCross"]
+	path = src_rebuild/dependency/PsyCross
+	url = https://github.com/OpenDriver2/PsyCross.git
