@@ -3,8 +3,12 @@
 #define DR_GAME_PAUSE_H
 
 extern int gTrainingLessonPassed;                                               /* 0x967CC */
+extern int gShowMap;                                                            /* 0x967E8 */
+extern int pauseflag;                                                           /* 0x9687C */
+extern int ActiveMenuItem;                                                      /* 0x96F08 */
 extern int VolumeSlider;                                                        /* 0x96F14 */
 extern char gNoReplaySaveAllowed;                                               /* 0x96F1C */
+extern unsigned char gRaceIndex;                                                /* 0x977BC */
 extern PAUSE_TEXT *ActiveMenuText;                                              /* 0x977C0 */
 
 void default_selfunc(void);                                                     /* 0x6BD58 */

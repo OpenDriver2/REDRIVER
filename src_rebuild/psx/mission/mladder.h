@@ -2,6 +2,8 @@
 #ifndef DR_MISSION_MLADDER_H
 #define DR_MISSION_MLADDER_H
 
+extern SAVE_DATA gSaveData;                                                     /* 0x868DC */
+extern int gLadderState;                                                        /* 0x96814 */
 extern int mladder_level;                                                       /* 0x96F90 */
 extern MLADDER_ROOM_PSX *mladder_rooms;                                         /* 0x977E0 */
 extern MLADDER_ROOM_PSX *mladder_room;                                          /* 0x977E4 */

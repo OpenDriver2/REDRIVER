@@ -2,6 +2,12 @@
 #ifndef DR_GAME_PAD_H
 #define DR_GAME_PAD_H
 
+extern unsigned char High_shake_data[20];                                       /* 0x89EE4 */
+extern unsigned char Med_shake_data[12];                                        /* 0x89EF8 */
+extern unsigned char Low_shake_data[8];                                         /* 0x89F04 */
+extern int gVibration;                                                          /* 0x967EC */
+extern int gDualShockMax;                                                       /* 0x96A04 */
+extern int pad_connected;                                                       /* 0x96A08 */
 extern unsigned char alarmShakeCounter;                                         /* 0x972E8 */
 extern short padd;                                                              /* 0x9752C */
 extern short paddp;                                                             /* 0x97538 */

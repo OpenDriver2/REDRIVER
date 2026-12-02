@@ -2,6 +2,17 @@
 #ifndef DR_MISSION_MISSION_H
 #define DR_MISSION_MISSION_H
 
+extern SVECTOR targetArrowVerts[43];                                            /* 0x8B348 */
+extern char normalTargetArrowTris[9];                                           /* 0x8B4A0 */
+extern char loseTailTargetArrowTris[24];                                        /* 0x8B4AC */
+extern char windowTargetArrowTris[30];                                          /* 0x8B4C4 */
+extern TARGET_ARROW_MODEL targetArrowModel[4];                                  /* 0x8B4F8 */
+extern MISSION_TEXT_PSX CheckpointTexts[2];                                     /* 0x8C228 */
+extern MISSION_TEXT_PSX TrailblazerTexts[4];                                    /* 0x8C248 */
+extern MISSION_TEXT_PSX DirtTrackTexts[6];                                      /* 0x8C288 */
+extern COLOUR_BAND flagsColour[5];                                              /* 0x8C2E8 */
+extern int overheadMapScale;                                                    /* 0x96D58 */
+extern int CurrentGameMode;                                                     /* 0x96F80 */
 extern MISSION_PSX mission;                                                     /* 0xC6F04 */
 
 char *DrawOverheadTarget(VECTOR *target);                                       /* 0x55CA0 */

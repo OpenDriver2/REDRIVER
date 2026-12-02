@@ -11,9 +11,6 @@
 
 /* NOTE: the PSX pad is one 16-byte PAD_PSX (psx/types/pad.h); propose moving
    this definition to dr_types.h when another translated file needs it. */
-/* Other-file symbols. NOTE: options_textitems (0x1CDEE8) belongs to
-   options.c; Pads (0xA8014) and the g* settings belong to the game modules. */
-extern FE_TEXT options_textitems[6];
 
 
 /* Menu strings (0x1C0628..0x1C0691), in address order.

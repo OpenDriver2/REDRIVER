@@ -2,6 +2,8 @@
 #ifndef DR_GAME_TEXTURE_H
 #define DR_GAME_TEXTURE_H
 
+extern unsigned short texture_pages[128];                                       /* 0x86F30 */
+extern unsigned short texture_cluts[128][32];                                   /* 0x87030 */
 extern int ShinyTexturePage;                                                    /* 0x974B4 */
 extern XYPAIR *speclist;                                                        /* 0x97548 */
 extern int icon_tpage;                                                          /* 0x9754C */
@@ -22,6 +24,7 @@ extern XYPAIR *permlist;                                                        
 extern RECT16 icons_clutpos;                                                    /* 0x97598 */
 extern RECT16 mapclutpos;                                                       /* 0x975A0 */
 extern RECT16 MapRect;                                                          /* 0x975F0 */
+extern RECT16 fontclutpos;                                                      /* 0x976A4 */
 extern DVECTOR slot_clutpos[15];                                                /* 0xBE1BC */
 extern u_char tpageloaded[128];                                                 /* 0xBE278 */
 extern int tpage_texamts[128];                                                  /* 0xBE2F8 */
@@ -39,6 +42,7 @@ void LoadPermanentTPages(int *sector);                                          
 void ReloadIcons(void);                                                         /* 0x52198 */
 int GetTextureDetails(char *name, TEXTURE_DETAILS *info);                       /* 0x52240 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
 /* ---- end of hand-written ---- */
 
 #endif

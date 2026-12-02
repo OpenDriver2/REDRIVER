@@ -12,18 +12,6 @@
    shared-type proposals are listed in psx/agents_fe1/report.md. */
 
 
-
-
-
-
-
-
-
-/* Other-file symbols. */
-extern FE_TEXT options_textitems[6];
-
-extern void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
-
 /* Strings (0x1C0260..0x1C02FF), in address order.
    NOTE: aCenterScreen is also an options_textitems label at 0x1C0260; the
    separate copy here keeps SelectCenterScreen's literal at its own address. */

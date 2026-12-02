@@ -192,6 +192,12 @@ static void RandomChaseCamera(void)
 	gCameraMaxDistance = gCameraDistance;
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int *savemapinfo;	/* 0x967A0 */
+int gCameraMaxDistance = 1600;	/* 0x96A64 */
+int cammapht2;	/* 0x97630 */
+int mapstuff;	/* 0x9767C */
+
 // [0x58A84] [D]
 void setCamera(PLAYBACKCAMERA *Change)
 {

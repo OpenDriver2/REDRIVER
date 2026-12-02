@@ -11,8 +11,6 @@
 #define MAX_DAMAGE_ZONE_POLYS	70
 
 
-void nullsub_2(void);	// NOTE: not in the IDB declarations, so no generated prototype
-
 /* The zone tables per level: all point into the denting overlay (DT?.BIN, game/system.h). */
 #ifdef PSX
 DENT_ZONE_VERTS *DentingPlayerZoneVerts[8] = {
@@ -38,6 +36,15 @@ DENT_ZONE_POLYS *DentingCarZonePolys[8];		/* 0x8a71c */
 int gHubcapTime;						/* 0x973dc */
 VECTOR ShadowPos;						/* 0xb6e84 */
 HUBCAP gHubcap;							/* 0xb700c */
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+DENT_ZONE_POLYS *gCarDamageZonePolys;	/* 0x973D0 */
+DENT_ZONE_POLYS *gPlayerCarDamageZonePolys;	/* 0x973D4 */
+DENT_ZONE_VERTS *gCarDamageZoneVerts;	/* 0x973E0 */
+DENT_ZONE_VERTS *gPlayerCarDamageZoneVerts;	/* 0x973E4 */
+MATRIX drawCarMat[25];	/* 0xAF6A0 */
+DENTUVS gTempPlayerCarUVDump[260];	/* 0xB08B8 */
+SVECTOR gTempCarVertDump[25][128];	/* 0xB09BC */
 
 // [0x3E540] [D] [A]
 // NOTE: D1 has the zone tables in the denting overlay (DentingCarZoneVerts ... per level) and

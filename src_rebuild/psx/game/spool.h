@@ -2,6 +2,65 @@
 #ifndef DR_GAME_SPOOL_H
 #define DR_GAME_SPOOL_H
 
+extern unsigned short cd_icon[288];                                             /* 0x89104 */
+extern int LoadingArea;                                                         /* 0x969E8 */
+extern int spoolpos_reading;                                                    /* 0x969EC */
+extern int spoolpos_writing;                                                    /* 0x969F0 */
+extern char *target_address;                                                    /* 0x971F0 */
+extern int current_sector;                                                      /* 0x971F4 */
+extern int sectors_to_read;                                                     /* 0x971F8 */
+extern int sectors_this_chunk;                                                  /* 0x971FC */
+extern int chunk_complete;                                                      /* 0x97200 */
+extern int switch_spooltype;                                                    /* 0x97204 */
+extern int nTPchunks;                                                           /* 0x97208 */
+extern int nTPchunks_reading;                                                   /* 0x9720C */
+extern int nTPchunks_writing;                                                   /* 0x97210 */
+extern RECT16 tpage_send;                                                       /* 0x97218 */
+extern int ntpages;                                                             /* 0x97220 */
+extern int endchunk;                                                            /* 0x97224 */
+extern int num_samples;                                                         /* 0x97228 */
+extern int new_area_location;                                                   /* 0x97230 */
+extern int spoolpos;                                                            /* 0x97234 */
+extern char *model_spool_buffer;                                                /* 0x97238 */
+extern SXYPAIR *Music_And_AmbientOffsets;                                       /* 0x9723C */
+extern int loadbank_write;                                                      /* 0x97244 */
+extern int models_ready;                                                        /* 0x97248 */
+extern char *packed_cell_pointers;                                              /* 0x9724C */
+extern int tsetpos;                                                             /* 0x97250 */
+extern char *RegionSpoolInfo;                                                   /* 0x97254 */
+extern short *unpack_roadm_dest;                                                /* 0x97258 */
+extern short *unpack_roadm_src;                                                 /* 0x9725C */
+extern int spoolseek;                                                           /* 0x97260 */
+extern int NumAreas;                                                            /* 0x97264 */
+extern int loadbank_read;                                                       /* 0x97268 */
+extern u_char *AreaTPages;                                                      /* 0x97270 */
+extern int sample_chunk;                                                        /* 0x97274 */
+extern int spool_regioncounter;                                                 /* 0x9727C */
+extern int send_bank;                                                           /* 0x97280 */
+extern short loading_region[4];                                                 /* 0x9728C */
+extern AreaDataStr *AreaData;                                                   /* 0x97294 */
+extern unsigned int spuaddress;                                                 /* 0x9729C */
+extern int unpack_cellptr_flag;                                                 /* 0x972A0 */
+extern int unpack_roadmap_flag;                                                 /* 0x972A4 */
+extern int unpack_roadinfo_flag;                                                /* 0x972A8 */
+extern unsigned short *spoolinfo_offsets;                                       /* 0x972AC */
+extern int spoolcounter;                                                        /* 0x972B0 */
+extern int tsetcounter;                                                         /* 0x972B4 */
+extern int spool_regionpos;                                                     /* 0x972BC */
+extern int *unpack_roadi_dest;                                                  /* 0x972C8 */
+extern int *unpack_roadi_src;                                                   /* 0x972CC */
+extern unsigned short *newmodels;                                               /* 0x972D0 */
+extern int spoolactive;                                                         /* 0x972D4 */
+extern int spoolerror;                                                          /* 0x972D8 */
+extern POLY_FT4 cd_sprite;                                                      /* 0xA7B3C */
+extern SPOOLQ spooldata[48];                                                    /* 0xA7BA4 */
+extern SPL_REGIONINFO_D1 spool_regioninfo[8];                                   /* 0xA7EA4 */
+extern int unpack_cellptr_tbl[3];                                               /* 0xA7F44 */
+extern int tsetinfo[32];                                                        /* 0xA7F50 */
+extern int cell_slots_add[5];                                                   /* 0xAA7D4 */
+extern int regions_unpacked[4];                                                 /* 0xAAF90 */
+extern int cell_objects_add[5];                                                 /* 0xAB040 */
+
 void test_changemode(void);                                                     /* 0x32DEC */
 int check_regions_present(void);                                                /* 0x32F98 */
 void FEInitCdIcon(void);                                                        /* 0x3336C */
@@ -34,6 +93,7 @@ void GotRoadMapInfoRegion(void);                                                
 int unpack_cellpointers(void);                                                  /* 0x35558 */
 void Unpack_CellPtrs(void);                                                     /* 0x3575C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+int UpdateSpoolPC(void);			/* [A] host: reads the spool queue at once (REDRIVER2 SIMPLE_SPOOL) */
 /* ---- end of hand-written ---- */
 
 #endif

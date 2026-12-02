@@ -2,6 +2,26 @@
 #ifndef DR_GAME_CARS_H
 #define DR_GAME_CARS_H
 
+extern CAR_COSMETICS player_car_cosmetics[48];                                  /* 0x853D8 */
+extern int transparent;                                                         /* 0x96978 */
+extern int trayoffset;                                                          /* 0x96A3C */
+extern int gDoSmoke;                                                            /* 0x96A44 */
+extern SVECTOR carDisplayOffset;                                                /* 0x96A4C */
+extern int shinyCarsOption;                                                     /* 0x96A88 */
+extern DENTUVS *gTempCarUVPtr;                                                  /* 0x972F0 */
+extern unsigned int savedSP;                                                    /* 0x973AC */
+extern int whichCP;                                                             /* 0x973B0 */
+extern char LeftLight;                                                          /* 0x97458 */
+extern char RightLight;                                                         /* 0x97460 */
+extern unsigned char carLightingNormals[512];                                   /* 0xAB454 */
+extern int FrontWheelRotation[25];                                              /* 0xAB654 */
+extern int BackWheelRotation[25];                                               /* 0xAB6C4 */
+extern CAR_POLY carPolyBuffer[667];                                             /* 0xAB728 */
+extern CAR_MODEL NewCarModel[4];                                                /* 0xAF5B0 */
+extern DENTUVS gTempHDCarUVDump[25][150];                                       /* 0xAFA10 */
+extern DENTUVS gTempLDCarUVDump[4][50];                                         /* 0xB6DBC */
+extern unsigned short civ_clut[600];                                            /* 0xBE9FC */
+
 void plotNewCarModel(CAR_MODEL *car, int ghost);                                /* 0x3A45C */
 void DrawCar(int id, int slot);                                                 /* 0x3A698 */
 void DrawCarObject(CAR_MODEL *car, MATRIX *matrix, VECTOR *pos);                /* 0x3B168 */

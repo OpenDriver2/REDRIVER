@@ -2,12 +2,19 @@
 #ifndef DR_SOUND_GAMESND_H
 #define DR_SOUND_GAMESND_H
 
+extern int revsvolDrop;                                                         /* 0x96C60 */
+extern int revsvolIdleMin;                                                      /* 0x96C64 */
+extern int maxrevdrop;                                                          /* 0x96C68 */
+extern int maxrevrise;                                                          /* 0x96C6C */
 extern int copmusic;                                                            /* 0x96C70 */
 extern int current_music_id;                                                    /* 0x97298 */
 extern char *address;                                                           /* 0x974BC */
 extern int TimeSinceLastSpeech;                                                 /* 0x974C0 */
 extern unsigned char *music_pt;                                                 /* 0x974C4 */
+extern int gMissionSfxPitch;                                                    /* 0x97798 */
+extern int gMissionSfxOn;                                                       /* 0x9779C */
 extern int sndCopCar;                                                           /* 0xBC9AC */
+extern SPEECH_QUEUE gSpeechQueue;                                               /* 0xBC9BC */
 
 void LoadLevelSFX(int missionNum);                                              /* 0x4C29C */
 void StartGameSounds(void);                                                     /* 0x4C438 */

@@ -2,6 +2,10 @@
 #ifndef DR_GAME_COSMETIC_H
 #define DR_GAME_COSMETIC_H
 
+extern int gPlayerCarLights;                                                    /* 0x96AA4 */
+extern int gSmokeDetail;                                                        /* 0x96ABC */
+extern int gcar_num;                                                            /* 0x9740C */
+
 void AddReverseLight(int id);                                                   /* 0x4388C */
 void AddIndicatorLight(int id, int type);                                       /* 0x439E4 */
 void AddBrakeLight(int id);                                                     /* 0x43D0C */

@@ -34,11 +34,11 @@ memory and file I/O. Read both before editing. The rules in [../CLAUDE.md](../CL
   prototype still goes to the header, and `gen_stubs.py` makes a stub for it in `stubs.c`.
   The stub prints `UNIMPLEMENTED` and returns 0.
 - `src_rebuild/psx/excluded.txt` lists files that are left out of the build. They are old agent
-  output that has not been reviewed. Their functions are stubs and their data goes to `dr_data.c`.
+  output that has not been reviewed. Their functions are stubs; data they define that built files use must be defined in a built file.
   Take a file off the list only when the whole file compiles and has been checked. Until then, a
   single function that you need is translated into its proper file if that file is built. If its
   file is excluded, it is removed from the excluded file so no duplicate stays behind.
-- `stubs.c`, `dr_data.c/h`, the module headers and `dr_game.h` are generated. Never edit them
+- `stubs.c`, the module headers and `dr_game.h` are generated. Never edit them
   by hand. Hand-written declarations go only into the marked block of a module header.
 
 ## Workflow for one function or group
@@ -90,7 +90,7 @@ memory and file I/O. Read both before editing. The rules in [../CLAUDE.md](../CL
      added or `excluded.txt` changed).
    - `sh psx/tools/regen.sh` (from `Driver_psx`; run it twice when new data pointers appear).
    - `sh psx/tools/build.sh`.
-   - Fix every error before going on. Look at the `git diff` of `dr_data.c/h` and `stubs.c`:
+   - Fix every error before going on. Look at the `git diff` of `stubs.c` and the module headers:
      each added or removed line must be explained by your change.
 9. **Run the game and look** (below). A function counts as checked only by reading (`[D]`). The
    user sets `[T]` and `[F]`.
@@ -134,7 +134,7 @@ what and why:
 
 - Commit only when the user asks. Follow [COMMIT_MESSAGES.md](COMMIT_MESSAGES.md). One line per
   change: `- psx: <file> - <change>` (`[A]` changes say so: `- psx: overlay - [A] ...`), and
-  `- psx: dr_data, stubs - regenerate for ...` for the generated files.
+  `- psx: stubs - regenerate for ...` for the generated files.
 - Commit with `git commit --only -F <msgfile> -- <files>`, listing the task files and the
   regenerated files that the task changed.
 - Never commit `src_rebuild/dependency/*` (local SDKs) or the untracked `inline_n.h` of the PC

@@ -9,13 +9,6 @@
 /* Extra types needed only by this file (proposed for a shared PSX type header). */
 
 
-
-
-
-/* Other-file symbols. */
-
-extern void nullsub_12(void);
-
 /* Data at 0x1CEF64..0x1CEF6C and 0x1CF290..0x1CF2F8. */
 int motel_arrow_flash_value = 50;
 int motel_arrow_flash_direction = 20;
@@ -35,6 +28,12 @@ int motel_geom_screen = 255;
    Owned by flat/flat.c (IDA data at 0x1CF2D8); declared extern here. */
 
 /* Textures at 0x1D30F0..0x1D310C, filled in flat/flat.c. */
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned char *motel_subquad = (unsigned char *)((char *)&scratchpad + 32);	/* 0x1CF310 */
+int motel_camera_basis[9];	/* 0x1D3120 */
+int motel_camera_basis_9;	/* 0x1D3144 */
+int motel_camera_basis_10;	/* 0x1D3148 */
 
 // [0x1C977C] [D]
 void DrawMotelArrows(void)

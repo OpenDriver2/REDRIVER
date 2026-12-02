@@ -2,6 +2,9 @@
 #ifndef DR_GAME_SKY_H
 #define DR_GAME_SKY_H
 
+extern unsigned int HorizonLookup[13];                                          /* 0x8AA58 */
+extern unsigned char HorizonTextures[48];                                       /* 0x8AA8C */
+extern unsigned int sky_dome_textures[4][4];                                    /* 0x8AABC */
 extern int skycolour;                                                           /* 0x97090 */
 extern int skyblue;                                                             /* 0x974DC */
 extern RECT16 skyclutpos;                                                       /* 0x974E0 */
@@ -10,6 +13,7 @@ extern int skynum;                                                              
 extern int skyred;                                                              /* 0x974F0 */
 extern int skygreen;                                                            /* 0x974F4 */
 extern unsigned short skytpage;                                                 /* 0x974F8 */
+extern MODEL *modelpointers[804];                                               /* 0xA0E20 */
 extern TEXTURE_DETAILS sky_texture;                                             /* 0xBDCE8 */
 extern unsigned short skyclut[16];                                              /* 0xBDD20 */
 extern UV skytexuv[16];                                                         /* 0xBDE40 */

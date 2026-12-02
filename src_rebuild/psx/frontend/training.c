@@ -9,12 +9,6 @@
    shared POLY_FT4 / TEXTURE_DETAILS / UV / DB types in dr_types.h. */
 
 
-
-
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-
-extern void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
-
 /* Forward declarations for functions below. */
 static void training__carpark_selfunc(int flag);
 static void training__carpark_unselfunc(int flag);

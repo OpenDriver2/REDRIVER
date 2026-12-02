@@ -11,9 +11,6 @@
    in dr_types.h. */
 
 
-
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-extern int drivinggames_selection;	/* frontend/drivinggames.c */
 /* NOTE: IDA places these in FRONTEND/SELRACE.C; dirttrack.c uses them extern.
    prev_selection = -1 is required by timetrial__mode_unselfunc's != -1 guard. */
 int timetrial_prev_selection = -1;
@@ -24,10 +21,6 @@ int timetrial_selection = 0;
 static void selectrace__city_selfunc(int flag);
 static void selectrace__city_unselfunc(int flag);
 static int selectrace__city_choosefunc(void);
-/* NOTE: not static because FRONTEND/DIRTTRACK.C calls these callbacks. */
-void timetrial__mode_selfunc(int flag);
-void timetrial__mode_unselfunc(int flag);
-int timetrial__mode_choosefunc(void);
 
 /* Menu strings (0x1C0428..0x1C051D), in address order. IDA's jump table at
    0x1C04F0 is compiler-generated and is not rebuilt. */

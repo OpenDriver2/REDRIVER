@@ -11,6 +11,7 @@ extern int Level_NumAnimatedObjects[8];                                         
 extern VECTOR garageDoorPos;                                                    /* 0x8AE7C */
 extern SMASHABLE_OBJECT smashable[25];                                          /* 0x8AE8C */
 extern int GuitarModel;                                                         /* 0x96D18 */
+extern int gLightsOn;                                                           /* 0x970E8 */
 extern int num_anim_objects;                                                    /* 0x975AC */
 extern VECTOR GuitarPos;                                                        /* 0xBE744 */
 extern GARAGE_DOOR CurrentGarage;                                               /* 0xBE754 */

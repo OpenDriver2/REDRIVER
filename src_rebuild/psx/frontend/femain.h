@@ -36,6 +36,7 @@ void LoadFrontendScreens(void);                                                 
 BOOL ReloadFrontendScreens(void);                                               /* 0x1C3FD0 */
 int StartGameFromFrontend(int index);                                           /* 0x1C4BC8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern int frontend_move_sound;
 /* ---- end of hand-written ---- */
 
 #endif

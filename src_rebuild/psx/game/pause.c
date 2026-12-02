@@ -354,6 +354,12 @@ static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 	}
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int gShowMap;	/* 0x967E8 */
+int pauseflag;	/* 0x9687C */
+int ActiveMenuItem = 1;	/* 0x96F08 */
+unsigned char gRaceIndex;	/* 0x977BC */
+
 // [0x6BD58] [D]
 void default_selfunc(void)
 {

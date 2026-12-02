@@ -15,6 +15,14 @@ int ShinyTextureNum;					/* 0x974B8 */
 unsigned char Car0_ShinyTable[256];		/* 0xBC7AC */
 unsigned char VeryShinyTable[256];		/* 0xBC8AC */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8A910 */
+short gPlayerCar0ShinyFaces[38] =
+{
+	23, 0, 1, 2, 3, 20, 21, 22, 23, 36, 37, 38, 39, 48, 49, 50, 51, 64, 65, 66, 67, 70, 71, 74, 75,
+	104, 105, 116, 117, 118, 119, 120, 121, 166, 176, 188, 192, -1,
+};
+
 // [0x4c1c8] [D]
 void Init_Reflection_Mapping(void)
 {

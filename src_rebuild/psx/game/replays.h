@@ -3,8 +3,12 @@
 #define DR_GAME_REPLAYS_H
 
 extern unsigned char replayBlockIndices[20];                                    /* 0x8B6D8 */
+extern unsigned char ReplayMode;                                                /* 0x96898 */
+extern char padRecordingActive[4];                                              /* 0x96DA0 */
 extern void *PingBuffer;                                                        /* 0x96DC8 */
 extern int PingBufferPos;                                                       /* 0x96DCC */
+extern int ClearCameras;                                                        /* 0x96DD8 */
+extern int ReplaySize;                                                          /* 0x96DDC */
 extern int gChaseStreamSize;                                                    /* 0x96DE0 */
 extern int gAttractReplay;                                                      /* 0x96DE4 */
 extern PLAYBACKCAMERA *PlaybackCamera;                                          /* 0x97608 */
@@ -17,6 +21,8 @@ extern SXYPAIR *PlayerWayRecordPtr;                                             
 extern char CameraChanged;                                                      /* 0x97660 */
 extern int maxpad;                                                              /* 0x97664 */
 extern PADRECORD *gChaseStreamStart;                                            /* 0x9766C */
+extern char *replayBuffer;                                                      /* 0x97670 */
+extern PADRECORD *ReplayStreams[3];                                             /* 0xBEED4 */
 extern PADRECORD *PadRecordBufferEnd[3];                                        /* 0xBEEE0 */
 
 void ControlCars(void);                                                         /* 0x1A94C */

@@ -2,6 +2,7 @@
 #ifndef DR_GAME_OBJCOLL_H
 #define DR_GAME_OBJCOLL_H
 
+extern int maxcopcount;                                                         /* 0x96C50 */
 extern int NumEventCellObjects;                                                 /* 0x971D0 */
 extern CELL_OBJECT **cell_list_buffer;                                          /* 0x974A4 */
 extern short gLastModelCollisionCheck;                                          /* 0x974A8 */

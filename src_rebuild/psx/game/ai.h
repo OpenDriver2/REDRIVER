@@ -2,7 +2,13 @@
 #ifndef DR_GAME_AI_H
 #define DR_GAME_AI_H
 
+extern VECTOR StartPositions[8];                                                /* 0x8531C */
 extern CIV_STATE_CALLBACK CivilianStateFunction[11];                            /* 0x8539C */
+extern int gUseCopModel;                                                        /* 0x96770 */
+extern int gUseBadGuyModel;                                                     /* 0x96774 */
+extern int gMissionRecording;                                                   /* 0x9677C */
+extern int gMissionReplaying;                                                   /* 0x96780 */
+extern int debugRotation;                                                       /* 0x96C5C */
 extern CAR_DATA *LastCopCar;                                                    /* 0x96FC0 */
 extern unsigned char num_civilian_ai_cars;                                      /* 0x96FC4 */
 extern int num_ai_cars_inactive;                                                /* 0x96FCC */
@@ -26,6 +32,7 @@ extern int numCarsOnRoad3;                                                      
 extern int numCarsOnRoad4;                                                      /* 0x99AEC */
 extern unsigned char civilian_slots[24];                                        /* 0x99AF0 */
 extern short cutout_offsets[120][2];                                            /* 0x99B08 */
+extern ROAD_LANE_INFO RoadLaneInfo[422];                                        /* 0x9E744 */
 
 BOOL BuildPreRotatedBoxes(void);                                                /* 0x1250C */
 int SlowCarInWayCheck(CIV_STATE *ai);                                           /* 0x1262C */

@@ -16,6 +16,16 @@
 #define CHASE_HIT_DELAY				15		/* mission.ChaseHitDelay after hitting the chased car */
 #define CTRL_STATE_FELONY_IGNORED	4		/* NOTE: guess - CIV_STATE.ctrlState of a cop car that is not charged for being hit */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned int slu[4] = { 1, 3, 2, 4 };	/* 0x8BBC8 */
+int FelonyRating;	/* 0x97708 */
+int FelonyDecreaseTimer;	/* 0x97730 */
+int FelonyIncreaseTimer;	/* 0x97734 */
+int FelonyDecreaseTime;	/* 0x97750 */
+int FelonyIncreaseTime;	/* 0x97754 */
+FELONY_DATA felonyData;	/* 0x988C8 */
+char gPlayerWrongWayFast;	/* 0xC6F02 */
+
 // [0x13B80] [D]
 // Car id0 hit car id1 (handling.c), howHard the impact. In a chase replay a hit between the
 // player and the chased car only sets mission.ChaseHitDelay. Between two other cars both

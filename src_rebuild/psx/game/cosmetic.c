@@ -25,6 +25,11 @@
 
 /* Called externals. */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int gPlayerCarLights;	/* 0x96AA4 */
+int gSmokeDetail = 1;	/* 0x96ABC */
+int gcar_num;	/* 0x9740C */
+
 // [0x4388c] [D]
 void AddReverseLight(int id)
 {

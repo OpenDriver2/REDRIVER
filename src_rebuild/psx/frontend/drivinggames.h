@@ -4,6 +4,7 @@
 
 int SelectDrivingGames(void);                                                   /* 0x1C4D04 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern int drivinggames_selection;
 /* ---- end of hand-written ---- */
 
 #endif

@@ -2,6 +2,10 @@
 #ifndef DR_GAME_EFFECTS_H
 #define DR_GAME_EFFECTS_H
 
+extern int LightningTimer;                                                      /* 0x96AAC */
+extern int splashColour;                                                        /* 0x96C40 */
+extern int splashRandomSeed;                                                    /* 0x96C44 */
+
 void SetupRain(void);                                                           /* 0x49538 */
 void DrawRainDrops(void);                                                       /* 0x49590 */
 void DrawSnow(void);                                                            /* 0x49914 */

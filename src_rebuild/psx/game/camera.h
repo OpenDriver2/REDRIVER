@@ -2,7 +2,25 @@
 #ifndef DR_GAME_CAMERA_H
 #define DR_GAME_CAMERA_H
 
+extern VECTOR CameraPos;                                                        /* 0x8A1DC */
+extern MATRIX face_camera_work;                                                 /* 0x8A1EC */
+extern VECTOR camera_position;                                                  /* 0x8A8F0 */
 extern int SplineMatrix[4][4];                                                  /* 0x8D0AC */
+extern int CameraCar;                                                           /* 0x9688C */
+extern int TargetCar;                                                           /* 0x96890 */
+extern unsigned char cameraview;                                                /* 0x96897 */
+extern char inGameCamera[4];                                                    /* 0x968A4 */
+extern int switch_detail_distance;                                              /* 0x96A48 */
+extern int cameraAngle;                                                         /* 0x96A58 */
+extern int gCameraDistance;                                                     /* 0x96A60 */
+extern int gCameraAngle;                                                        /* 0x96A6C */
+extern int gHeadTurnTarget;                                                     /* 0x96A74 */
+extern int gHeadTurn;                                                           /* 0x96A78 */
+extern int headTimer;                                                           /* 0x96A7C */
+extern int incar_camera_dist;                                                   /* 0x96A84 */
+extern SVECTOR camera_angle;                                                    /* 0x96C48 */
+extern int FBsegmentFrames;                                                     /* 0x96F74 */
+extern int FBnumPoints;                                                         /* 0x96F84 */
 extern int flyby_fade_level;                                                    /* 0x96F88 */
 extern unsigned char flyby_bar_height;                                          /* 0x96F8C */
 extern int viewChange;                                                          /* 0x9706C */
@@ -11,8 +29,11 @@ extern CAR_DATA *jcam;                                                          
 extern int minimum_height;                                                      /* 0x973C4 */
 extern int cameraTargetDist;                                                    /* 0x973C8 */
 extern int carheight;                                                           /* 0x973CC */
+extern unsigned char tracking_car;                                              /* 0x97658 */
 extern int FBframe;                                                             /* 0x977D4 */
 extern int FBid;                                                                /* 0x977D8 */
+extern MATRIX inv_camera_matrix;                                                /* 0xBBE84 */
+extern MATRIX camera_matrix;                                                    /* 0xBBEA4 */
 extern VECTOR flyby_positions[40];                                              /* 0xC71EC */
 extern POLY_F4 flyby_bar_bottom[2];                                             /* 0xC746C */
 extern POLY_F4 flyby_bar_top[2];                                                /* 0xC749C */

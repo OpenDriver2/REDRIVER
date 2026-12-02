@@ -269,6 +269,16 @@ static void UpdateVisitedZones(int zone)
 	}
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int gTrainingDemo;	/* 0x96874 */
+int TheRecordingCar;	/* 0x96884 */
+TEXTURE_DETAILS gLineTexture;	/* 0xB90E0 */
+TEXTURE_DETAILS gStopwatchTexture;	/* 0xB9160 */
+TEXTURE_DETAILS gGhostTexture;	/* 0xB9190 */
+TEXTURE_DETAILS gCrossTexture;	/* 0xB91D0 */
+TEXTURE_DETAILS gTasksTexture;	/* 0xB91F0 */
+TEXTURE_DETAILS gJoypadTexture;	/* 0xB9270 */
+
 // [0x1E0290] [D]
 // The interview from GameLoop: the intro, the tasks, the timer, the crash checks and the
 // messages; draws the stopwatch (the joypad in the demonstration) and the task list.

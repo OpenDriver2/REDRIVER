@@ -39,8 +39,11 @@ unsigned char tpageslots[15];		/* 0xBE4F8 */
 TEXINF *tpage_ids[128];				/* 0xBE508 */
 DVECTOR slot_tpagepos[15];			/* 0xBE708 */
 
-/* Extern functions. */
-extern void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned short texture_pages[128];	/* 0x86F30 */
+unsigned short texture_cluts[128][32];	/* 0x87030 */
+RECT16 fontclutpos;	/* 0x976A4 */
 
 // [0x317b0] [D]
 void InitTextureNames(void)

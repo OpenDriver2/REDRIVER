@@ -12,6 +12,11 @@
 /* Extern data - owners in other folders (addresses kept for audit). */
 
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int debugCommand;	/* 0x9684C */
+int debugFlag;	/* 0x96868 */
+char gRunDebugCommand;	/* 0x96894 */
+
 // [0x25C68] [D]
 // NOTE: the IDA name DoDebugCommand is invented; dword_9684C is not written by
 // any translated code (a stripped debug menu), so the command numbers are

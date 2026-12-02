@@ -2,10 +2,17 @@
 #ifndef DR_GAME_SYSTEM_H
 #define DR_GAME_SYSTEM_H
 
+extern char *LevelFiles[8];                                                     /* 0x86EC0 */
+extern char *DataFiles[4];                                                      /* 0x8AAFC */
+extern DRAW_MODE draw_mode_pal;                                                 /* 0x8AB8C */
+extern DRAW_MODE draw_mode_ntsc;                                                /* 0x8AB9C */
+extern int DoNotSwap;                                                           /* 0x96CB0 */
+extern RECT16 frame_copy_rect;                                                  /* 0x96E28 */
 extern DB *last;                                                                /* 0x97524 */
 extern DB *current;                                                             /* 0x97530 */
 extern TILE clear_tile;                                                         /* 0xBDF94 */
 extern DB MPBuff[2];                                                            /* 0xBDFA4 */
+extern XYPAIR citylumps[8][4];                                                  /* 0xBE0A4 */
 
 BOOL ClearMem(void *mem, int size);                                             /* 0x12498 */
 int UnpackRNC(const char *src, char *dst);                                      /* 0x26140 */

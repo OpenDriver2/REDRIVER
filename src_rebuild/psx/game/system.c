@@ -117,6 +117,20 @@ static int rncUnpackedSize;				/* 0x2613C */
 static short rncBitBuffer;				/* 0x2678E */
 static int rncOutputSize;				/* 0x26790 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x86EC0 */
+char *LevelFiles[8] =
+{
+	"LEVELS\\MIAMI.LEV", "LEVELS\\FRISCO.LEV", "LEVELS\\IVIEW.LEV", "LEVELS\\LA.LEV",
+	"LEVELS\\FLAT.LEV", "LEVELS\\NEWYORK.LEV", "LEVELS\\TRAIN.LEV", "LEVELS\\CREDITS.LEV",
+};
+char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", 0, "MISSIONS\\MISSION.BLK" };	/* 0x8AAFC */
+DRAW_MODE draw_mode_pal = { 0, 0, 0, 0, 512, 256, 0, 16 };	/* 0x8AB8C */
+DRAW_MODE draw_mode_ntsc = { 0, 8, 0, 8, 512, 240 };	/* 0x8AB9C */
+int DoNotSwap;	/* 0x96CB0 */
+RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 */
+XYPAIR citylumps[8][4];	/* 0xBE0A4 */
+
 // [0x12498] [D]
 int ClearMem(void *mem, int size)
 {

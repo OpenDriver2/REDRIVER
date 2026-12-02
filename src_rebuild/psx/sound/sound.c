@@ -37,6 +37,15 @@ int *listenerPosition;
 /* NOTE: constant banksize table at 0x8AA24, read-only data of this folder. */
 static const int banksize[5] = { 163840, 1024, 102400, 65536, 137216 };
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int Song_ID = -1;	/* 0x96C88 */
+int VABID = -1;	/* 0x96C8C */
+int gMusicVolume = -5000;	/* 0x96C90 */
+int gMasterVolume;	/* 0x96C94 */
+int musicSliderActive = 1;	/* 0x96C98 */
+int effectsSliderActive = 1;	/* 0x96C9C */
+int vblcounter;	/* 0x97540 */
+
 /* [0x4D3DC] [D] [A] */
 /* NOTE: [A] XM_OnceOffInit takes the video mode (PAL or NTSC) instead of the fixed 0 (NTSC),
    as REDRIVER2. */

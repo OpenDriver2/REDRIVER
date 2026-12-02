@@ -125,6 +125,9 @@ int num_anim_objects;					/* 0x975AC */
 VECTOR GuitarPos;						/* 0xBE744 */
 GARAGE_DOOR CurrentGarage;				/* 0xBE754 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int gLightsOn;	/* 0x970E8 */
+
 // [0x4A718] [D]
 void AddManhole(CELL_OBJECT *cop)
 {

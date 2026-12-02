@@ -6,10 +6,7 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* Externs used before their owning files are translated. */
 static int frame_count = 0;		// IDB main._frame_count (0x1CFDB0)
-extern FE_TEXT options_textitems[6];
-
 
 
 /* Menu strings (0x1C0000..0x1C00DC), in address order. */

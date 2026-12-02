@@ -2,7 +2,7 @@
 #define DR1LIMITS_H
 
 /* Driver 1 PSX engine limits, grounded in the IDB data sizes (the DR_SIZE checks in
-   dr_types.h and the array definitions in dr_data.c / the game files). Populate this
+   dr_types.h and the array definitions in the game files). Populate this
    file only with engine limits; per-function tuning lives in its own module.
    Names mirror ReDriver2's dr2limits.h where a D2 counterpart exists. */
 

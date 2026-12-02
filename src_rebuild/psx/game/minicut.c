@@ -13,6 +13,14 @@
 #define MCS_SIDE_DIST_MID		750
 #define MCS_SIDE_DIST_FAR		1500
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8B9F8 */
+MCS_POINT *mcsCameraParts[4] =
+{
+	(MCS_POINT *)&mcsData, (MCS_POINT *)((char *)&mcsData + 24),
+	(MCS_POINT *)((char *)&mcsData + 56), (MCS_POINT *)((char *)&mcsData + 80),
+};
+
 // [0x3D6C0] [D]
 void PlaceCameraMiniCutScene(MCS_DATA *mcs)
 {

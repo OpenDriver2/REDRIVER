@@ -2,11 +2,14 @@
 #ifndef DR_GAME_OVERMAP_H
 #define DR_GAME_OVERMAP_H
 
+extern VECTOR map_translate;                                                    /* 0x10C84 */
+extern int carTpages[8][8];                                                     /* 0x8ABAC */
 extern OVERMAP overlaidmaps[8];                                                 /* 0x8B080 */
 extern SXYPAIR MapSegmentPos[16];                                               /* 0x8B140 */
 extern short fullscreen_map_angles[8];                                          /* 0x8B268 */
 extern int ptab[16];                                                            /* 0x8B278 */
 extern int ptab2[12];                                                           /* 0x8B2B8 */
+extern unsigned char map_blip_grey[4];                                          /* 0x96D1C */
 extern int x_map;                                                               /* 0x96D24 */
 extern int y_map;                                                               /* 0x96D28 */
 extern int w_map;                                                               /* 0x96D2C */

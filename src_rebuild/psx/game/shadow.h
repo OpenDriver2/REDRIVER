@@ -2,6 +2,23 @@
 #ifndef DR_GAME_SHADOW_H
 #define DR_GAME_SHADOW_H
 
+extern VECTOR tyreGrassSmokePos;                                                /* 0x10420 */
+extern UV shadowuv;                                                             /* 0x97174 */
+extern POLY_F3 *spolys;                                                         /* 0x9717C */
+extern int gShadowTexturePage;                                                  /* 0x97184 */
+extern int gShadowTextureNum;                                                   /* 0x97188 */
+extern short light_col;                                                         /* 0x97484 */
+extern int Cont[4];                                                             /* 0xA1C08 */
+extern SVECTOR cv[12];                                                          /* 0xA1C58 */
+extern int num_tyre_tracks[4];                                                  /* 0xA1CCC */
+extern VECTOR tyre_save_positions[4];                                           /* 0xA20DC */
+extern VECTOR tyre_new_positions[4];                                            /* 0xA211C */
+extern POLY_FT4 shadowPolys[2][25];                                             /* 0xA216C */
+extern int smoke_count[4];                                                      /* 0xA294C */
+extern TYRE_TRACK track_buffer[4][64];                                          /* 0xA295C */
+extern int tyre_track_offset[4];                                                /* 0xA5D7C */
+extern TEXTURE_DETAILS gTyreTexture;                                            /* 0xBBE44 */
+
 void InitTyreTracks(void);                                                      /* 0x29980 */
 void GetTyreTrackPositions(int player_id);                                      /* 0x299B8 */
 void SetTyreTrackOldPositions(int player_id);                                   /* 0x29B88 */

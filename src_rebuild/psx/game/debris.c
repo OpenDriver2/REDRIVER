@@ -28,6 +28,153 @@
 #define WETNESS_MAX				7000
 #define WETNESS_REFLECT			10		/* ShowCarlight draws a reflection from this wetness on */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR dummy;	/* 0x8909C */
+char PoolPrimData[16] = { 0, 8, 2, 9, 8, 1, 9, 3, 4, 10, 6, 11, 10, 5, 11, 7 };	/* 0x8A73C */
+/* 0x8A75C */
+TRI_POINT *debris_rot_table[5] =
+{
+	(TRI_POINT *)&debris_rot1, (TRI_POINT *)&leaf_rot, (TRI_POINT *)&litter_rot,
+	(TRI_POINT *)&debris_rot2, (TRI_POINT *)&debris_rot3,
+};
+/* 0x8A770 */
+CVECTOR debris_colour[16] =
+{
+	{ 100, 100, 100 },
+	{ 20, 20, 40 },
+	{ 94, 105, 159 },
+	{ 127, 98, 144 },
+	{ 90, 117, 117 },
+	{ 159, 137, 94 },
+	{ 186, 186, 127 },
+};
+TRI_POINT_LONG debris1_vert = { { -30, 30 }, { 0, -30 }, { 30, 30 } };	/* 0x8A7B0 */
+TRI_POINT_LONG debris2_vert = { { -8, 8 }, { 0, -8 }, { 8, 8 } };	/* 0x8A7D4 */
+TRI_POINT_LONG leaf_vert = { { -60, 10, 15 }, { 0, 0, 20 }, { 0, 0, -15 } };	/* 0x8A7F8 */
+TRI_POINT_LONG litter_vert = { { -50, 0, 50 }, { 50, 0, 50 }, { -50, 0, -50 } };	/* 0x8A81C */
+TRI_POINT_LONG debris3_vert = { { -160, 0, 30 }, { 0, 0, 30 }, { 160, 0, -30 } };	/* 0x8A840 */
+/* 0x8A864 */
+TRI_POINT_LONG *debris_data[5] =
+{
+	(TRI_POINT_LONG *)&debris1_vert, (TRI_POINT_LONG *)&leaf_vert, (TRI_POINT_LONG *)&litter_vert,
+	(TRI_POINT_LONG *)&debris2_vert, (TRI_POINT_LONG *)&debris3_vert,
+};
+/* 0x8A878 */
+FLAREREC flare_info[8] =
+{
+	{ { 0, 0, 90 }, 16, 48 },
+	{ { 80, 40, 4 }, 48, 72 },
+	{ { 90 }, 48, 96 },
+	{ { 0, 90 }, 16, 144 },
+	{ { 0, 0, 90 }, 64, 160 },
+	{ { 90, 90 }, 32, 184 },
+	{ { 90 }, 32, 208 },
+	{ { 0, 0, 90 }, 48, 15 },
+};
+unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 */
+int gNight;	/* 0x96850 */
+unsigned char gRainCount;	/* 0x96AA8 */
+unsigned char gSnowCount;	/* 0x96AA9 */
+int variable_weather;	/* 0x96AB0 */
+int SmokeCnt;	/* 0x96AB8 */
+int gDoLeaves = 1;	/* 0x96AC0 */
+CVECTOR streetLightColour = { 140, 140, 140 };	/* 0x96C04 */
+CVECTOR streetLightColourDim = { 35, 35, 35 };	/* 0x96C08 */
+int SinTabIndex1 = 10;	/* 0x96C14 */
+int SinTabIndex2;	/* 0x96C18 */
+int SinTabIndex3 = 5;	/* 0x96C1C */
+int WindMagnitude;	/* 0x96C20 */
+SVECTOR sun_position = { -32000, -11000, -5000 };	/* 0x96C24 */
+SVECTOR moon_position = { -32000, -6000, -5000 };	/* 0x96C2C */
+RECT16 lensflare_source = { 1008, 449, 16, 10 };	/* 0x96C34 */
+int weather_level;	/* 0x96C3C */
+int texture_is_icon;	/* 0x96CD0 */
+int SinX;	/* 0x973F0 */
+int CosX;	/* 0x973F4 */
+int rain_rand;	/* 0x973FC */
+int carLightPitchAbs;	/* 0x97404 */
+int carLightAngleAbs;	/* 0x97408 */
+int next_debris;	/* 0x97414 */
+int numBirds;	/* 0x97420 */
+int gNextRainDrop;	/* 0x97428 */
+int next_smoke;	/* 0x9742C */
+int next_leaf;	/* 0x97430 */
+int carLightPitch;	/* 0x97434 */
+int carLightAngle;	/* 0x97438 */
+int CarLightFadeBack;	/* 0x97440 */
+int next_debris_unused;	/* 0x97444 */
+int StreakCount1;	/* 0x97448 */
+SVECTOR debris_rotvec;	/* 0x9744C */
+int LightIndex;	/* 0x97464 */
+int CarLightFadeFront;	/* 0x97468 */
+SVECTOR leaf_rotvec;	/* 0x9746C */
+int NoRainIndoors;	/* 0x97474 */
+int LightSortCorrect;	/* 0x97480 */
+int main_cop_light_pos;	/* 0x97488 */
+CELL_OBJECT *ground_debris[16];	/* 0xA5DCC */
+short lensflare_buffer[160];	/* 0xB722C */
+TEXTURE_DETAILS ok;	/* 0xB736C */
+TEXTURE_DETAILS playcam;	/* 0xB737C */
+LAMP_STREAK Known_Lamps[21];	/* 0xB738C */
+LEAF leaf[50];	/* 0xB7584 */
+BIRD birds[4];	/* 0xB7E1C */
+TEXTURE_DETAILS restart;	/* 0xB7EA8 */
+TEXTURE_DETAILS movecampos;	/* 0xB7EB8 */
+unsigned short leaf_alloc[50];	/* 0xB7EC8 */
+TEXTURE_DETAILS choosecar;	/* 0xB7F2C */
+short gRainAlloc[180];	/* 0xB8028 */
+TEXTURE_DETAILS frameadv;	/* 0xB81B8 */
+RAIN_TYPE gRain[180];	/* 0xB81C8 */
+TEXTURE_DETAILS incar;	/* 0xB8FD8 */
+MATRIX norot;	/* 0xB8FE8 */
+MATRIX debris_mat;	/* 0xB9008 */
+TEXTURE_DETAILS clock;	/* 0xB9028 */
+TEXTURE_DETAILS autocam;	/* 0xB9038 */
+short debris_alloc[60];	/* 0xB9048 */
+TEXTURE_DETAILS editcam;	/* 0xB90C0 */
+TEXTURE_DETAILS litter_texture;	/* 0xB90D0 */
+TEXTURE_DETAILS drop_texture;	/* 0xB90F0 */
+TEXTURE_DETAILS lensflare_texture;	/* 0xB9110 */
+TEXTURE_DETAILS head1_texture;	/* 0xB9120 */
+TEXTURE_DETAILS flare_texture;	/* 0xB9130 */
+TEXTURE_DETAILS digit_texture;	/* 0xB9140 */
+TEXTURE_DETAILS jeans_texture;	/* 0xB9150 */
+TEXTURE_DETAILS light_texture;	/* 0xB9170 */
+TEXTURE_DETAILS debrisTextureInfo;	/* 0xB9180 */
+TEXTURE_DETAILS forearm1_texture;	/* 0xB91A0 */
+TEXTURE_DETAILS smoke_texture;	/* 0xB91B0 */
+TEXTURE_DETAILS light_pool_texture;	/* 0xB91E0 */
+TEXTURE_DETAILS sea_texture;	/* 0xB9200 */
+TEXTURE_DETAILS cop_texture;	/* 0xB9210 */
+TEXTURE_DETAILS chest1_texture;	/* 0xB9220 */
+TEXTURE_DETAILS lightref_texture;	/* 0xB9230 */
+TEXTURE_DETAILS sun_texture;	/* 0xB9240 */
+TEXTURE_DETAILS arm1_texture;	/* 0xB9250 */
+TEXTURE_DETAILS debris_texture;	/* 0xB9260 */
+TEXTURE_DETAILS collon_texture;	/* 0xB9280 */
+TEXTURE_DETAILS pause;	/* 0xB9290 */
+SMOKE smoke[80];	/* 0xB92A0 */
+TEXTURE_DETAILS lenschan;	/* 0xBABA0 */
+TEXTURE_DETAILS delcam;	/* 0xBABB0 */
+DEBRIS debris[60];	/* 0xBABC0 */
+TEXTURE_DETAILS fixedcam;	/* 0xBB520 */
+unsigned short smoke_alloc[80];	/* 0xBB530 */
+TRI_POINT debris_rot1[32];	/* 0xBB5D0 */
+TRI_POINT debris_rot2[32];	/* 0xBB750 */
+TRI_POINT debris_rot3[32];	/* 0xBB8D0 */
+TEXTURE_DETAILS save2card;	/* 0xBBA50 */
+TEXTURE_DETAILS playpause;	/* 0xBBA60 */
+TEXTURE_DETAILS addcam;	/* 0xBBA70 */
+MATRIX leaf_mat;	/* 0xBBA80 */
+TRI_POINT leaf_rot[32];	/* 0xBBAA0 */
+TEXTURE_DETAILS chasecar;	/* 0xBBC20 */
+TRI_POINT litter_rot[32];	/* 0xBBC30 */
+TEXTURE_DETAILS movecam;	/* 0xBBDB0 */
+TEXTURE_DETAILS lookcar;	/* 0xBBDC0 */
+int NewLamp[21];	/* 0xBBDD0 */
+TEXTURE_DETAILS bird_texture1;	/* 0xBBE24 */
+TEXTURE_DETAILS bird_texture2;	/* 0xBBE34 */
+
 // [0x40BAC] [D]
 // NOTE: the rear pool colour is stored as (r, b, g) >> 1, as in the original.
 int PlacePoolForCar(int id, CVECTOR *col, int front)

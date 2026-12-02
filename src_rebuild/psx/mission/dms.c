@@ -12,7 +12,6 @@
 /* NOTE: file-local layouts from IDA (psx/types/game.h, dms_commands.h);
    propose moving the shared MISSION_PSX / CAR_DATA / DMSVariable types to a
    common header. */
-extern void _break(unsigned int code, unsigned int info);
 
 
 /* The mission variables a script can set (by index), with their defaults; set by
@@ -236,6 +235,20 @@ static void SetDmsVar(DMSVariable *var, int value)
 	else
 		*(int *)var->data = value;
 }
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8B9E8 */
+VECTOR *mcsLookTargets[4] =
+{
+	(VECTOR *)&EventTargetPosition, (VECTOR *)((char *)&pedestrians + 1672),
+	(VECTOR *)((char *)&pedestrians + 1584), (VECTOR *)((char *)&pedestrians + 1496),
+};
+char gHaveStoredData;	/* 0x967DC */
+int gChaseHQMode = 1;	/* 0x9686C */
+short gChaseModeHitsRequired = 20000;	/* 0x96E78 */
+int scare_target;	/* 0x97790 */
+int gNeedToLoseTail;	/* 0x97794 */
+MCS_DATA mcsData;	/* 0xC017C */
 
 // [0x68020] [D]
 // NOTE: name invented. Adds seconds to the mission timer; unless quiet they show as bonus

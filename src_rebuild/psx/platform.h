@@ -13,6 +13,9 @@
 
 #ifndef PSX
 #include "fs.h"
+
+/* redriver2_psxpc.cpp: the keyboard/controller menu or game mappings (ReadInput, game/pad.c) */
+void SwitchMappings(int menu);
 #endif
 
 #ifdef __GNUC__

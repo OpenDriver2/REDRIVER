@@ -62,6 +62,14 @@ int CopsAllowed;						/* 0x976F8 */
 int gDoDusk;							/* 0x977A4 */
 int gDoDawn;							/* 0x977A8 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int gFirstFrontendLoad = 1;	/* 0x967C0 */
+int gPlayerCopCar;	/* 0x96840 */
+int gPlayerDrove;	/* 0x96848 */
+unsigned char gHideHud;	/* 0x96896 */
+int gPlayerUpsideDown;	/* 0x96920 */
+VECTOR leadcar_pos;	/* 0xA1AF0 */
+
 // [0x22344] [D]
 void ProcessLumps(char *lump_ptr)
 {

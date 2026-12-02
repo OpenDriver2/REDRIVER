@@ -26,6 +26,22 @@ UV skytexuv[16];					/* 0xBDE40 */
 
 /* Extern functions. */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8AA58 */
+unsigned int HorizonLookup[13] =
+{
+	11232013, 10526896, 1644046, 2960687, 9594154, 854536, 5927036, 12364691, 2300963, 9212320,
+	13138010, 2362629, 5268580,
+};
+/* 0x8AA8C */
+unsigned char HorizonTextures[48] =
+{
+	0, 2, 6, 10, 1, 5, 9, 4, 8, 11, 7, 3, 2, 11, 7, 3, 6, 10, 8, 4, 0, 1, 5, 9, 9, 0, 4, 8, 5, 1,
+	10, 6, 2, 3, 7, 11, 0, 4, 8, 3, 9, 5, 1, 7, 11, 2, 6, 10,
+};
+unsigned int sky_dome_textures[4][4] = { { 1, 0, 2, 3 }, { 2, 3, 1 }, { 1, 0, 2, 3 }, { 1, 0, 2, 3 } };	/* 0x8AABC */
+MODEL *modelpointers[804];	/* 0xA0E20 */
+
 // [0x473f0] [D]
 void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 {

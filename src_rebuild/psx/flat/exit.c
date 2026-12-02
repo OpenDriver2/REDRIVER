@@ -7,16 +7,8 @@
 #include "../frontend/frontend.h"
 
 
-
 /* Strings at 0x1C0A28..0x1C0A3E, in address order. */
 
-/* Menu callbacks (called from FLAT/FRONTEND.C's menu handler). */
-void areyousure__yes_selfunc(int flag);
-void areyousure__yes_unselfunc(int flag);
-int areyousure__yes_choosefunc(void);
-void areyousure__no_selfunc(int flag);
-void areyousure__no_unselfunc(int flag);
-int areyousure__no_choosefunc(void);
 
 /* Data at 0x1CF208..0x1CF280, in address order. */
 FE_TEXT areyousure_textitems[4] =

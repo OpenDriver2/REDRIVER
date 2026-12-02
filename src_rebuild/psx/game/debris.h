@@ -2,6 +2,121 @@
 #ifndef DR_GAME_DEBRIS_H
 #define DR_GAME_DEBRIS_H
 
+extern VECTOR dummy;                                                            /* 0x8909C */
+extern char PoolPrimData[16];                                                   /* 0x8A73C */
+extern TRI_POINT *debris_rot_table[5];                                          /* 0x8A75C */
+extern CVECTOR debris_colour[16];                                               /* 0x8A770 */
+extern TRI_POINT_LONG debris1_vert;                                             /* 0x8A7B0 */
+extern TRI_POINT_LONG debris2_vert;                                             /* 0x8A7D4 */
+extern TRI_POINT_LONG leaf_vert;                                                /* 0x8A7F8 */
+extern TRI_POINT_LONG litter_vert;                                              /* 0x8A81C */
+extern TRI_POINT_LONG debris3_vert;                                             /* 0x8A840 */
+extern TRI_POINT_LONG *debris_data[5];                                          /* 0x8A864 */
+extern FLAREREC flare_info[8];                                                  /* 0x8A878 */
+extern unsigned char xpos1[8];                                                  /* 0x8A8D8 */
+extern int gNight;                                                              /* 0x96850 */
+extern unsigned char gRainCount;                                                /* 0x96AA8 */
+extern unsigned char gSnowCount;                                                /* 0x96AA9 */
+extern int variable_weather;                                                    /* 0x96AB0 */
+extern int SmokeCnt;                                                            /* 0x96AB8 */
+extern int gDoLeaves;                                                           /* 0x96AC0 */
+extern CVECTOR streetLightColour;                                               /* 0x96C04 */
+extern CVECTOR streetLightColourDim;                                            /* 0x96C08 */
+extern int SinTabIndex1;                                                        /* 0x96C14 */
+extern int SinTabIndex2;                                                        /* 0x96C18 */
+extern int SinTabIndex3;                                                        /* 0x96C1C */
+extern int WindMagnitude;                                                       /* 0x96C20 */
+extern SVECTOR sun_position;                                                    /* 0x96C24 */
+extern SVECTOR moon_position;                                                   /* 0x96C2C */
+extern RECT16 lensflare_source;                                                 /* 0x96C34 */
+extern int weather_level;                                                       /* 0x96C3C */
+extern int texture_is_icon;                                                     /* 0x96CD0 */
+extern int SinX;                                                                /* 0x973F0 */
+extern int CosX;                                                                /* 0x973F4 */
+extern int rain_rand;                                                           /* 0x973FC */
+extern int carLightPitchAbs;                                                    /* 0x97404 */
+extern int carLightAngleAbs;                                                    /* 0x97408 */
+extern int next_debris;                                                         /* 0x97414 */
+extern int numBirds;                                                            /* 0x97420 */
+extern int gNextRainDrop;                                                       /* 0x97428 */
+extern int next_smoke;                                                          /* 0x9742C */
+extern int next_leaf;                                                           /* 0x97430 */
+extern int carLightPitch;                                                       /* 0x97434 */
+extern int carLightAngle;                                                       /* 0x97438 */
+extern int CarLightFadeBack;                                                    /* 0x97440 */
+extern int next_debris_unused;                                                  /* 0x97444 */
+extern int StreakCount1;                                                        /* 0x97448 */
+extern SVECTOR debris_rotvec;                                                   /* 0x9744C */
+extern int LightIndex;                                                          /* 0x97464 */
+extern int CarLightFadeFront;                                                   /* 0x97468 */
+extern SVECTOR leaf_rotvec;                                                     /* 0x9746C */
+extern int NoRainIndoors;                                                       /* 0x97474 */
+extern int LightSortCorrect;                                                    /* 0x97480 */
+extern int main_cop_light_pos;                                                  /* 0x97488 */
+extern CELL_OBJECT *ground_debris[16];                                          /* 0xA5DCC */
+extern short lensflare_buffer[160];                                             /* 0xB722C */
+extern TEXTURE_DETAILS ok;                                                      /* 0xB736C */
+extern TEXTURE_DETAILS playcam;                                                 /* 0xB737C */
+extern LAMP_STREAK Known_Lamps[21];                                             /* 0xB738C */
+extern LEAF leaf[50];                                                           /* 0xB7584 */
+extern BIRD birds[4];                                                           /* 0xB7E1C */
+extern TEXTURE_DETAILS restart;                                                 /* 0xB7EA8 */
+extern TEXTURE_DETAILS movecampos;                                              /* 0xB7EB8 */
+extern unsigned short leaf_alloc[50];                                           /* 0xB7EC8 */
+extern TEXTURE_DETAILS choosecar;                                               /* 0xB7F2C */
+extern short gRainAlloc[180];                                                   /* 0xB8028 */
+extern TEXTURE_DETAILS frameadv;                                                /* 0xB81B8 */
+extern RAIN_TYPE gRain[180];                                                    /* 0xB81C8 */
+extern TEXTURE_DETAILS incar;                                                   /* 0xB8FD8 */
+extern MATRIX norot;                                                            /* 0xB8FE8 */
+extern MATRIX debris_mat;                                                       /* 0xB9008 */
+extern TEXTURE_DETAILS clock;                                                   /* 0xB9028 */
+extern TEXTURE_DETAILS autocam;                                                 /* 0xB9038 */
+extern short debris_alloc[60];                                                  /* 0xB9048 */
+extern TEXTURE_DETAILS editcam;                                                 /* 0xB90C0 */
+extern TEXTURE_DETAILS litter_texture;                                          /* 0xB90D0 */
+extern TEXTURE_DETAILS drop_texture;                                            /* 0xB90F0 */
+extern TEXTURE_DETAILS lensflare_texture;                                       /* 0xB9110 */
+extern TEXTURE_DETAILS head1_texture;                                           /* 0xB9120 */
+extern TEXTURE_DETAILS flare_texture;                                           /* 0xB9130 */
+extern TEXTURE_DETAILS digit_texture;                                           /* 0xB9140 */
+extern TEXTURE_DETAILS jeans_texture;                                           /* 0xB9150 */
+extern TEXTURE_DETAILS light_texture;                                           /* 0xB9170 */
+extern TEXTURE_DETAILS debrisTextureInfo;                                       /* 0xB9180 */
+extern TEXTURE_DETAILS forearm1_texture;                                        /* 0xB91A0 */
+extern TEXTURE_DETAILS smoke_texture;                                           /* 0xB91B0 */
+extern TEXTURE_DETAILS light_pool_texture;                                      /* 0xB91E0 */
+extern TEXTURE_DETAILS sea_texture;                                             /* 0xB9200 */
+extern TEXTURE_DETAILS cop_texture;                                             /* 0xB9210 */
+extern TEXTURE_DETAILS chest1_texture;                                          /* 0xB9220 */
+extern TEXTURE_DETAILS lightref_texture;                                        /* 0xB9230 */
+extern TEXTURE_DETAILS sun_texture;                                             /* 0xB9240 */
+extern TEXTURE_DETAILS arm1_texture;                                            /* 0xB9250 */
+extern TEXTURE_DETAILS debris_texture;                                          /* 0xB9260 */
+extern TEXTURE_DETAILS collon_texture;                                          /* 0xB9280 */
+extern TEXTURE_DETAILS pause;                                                   /* 0xB9290 */
+extern SMOKE smoke[80];                                                         /* 0xB92A0 */
+extern TEXTURE_DETAILS lenschan;                                                /* 0xBABA0 */
+extern TEXTURE_DETAILS delcam;                                                  /* 0xBABB0 */
+extern DEBRIS debris[60];                                                       /* 0xBABC0 */
+extern TEXTURE_DETAILS fixedcam;                                                /* 0xBB520 */
+extern unsigned short smoke_alloc[80];                                          /* 0xBB530 */
+extern TRI_POINT debris_rot1[32];                                               /* 0xBB5D0 */
+extern TRI_POINT debris_rot2[32];                                               /* 0xBB750 */
+extern TRI_POINT debris_rot3[32];                                               /* 0xBB8D0 */
+extern TEXTURE_DETAILS save2card;                                               /* 0xBBA50 */
+extern TEXTURE_DETAILS playpause;                                               /* 0xBBA60 */
+extern TEXTURE_DETAILS addcam;                                                  /* 0xBBA70 */
+extern MATRIX leaf_mat;                                                         /* 0xBBA80 */
+extern TRI_POINT leaf_rot[32];                                                  /* 0xBBAA0 */
+extern TEXTURE_DETAILS chasecar;                                                /* 0xBBC20 */
+extern TRI_POINT litter_rot[32];                                                /* 0xBBC30 */
+extern TEXTURE_DETAILS movecam;                                                 /* 0xBBDB0 */
+extern TEXTURE_DETAILS lookcar;                                                 /* 0xBBDC0 */
+extern int NewLamp[21];                                                         /* 0xBBDD0 */
+extern TEXTURE_DETAILS bird_texture1;                                           /* 0xBBE24 */
+extern TEXTURE_DETAILS bird_texture2;                                           /* 0xBBE34 */
+
 int PlacePoolForCar(int id, CVECTOR *col, int front);                           /* 0x40BAC */
 int AddWater(int id, short height, int lastSplash);                             /* 0x412D4 */
 int CreateBirds(VECTOR *position, int count);                                   /* 0x4157C */

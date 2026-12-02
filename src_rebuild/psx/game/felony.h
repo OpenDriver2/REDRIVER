@@ -2,6 +2,15 @@
 #ifndef DR_GAME_FELONY_H
 #define DR_GAME_FELONY_H
 
+extern unsigned int slu[4];                                                     /* 0x8BBC8 */
+extern int FelonyRating;                                                        /* 0x97708 */
+extern int FelonyDecreaseTimer;                                                 /* 0x97730 */
+extern int FelonyIncreaseTimer;                                                 /* 0x97734 */
+extern int FelonyDecreaseTime;                                                  /* 0x97750 */
+extern int FelonyIncreaseTime;                                                  /* 0x97754 */
+extern FELONY_DATA felonyData;                                                  /* 0x988C8 */
+extern char gPlayerWrongWayFast;                                                /* 0xC6F02 */
+
 void CarHitByPlayer(int id0, int id1, int howHard);                             /* 0x13B80 */
 void CheckPlayerMiscFelonies(void);                                             /* 0x1A9BC */
 int PlaySpeechSeq(int *queueCount, int *speechIds, int count);                  /* 0x4C9EC */

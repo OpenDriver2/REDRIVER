@@ -28,8 +28,42 @@ RigidBodyState d0[25];					/* 0x9a208 */
 RigidBodyState d1[25];					/* 0x9a728 */
 
 /* NOTE: MODEL is opaque here; only shape_flags/flags2 are read. */
-/* Called externals. */
-extern void _break(unsigned code, int subcode);
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR sparkVelocity = { 0, 50 };	/* 0x10034 */
+VECTOR debrisVelocity = { 0, 40 };	/* 0x10044 */
+/* 0x86698 */
+SVECTOR ShadowPoints[12] =
+{
+	{ 185, -80, -520 },
+	{ -185, -80, -520 },
+	{ 185, -80, 520 },
+	{ -185, -80, 520 },
+	{ 185, 40, -520 },
+	{ -185, 40, -520 },
+	{ 150, 130, -180 },
+	{ -150, 130, -180 },
+	{ 150, 130, 70 },
+	{ -150, 130, 70 },
+	{ 185, 40, 520 },
+	{ -185, 40, 520 },
+};
+int frictionLimit[6] = { 5898240, 35389440, 5898240, 29491200, 176947200, 29491200 };	/* 0x866F8 */
+int gEngineDamage;	/* 0x96788 */
+unsigned char DebrisTimer;	/* 0x9678C */
+int last_track_state[2] = { -1, -1 };	/* 0x96790 */
+int playerghost;	/* 0x96798 */
+int playerhitcopsanyway;	/* 0x9679C */
+int ghost_mode;	/* 0x96880 */
+int gTimeInWater;	/* 0x97004 */
+char continuous_track;	/* 0x9701C */
+char gPlayerOnGrass;	/* 0x97028 */
+int wetness;	/* 0x97424 */
+CAR_DATA *active_car_list[25];	/* 0x9AC48 */
+BOUND_BOX bbox[25];	/* 0x9ACAC */
+CAR_COSMETICS car_cosmetics[4];	/* 0x9AF04 */
+int wheelheight[4];	/* 0x9B094 */
+CAR_DATA car_data[26];	/* 0x9B0A4 */
 
 // [0x1b380] [D]
 void LongQuaternion2Matrix(RigidBodyState *qua, MATRIX *m)

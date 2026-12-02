@@ -6,6 +6,13 @@ extern unsigned char (*DentingPlayerZoneVerts[8])[6][50];                       
 extern unsigned char (*DentingCarZoneVerts[8])[6][50];                          /* 0x8A6DC */
 extern unsigned char (*DentingPlayerZonePolys[8])[6][70];                       /* 0x8A6FC */
 extern unsigned char (*DentingCarZonePolys[8])[6][70];                          /* 0x8A71C */
+extern DENT_ZONE_POLYS *gCarDamageZonePolys;                                    /* 0x973D0 */
+extern DENT_ZONE_POLYS *gPlayerCarDamageZonePolys;                              /* 0x973D4 */
+extern DENT_ZONE_VERTS *gCarDamageZoneVerts;                                    /* 0x973E0 */
+extern DENT_ZONE_VERTS *gPlayerCarDamageZoneVerts;                              /* 0x973E4 */
+extern MATRIX drawCarMat[25];                                                   /* 0xAF6A0 */
+extern DENTUVS gTempPlayerCarUVDump[260];                                       /* 0xB08B8 */
+extern SVECTOR gTempCarVertDump[25][128];                                       /* 0xB09BC */
 extern VECTOR ShadowPos;                                                        /* 0xB6E84 */
 extern HUBCAP gHubcap;                                                          /* 0xB700C */
 
@@ -18,6 +25,7 @@ HUBCAP *ResetHubcaps(void);                                                     
 void LoseHubcap(int hubcap);                                                    /* 0x3ED78 */
 void MoveHubcap(void);                                                          /* 0x3F01C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void nullsub_2(void);
 /* ---- end of hand-written ---- */
 
 #endif

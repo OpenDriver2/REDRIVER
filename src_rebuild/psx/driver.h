@@ -92,7 +92,6 @@
 /* game types and module declarations, generated from the IDB */
 #include "dr_types.h"
 #include "dr_game.h"
-#include "dr_data.h"		/* [A] data without an owner file yet, psx/tools/gen_data.py */
 
 
 /* The FRONTEND, MCARD and FLAT overlays often pass the VALUE of an OT entry to addPrim,

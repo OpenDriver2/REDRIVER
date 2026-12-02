@@ -26,6 +26,11 @@ FONT_DIGIT fontDigit[12] =
 int numLangStrings;						/* 0x97688 */
 char *gLangStringBuffer;				/* 0x976A0 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+char *LanguageFileName = "DATA\\LANG.ENG";	/* 0x96E30 */
+int gFontOTIndex;	/* 0x96E34 */
+char *gLangBuffer[164];	/* 0xBF7EC */
+
 // [0x5C68C] [D]
 void InitStringLanguage(void)
 {

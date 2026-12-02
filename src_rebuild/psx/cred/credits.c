@@ -202,6 +202,11 @@ static u_long *credits_mdec_output_buffer = 0;
 
 /* Local functions (forward declarations). */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+TEXTURE_DETAILS credits_reflec_tex;	/* 0x1A3828 */
+TEXTURE_DETAILS credits_gt_tex;	/* 0x1A3836 */
+TEXTURE_DETAILS credits_dlogo_tex;	/* 0x1A3850 */
+
 // [0x1A06B8] [D]
 void InitCredits(void)
 {

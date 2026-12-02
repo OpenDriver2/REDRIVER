@@ -10,6 +10,12 @@ extern int areyousure_done;                                                     
 
 int DoMotelExit(void);                                                          /* 0x1CAF70 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void areyousure__yes_selfunc(int flag);
+void areyousure__yes_unselfunc(int flag);
+int areyousure__yes_choosefunc(void);
+void areyousure__no_selfunc(int flag);
+void areyousure__no_unselfunc(int flag);
+int areyousure__no_choosefunc(void);
 /* ---- end of hand-written ---- */
 
 #endif

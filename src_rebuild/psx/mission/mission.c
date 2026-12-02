@@ -24,6 +24,101 @@
 
 MISSION_PSX mission;					/* 0xC6F04 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8B348 */
+SVECTOR targetArrowVerts[43] =
+{
+	{ -230, -768 },
+	{ 230, -768 },
+	{ 230, -307 },
+	{ 460, -307 },
+	{ 0 },
+	{ -460, -307 },
+	{ -230, -307 },
+	{ -153, -768 },
+	{ 153, -768 },
+	{ 153, -216 },
+	{ -153, -216 },
+	{ 140, -60 },
+	{ 57, -8 },
+	{ -57, -8 },
+	{ -140, -60 },
+	{ -140, -132 },
+	{ -57, -184 },
+	{ 57, -184 },
+	{ 140, -132 },
+	{ 283, -119 },
+	{ 116, -15 },
+	{ -116, -15 },
+	{ -283, -119 },
+	{ -283, -265 },
+	{ -116, -369 },
+	{ 116, -369 },
+	{ 283, -265 },
+	{ -76, -384 },
+	{ -76, -432 },
+	{ -153, -432 },
+	{ -153, -480 },
+	{ 153, -480 },
+	{ 153, -432 },
+	{ 76, -432 },
+	{ 76, -384 },
+	{ 353, -149 },
+	{ 145, -19 },
+	{ -145, -19 },
+	{ -353, -149 },
+	{ -353, -331 },
+	{ -145, -461 },
+	{ 145, -461 },
+	{ 353, -331 },
+};
+char normalTargetArrowTris[9] = { 0, 1, 2, 0, 2, 6, 5, 3, 4 };	/* 0x8B4A0 */
+char loseTailTargetArrowTris[24] = { 7, 8, 9, 7, 9, 10, 11, 12, 13, 11, 13, 14, 18, 11, 14, 18, 14, 15, 17, 18, 15, 17, 15, 16 };	/* 0x8B4AC */
+/* 0x8B4C4 */
+char windowTargetArrowTris[30] =
+{
+	19, 20, 21, 19, 21, 22, 26, 19, 22, 26, 22, 23, 25, 26, 23, 25, 23, 24, 27, 28, 34, 28, 33, 34,
+	29, 30, 31, 29, 31, 32,
+};
+/* 0x8B4F8 */
+TARGET_ARROW_MODEL targetArrowModel[4] =
+{
+	{ (SVECTOR *)&targetArrowVerts, (char *)&normalTargetArrowTris, 3 },
+	{ (SVECTOR *)&targetArrowVerts, (char *)&loseTailTargetArrowTris, 8 },
+	{ (SVECTOR *)&targetArrowVerts, (char *)&windowTargetArrowTris, 10 },
+	{ (SVECTOR *)&targetArrowVerts, "#$%#%&*#&*&')*')'(", 6 },
+};
+MISSION_TEXT_PSX CheckpointTexts[2] = { { 369, 13, "Checkpoint" }, { 369, 52, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 */
+/* 0x8C248 */
+MISSION_TEXT_PSX TrailblazerTexts[4] =
+{
+	{ 369, 13, "Flags" },
+	{ 369, 52, "best" },
+	{ 369, 80, "time: ", 3, (int *)((char *)&mission + 232) },
+	{ 369, 66, "flags: ", 0, (int *)((char *)&mission + 244) },
+};
+/* 0x8C288 */
+MISSION_TEXT_PSX DirtTrackTexts[6] =
+{
+	{ 369, 13, "Lap" },
+	{ 369, 52, "last: ", 3, (int *)((char *)&mission + 220) },
+	{ 369, 66, "best: ", 3, (int *)((char *)&mission + 236) },
+	{ 24, 38, "Records" },
+	{ 24, 52, "lap: ", 3, (int *)((char *)&mission + 240) },
+	{ 24, 66, "race: ", 3, (int *)((char *)&mission + 232) },
+};
+/* 0x8C2E8 */
+COLOUR_BAND flagsColour[5] =
+{
+	{ { 80, 80, 80 } },
+	{ { 130, 83, 35 }, 50 },
+	{ { 110, 110, 118 }, 75 },
+	{ { 150, 128, 50 }, 99 },
+	{ { 150, 128, 110 }, 4096, 2 },
+};
+int overheadMapScale = 15;	/* 0x96D58 */
+int CurrentGameMode = 5;	/* 0x96F80 */
+
 // [0x55CA0] [D]
 // The overhead map arrow from the player to a target: a triangle, or a quad cut at the map
 // edge when the target is off the map.

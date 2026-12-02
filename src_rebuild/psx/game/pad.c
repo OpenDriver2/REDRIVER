@@ -29,6 +29,14 @@ short paddOld;							/* 0x97544 */
 static unsigned char padbuffer[2][34];	/* 0xA7FD0 */
 PAD_PSX Pads[1];						/* 0xA8014 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned char High_shake_data[20] = { 255, 255, 200, 80, 80, 80, 80, 80, 70, 70, 70, 70, 70, 10, 10, 10, 10, 10, 10 };	/* 0x89EE4 */
+unsigned char Med_shake_data[12] = { 200, 200, 100, 70, 70, 70, 70, 70, 10, 10, 10 };	/* 0x89EF8 */
+unsigned char Low_shake_data[8] = { 160, 160, 70, 70, 10, 10, 10, 10 };	/* 0x89F04 */
+int gVibration = 1;	/* 0x967EC */
+int gDualShockMax = 255;	/* 0x96A04 */
+int pad_connected = 1;	/* 0x96A08 */
+
 // [0x357B4] [D]
 void InitControllers(void)
 {
@@ -199,7 +207,6 @@ void ReadInput(void)
 	paddp = Pads[0].mapped & changed;
 
 #ifndef PSX
-	extern void SwitchMappings(int menu);
 	SwitchMappings(gInFrontend || gInMotel || pauseflag);
 #endif
 }

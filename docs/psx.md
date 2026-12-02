@@ -14,13 +14,14 @@ by hand.
 |---|---|---|
 | `dr_types.h` | `psx/tools/gen_types.py` | every IDB local type except the SDK ones, with size checks |
 | `<dir>/<file>.h`, `dr_game.h` | `psx/tools/gen_headers.py` | prototypes of the functions a file defines (by its `[0xADDR]` marks) and externs of the IDB data it defines |
-| `dr_data.c`, `dr_data.h` | `psx/tools/gen_data.py` | IDB data the sources use but no file defines, with IDB types and initial values |
 
 - Regenerate everything with `sh psx/tools/regen.sh` (run it twice when new data pointers appear).
 - Generated parts are not edited by hand. A module header may carry hand-written declarations only
   between `/* ---- hand-written, kept by gen_headers.py ---- */` and `/* ---- end of hand-written ---- */`.
-- An item in `dr_data.c` moves into its owner file when that file is reviewed; the next regeneration
-  drops it from `dr_data.c`.
+- Every data item is defined in its owner file (in address order, with its `/* 0xADDR */`). The
+  regeneration stops when the sources use IDB data that no file defines; `psx/tools/gen_data.py`
+  then writes the missing definitions (IDB type and initial value) to `psx/tools/.regen/missing_data.c`
+  to move into the owner files.
 - IDB names `_name` are `name` in C (IDA prints them that way). Existing `_` names stay in the IDB; no
   `_` is added; function names have none.
 

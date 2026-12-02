@@ -7,21 +7,6 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* Other-file symbols. */
-
-/* Menu callbacks live in SOUNDOPTIONS.C, GAMEPLAY.C, CONTROLLER.C and MAIN.C. */
-extern void options__audio_selfunc(int flag);
-extern void options__audio_unselfunc(int flag);
-extern int options__audio_choosefunc(void);
-extern void options__gameplay_selfunc(int flag);
-extern void options__gameplay_unselfunc(int flag);
-extern int options__gameplay_choosefunc(void);
-extern void options__control_selfunc(int flag);
-extern void options__control_unselfunc(int flag);
-extern int options__control_choosefunc(void);
-extern void options__centerscreen_selfunc(int flag);
-extern void options__centerscreen_unselfunc(int flag);
-extern int options__centerscreen_choosefunc(void);
 
 /* Menu labels (0x1C0260..0x1C029C), in address order. *
    NOTE: these strings are also pointed at by the CONTROLLER.C dump because

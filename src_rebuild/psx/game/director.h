@@ -10,6 +10,8 @@ extern unsigned char menu3[4];                                                  
 extern unsigned char menu4[4];                                                  /* 0x8B6B4 */
 extern unsigned char menu5[8];                                                  /* 0x8B6B8 */
 extern unsigned char menu6[8];                                                  /* 0x8B6C0 */
+extern int *savemapinfo;                                                        /* 0x967A0 */
+extern int gCameraMaxDistance;                                                  /* 0x96A64 */
 extern int SetFastForward;                                                      /* 0x96DA4 */
 extern int EditMode;                                                            /* 0x96DA8 */
 extern PLAYBACKCAMERA *NextChange;                                              /* 0x96DAC */
@@ -21,9 +23,11 @@ extern int time_taken;                                                          
 extern int PlayMode;                                                            /* 0x97618 */
 extern int CursorX;                                                             /* 0x97624 */
 extern int CursorY;                                                             /* 0x97628 */
+extern int cammapht2;                                                           /* 0x97630 */
 extern int frame_advance_count;                                                 /* 0x9764C */
 extern int MenuOffset;                                                          /* 0x97650 */
 extern int ReplayContinue;                                                      /* 0x97678 */
+extern int mapstuff;                                                            /* 0x9767C */
 extern char GreyIcons[24];                                                      /* 0xBEEBC */
 
 void setCamera(PLAYBACKCAMERA *Change);                                         /* 0x58A84 */

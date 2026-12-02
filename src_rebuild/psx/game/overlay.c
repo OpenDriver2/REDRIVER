@@ -50,6 +50,9 @@ PERCENTAGE_BAR FelonyBar;			/* 0xBE998 */
 unsigned char OverlayFlashValue;	/* 0x975E0 */
 unsigned short MapClut;			/* 0x975FC */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+PERCENTAGE_BAR DamageBar;	/* 0xBE9C4 */
+
 // [0x53C88] [D]
 int DrawN(VECTOR *position, int drawImmediate)
 {

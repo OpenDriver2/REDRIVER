@@ -9,13 +9,6 @@
    HISCORE_TABLE, HISCORE_TABLE_LAP, SAVE_DATA and DB types in dr_types.h. */
 
 
-
-
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-extern int frontend_move_sound;	/* frontend/femain.c (IDA: frontend.move_sound) */
-extern char *cityselect_citynames[4];	/* frontend/takearide.c */
-
-
 /* Forward declarations for the menu callbacks in this file. */
 static void highscores__prev_selfunc(int flag);
 static void highscores__prev_unselfunc(int flag);

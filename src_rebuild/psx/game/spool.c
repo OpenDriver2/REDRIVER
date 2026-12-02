@@ -12,10 +12,88 @@
 
 #include "../dr_types.h"
 
-#ifndef PSX
-// [A] the PC reads the queue at once (UpdateSpoolPC); REDRIVER2 SIMPLE_SPOOL
-int UpdateSpoolPC(void);
-#endif
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x89104 */
+unsigned short cd_icon[288] =
+{
+	16, 0, 8, 0, 44, 0, 0, 480, 16, 1, 29727, 10405, 11529, 13582, 18797, 23075, 7822, 11990, 24146,
+	21999, 18828, 15690, 12519, 10405, 10570, 15855, 524, 0, 0, 0, 8, 32, 0, 0, 65024, 30583, 63351,
+	14, 0, 0, 0, 0, 26222, 30583, 34679, 3720, 0, 0, 0, 24064, 26214, 30582, 34935, 39048, 14, 0, 0,
+	21984, 26214, 30582, 34935, 39304, 233, 0, 0, 21854, 26213, 30582, 34935, 39304, 3737, 0, 57344,
+	21844, 26213, 30582, 34935, 39320, 60073, 0, 19968, 21828, 26197, 30566, 34935, 39320, 43690,
+	14, 17408, 21572, 26197, 30566, 34935, 39321, 43690, 11, 17376, 17476, 25941, 30566, 34951,
+	43417, 47786, 235, 13104, 17475, 25941, 30566, 34951, 43673, 48042, 187, 13118, 17459, 21844,
+	30566, 39047, 43689, 48059, 3771, 13102, 17203, 21828, 65526, 39423, 47786, 48059, 3787, 8738,
+	13106, 21571, 65535, 45055, 48042, 52155, 3276, 8738, 8738, 62515, 61183, 65534, 52154, 52428,
+	3276, 8465, 8738, 61986, 239, 65504, 52428, 52428, 3549, 4369, 4369, 61713, 239, 65504, 56797,
+	56797, 3549, 56797, 56797, 64989, 239, 65504, 4369, 4369, 273, 52701, 52428, 64716, 239, 65504,
+	8738, 8738, 273, 52428, 52428, 64187, 61183, 65534, 9012, 8738, 546, 52428, 48059, 43691, 65535,
+	20479, 13124, 9011, 546, 48078, 48059, 39594, 65529, 22015, 13380, 13107, 3635, 48062, 43963,
+	39338, 30600, 22119, 17477, 13107, 3635, 48048, 43691, 35226, 30600, 22119, 17477, 13124, 51,
+	48096, 43690, 35225, 30600, 26215, 17493, 13380, 227, 43776, 39594, 35225, 30584, 26231, 17749,
+	17476, 3, 44544, 39594, 34969, 30584, 26231, 17749, 17476, 14, 57344, 39338, 34969, 30584,
+	26231, 21846, 58436, 0, 0, 39326, 34953, 30584, 26231, 21846, 3653, 0, 0, 39392, 34953, 30584,
+	26231, 21862, 229, 0, 0, 40448, 34952, 30584, 26231, 21862, 14, 0, 0, 0, 34958, 30583, 26487,
+	3686, 0, 0, 0, 0, 65024, 30583, 63351, 14,
+};
+int LoadingArea;	/* 0x969E8 */
+int spoolpos_reading;	/* 0x969EC */
+int spoolpos_writing;	/* 0x969F0 */
+char *target_address;	/* 0x971F0 */
+int current_sector;	/* 0x971F4 */
+int sectors_to_read;	/* 0x971F8 */
+int sectors_this_chunk;	/* 0x971FC */
+int chunk_complete;	/* 0x97200 */
+int switch_spooltype;	/* 0x97204 */
+int nTPchunks;	/* 0x97208 */
+int nTPchunks_reading;	/* 0x9720C */
+int nTPchunks_writing;	/* 0x97210 */
+RECT16 tpage_send;	/* 0x97218 */
+int ntpages;	/* 0x97220 */
+int endchunk;	/* 0x97224 */
+int num_samples;	/* 0x97228 */
+int new_area_location;	/* 0x97230 */
+int spoolpos;	/* 0x97234 */
+char *model_spool_buffer;	/* 0x97238 */
+SXYPAIR *Music_And_AmbientOffsets;	/* 0x9723C */
+int loadbank_write;	/* 0x97244 */
+int models_ready;	/* 0x97248 */
+char *packed_cell_pointers;	/* 0x9724C */
+int tsetpos;	/* 0x97250 */
+char *RegionSpoolInfo;	/* 0x97254 */
+short *unpack_roadm_dest;	/* 0x97258 */
+short *unpack_roadm_src;	/* 0x9725C */
+int spoolseek;	/* 0x97260 */
+int NumAreas;	/* 0x97264 */
+int loadbank_read;	/* 0x97268 */
+u_char *AreaTPages;	/* 0x97270 */
+int sample_chunk;	/* 0x97274 */
+int spool_regioncounter;	/* 0x9727C */
+int send_bank;	/* 0x97280 */
+short loading_region[4];	/* 0x9728C */
+AreaDataStr *AreaData;	/* 0x97294 */
+unsigned int spuaddress;	/* 0x9729C */
+int unpack_cellptr_flag;	/* 0x972A0 */
+int unpack_roadmap_flag;	/* 0x972A4 */
+int unpack_roadinfo_flag;	/* 0x972A8 */
+unsigned short *spoolinfo_offsets;	/* 0x972AC */
+int spoolcounter;	/* 0x972B0 */
+int tsetcounter;	/* 0x972B4 */
+int spool_regionpos;	/* 0x972BC */
+int *unpack_roadi_dest;	/* 0x972C8 */
+int *unpack_roadi_src;	/* 0x972CC */
+unsigned short *newmodels;	/* 0x972D0 */
+int spoolactive;	/* 0x972D4 */
+int spoolerror;	/* 0x972D8 */
+POLY_FT4 cd_sprite;	/* 0xA7B3C */
+SPOOLQ spooldata[48];	/* 0xA7BA4 */
+SPL_REGIONINFO_D1 spool_regioninfo[8];	/* 0xA7EA4 */
+int unpack_cellptr_tbl[3];	/* 0xA7F44 */
+int tsetinfo[32];	/* 0xA7F50 */
+int cell_slots_add[5];	/* 0xAA7D4 */
+int regions_unpacked[4];	/* 0xAAF90 */
+int cell_objects_add[5];	/* 0xAB040 */
 
 // [0x32DEC] [D]
 void test_changemode(void)

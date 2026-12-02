@@ -2,7 +2,15 @@
 #ifndef DR_GAME_COP_AI_H
 #define DR_GAME_COP_AI_H
 
+extern short initialOccurrenceDelay[12];                                        /* 0x8BB6C */
+extern short initialReccurrenceDelay[12];                                       /* 0x8BB84 */
+extern FELONY_VALUE initialFelonyValue[11];                                     /* 0x8BB9C */
 extern unsigned char octagonalDistanceTable[68];                                /* 0x8BBF0 */
+extern char OverlayOccupancyGrid[4];                                            /* 0x96E5C */
+extern int gPuppyDogCop;                                                        /* 0x96E60 */
+extern int gCopRespawnTime;                                                     /* 0x96E64 */
+extern int gBatterPlayer;                                                       /* 0x96E68 */
+extern int cop_respawn_timer;                                                   /* 0x96FC8 */
 extern int CopsAllowed;                                                         /* 0x976F8 */
 extern int player_next_junction;                                                /* 0x976FC */
 extern int gCopsPowerScale;                                                     /* 0x97700 */
@@ -11,6 +19,7 @@ extern int player_position_known;                                               
 extern int pathStraight;                                                        /* 0x97710 */
 extern int gMinimumCops;                                                        /* 0x97714 */
 extern int valid_target_position;                                               /* 0x97724 */
+extern int LastHeading;                                                         /* 0x97728 */
 extern int last_known_x;                                                        /* 0x97738 */
 extern int last_known_z;                                                        /* 0x9773C */
 extern int gCopsSpeedScale;                                                     /* 0x97740 */

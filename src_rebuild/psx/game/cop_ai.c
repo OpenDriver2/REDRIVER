@@ -145,6 +145,31 @@ static int WithinQuarterTurn(unsigned int angleDiff)
 	return angleDiff - ANGLE_CIRCLE / 2 < ANGLE_CIRCLE / 4;
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+short initialOccurrenceDelay[12] = { 24, 0, 0, 0, 0, 0, 0, 0, 24, 0, 24 };	/* 0x8BB6C */
+short initialReccurrenceDelay[12] = { 128, 0, 128, 64, 64, 32, 32, 0, 128, 256, 64 };	/* 0x8BB84 */
+/* 0x8BB9C */
+FELONY_VALUE initialFelonyValue[11] =
+{
+	{ 659 },
+	{ 659, 75 },
+	{ 659 },
+	{ 659 },
+	{ 659, 659 },
+	{ 1318, 659 },
+	{ 659, 659 },
+	{ 659, 25 },
+	{ 659 },
+	{ 659 },
+	{ 659 },
+};
+char OverlayOccupancyGrid[4];	/* 0x96E5C */
+int gPuppyDogCop;	/* 0x96E60 */
+int gCopRespawnTime = 60;	/* 0x96E64 */
+int gBatterPlayer;	/* 0x96E68 */
+int cop_respawn_timer;	/* 0x96FC8 */
+int LastHeading;	/* 0x97728 */
+
 // [0x635B0] [D]
 // The quarter of the compass a direction points to.
 unsigned char GetCarDirectionOfTravel(short direction)

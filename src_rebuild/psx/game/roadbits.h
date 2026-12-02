@@ -2,6 +2,20 @@
 #ifndef DR_GAME_ROADBITS_H
 #define DR_GAME_ROADBITS_H
 
+extern unsigned char lanes[9];                                                  /* 0x86710 */
+extern unsigned char headings[4];                                               /* 0x967B4 */
+extern char JunctionLightsChanged;                                              /* 0x97038 */
+extern unsigned char JunctionLightsWE;                                          /* 0x97050 */
+extern unsigned char JunctionLightsNS;                                          /* 0x97054 */
+extern int JunctionLightsTimer;                                                 /* 0x97058 */
+extern int *RoadMapInfoRegions[4];                                              /* 0x9D8F4 */
+extern SURFACEINFO *SurfacePtrs[900];                                           /* 0x9D904 */
+extern int RoadMapWidth;                                                        /* 0x9E714 */
+extern int RoadMapHeight;                                                       /* 0x9E718 */
+extern int RoadMapUnitXMid;                                                     /* 0x9E71C */
+extern int RoadMapUnitZMid;                                                     /* 0x9E720 */
+extern short *RoadMapDataRegions[4];                                            /* 0x9E724 */
+
 int ROADS_GetDirectionOfTravel(int vx, int vz);                                 /* 0x20AE4 */
 int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info);   /* 0x20DB4 */
 BOOL ROADS_InitRoadMapRegions(void);                                            /* 0x212F0 */

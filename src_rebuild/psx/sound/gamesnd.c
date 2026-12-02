@@ -4,28 +4,8 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "xmplay.h"
 #include "xmcompat.h"
-
-/* NOTE: file-local layouts from IDA (psx/types/game.h); propose moving the
-   shared CAR_DATA/CIV_STATE/VECTOR/SPEECH_QUEUE/SAMPLE_DATA types to a common header. */
-/* Only id/objective/timer fields of MISSION_PSX are read here. */
-typedef struct MISSION_VIEW
-{
-	char pad[0xFC];
-	VECTOR *sfx_position;
-	int id, objective;
-} MISSION_VIEW;
-
-
-extern int InitXMData(unsigned char *mpp, int XM_ID, int S3MPan);
-extern int XM_Init(int VabID, int XM_ID, int SongID, int FirstCh, int Loop, int PlayMask, int PlayType, int SFXNum);
-extern void XM_Pause(int Song_ID);
-extern void XM_SetSongPos(int Song_ID, unsigned short pos);
-extern int XM_GetFreeVAB(void);
-extern int XM_GetFileHeaderSize(void);
-extern int XM_GetSongSize(void);
-extern void XM_SetFileHeaderAddress(unsigned char *Address);
-extern void XM_SetSongAddress(unsigned char *Address);
 
 
 /* NOTE: VOICES.BLK load buffer at 0x80100000; outside this folder. */
@@ -67,6 +47,15 @@ static const GEAR_DESC geard[4] =
 	{ 130, 350, 540, 40, 38 },
 	{ 130, 490, 9999, 32, 30 }
 };
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int revsvolDrop = 4000;	/* 0x96C60 */
+int revsvolIdleMin = 2000;	/* 0x96C64 */
+int maxrevdrop = 1440;	/* 0x96C68 */
+int maxrevrise = 1600;	/* 0x96C6C */
+int gMissionSfxPitch;	/* 0x97798 */
+int gMissionSfxOn;	/* 0x9779C */
+SPEECH_QUEUE gSpeechQueue;	/* 0xBC9BC */
 
 /* [0x4C29C] [D] */
 // NOTE: sound: D2 LoadLevelSFX equivalent; the three LoadBankFromLump calls

@@ -2,6 +2,19 @@
 #ifndef DR_GAME_JOB_FX_H
 #define DR_GAME_JOB_FX_H
 
+extern VECTOR crateVelocity;                                                    /* 0x8BC34 */
+extern VECTOR crateLocation;                                                    /* 0x8BC44 */
+extern int crateScale;                                                          /* 0x8BC54 */
+extern int littleBoxWidth;                                                      /* 0x8BC58 */
+extern int littleBoxRange;                                                      /* 0x8BC5C */
+extern int crateWidth;                                                          /* 0x8BC60 */
+extern int crateLength;                                                         /* 0x8BC64 */
+extern int crateOffsetZ;                                                        /* 0x8BC68 */
+extern int crateOffsetY;                                                        /* 0x8BC6C */
+extern VECTOR Drift;                                                            /* 0x8BC70 */
+extern MATRIX explosionMatrix;                                                  /* 0x8BCC4 */
+extern int modelOtOffset;                                                       /* 0x96E6C */
+extern int explosionInitialised;                                                /* 0x96E74 */
 extern MODEL *gBoxModelPtr;                                                     /* 0x970C8 */
 extern int ExBoxDamage;                                                         /* 0x97768 */
 extern int TriggerBomb;                                                         /* 0x9776C */

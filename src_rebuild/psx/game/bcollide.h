@@ -2,6 +2,7 @@
 #ifndef DR_GAME_BCOLLIDE_H
 #define DR_GAME_BCOLLIDE_H
 
+extern int player_damage_factor;                                                /* 0x977B0 */
 extern CDATA2D cd[2];                                                           /* 0xB70C4 */
 extern CRET2D collisionResult;                                                  /* 0xB7184 */
 extern char gPlayerCarDamaged;                                                  /* 0xC6F00 */

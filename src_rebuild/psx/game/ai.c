@@ -192,6 +192,26 @@ int numCarsOnRoad4;									/* 0x99AEC */
 unsigned char civilian_slots[24];					/* 0x99AF0 */
 short cutout_offsets[MAX_PING_POINTS][2];						/* 0x99B08 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8531C */
+VECTOR StartPositions[8] =
+{
+	{ 134000, 3000, 420740 },
+	{ -101503, 999, 132631 },
+	{ -10500, 3000, -22144 },
+	{ -511645, 0, -200225 },
+	{ 148808, 6163, -112000 },
+	{ -170000, 6163, 361000 },
+	{ -10500, -6163, -22144 },
+	{ -8995, -6163, 63655 },
+};
+int gUseCopModel;	/* 0x96770 */
+int gUseBadGuyModel;	/* 0x96774 */
+int gMissionRecording;	/* 0x9677C */
+int gMissionReplaying;	/* 0x96780 */
+int debugRotation = -1;	/* 0x96C5C */
+ROAD_LANE_INFO RoadLaneInfo[422];	/* 0x9E744 */
+
 // [0x1250C] [D]
 // The corners (x, z) of a car's box (360 x 900) rotated for every fourth direction.
 // NOTE: 256 entries, so the table only covers the directions 0..1020 (PC: 1024 entries).

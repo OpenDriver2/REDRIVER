@@ -2,17 +2,24 @@
 #ifndef DR_MISSION_DMS_H
 #define DR_MISSION_DMS_H
 
+extern VECTOR *mcsLookTargets[4];                                               /* 0x8B9E8 */
 extern DMSVariable DmsVars[73];                                                 /* 0x8BD58 */
 extern MISSION_LOOKUP MissionLookup[12];                                        /* 0x8C1E8 */
+extern char gHaveStoredData;                                                    /* 0x967DC */
+extern int gChaseHQMode;                                                        /* 0x9686C */
+extern short gChaseModeHitsRequired;                                            /* 0x96E78 */
 extern char gWaitForTargetCar;                                                  /* 0x96FBC */
 extern int mission_target_set;                                                  /* 0x975DC */
 extern int showMissionTarget;                                                   /* 0x975EC */
 extern int zone_check_frame;                                                    /* 0x97784 */
 extern int zone_check_result;                                                   /* 0x97788 */
 extern char *MissionMallocPtr;                                                  /* 0x9778C */
+extern int scare_target;                                                        /* 0x97790 */
+extern int gNeedToLoseTail;                                                     /* 0x97794 */
 extern int gMusicType;                                                          /* 0x977A0 */
 extern MISSION_TARGET_PSX *mission_target;                                      /* 0x977AC */
 extern VECTOR mission_target_pos;                                               /* 0xBE9B4 */
+extern MCS_DATA mcsData;                                                        /* 0xC017C */
 
 void AddMissionHitPenalty(MISSION_PSX *mission, int seconds, char quiet);       /* 0x68020 */
 int IsCarInMissionZone(MISSION_PSX *mission, VECTOR *position);                 /* 0x68054 */

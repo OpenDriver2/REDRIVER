@@ -4,6 +4,9 @@
 
 int SelectDayNight(void);                                                       /* 0x1C4AE4 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void daynight__daynight_selfunc(int flag);
+void daynight__daynight_unselfunc(int flag);
+int daynight__daynight_choosefunc(void);
 /* ---- end of hand-written ---- */
 
 #endif

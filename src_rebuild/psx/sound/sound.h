@@ -4,6 +4,13 @@
 
 extern int music_paused;                                                        /* 0x96C78 */
 extern int *listenerPosition;                                                   /* 0x96C84 */
+extern int Song_ID;                                                             /* 0x96C88 */
+extern int VABID;                                                               /* 0x96C8C */
+extern int gMusicVolume;                                                        /* 0x96C90 */
+extern int gMasterVolume;                                                       /* 0x96C94 */
+extern int musicSliderActive;                                                   /* 0x96C98 */
+extern int effectsSliderActive;                                                 /* 0x96C9C */
+extern int vblcounter;                                                          /* 0x97540 */
 extern char banks[48];                                                          /* 0xBC9DC */
 extern unsigned int channel_lookup[16];                                         /* 0xBCA0C */
 extern SpuCommonAttr sound_attr;                                                /* 0xBCA4C */

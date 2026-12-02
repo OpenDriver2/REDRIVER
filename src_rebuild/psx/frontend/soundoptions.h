@@ -11,6 +11,11 @@ int EffectsVolumeDown(void);                                                    
 int MusicVolumeUp(void);                                                        /* 0x1C6D20 */
 int MusicVolumeDown(void);                                                      /* 0x1C6D78 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern POLY_FT4 slider_bar[2];
+extern POLY_FT4 slider_knob[2];
+void options__audio_selfunc(int flag);
+void options__audio_unselfunc(int flag);
+int options__audio_choosefunc(void);
 /* ---- end of hand-written ---- */
 
 #endif

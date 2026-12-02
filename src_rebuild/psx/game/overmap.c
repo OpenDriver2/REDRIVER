@@ -24,6 +24,22 @@ char *MapBitMaps;	/* 0x975F8 */
 char MapBuffer[520];	/* 0xBE790 */
 unsigned char maptile[4][4];	/* 0xBEEAC */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR map_translate = { 448, 190 };	/* 0x10C84 */
+/* 0x8ABAC */
+int carTpages[8][8] =
+{
+	{ 30, 62, 27, 3, -1, -1, -1, -1 },
+	{ 27, 6, 27, 67, -1, -1, -1, -1 },
+	{ -1, 3, 4, 3, -1, -1, -1, -1 },
+	{ 2, 3, 4, 5, -1, -1, -1, -1 },
+	{ -1, -1, -1, -1, -1, -1, -1, -1 },
+	{ 24, 62, 27, 4, -1, -1, -1, -1 },
+	{ 11, 3, 4, 3, -1, -1, -1, -1 },
+	{ 5, 2, 3, 2, -1, -1, -1, -1 },
+};
+unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C */
+
 // [0x539C8] [D]
 void WorldToOverheadMapPositions(VECTOR *pGlobalPosition, VECTOR *pOverheadMapPosition,
 	int count, char inputRelative, int outputRelative)

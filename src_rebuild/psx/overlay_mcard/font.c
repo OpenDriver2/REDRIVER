@@ -10,10 +10,8 @@
    layouts from psx/types/game.h and the IDB). */
 
 
-
 /* NOTE: only primptr/ot are touched here. */
 
-extern void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
 
 /* Data at 0xED530 and 0xED8B0. */
 FE_TEXT_PARAMS feTextParams = { 0, 0, 0, 0, 0, { 255, 255, 255, 255 } };

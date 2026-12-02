@@ -12,6 +12,50 @@
 #include "../dr_types.h"
 #include "../sound/xmcompat.h"
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int NumRoads;	/* 0x967A8 */
+int NumJunctions;	/* 0x967AC */
+int cells_across = 1000;	/* 0x96A24 */
+int cells_down = 1000;	/* 0x96A28 */
+int cell_size = 2;	/* 0x96A2C */
+XYPAIR *JunctionPositions;	/* 0x9703C */
+JUNCTION *Junctions;	/* 0x97040 */
+ROAD *Roads;	/* 0x97044 */
+char *OrigSurfaceData;	/* 0x97048 */
+ROADBOUNDS *RoadBounds;	/* 0x9704C */
+char *cell_header;	/* 0x9708C */
+CELL_DATA *cells;	/* 0x970D4 */
+unsigned short *cell_ptrs;	/* 0x970E0 */
+char *cell_objects;	/* 0x97108 */
+int LoadedArea;	/* 0x972C0 */
+int current_cell_x;	/* 0x972FC */
+int current_cell_z;	/* 0x97300 */
+int num_regions;	/* 0x97304 */
+int region_x;	/* 0x9730C */
+int region_z;	/* 0x97314 */
+int current_barrel_region_zcell;	/* 0x9731C */
+int current_barrel_region_xcell;	/* 0x97320 */
+int old_region;	/* 0x97324 */
+unsigned char target_barrel_region;	/* 0x97328 */
+int current_region;	/* 0x9732C */
+int region_size;	/* 0x9733C */
+int initarea;	/* 0x97344 */
+int num_cell_data;	/* 0x97348 */
+int num_straddlers;	/* 0x97350 */
+int view_dist;	/* 0x9735C */
+int pvs_square;	/* 0x97364 */
+int units_down_halved;	/* 0x97368 */
+int cells_down_halved;	/* 0x9736C */
+int regions_down;	/* 0x97374 */
+int road_region_size;	/* 0x9737C */
+int num_cell_objects;	/* 0x97384 */
+int cells_across_halved;	/* 0x97394 */
+int units_across_halved;	/* 0x97398 */
+int pvs_square_sq;	/* 0x973A8 */
+unsigned int RoadMapRegions[4];	/* 0x9E734 */
+char CurrentPVS[7996];	/* 0xA80C4 */
+char *PVS_Buffers[4];	/* 0xAA7E8 */
+
 // [0x2DFEC] [D]
 void ProcessMapLump(char *lump_ptr)
 {

@@ -28,6 +28,9 @@ int cell_list_start[5];					/* 0xbc798 */
 
 #define OBJECT_CLEARANCE	580		/* added to a model's bounding sphere for the clearance tests */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int maxcopcount;	/* 0x96C50 */
+
 // [0x4A9F4] [D]
 // 1 when no collidable object of the cell around position (cell centres at half a cell) is within
 // its bounding sphere + OBJECT_CLEARANCE in x/z; 1 too when the cell's region is not loaded.

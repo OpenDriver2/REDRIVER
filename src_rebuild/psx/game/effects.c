@@ -38,6 +38,11 @@
 #define LIGHTNING_FLASH			12		/* frames of the bright flash (lightning) */
 
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+int LightningTimer = 10;	/* 0x96AAC */
+int splashColour = 1644825;	/* 0x96C40 */
+int splashRandomSeed = 9990948;	/* 0x96C44 */
+
 // [0x49538] [D]
 void SetupRain(void)
 {

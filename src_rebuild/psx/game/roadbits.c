@@ -30,6 +30,21 @@
 	(Junctions[Roads[road].JunctionA].JunctionEntry[0].ViaRoad != (road) && \
 	 Junctions[Roads[road].JunctionA].JunctionEntry[2].ViaRoad != (road))
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned char lanes[9] = { 0, 1, 3, 7, 15, 31, 63, 127, 255 };	/* 0x86710 */
+unsigned char headings[4] = { 2, 3, 0, 1 };	/* 0x967B4 */
+char JunctionLightsChanged;	/* 0x97038 */
+unsigned char JunctionLightsWE;	/* 0x97050 */
+unsigned char JunctionLightsNS;	/* 0x97054 */
+int JunctionLightsTimer;	/* 0x97058 */
+int *RoadMapInfoRegions[4];	/* 0x9D8F4 */
+SURFACEINFO *SurfacePtrs[900];	/* 0x9D904 */
+int RoadMapWidth;	/* 0x9E714 */
+int RoadMapHeight;	/* 0x9E718 */
+int RoadMapUnitXMid;	/* 0x9E71C */
+int RoadMapUnitZMid;	/* 0x9E720 */
+short *RoadMapDataRegions[4];	/* 0x9E724 */
+
 // [0x20AE4] [D]
 // The direction (0-3) of the lane at a world position: counts the road's cells from there to
 // its edge and looks up that lane's bit in LaneDirs. -1 off the map; the cell value itself for

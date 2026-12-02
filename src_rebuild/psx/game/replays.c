@@ -103,6 +103,14 @@ static void UnpackPad(unsigned int packed, unsigned int *ppad, char *psteer, cha
 	*ppad = packed & PAD_RECORD_MASK;
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+unsigned char ReplayMode;	/* 0x96898 */
+char padRecordingActive[4];	/* 0x96DA0 */
+int ClearCameras;	/* 0x96DD8 */
+int ReplaySize;	/* 0x96DDC */
+char *replayBuffer;	/* 0x97670 */
+PADRECORD *ReplayStreams[3];	/* 0xBEED4 */
+
 // [0x1A94C] [D]
 // Steps the physics of the active traffic cars (levels 2 and 6 have no ControlAI).
 void ControlCars(void)

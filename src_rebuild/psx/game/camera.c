@@ -64,6 +64,29 @@ static void UpdateHeadTurnTarget(void)
 	}
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC */
+MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A1EC */
+VECTOR camera_position = { 0, -380 };	/* 0x8A8F0 */
+int CameraCar;	/* 0x9688C */
+int TargetCar;	/* 0x96890 */
+unsigned char cameraview;	/* 0x96897 */
+char inGameCamera[4] = { 1, 0, 2, 1 };	/* 0x968A4 */
+int switch_detail_distance = 10000;	/* 0x96A48 */
+int cameraAngle = 1024;	/* 0x96A58 */
+int gCameraDistance = 1600;	/* 0x96A60 */
+int gCameraAngle = 2048;	/* 0x96A6C */
+int gHeadTurnTarget;	/* 0x96A74 */
+int gHeadTurn;	/* 0x96A78 */
+int headTimer;	/* 0x96A7C */
+int incar_camera_dist = 500;	/* 0x96A84 */
+SVECTOR camera_angle;	/* 0x96C48 */
+int FBsegmentFrames = 20;	/* 0x96F74 */
+int FBnumPoints;	/* 0x96F84 */
+unsigned char tracking_car;	/* 0x97658 */
+MATRIX inv_camera_matrix;	/* 0xBBE84 */
+MATRIX camera_matrix;	/* 0xBBEA4 */
+
 // [0x22168] [D]
 // NOTE: the camera button (0x100) steps through inGameCamera {1, 0, 2, 1}, once per press; a
 // view outside the cycle resets it to 2. The tripod (1) and view 5 start 460 behind the car.

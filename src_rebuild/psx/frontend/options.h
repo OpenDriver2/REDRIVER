@@ -4,6 +4,7 @@
 
 int SelectOptions(void);                                                        /* 0x1C3530 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern FE_TEXT options_textitems[6];
 /* ---- end of hand-written ---- */
 
 #endif

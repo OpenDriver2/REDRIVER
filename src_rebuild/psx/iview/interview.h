@@ -2,6 +2,14 @@
 #ifndef DR_IVIEW_INTERVIEW_H
 #define DR_IVIEW_INTERVIEW_H
 
+extern int gTrainingDemo;                                                       /* 0x96874 */
+extern int TheRecordingCar;                                                     /* 0x96884 */
+extern TEXTURE_DETAILS gLineTexture;                                            /* 0xB90E0 */
+extern TEXTURE_DETAILS gStopwatchTexture;                                       /* 0xB9160 */
+extern TEXTURE_DETAILS gGhostTexture;                                           /* 0xB9190 */
+extern TEXTURE_DETAILS gCrossTexture;                                           /* 0xB91D0 */
+extern TEXTURE_DETAILS gTasksTexture;                                           /* 0xB91F0 */
+extern TEXTURE_DETAILS gJoypadTexture;                                          /* 0xB9270 */
 extern int gCarCarCollision;                                                    /* 0x1E3358 */
 extern int giInterviewState;                                                    /* 0x1E335C */
 extern int BrakeCount;                                                          /* 0x1E3360 */

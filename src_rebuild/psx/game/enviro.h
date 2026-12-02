@@ -2,6 +2,7 @@
 #ifndef DR_GAME_ENVIRO_H
 #define DR_GAME_ENVIRO_H
 
+extern short gPlayerCar0ShinyFaces[38];                                         /* 0x8A910 */
 extern int ShinyTextureNum;                                                     /* 0x974B8 */
 extern unsigned char Car0_ShinyTable[256];                                      /* 0xBC7AC */
 extern unsigned char VeryShinyTable[256];                                       /* 0xBC8AC */

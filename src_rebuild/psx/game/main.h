@@ -2,6 +2,11 @@
 #ifndef DR_GAME_MAIN_H
 #define DR_GAME_MAIN_H
 
+extern int gFirstFrontendLoad;                                                  /* 0x967C0 */
+extern int gPlayerCopCar;                                                       /* 0x96840 */
+extern int gPlayerDrove;                                                        /* 0x96848 */
+extern unsigned char gHideHud;                                                  /* 0x96896 */
+extern int gPlayerUpsideDown;                                                   /* 0x96920 */
 extern int gSirenSoundTimer;                                                    /* 0x96FE4 */
 extern int num_active_cars;                                                     /* 0x97030 */
 extern int gHudEnabled;                                                         /* 0x97074 */
@@ -30,6 +35,7 @@ extern SEATED_PEDESTRIANS *seated_pedestrian;                                   
 extern int CopsAllowed;                                                         /* 0x976F8 */
 extern int gDoDusk;                                                             /* 0x977A4 */
 extern int gDoDawn;                                                             /* 0x977A8 */
+extern VECTOR leadcar_pos;                                                      /* 0xA1AF0 */
 
 void ProcessLumps(char *lump_ptr);                                              /* 0x22344 */
 void LoadGameLevel(void);                                                       /* 0x2258C */
@@ -43,6 +49,8 @@ void RenderGame(void);                                                          
 int DrawGame(void);                                                             /* 0x25C04 */
 void InitGameVariables(void);                                                   /* 0x26040 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void nullsub_12(void);
+void nullsub_5(void);
 #ifndef PSX
 extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) */
 extern int gStartPosZ;

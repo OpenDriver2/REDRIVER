@@ -5,18 +5,10 @@
 
 #include "frontend.h"
 
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-extern FE_POLY cityselect_polyitems[2];	/* frontend/takearide.c */
-extern FE_TEXT cityselect_textitems[6];	/* frontend/takearide.c */
-
 
 /* Menu strings (0x1C03B4..0x1C03C1), in address order; "Choose your city:"
    belongs to the cityselect chunk in takearide.c. */
 
-/* Forward declarations for the menu callbacks in this file. */
-void daynight__daynight_selfunc(int flag);
-void daynight__daynight_unselfunc(int flag);
-int daynight__daynight_choosefunc(void);
 
 /* 0x1CE0CC: Day, Night, terminator. */
 static FE_TEXT daynight_textitems[3] =

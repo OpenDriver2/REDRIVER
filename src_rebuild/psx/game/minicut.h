@@ -2,6 +2,8 @@
 #ifndef DR_GAME_MINICUT_H
 #define DR_GAME_MINICUT_H
 
+extern MCS_POINT *mcsCameraParts[4];                                            /* 0x8B9F8 */
+
 void PlaceCameraMiniCutScene(MCS_DATA *mcs);                                    /* 0x3D6C0 */
 BOOL InitMiniCutScene(MCS_DATA *mcsData);                                       /* 0x61220 */
 int ControlMiniCutScene(MCS_DATA *mcs);                                         /* 0x61240 */

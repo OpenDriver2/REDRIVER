@@ -62,6 +62,24 @@ static void SetPackedUV(unsigned char *uv, unsigned int packed)
 	uv[1] = (unsigned char)(packed >> 8);
 }
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR tyreGrassSmokePos = { 0, 50 };	/* 0x10420 */
+UV shadowuv;	/* 0x97174 */
+POLY_F3 *spolys;	/* 0x9717C */
+int gShadowTexturePage;	/* 0x97184 */
+int gShadowTextureNum;	/* 0x97188 */
+short light_col;	/* 0x97484 */
+int Cont[4];	/* 0xA1C08 */
+SVECTOR cv[12];	/* 0xA1C58 */
+int num_tyre_tracks[4];	/* 0xA1CCC */
+VECTOR tyre_save_positions[4];	/* 0xA20DC */
+VECTOR tyre_new_positions[4];	/* 0xA211C */
+POLY_FT4 shadowPolys[2][25];	/* 0xA216C */
+int smoke_count[4];	/* 0xA294C */
+TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
+int tyre_track_offset[4];	/* 0xA5D7C */
+TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
+
 // [0x29980] [D]
 void InitTyreTracks(void)
 {

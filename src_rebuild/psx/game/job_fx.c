@@ -45,6 +45,21 @@ VECTOR x;							/* 0xC6CD8 */
 VECTOR ex_centre;					/* 0xC6CE8 */
 static SVECTOR explosion_verts[EXPLOSION_VERTS];	/* 0xC6CF8, unnamed in the IDB (initExplosion) */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR crateVelocity;	/* 0x8BC34 */
+VECTOR crateLocation;	/* 0x8BC44 */
+int crateScale = 1200;	/* 0x8BC54 */
+int littleBoxWidth = 256;	/* 0x8BC58 */
+int littleBoxRange = 400;	/* 0x8BC5C */
+int crateWidth = 64;	/* 0x8BC60 */
+int crateLength = 32;	/* 0x8BC64 */
+int crateOffsetZ = 60;	/* 0x8BC68 */
+int crateOffsetY = 20;	/* 0x8BC6C */
+VECTOR Drift;	/* 0x8BC70 */
+MATRIX explosionMatrix;	/* 0x8BCC4 */
+int modelOtOffset = 14;	/* 0x96E6C */
+int explosionInitialised;	/* 0x96E74 */
+
 // [0x661A8] [D]
 void InitCrate(void)
 {

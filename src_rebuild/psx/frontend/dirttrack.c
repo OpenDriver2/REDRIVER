@@ -10,12 +10,6 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* Other-file symbols. */
-extern FE_TEXT timetrial_textitems[3];
-extern FE_BUTTON timetrial_menufunc[2];
-extern int timetrial_prev_selection;
-extern int timetrial_selection;
-
 
 /* [0x1C5968] [D] */
 int SelectDirtTrackMode(void)

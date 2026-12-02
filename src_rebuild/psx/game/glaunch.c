@@ -15,14 +15,6 @@
 #define FAST_FORWARD_FRAMES		7		/* [A] game frames a drawn frame in Fast Forward (REDRIVER2 steps 7) */
 #endif
 
-extern int gPlayerCopCarType;
-extern DB drawBuffersUnused;
-
-extern void VSyncWait(void);
-extern void DrawSyncStub(void);
-extern void nullsub_5(void);
-extern char aLoadingScreen[];
-
 
 /* NOTE: file-local shims for names resolved in other folders. */
 static int gSavedSp;					/* 0x97068 */
@@ -42,6 +34,71 @@ static COLOUR_BAND playerDamageColour[3] =
 	{ 255, 0, 0, 0, 3686, 0 },
 	{ 0, 0, 0, 0, 4096, 2 },
 };
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* 0x8671C */
+int CheatCodes[8][14] =
+{
+	{ 0, 1, 2, 3, 0, 2, 3, 1, 2, 3, 0, 1, 2, -1 },
+	{ 1, 1, 3, 3, 1, 3, 1, 0, 3, 2, 1, 0, 0, -1 },
+	{ 0, 1, 2, 2, 2, 2, 1, 1, 2, 2, 0, 0, 3, -1 },
+	{ 2, 2, 2, 3, 1, 2, 3, 1, 0, 3, 2, 1, 0, -1 },
+	{ 2, 3, 2, 3, 0, 1, 2, 3, 0, 2, 1, 1, 1, -1 },
+	{ 3, 1, 2, 3, 1, 0, 3, 3, 1, 1, 0, 3, 2, -1 },
+	{ 3, -1 },
+	{ 3, 3, 2, 1, 0, 3, 1, 0, 3, 3, 1, 3, 0, -1 },
+};
+char *DentingFiles[8] = { "DTM.BIN", "DTF.BIN", "DTI.BIN", "DTL.BIN", "DTM.BIN", "DTN.BIN", "DTM.BIN", "DTC.BIN" };	/* 0x86F00 */
+MATRIX aspect = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8AA38 */
+int gTrainingMode = 1;	/* 0x96784 */
+int gameinit;	/* 0x967B8 */
+unsigned char NewLevel = 1;	/* 0x967BC */
+unsigned char LoadedLevel = 255;	/* 0x967BD */
+char IconsLoaded;	/* 0x967BE */
+int gExitLadder;	/* 0x967C4 */
+int gInFrontend;	/* 0x967C8 */
+int demo;	/* 0x967D0 */
+int gPracticeMode;	/* 0x967D4 */
+int NumCheats = 8;	/* 0x967D8 */
+char gReplayEnded;	/* 0x967DD */
+int gNumCitiesOpen = 2;	/* 0x967E0 */
+int gLoadedReplay;	/* 0x967E4 */
+int gCardLoadOk;	/* 0x967F0 */
+enum GAME_TYPE GameType = 32;	/* 0x967F4 */
+int gRenderToPlay = -1;	/* 0x967F8 */
+int gDoSkyDome = 1;	/* 0x967FC */
+int gDoCredits;	/* 0x96800 */
+int gInMotel;	/* 0x96804 */
+int gCurrentMissionNumber = -1;	/* 0x96808 */
+int gTrainingLesson;	/* 0x96810 */
+int gInvincibleCar;	/* 0x9681C */
+int gPlayerImmune;	/* 0x96820 */
+int GameLevel;	/* 0x96834 */
+int gPlayerCarModelType;	/* 0x9683C */
+int AttractMode;	/* 0x96844 */
+int gDoInterview;	/* 0x96854 */
+int gDoTraining;	/* 0x96858 */
+int gDifficulty = 1;	/* 0x96870 */
+int gStopPadReads;	/* 0x96878 */
+int PlayerCar;	/* 0x96888 */
+char gKeepReplayCameras;	/* 0x96895 */
+unsigned char NoPlayerControl;	/* 0x96899 */
+int gLastChase;	/* 0x96914 */
+int lightning;	/* 0x96980 */
+short gCameraYawOffset;	/* 0x96A68 */
+int MaxPlayerDamage = 8000;	/* 0x96E7C */
+int gMissionCompleted;	/* 0x970A8 */
+int gSinkingTimer;	/* 0x970DC */
+int NightAmbient;	/* 0x97128 */
+int building_far_dist;	/* 0x97144 */
+int building_near_dist;	/* 0x97148 */
+CELL_OBJECT **tile_overflow_buffer;	/* 0x9715C */
+int quick_replay;	/* 0x9763C */
+unsigned int gReplaySettings;	/* 0x97640 */
+unsigned int gReplayCheats;	/* 0x97644 */
+CHEATS gCheatFlags;	/* 0x9D8DC */
+SAVE_DATA gCardBuffer;	/* 0xA083C */
+PERCENTAGE_BAR PlayerDamageBar;	/* 0xBE9E0 */
 
 // [0x22818] [D]
 void GameInit(void)

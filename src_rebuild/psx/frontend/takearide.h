@@ -8,6 +8,9 @@ int SelectCity(void);                                                           
 void SetupCityPictures(void);                                                   /* 0x1C4810 */
 void DrawCityPicture(void);                                                     /* 0x1C49C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern FE_POLY cityselect_polyitems[2];
+extern FE_TEXT cityselect_textitems[6];
+extern char *cityselect_citynames[4];
 /* ---- end of hand-written ---- */
 
 #endif

@@ -12,6 +12,9 @@
 
 /* Extern functions. */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+VECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 }, { 500, 0, -500 } };	/* 0x10C94 */
+
 // [0x56754] [D]
 // NOTE: D1 has no invert argument and no blue-arrow mode; all triangles are red.
 // The third argument is skipStopZone (DrawStopZone runs when it is zero).

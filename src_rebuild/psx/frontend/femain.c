@@ -17,29 +17,9 @@
    only until a common PSX header exists; see psx/agents_fe1/report.md. */
 
 
-
-
-
-
-
-
-
-
-
-
-
 /* NOTE: partial view of the shared MISSION_PSX (owned by GAME/MISSION.C).
    The padding reproduces the IDA offsets of the five fields read here. */
-/* Other-file symbols. */
 
-/* MAIN.C owns these (frontend/main.c); its polyitems/menufunc definitions
-   are currently static, so they must be externalised when the files are
-   linked - see psx/agents_fe1/report.md. */
-extern FE_POLY polyitems[13];
-extern FE_BUTTON menufunc[8];
-extern int main__selection;
-
-extern void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info);
 
 /* Other named string/page tables were inlined at their use sites. */
 
@@ -68,12 +48,6 @@ int gFESettingMenu = 0;
 
 /* 0x1CFDF0: frontend texture pages, loaded from frnt\tpdata.dat. */
 FE_TPAGE fe_tpages[32];
-
-/* NOTE: the four 40-byte slider primitives at 0x1D2C70..0x1D2D0F are owned
-   by SOUNDOPTIONS.C (its UpdateVolumeSliders writes them); they are declared
-   here, not defined, so SetupSliders/DrawSliders use the same buffers. */
-extern POLY_FT4 slider_bar[2];		/* [0] effects, [1] music */
-extern POLY_FT4 slider_knob[2];
 
 /* [0x25638] [D] */
 int InitFrontend(void)

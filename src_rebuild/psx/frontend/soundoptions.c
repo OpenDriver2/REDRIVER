@@ -12,12 +12,6 @@
 /* NOTE: the pause-menu text row (psx/types/game.h PAUSE_TEXT, 16 bytes).
    Define it here until a shared header owns it. */
 
-/* Other-file symbols. NOTE: options_textitems (0x1CDEE8) belongs to options.c;
-   ActiveMenuText / ActiveMenuItem / VolumeSlider belong to GAME/PAUSE.C;
-   gFESettingMenu (0x1CFDE8) and the slider setup/draw routines belong to
-   FEMAIN.C; the g* settings and sound routines belong to the game modules. */
-extern FE_TEXT options_textitems[6];
-
 
 /* Menu strings (0x1C0698..0x1C06F0), in address order.
    NOTE: unk_1C0698 is four zero bytes (empty string). */

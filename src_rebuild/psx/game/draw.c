@@ -13,6 +13,40 @@
 #include "../dr_types.h"
 #include "../stubs.h"		// the effect functions not translated yet
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+MATRIX fixedMeshMatrix = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x890BC */
+/* 0x89F1C */
+int PolySizes[56] =
+{
+	8, 12, 16, 24, 20, 20, 28, 32, 8, 12, 16, 16, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20, 24, 24, 0, 0,
+	0, 0, 0, 0, 0, 0, 8, 12, 16, 24, 20, 20, 28, 32, 0, 0, 0, 0, 0, 0, 0, 0, 12, 12, 12, 16, 20, 20,
+	24, 24,
+};
+CELL_OBJECT **groundDebrisPtr = (CELL_OBJECT **)&ground_debris;	/* 0x9697C */
+int alleycount;	/* 0x96984 */
+int gCarPalette;	/* 0x96990 */
+int treecount;	/* 0x96998 */
+int lvl5MeshColour0 = 7640224;	/* 0x969A8 */
+int lvl5MeshColour1 = 6321286;	/* 0x969AC */
+int lvl5MeshColour2 = 3159092;	/* 0x969B0 */
+int current_object_computed_value;	/* 0x9707C */
+CELL_OBJECT **transparent_buffer;	/* 0x9719C */
+int combointensity;	/* 0x971A0 */
+int FrAng;	/* 0x971B4 */
+unsigned char barrel_region_x;	/* 0x97310 */
+unsigned char barrel_region_z;	/* 0x97318 */
+int num_cars_drawn;	/* 0x973B4 */
+int gForceLowDetailCars;	/* 0x973B8 */
+int first_paletised_page;	/* 0x975CC */
+int car_distance[25];	/* 0x9784C */
+MATRIX frustrum_matrix;	/* 0xA5E1C */
+MATRIX2 CompoundMatrix[64];	/* 0xA5E3C */
+CELL_OBJECT *anim_obj_buffer[20];	/* 0xA663C */
+MATRIX inv_matrixtable[64];	/* 0xA668C */
+MATRIX matrixtable[64];	/* 0xA6E8C */
+CELL_OBJECT *model_object_ptrs[256];	/* 0xA76AC */
+MATRIX face_camera;	/* 0xAF9C0 */
+
 // [0x2C598] [D]
 // Copies size bytes in 32-byte blocks (at least one block).
 void CopyBlocks32(void *dst, void *src, int size)
