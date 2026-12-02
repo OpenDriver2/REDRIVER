@@ -37,7 +37,6 @@ extern int gAllowCheatKeys;
 extern int gUseEAX;
 extern int gUseCopModel;
 extern SCREEN gScreen;
-extern HANDLE gProcess;
 extern HARDWARE_SETTINGS hw_settings;
 extern char ghost_mode;
 extern int gDodgyBrakeFactor;
@@ -99,5 +98,18 @@ extern int display_depth;
 // functions
 extern void DisplayErrorAndExit(const char *text);
 extern void HandleWinMessages(void);
+extern void SetGameWindowSize(int width, int height);
+extern int ShowMessageBox(const char *text, const char *caption, int type);
+
+// [A] ShowMessageBox types
+#define MESSAGE_INFO		0
+#define MESSAGE_WARNING		1
+#define MESSAGE_ERROR		2
+
+// [A] framed window instead of full screen, unless /FULLSCREEN
+extern int gWindowed;
+
+// [A] the SDL window
+extern struct SDL_Window *gWindow;
 
 #endif // SHELL_H

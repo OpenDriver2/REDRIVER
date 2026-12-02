@@ -4,13 +4,11 @@
  * Rebuilt from Driver_sym2_94.i64 (IDA folder "frontend\frontend.c").
  */
 
-#define DIRECTINPUT_VERSION 0x0500
 
-#include <windows.h>
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
-#include <dinput.h>
+#include "dr_keys.h"
 
 #include "dr_types.h"
 #include "dr_globals.h"
@@ -404,12 +402,12 @@ int SetFullDisplay(int width, int height)
 	display_width = width;
 	display_height = height;
 
-	if (!InitDrawingSystem(gScreen.handle, gScreen.fullscreen, 0))
+	if (!InitDrawingSystem(gScreen.fullscreen, 0))
 	{
 		display_width = old_width;
 		display_height = old_height;
 
-		if (!InitDrawingSystem(gScreen.handle, gScreen.fullscreen, 0))
+		if (!InitDrawingSystem(gScreen.fullscreen, 0))
 			DisplayErrorAndExit("FATAL: Can't allocate 3D hardware");
 	}
 

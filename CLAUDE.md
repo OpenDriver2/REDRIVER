@@ -28,9 +28,9 @@ belongs to the other project; do not touch it here.
 |---|---|
 | [docs/psx.md](docs/psx.md) | Generated files, declarations, primitives, GTE, memory, file I/O, host glue, PsyCross pitfalls |
 | [docs/psx_agents.md](docs/psx_agents.md) | Agent workflow: sources of truth, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, current state and open tasks |
+| [docs/architecture.md](docs/architecture.md) | The PC rebuild: main flow, Glide pointer table, CPU-drawn frontend, input/timing, data blocks per file |
+| [docs/building.md](docs/building.md) | premake build, running from `data\`, windowed mode, input |
 | [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) | Commit message format and the review-before-commit procedure |
-
-`docs/architecture.md` and `docs/building.md` describe the PC rebuild; read them only for a PC task.
 
 ## Key rules
 

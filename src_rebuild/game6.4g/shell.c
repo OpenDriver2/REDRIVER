@@ -1,5 +1,5 @@
 /*
- * shell.c - Windows shell: WinMain, window, message pump, global game flags
+ * shell.c - shell: main, SDL window, event pump, global game flags
  *
  * Rebuilt from Driver_sym2_94.i64 (IDA folder "shell.c", 0x5242f0 - 0x524c62)
  *
@@ -9,10 +9,12 @@
  * (nothing referenced it). It is not reconstructed.
  */
 
-#include <windows.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+
+#include <SDL.h>
 
 // Glide is reached through function pointers, so only the types and GR_* constants are taken
 // from glide.h; grSstControl() below is the engine wrapper from D3DGlide/system.c
@@ -25,9 +27,11 @@
 #include "frontend/config.h"
 #include "pres.h"
 #include "shell.h"
+#include "input.h"
 #include "ai.h"
 #include "chairs.h"
 #include "debris.h"
+#include "D3DGlide/glide_gl.h"
 #include "D3DGlide/system.h"
 #include "debug.h"
 #include "DirectorStorage.h"
@@ -47,22 +51,32 @@
 
 #define EXIT_LEAD_CAR_OUT_OF_RANGE	201
 
+#ifdef _WIN32
+// NOTE: [A] from user32, without windows.h; SDL has nothing for it
+__declspec(dllimport) void __stdcall DisableProcessWindowsGhosting(void);
+#endif
+
 void HandleWinMessages(void);
 void __declspec(noreturn) DisplayErrorAndExit(const char *text);
 void Init_FileSystem(void);
 void Shutdown_FileSystem(void);
 void InitScreen(void);
-int InitWindow(HINSTANCE hInstance, int nCmdShow);
-LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
-int InitDisplay(HINSTANCE hInstance, int nCmdShow, int window_mode);
+int InitWindow(void);
+void SetWindowActive(int active);
+static void ToggleFullscreen(void);
+void CloseGame(void);
+int InitDisplay(int window_mode);
 void InterruptBegin(void);
 void InterruptEnd(void);
-LONG WINAPI UpdateInterruptState(EXCEPTION_POINTERS *exceptionInfo);
+void UpdateInterruptState(int sig);
+void SetGameWindowSize(int width, int height);
+int ShowMessageBox(const char *text, const char *caption, int type);
+
+// NOTE: [A] the original title is "Driver V1.3"
+#define WINDOW_TITLE		"Driver V1.3 (OpenDriverPC)"
 
 //------------------------------------------------------------------------------------------
 // initialised data (0x578240)
-
-char szAppName[] = "Driver";	// NOTE: name guessed; window class name
 
 int gCopCarWipedOutDamage = 7000;
 int gTrafficDensity = 32;
@@ -103,7 +117,6 @@ int gUseCopModel = 1;
 // @file mark); move them when their owner is found.
 
 static char errorMessage[256];
-static UINT screenSaverActive;
 static int unknown_C070C8;		// NOTE: no references
 char ghost_mode;
 int gDodgyBrakeFactor;
@@ -169,20 +182,80 @@ int gBotchRoads;
 static char logLine1[4];
 static char logLine2[108];
 
+// [A] windowed mode, the default; command line switch "/FULLSCREEN" turns it off. The game window
+// gets a frame and a client area of display_width x display_height instead of a maximised popup.
+// The window has the size from the config whatever the resolution, the user may resize it, and
+// Alt-Enter changes this flag.
+int gWindowed;
+
+// [A] the SDL window
+SDL_Window *gWindow;
+
 // NOTE: moved here from the generated stubs; no IDA mark, the owner is a guess from the users
 // and the neighbouring data
 SCREEN gScreen;
-HANDLE gProcess;
 HARDWARE_SETTINGS hw_settings;
 int display_depth;
 
-// [0x5242f0] [D]
-int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
+// [0x5242f0] [D] [A]
+// NOTE: [A] main instead of WinMain, the command line comes joined from argv
+int main(int argc, char *argv[])
 {
-	HCURSOR oldCursor;
+	char cmdLine[256] = { 0 };	// NOTE: [A]
+	int motel;					// NOTE: [A]
+	int interview;				// NOTE: [A]
+	int credits;				// NOTE: [A]
+	int mission_number;			// NOTE: [A]
+	char *arg;					// NOTE: [A]
+	int i;						// NOTE: [A]
+
+	SDL_SetMainReady();
 
 	gDoFrontend = 1;
-	gUserLanguage = 5;
+
+	// NOTE: [A] the language of the game from its LANG file, not fixed to USA
+	gUserLanguage = DetectGameLanguage();
+
+	// NOTE: [A] not in the original (its command line parser was dropped by the linker);
+	// a switch in the style of its "/RES640", "/NOPEDS" ...
+	for (i = 1; i < argc; i++)
+	{
+		strncat(cmdLine, argv[i], sizeof(cmdLine) - strlen(cmdLine) - 1);
+		strncat(cmdLine, " ", sizeof(cmdLine) - strlen(cmdLine) - 1);
+	}
+
+	_strupr(cmdLine);
+
+	// NOTE: [A] the game runs in a window, full screen only when asked for
+	gWindowed = strstr(cmdLine, "/FULLSCREEN") == NULL;
+
+	// NOTE: [A] "/AUSSIE": the string is in the binary, but nothing reads it and nothing sets
+	// gDoAussie there. The picture upside down, see InitDrawingSystem
+	gDoAussie = strstr(cmdLine, "/AUSSIE") != NULL;
+
+#ifdef _WIN32
+	// the game doesn't pump messages while it waits (FadeInScreen, loading); a framed window
+	// would be replaced with a "Not responding" ghost after 5 seconds
+	DisableProcessWindowsGhosting();
+#endif
+
+	// NOTE: [A] "/MOTEL": start in the motel room (DoFlat) instead of the frontend, for testing
+	motel = strstr(cmdLine, "/MOTEL") != NULL;
+
+	// NOTE: [A] "/INTERVIEW": start straight in the interview (the car park in IVIEW.LEV), as the
+	// mission ladder's INTERVIEW command does (RunMissionLadder); for testing
+	interview = strstr(cmdLine, "/INTERVIEW") != NULL;
+
+	// NOTE: [A] "/CREDITS": play the end credits and quit, for testing
+	credits = strstr(cmdLine, "/CREDITS") != NULL;
+
+	// NOTE: [A] "/MISSION<n>": start straight in mission script n (Scripts\Missions\Mission<n>.dms,
+	// e.g. /MISSION201 for the interview training), as the mission ladder's MISSION command does
+	mission_number = 0;
+	arg = strstr(cmdLine, "/MISSION");
+
+	if (arg)
+		mission_number = atoi(arg + 8);
 
 	memset(gCheatsAllowed, 0, sizeof(gCheatsAllowed));
 
@@ -212,9 +285,6 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	InitScreen();
 	Init_FileSystem();
 
-	if (!InitWindow(hInstance, nCmdShow))
-		DisplayErrorAndExit("[WinMain] InitWindow failed");
-
 	gDisableText = 1;
 	gDoFrontend = 1;
 	gUseCDAudio = 0;
@@ -237,7 +307,12 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		DisplayErrorAndExit(errorMessage);
 	}
 
-	if (!InitDisplay(hInstance, nCmdShow, 2))
+	// NOTE: [A] after the options, the OpenGL window takes its size from them; the original
+	// opened the window before them
+	if (!InitWindow())
+		DisplayErrorAndExit("[WinMain] InitWindow failed");
+
+	if (!InitDisplay(2))
 	{
 		InitStringMng();
 		strcpy(errorMessage, gLanguageStrings[306]);
@@ -247,29 +322,53 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		DisplayErrorAndExit(errorMessage);
 	}
 
-	LoadAccelerators(gScreen.module, "ACCELERATOR");
-
 	if (!InitTimers())
 	{
 		Shutdown_FileSystem();
 		DisplayErrorAndExit("[WinMain] Failed to initialise timers.");
 	}
 
-	gProcess = GetCurrentProcess();
+	// NOTE: [A] the priority of this thread, the original set that of the process
+	if (gAutoPriority)
+		SDL_SetThreadPriority(gHighPriority ? SDL_THREAD_PRIORITY_TIME_CRITICAL : SDL_THREAD_PRIORITY_HIGH);
 
-	if (gAutoPriority && gProcess)
+	// NOTE: [A] the original turns the screen saver off here with SystemParametersInfo; SDL keeps
+	// it off while the video subsystem is up. The cursor is hidden over the window only in full
+	// screen, the game doesn't use it; the original hid it always (WM_SETCURSOR).
+	if (!gWindowed)
+		SDL_ShowCursor(SDL_DISABLE);
+
+	// NOTE: [A] /MOTEL: the original's own WinMain branch for gDoMotelRoom
+	if (motel)
 	{
-		if (gHighPriority)
-			SetPriorityClass(gProcess, REALTIME_PRIORITY_CLASS);
-		else
-			SetPriorityClass(gProcess, HIGH_PRIORITY_CLASS);
+		gDoFrontend = 0;
+		gDoMotelRoom = 1;
 	}
 
-	oldCursor = SetCursor(NULL);
+	// NOTE: [A] /INTERVIEW, /MISSION<n>: what RunMissionLadder sets before StartGame; the game
+	// starts in WinMain's own StartGame branch (gDoFrontend 0)
+	if (credits)
+	{
+		gDoFrontend = 0;
+	}
+	else if (interview)
+	{
+		gDoFrontend = 0;
 
-	// NB: this seems to be related to "power saving mode" and forcing it to be disabled :P
-	SystemParametersInfo(SPI_GETSCREENSAVEACTIVE, 0, &screenSaverActive, 0);
-	SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, FALSE, NULL, 0);
+		GameLevel = 4;
+		GameMode = 0;
+		gDoTraining = 0;
+		gDoInterview = 1;
+		gDoLightFlare = 1;
+		gNight = 1;
+	}
+	else if (mission_number > 0)
+	{
+		gDoFrontend = 0;
+
+		GameMode = mission_number;
+		global_score.type = GAME_MISSION;
+	}
 
 	if (MainInit())
 	{
@@ -285,6 +384,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		{
 			DoFlat(NULL);
 		}
+		else if (credits)
+		{
+			// NOTE: [A] /CREDITS: what credits_choosefunc does from the cheats menu; the debug
+			// settings are the frontend branch's above
+			gDisableDebug = 1;
+			gAllowCheatKeys = 0;
+
+			gDoCredits = 1;
+			gbPlayingDemo = 1;
+
+			InitReplay("CREDITS");
+			StartGame(1);
+
+			gbPlayingDemo = 0;
+			gDoCredits = 0;
+		}
 		else
 		{
 			quit = 1;
@@ -294,14 +409,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		HandleWinMessages();
 		StopTimers();
 
-		SetPriorityClass(gProcess, NORMAL_PRIORITY_CLASS);
+		SDL_SetThreadPriority(SDL_THREAD_PRIORITY_NORMAL);
 
 		InterruptEnd();
 
 		MainExit();
 		ShutdownDrawingSystem();
 
-		SetCursor(oldCursor);
+		SDL_ShowCursor(SDL_ENABLE);
 
 		HandleWinMessages();
 		grGlideReallyShutdown();
@@ -309,9 +424,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		Shutdown_FileSystem();
 
 		if (exit_code == EXIT_LEAD_CAR_OUT_OF_RANGE)
-			MessageBox(gScreen.handle, "The lead car went out of range!", "Exit!", MB_OK);
+			ShowMessageBox("The lead car went out of range!", "Exit!", MESSAGE_INFO);
 
-		SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, screenSaverActive, NULL, 0);
 		return exit_code;
 	}
 	else
@@ -319,10 +433,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 		ShutdownDrawingSystem();
 		grGlideReallyShutdown();
 		CloseMemDebug();
-		SetCursor(oldCursor);
+		SDL_ShowCursor(SDL_ENABLE);
 		Shutdown_FileSystem();
 
-		SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, screenSaverActive, NULL, 0);
 		return exit_code;
 	}
 }
@@ -347,20 +460,121 @@ void Shutdown_FileSystem(void)
 	SetDirectorMode(0, 0, 0);
 }
 
-// [0x52471c] [D]
+// [0x52471c] [D] [A]
+// NOTE: [A] the SDL event pump; it does what WndProc (0x5248a1) did for each message. Keyboard
+// messages were ignored there too, input still comes from DirectInput.
 void HandleWinMessages(void)
 {
-	MSG msg;
+	SDL_Event event;
 
-	while (PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE))
+	while (SDL_PollEvent(&event))
 	{
-		GetMessage(&msg, NULL, 0, 0);
-		TranslateMessage(&msg);
-		DispatchMessage(&msg);
+		if (event.type == SDL_QUIT)
+			CloseGame();
+
+		if (event.type == SDL_KEYDOWN && !event.key.repeat &&
+			event.key.keysym.scancode == SDL_SCANCODE_RETURN && (event.key.keysym.mod & KMOD_ALT))
+		{
+			ToggleFullscreen();
+		}
+
+		if (event.type == SDL_CONTROLLERDEVICEADDED)
+			ControllerAdded(event.cdevice.which);
+		else if (event.type == SDL_CONTROLLERDEVICEREMOVED)
+			ControllerRemoved(event.cdevice.which);
+
+		if (event.type != SDL_WINDOWEVENT)
+			continue;
+
+		switch (event.window.event)
+		{
+			case SDL_WINDOWEVENT_MOVED:
+				if (!grSstControl(GR_CONTROL_MOVE))
+					CloseGame();
+				break;
+
+			case SDL_WINDOWEVENT_FOCUS_GAINED:
+				SetWindowActive(1);
+				break;
+
+			case SDL_WINDOWEVENT_FOCUS_LOST:
+			case SDL_WINDOWEVENT_MINIMIZED:
+				SetWindowActive(0);
+				break;
+
+			case SDL_WINDOWEVENT_RESTORED:
+				if (SDL_GetWindowFlags(gWindow) & SDL_WINDOW_INPUT_FOCUS)
+					SetWindowActive(1);
+				break;
+		}
 	}
 }
 
-// [0x524762] [D]
+// [A]
+// The original's WM_ACTIVATE and WM_ACTIVATEAPP handlers in one, SDL gives one event for both.
+void SetWindowActive(int active)
+{
+	if (active == gScreen.active)
+		return;
+
+	if (active)
+	{
+		grSstControl(GR_CONTROL_ACTIVATE);
+		gScreen.active = 1;
+
+		SDL_SetThreadPriority(gHighPriority ? SDL_THREAD_PRIORITY_TIME_CRITICAL : SDL_THREAD_PRIORITY_HIGH);
+	}
+	else
+	{
+		gScreen.active = 0;
+		grSstControl(GR_CONTROL_DEACTIVATE);
+		SDL_SetThreadPriority(SDL_THREAD_PRIORITY_LOW);
+	}
+}
+
+// [A]
+// Alt-Enter. The window stays and so does the context, only the picture is scaled to another size.
+static void ToggleFullscreen(void)
+{
+	if (SDL_SetWindowFullscreen(gWindow, gWindowed ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) != 0)
+		return;
+
+	gWindowed = !gWindowed;
+
+	SDL_ShowCursor(gWindowed ? SDL_ENABLE : SDL_DISABLE);
+}
+
+// [A]
+// Dragging the frame runs a loop of its own inside the event pump, so the game stands still and
+// draws nothing until it ends. A watch sees the events as they come, the queue would give them out
+// only afterwards. It may be called from other threads, for events of other kinds.
+static int SDLCALL WindowEventWatch(void *userdata, SDL_Event *event)
+{
+	if (event->type == SDL_WINDOWEVENT && (event->window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+		event->window.event == SDL_WINDOWEVENT_EXPOSED))
+	{
+		gl_RepaintWindow();
+	}
+
+	return 0;
+}
+
+// [A]
+// The window was closed. In the original WM_CLOSE only destroyed the window and the game went on
+// without it. This shuts down like DisplayErrorAndExit; CloseMemDebug is left out, it would report
+// all the memory still in use as leaks.
+void CloseGame(void)
+{
+	StopTimers();
+	MainExit();
+	ShutdownDrawingSystem();
+	grGlideReallyShutdown();
+	InterruptEnd();
+
+	exit(0);
+}
+
+// [0x524762] [D] [A]
 void DisplayErrorAndExit(const char *text)
 {
 	StopTimers();
@@ -369,127 +583,78 @@ void DisplayErrorAndExit(const char *text)
 	grGlideReallyShutdown();
 	InterruptEnd();
 
-	MessageBox(gScreen.handle, text, "ERROR", MB_OK);
+	ShowMessageBox(text, "ERROR", MESSAGE_INFO);
 
 	CloseMemDebug();
 
-	SystemParametersInfo(SPI_SETSCREENSAVEACTIVE, screenSaverActive, NULL, 0);
 	exit(0);
 }
 
-// [0x5247b7] [D]
+// [0x5247b7] [D] [A]
+// NOTE: [A] no window handles in SCREEN
 void InitScreen(void)
 {
-	gScreen.handle = NULL;
-	gScreen.module = NULL;
-
 	// NB: I've always wondered why this was put here
 	InitialiseChairs();
 }
 
-// [0x5247d5] [D]
-int InitWindow(HINSTANCE hInstance, int nCmdShow)
+// [0x5247d5] [D] [A]
+// NOTE: [A] an SDL window instead of RegisterClass and CreateWindowEx
+// NOTE: [A] the window always has a frame and the size from the config: full screen is a state of
+// it, so Alt-Enter has that size to go back to
+int InitWindow(void)
 {
-	WNDCLASS wc;
+	Uint32 flags;
 
-	wc.style = CS_HREDRAW | CS_VREDRAW;
-	wc.lpfnWndProc = WndProc;
-	wc.cbClsExtra = 0;
-	wc.cbWndExtra = 0;
-	wc.hInstance = hInstance;
-	wc.hIcon = LoadIcon(hInstance, IDI_APPLICATION);
-	wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-	wc.hbrBackground = CreateSolidBrush(0);
-	wc.lpszMenuName = NULL;
-	wc.lpszClassName = szAppName;
-
-	RegisterClass(&wc);
-
-	gScreen.handle = CreateWindowEx(0, szAppName, "Driver V1.3", WS_POPUP, 0, 0, display_width, display_height,
-		NULL, NULL, hInstance, NULL);
-
-	if (!gScreen.handle)
+	if (SDL_Init(SDL_INIT_VIDEO) != 0)
 		return 0;
 
-	ShowWindow(gScreen.handle, nCmdShow);
+	atexit(SDL_Quit);
+
+	flags = SDL_WINDOW_SHOWN | SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE;
+
+	if (!gWindowed)
+		flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+
+	gWindow = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+		wanted_display_width, wanted_display_height, flags);
+
+	if (!gWindow)
+		return 0;
+
+	SDL_AddEventWatch(WindowEventWatch, NULL);
+
+	// the original got WM_ACTIVATE from ShowWindow
+	HandleWinMessages();
+
 	return 1;
 }
 
-// [0x5248a1] [D]
-// NOTE: Hex-Rays fails on this function (two-level switch); translated from the disassembly
-LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
+// [A]
+// The window doesn't follow the display resolution, the OpenGL device scales the picture
+void SetGameWindowSize(int width, int height)
 {
-	switch (message)
-	{
-		case WM_CREATE:
-			gScreen.module = ((LPCREATESTRUCT)lParam)->hInstance;
-			break;
-
-		case WM_DESTROY:
-			PostQuitMessage(0);
-			break;
-
-		case WM_MOVE:
-			if (!grSstControl(GR_CONTROL_MOVE))
-				PostMessage(hWnd, WM_CLOSE, 0, 0);
-			break;
-
-		case WM_ACTIVATE:
-		{
-			WORD state = LOWORD(wParam);
-			WORD minimized = HIWORD(wParam);
-
-			if (state == WA_INACTIVE || minimized)
-			{
-				gScreen.active = 0;
-				grSstControl(GR_CONTROL_DEACTIVATE);
-			}
-			else
-			{
-				grSstControl(GR_CONTROL_ACTIVATE);
-				gScreen.active = 1;
-			}
-			break;
-		}
-
-		case WM_ACTIVATEAPP:
-			gScreen.active = wParam;
-
-			if (gScreen.active)
-			{
-				grSstControl(GR_CONTROL_ACTIVATE);
-
-				if (gHighPriority)
-					SetPriorityClass(gProcess, REALTIME_PRIORITY_CLASS);
-				else
-					SetPriorityClass(gProcess, HIGH_PRIORITY_CLASS);
-			}
-			else
-			{
-				grSstControl(GR_CONTROL_DEACTIVATE);
-				SetPriorityClass(gProcess, IDLE_PRIORITY_CLASS);
-			}
-			break;
-
-		case WM_SETCURSOR:
-			if (gScreen.fullscreen == 1)
-				SetCursor(NULL);
-			else
-				SetCursor(LoadCursor(NULL, IDC_ARROW));
-			return TRUE;
-
-		case WM_KEYDOWN:
-		case WM_KEYUP:
-		case WM_SYSKEYDOWN:
-		case WM_SYSKEYUP:
-			return 0;
-	}
-
-	return DefWindowProc(hWnd, message, wParam, lParam);
 }
 
-// [0x524b57] [D]
-int InitDisplay(HINSTANCE hInstance, int nCmdShow, int window_mode)
+// [A]
+// Replaces MessageBox(window, ...). Returns 1, IDOK, the only button.
+int ShowMessageBox(const char *text, const char *caption, int type)
+{
+	Uint32 flags;
+
+	if (type == MESSAGE_ERROR)
+		flags = SDL_MESSAGEBOX_ERROR;
+	else if (type == MESSAGE_WARNING)
+		flags = SDL_MESSAGEBOX_WARNING;
+	else
+		flags = SDL_MESSAGEBOX_INFORMATION;
+
+	SDL_ShowSimpleMessageBox(flags, caption, text, gWindow);
+	return 1;
+}
+
+// [0x524b57] [D] [A]
+int InitDisplay(int window_mode)
 {
 	gScreen.fullscreen = (window_mode != 1);
 
@@ -497,9 +662,7 @@ int InitDisplay(HINSTANCE hInstance, int nCmdShow, int window_mode)
 
 	if (Detect3dfx())
 	{
-		using_glide = (grGetDevice() == 0);
-
-		if (InitDrawingSystem(gScreen.handle, gScreen.fullscreen, 0))
+		if (InitDrawingSystem(gScreen.fullscreen, 0))
 		{
 			GetHWSettings(&hw_settings);
 			return 1;
@@ -511,24 +674,31 @@ int InitDisplay(HINSTANCE hInstance, int nCmdShow, int window_mode)
 	return 0;
 }
 
-// [0x524be2] [D]
+// [0x524be2] [D] [A]
+// NOTE: [A] C signals instead of SetUnhandledExceptionFilter
 void InterruptBegin(void)
 {
-	SetUnhandledExceptionFilter(UpdateInterruptState);
+	signal(SIGSEGV, UpdateInterruptState);
+	signal(SIGILL, UpdateInterruptState);
+	signal(SIGFPE, UpdateInterruptState);
 }
 
-// [0x524bf2] [D]
+// [0x524bf2] [D] [A]
+// NOTE: [A] C signals instead of SetUnhandledExceptionFilter
 void InterruptEnd(void)
 {
-	SetUnhandledExceptionFilter(NULL);
+	signal(SIGSEGV, SIG_DFL);
+	signal(SIGILL, SIG_DFL);
+	signal(SIGFPE, SIG_DFL);
 }
 
-// [0x524bff] [D]
-LONG WINAPI UpdateInterruptState(EXCEPTION_POINTERS *exceptionInfo)
+// [0x524bff] [D] [A]
+// NOTE: [A] a signal handler, and it ends the game itself: EXCEPTION_EXECUTE_HANDLER did that
+void UpdateInterruptState(int sig)
 {
 	char text[256];
 
-	SetUnhandledExceptionFilter(NULL);
+	InterruptEnd();
 
 	StopTimers();
 	ShutdownDrawingSystem();
@@ -538,7 +708,7 @@ LONG WINAPI UpdateInterruptState(EXCEPTION_POINTERS *exceptionInfo)
 	// NOTE: the original reads exceptionInfo->ExceptionRecord->ExceptionAddress into an unused
 	// local here (probably left from printing the address); dropped as dead code
 	sprintf(text, "Application Error\nClick OK to close.");
-	MessageBox(NULL, text, "Driver Exception Handler", MB_ICONHAND);
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Driver Exception Handler", text, NULL);
 
-	return EXCEPTION_EXECUTE_HANDLER;
+	_Exit(1);
 }

@@ -6,9 +6,11 @@ from IDA; add to it when the code reveals how something works.
 ## Start-up and main flow
 
 ```
-WinMain (shell.c)
-  InitMemDebug, InitScreen, Init_FileSystem, InitWindow
+main (shell.c)
+  DetectGameLanguage                                        [A] from the LANG file of the game, USA when none
+  InitMemDebug, InitScreen, Init_FileSystem
   LoadSavedOptions (frontend/config.c)                      config.dat; failure -> "Please run driver configuration"
+  InitWindow                                                [framed window unless /FULLSCREEN, after the options, [A]]
   InitDisplay -> grSetDevice, Detect3dfx, InitDrawingSystem (Engine/3dfx/gfxinit.c)
   InitTimers (time.c)
   MainInit (glaunch.c): CoInitialize, InitDirectInput, InitStringMng, InitSoundDevices,
@@ -24,24 +26,42 @@ WinMain (shell.c)
 ```
 
 `HandleWinMessages` pumps Windows messages; the game calls it from its loops. Waits like
-`FadeInScreen` don't pump at all.
+`FadeInScreen` don't pump at all (see windowed mode in [building.md](building.md)).
 
 ## Graphics: Glide through a pointer table
 
 The engine (`Engine/3dfx/*`) is written for 3dfx Glide 2.x and calls it only through function
 pointers `grX` (`D3DGlide/glide_ptrs.h`, defined in `D3DGlide/system.c`):
 
-- `grSetDevice` picks the device; `UseD3DDevice` (`D3DGlide/glide2x.c`) fills the table with the
-  game's own Glide-on-Direct3D 6 implementation `d3dgl_X` / `d3dgu_X`; `UseGlideDevice`
-  (`gfxinit.c`) with the real `glide2x.dll`. `device_type` / `using_glide` tell which.
+- The original has two devices: its own Glide on Direct3D 6 (`D3DGlide/glide2x.c`, `UseD3DDevice`)
+  and the real `glide2x.dll` (`UseGlideDevice`), with `using_glide` to tell which. Both are gone
+  from this branch and stay on `master`, "the D3D path" below means that first one.
+- `grSetDevice` ([A]) calls `UseGLDevice` (`D3DGlide/glide_gl.c`), which fills the table. `using_glide`
+  stays 0, so it is the D3D path's vertices and behaviour on OpenGL 3.1. The `using_glide` branches
+  and the Glide polygon functions of `polydraw.c` are still in the code, and never run. Two FBOs swap places as the flip chain does and the window gets a letterboxed copy.
+  They are kept top down, so only `PresentBuffer` flips y. The LFB is a copy in memory, read back
+  on lock and put back on unlock: 32 bit BGRA for `grLfbLock`, RGB565 for the raw `gr_LfbLock`.
+  Polygons go into the same batches per texture set as `FlushBatchedPrims`, flushed on the same
+  state changes, so the order on screen is the D3D path's; lines are drawn at once. 8 bit textures
+  are always emulated (`emulate_8bit` 1, ARGB1555, a copy per palette); a copy is made again from the
+  8 bit data kept with the set when its palette changed since, as Glide downloads the palette to the
+  card ([A]: the neon palette 19 of LA, `DoNeonColourCycle`). The fragment shader stands
+  for the texture stage (`u_mode`) and the alpha test (`u_alpha_ref`). Two things go beyond the D3D
+  path, as Glide has them: the board's table fog, read from the 64 entries of `grFogTable` by w in
+  the shader, the same at every resolution ([A]), with the sky all fog colour (`gl_SetFullFog` from
+  `DrawHorizon`, [A]), and the pixel count of `grSstPerfStats`, an
+  occlusion query for the sun in `DrawLensFlare` ([A]). It also has the blend of the
+  searchlights (`ONE, ONE_MINUS_SRC_COLOR`), 256 tyre tracks as on the board ([A]) and the lower left
+  origin of `/AUSSIE` for the polygons and the clip window. What else the D3D path leaves empty stays
+  empty. `GL_DEPTH_CLAMP` keeps polygons between the near clip (z = 50) and
+  w = 64, where the D3D z is negative.
 - A few `grX` names without `_` (`grGlideInit`, `grSstWinOpen`, `grSstControl`, `grLfbLock`,
   `grTexDownloadMipMap2`, `grTexDownloadTable2`, …) are engine wrappers in `system.c` that call
-  the `gr_X` pointers or `d3d_X` extras of the D3D path.
-- The D3D path renders to `lpRenderSurface`; full screen flips, windowed blits into the clipped
-  primary surface (`d3dgl_BufferSwap`). Texture memory is emulated: 64 KB slots
+  the `gr_X` pointers or `gl_X` extras of the device.
+- Texture memory is emulated: 64 KB slots
   (`Engine/3dfx/tset.c`: `TextureSlots[256]` texture sets, `gTSlot[64]` slots), downloads go
   through `grTexDownloadMipMap2` with the texture set number.
-- `GrVertex.oow` is 1 for Glide and 1/64 for D3D (`using_glide`); the D3D code takes texture
+- `GrVertex.oow` is 1 for Glide and 1/64 for D3D (`using_glide`); the device takes texture
   coordinates and depth from it.
 - Render state caching in the engine: `last_tset`, `last_state` (`TEXT3` …), `last_trans_on`.
 
@@ -96,7 +116,7 @@ The PC menus are not drawn with Glide polygons:
   and unlocks the cheats. Before each room and mission the position goes into `game_data` (saved
   by the motel's save game). Leaving the motel or quitting a game (`exit_flag`) ends the ladder.
 - Credits (`credits.c`): the `CREDITS` replay with `gDoCredits` (the cheats menu's
-  `credits_choosefunc`, the ladder's `END`). `GameInit` calls `InitCredits` (the table's
+  `credits_choosefunc`, the ladder's `END`, `/CREDITS`). `GameInit` calls `InitCredits` (the table's
   y positions, the `PERSON1` - 3 texture sets), `GameLoop` `ControlCredits` (one pixel a frame) and
   `DrawCredits`: black over the right half of the screen, the table scrolled up it (logos, texts,
   language strings, photos), the Driver logo on top, gradient fades (`FlatPoly2`). A photo is
@@ -177,10 +197,14 @@ The PC menus are not drawn with Glide polygons:
   night `ProcessLamps` (from `Game_Draw`) adds those of the 13 x 13 sectors around the player
   (21 x 21 with `gUltraLamps`) and the mission lamps within 30000 to the lit lamps (`AddLamp`);
   type 1 flickers. `InvertLamps` mirrors them for the rear view mirror.
-- **FMV (`FMV/render.c`):** `PlayRender` shuts down drawing and sound, plays `FMVDATA\RENDERnn.MPG` through a DirectShow
-  multimedia stream (decoded to an offscreen DirectDraw surface, blitted to the primary at double
-  height; 640x480, 32 then 16 bpp), then optionally `AUDIO\MOTEL\ANSnnn.WAV`; Escape skips. Links
-  `strmiids` and `amstrmid`.
+- **FMV (`FMV/render.c`):** `PlayRender` shuts down drawing and sound, plays `FMVDATA\RENDERnn.MPG`,
+  then optionally `AUDIO\MOTEL\ANSnnn.WAV`; Escape skips. The original did that through DirectShow
+  (decoded to an offscreen DirectDraw surface, blitted to the primary at double height). [A] The same
+  steps call `FMV/mpeg.c`: pl_mpeg on the game thread, timed by the clock, with the frames blitted through a device of their own at 640x480
+  (`gl_StartVideo`, `gl_ShowVideoFrame`), so the window is repainted and Alt-Enter works as ever. The
+  sound is queued with a lead of 0.2 s on an OpenAL device of its own, current on this thread only,
+  because the sound system is shut down by then. If the queue runs dry (the window is being
+  dragged), silence of the lead time keeps sound and picture together.
 - Rear view mirror (`mirror.c`): `DrawRearViewMirror` runs after the main view in `Game_Draw` and
   draws most of the scene again into a viewport at the top of the screen, with `FlipX` set, the
   lamps inverted, the camera in the player's car with the car turned round, the far clip
@@ -209,7 +233,8 @@ The PC menus are not drawn with Glide polygons:
   colours the lamp glass and billboard polygons for day or night. `DrawCellObject` hands such
   models to `DrawAnimatingObject`, which adds the effect (traffic lights from the junction phase,
   lamp haze, smoking drums and manholes, boats bobbing with `fsintab`) and draws the model.
-  `DoNeonColourCycle` rotates ranges of palette 19 (neon signs) while light flares are on.
+  `DoNeonColourCycle` rotates ranges of palette 19 (neon signs) while light flares are on; only LA
+  draws texture sets with it (63 and 64 in `LA.D3D`).
 - Overlay (`overlay.c`): `DisplayOverlays` (from `Game_Draw`) draws the damage / felony /
   opponent `PERCENTAGE_BAR`s (texts from the mission's DAMAGEBAR ... variables), the speedometer
   and the overhead map. `LoadLevelMap` keeps the level's `.MAP` (an 8 bit BMP, 16 bit when 8 bit
@@ -401,21 +426,53 @@ The PC menus are not drawn with Glide polygons:
 
 ## Input, timing, sound
 
-- `input.c`: DirectInput 5. `ReadInput` copies `KeyMap` to `PrevKeyMap` and reads the keyboard
-  state (`DIK_*` indices, 0x80 = down); `CheckKey` = pressed this frame. Joystick buttons and stick
-  are mapped onto `KeyMap` (in menus onto Return / Escape / arrows).
+- `input.c`: SDL ([A], the original is DirectInput 5). `ReadInput` copies `KeyMap` to `PrevKeyMap`,
+  pumps the SDL events and fills `KeyMap` from the SDL keyboard state through `ScancodeToKey`
+  (`DIK_*` indices from `dr_keys.h`, 0x80 = down); `CheckKey` = pressed this frame. Controllers are
+  `SDL_GameController`s: buttons and left stick are mapped onto `KeyMap` while driving. In menus
+  (`gInPresentation`) `ReadMenuButtons` reads every attached controller, selected or not ([A]): A is
+  Return, Y is Escape, B is Backspace (it clears the selected action in the joystick redefine menu),
+  d-pad and left stick are the arrows; Start is Escape in the game and the pause menu, and the horn
+  moved off Start in `DefaultJoySet`. Any button of any controller also skips the splash screens and
+  FMV (`ControllerDown`, `ControllerPressed`). `JoyState` keeps the DirectInput scale: axes -127..127 with the dead zone taken
+  off (`ReadJoyAxis`), and `JoyButtons` keeps the DirectInput numbers of an XInput pad (`DefaultJoySet`
+  and saved maps), then the d-pad and the rest, then the triggers; `DIJ_ButtonLookup` names them in
+  that order. `HandleWinMessages` passes the
+  hotplug events to `ControllerAdded` / `ControllerRemoved`: the list has no holes, losing the
+  selected controller falls back to the keyboard and the next one to arrive takes its place. A device
+  without a mapping isn't usable: `gamecontrollerdb.txt` next to the game adds mappings, and
+  `debug.log` lists what was found. Force feedback is two constant force effects through
+  `SDL_Haptic`. A pad with only motors counts as force feedback as well ([A], `UpdateRumble`): the
+  steering torque hums on the low motor and the `SetForceDirection` calls, empty in the original,
+  are knocks on both motors. PlayStation pads need the `SDL_HINT_JOYSTICK_HIDAPI_PS*_RUMBLE` hints
+  for it over Bluetooth, which leave them in the extended mode until they are switched off.
 - `time.c`: up to 4 multimedia timers (`CreateTimer`); `frontend/demo.c` counts seconds with one
   (`demo_timer_count`, the rolling demo starts after 45 s in the main menu).
-- `general.c`: `WaitForSync` paces frames with `timeGetTime` and returns the frames elapsed;
+- `general.c`: `WaitForSync` paces frames with `GetTicksMs` (`time.c`) and returns the frames elapsed;
   `DebugMalloc` / `DebugFree` wrap every allocation.
 - Sound: `sound.c` keeps 20 channels and 80 samples (loaded from `.DSS` lists: wave file +
   `/LOOP /2D /FREQ= /VOL= /PRI=`; sound ids >= 4096 are bank-relative through `SoundIDFixups`).
   Changes are flagged per channel and sent once a frame by `UpdateSound`, which also places the
-  listener at the camera. The back end is a `SOUND_CALLBACKS` table filled by
-  `eax/directsound.c`: DirectSound 5, each playing channel a duplicate of the sample's static 3D
-  buffer, listener / 3D changes deferred and committed in `EndFrame`, EAX 1.0 reverb presets
-  through `IKsPropertySet`. `gSoundCompatibility` picks hardware or software buffers and the
-  voice manager. Music is CD audio over MCI (`eax/cdaudio.c`, track n + 1 for the game's track n).
+  listener at the camera. The back end is a `SOUND_CALLBACKS` table, filled by `eax/alsound.c` ([A],
+  not in the original, which has DirectSound 5 and EAX 1.0). OpenAL Soft: a source per channel and a buffer per
+  sample, z negated (DirectSound is left handed), the inverse clamped distance model, the speed of
+  sound scaled by the distance factor, changes held with `AL_SOFT_deferred_updates`, the EAX
+  environments as the EFX presets of the same names with the table's volume, decay and damping on
+  one effect slot (`SetEnvironment`) that every channel sends to, 2D channels head relative;
+  `gSoundCompatibility` and the mixer format options do nothing there, `gAudioSpeakerMode` is
+  `ALC_OUTPUT_MODE_SOFT`.
+- Music: the original plays CD tracks over MCI, track n for `PlayCDTrack(n)`, and a 10 s timer
+  clears `gMusicPlaying` at the end of a track, which the game answers by playing it again.
+  `eax/cdaudio.c` keeps that API and timer; [A] the tracks are `Music\TrackNN.ogg` or `.wav`, found
+  once in `GetCDTOC`, a missing one stays silent. `eax/alstream.cpp` (C++) streams them on a thread
+  of its own (stb_vorbis must not run in the game's chop / single precision FPU mode), in the
+  OpenAL context of the sound system. [A] That device and context outlive the sound system:
+  `OpenAL_CloseAudio` deletes only its own sources and effects, `InitOpenALSystem` keeps the open
+  device if it is the same card, and `OpenAL_CloseDevice` closes it for another card, for no sound
+  (`InitSoundSystem`) and in `MainExit`. The music gets the context with `MusicStream_SetContext`,
+  which waits until the thread has moved its source and buffers; the track goes on in the next
+  context. The videos (`FMV/mpeg.c`) play in it too, while `PlayRender` has the sound system shut
+  down. No sound device, no music and silent videos. The game thread only leaves requests.
 - Game sounds (`gsound.c`): `StartGameSounds` locks fixed channels (0 / 1 the player's engine
   idle / under load, 2 horn or siren, 5 / 6 the engines and 7 / 8 the sirens of the two closest
   pursuing cops, 15 speech) and starts them silent; `SoundTasks` (every frame) pitches the
@@ -426,10 +483,9 @@ The PC menus are not drawn with Glide polygons:
   `OpponentBar`. In game keys are `CheckMiscKeys` (`general.c`: Escape → `PauseGame`, view
   toggle and look keys in `CheckCameraKeys`, - / = viewport size, cheat keys with
   `gAllowCheatKeys`).
-- Input uses `DISCL_FOREGROUND`. The original fails `InitDirectInput` when the window is not in
-  the foreground at start (RDP, script, attached debugger) and crashes in the first
-  `ReadKeyboardInput`; the rebuild ([A]) keeps the devices and re-acquires the keyboard once the
-  window gets focus. EAX sound also works through DSOAL (OpenAL Soft's DirectSound).
+- The original fails `InitDirectInput` when the window is not in the foreground at start (RDP,
+  script, attached debugger) and crashes in the first `ReadKeyboardInput`; with SDL the keyboard
+  simply stays empty until the window gets focus.
 - Saves (`frontend/config.c`): `SAVES\GAMEn.BIN` (8 slots) = `SAVEDATA_HEADER` (ident, checksum
   from `GetSaveDataHash`) + `GAME_DATA` (name, cities open, mission ladder position, car);
   `SAVES\REPLAYn.BIN` = header + 56 byte name + the `REPLAYDATA\USER\$TEMP$.CFG / .CAMS / .PADS`
@@ -477,7 +533,6 @@ Blocks established so far (the `.c` files note them at their data declarations):
 | `flat/options.c` (gameplayoptions.c, options.c) | 0x550688, 0x5507e0 | 0x600ce4, 0x600cf8 |
 | `flat/prescam.c`, `savegame.c` | 0x5508b4, 0x550968 | 0x600d08, 0x6010b0 |
 | `mladder/mladder.c` | 0x550b98 (`cur_command`, strings) | 0x601198 – 0x602614 (`missions` … `in_room`) |
-| `D3DGlide/glide2x.c` | 0x551068 | 0x602a30 |
 | `eax/cdaudio.c` | 0x55335c | 0xb9bb40 (IDA mark) |
 | `carnage.c` | 0x5537b0 (IDA mark) | |
 | `credits.c` | 0x554a70 (`credits`, strings) | 0xb9f258 – 0xb9f27c (`tsets` … `black`) |

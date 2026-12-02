@@ -1,23 +1,19 @@
 /*
- * sound.c - sound system front end (channels, samples, volume) over the DirectSound back end
+ * sound.c - sound system front end (channels, samples, volume) over the OpenAL ([A]) back end
  *
  * Rebuilt from Driver_sym2.i64 (IDA folder "sound.c", 0x525870 - 0x52711f)
  */
 
-#include <windows.h>
 #include <string.h>
 #include <math.h>
 #include <stdio.h>
-
-#define DIRECTSOUND_VERSION 0x0500
-#include <dsound.h>
 
 #include "dr_types.h"
 #include "dr_globals.h"
 #include "shell.h"
 #include "sound.h"
 #include "debug.h"
-#include "eax/directsound.h"
+#include "eax/alsound.h"
 #include "Engine/3dfx/polydraw.h"
 #include "camera.h"
 
@@ -119,14 +115,16 @@ int num_soundcards;
 int EnableEAX;
 int NumSamples;
 
-// [0x525870] [D]
+// [0x525870] [D] [A]
+// NOTE: [A] OpenAL
 void InitSoundDevices(void)
 {
 	if (!SoundEnabled && !num_soundcards)
-		EnumerateSoundCards();
+		OpenAL_EnumerateSoundCards();
 }
 
-// [0x52588e] [D]
+// [0x52588e] [D] [A]
+// NOTE: [A] OpenAL
 int InitSoundSystem(int device, int mode, int useEAX)
 {
 	int i;
@@ -172,10 +170,14 @@ int InitSoundSystem(int device, int mode, int useEAX)
 
 	volume_table[VOLUME_STEPS] = VOLUME_MAX;
 
+	// NOTE: [A] the OpenAL device outlives the sound system, no sound closes it
 	if (SoundDevices[device].field_00)
+	{
+		OpenAL_CloseDevice();
 		inited = 0;
+	}
 	else
-		inited = InitDirectSoundSystem(device, mode, gScreen.handle);
+		inited = InitOpenALSystem(device);
 
 	if (inited)
 	{
@@ -368,7 +370,7 @@ void UpdateSound(void)
 			status = 0;
 			SoundCalls.GetChannelStatus(i, &status);
 
-			if ((status & DSBSTATUS_PLAYING) == 0)
+			if ((status & CHANNEL_STATUS_PLAYING) == 0)
 			{
 				StopSound(i);
 				continue;
@@ -880,9 +882,9 @@ void StartSound(int channel, int sample, float x, float y, float z)
 	info->looping = looped;
 
 	if (info->flags & SAMP_2D)
-		SoundCalls.SetChannelMode(channel, DS3DMODE_DISABLE);
+		SoundCalls.SetChannelMode(channel, CHANNEL_MODE_DISABLE);
 	else
-		SoundCalls.SetChannelMode(channel, DS3DMODE_NORMAL);
+		SoundCalls.SetChannelMode(channel, CHANNEL_MODE_NORMAL);
 
 	Channels[channel].sample = sample;
 	Channels[channel].flags = CHAN_POSITION | CHAN_PITCH | CHAN_VOLUME | CHAN_QUEUED;

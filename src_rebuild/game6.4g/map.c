@@ -16,6 +16,7 @@
 #include "map.h"
 #include "shell.h"
 #include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/glide_gl.h"
 #include "asmmath.h"
 #include "camera.h"
 #include "chairs.h"
@@ -599,7 +600,7 @@ void ProcessTextureLump(FILE *handle, int lump_size)
 		gRamTextureRawDataDump = (char *)DebugMalloc(SizeRamTSets, "D:\\Driver\\game6.4g\\map.c", 549);
 
 		if (!gRamTextureRawDataDump)
-			MessageBoxA(gScreen.handle, "Could not malloc space for RAM texture pages", "ERROR", MB_OK);
+			ShowMessageBox("Could not malloc space for RAM texture pages", "ERROR", MESSAGE_INFO);
 	}
 
 	// Set file pointer to first tset again  (skip num_tset + 2 palettes)
@@ -813,7 +814,7 @@ void LoadTexturePalettes(FILE *f)
 			LogQuick(text);
 
 			sprintf(text, "Tried to store palette to slot %d", SlotNo);
-			MessageBoxA(gScreen.handle, text, "Error", MB_OK);
+			ShowMessageBox(text, "Error", MESSAGE_INFO);
 
 			// Skip palette
 			fseek(f, 1024, SEEK_CUR);
@@ -963,7 +964,7 @@ void ProcessEventModelLump(FILE *lump_file, int lump_size)
 		if (!event_model_list[i])
 		{
 			num_event_models = 0;
-			MessageBoxA(gScreen.handle, "Not enogh memory for event models!", "Memory Error!", MB_ICONEXCLAMATION);
+			ShowMessageBox("Not enogh memory for event models!", "Memory Error!", MESSAGE_WARNING);
 			DebugFree(out);
 			DebugFree(in);
 			return;
@@ -2396,7 +2397,10 @@ void InitHorizon(void)
 		ReplaceTextureSet(tset, TextureSlots[tset].data);
 }
 
-// [0x4f178a] [D]
+// [0x4f178a] [D] [A]
+// NOTE: [A] the sky models are about 150 units from the camera, behind the city only by the depth
+// bias, so the fog by distance gives them about 2%: a dark sky over a grey city. With the OpenGL
+// device the sky is all fog colour.
 void DrawHorizon(void)
 {
 	int depth_mask;
@@ -2426,10 +2430,14 @@ void DrawHorizon(void)
 	depth_mask = EnableDepthMask(0);
 	grDepthBiasLevel(0x7FFF);
 
+	gl_SetFullFog(1);
+
 	DrawObject(model_pointers[0], matrix, &pos, 1);
 	DrawObject(model_pointers[1], matrix, &pos, 1);
 	DrawObject(model_pointers[2], matrix, &pos, 1);
 	DrawObject(model_pointers[3], matrix, &pos, 1);
+
+	gl_SetFullFog(0);
 
 	grDepthBiasLevel(0);
 	EnableDepthMask(depth_mask);

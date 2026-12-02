@@ -23,8 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <windows.h>
-#include <dinput.h>
+#include "dr_keys.h"
 
 #include "dr_types.h"
 #include "MScript.h"
@@ -38,6 +37,7 @@
 #include "handling.h"
 #include "effects.h"
 #include "shell.h"
+#include "dr_time.h"
 #include "cops.h"
 #include "debris.h"
 #include "felony.h"
@@ -809,7 +809,7 @@ int LoadMission(int mission_number)
 
 	if (code == DMS_SUCCESS || code == DMS_END_OF_LINE || code == DMS_END_OF_FILE)
 	{
-		PlayRender(gScreen.handle, MissionQuickRender[0], MissionQuickRender[1]);
+		PlayRender(MissionQuickRender[0], MissionQuickRender[1]);
 
 		mission.loaded = 1;
 
@@ -4833,7 +4833,7 @@ int DoRandomWeather(unsigned int level)
 	if (level >= 4)
 		level = 0;
 
-	time = (char)timeGetTime();
+	time = (char)GetTicksMs();
 
 	gDoRain = 0;
 	gDoLightning = 0;
