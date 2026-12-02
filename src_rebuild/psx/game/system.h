@@ -32,7 +32,6 @@ void CopyFrameBuffer(void);                                                     
         Set up by InitMemoryMap() in redriver2_psxpc.cpp. */
 #define OTSIZE				4224
 #define CDSECTOR_SIZE		2048
-#define SECTOR_SIZE			512			/* CdGetSector words */
 
 #ifndef MIN
 #define MIN(a, b)			((a) < (b) ? (a) : (b))
