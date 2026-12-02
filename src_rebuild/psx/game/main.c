@@ -349,18 +349,30 @@ void nullsub_12(void)
 {
 }
 
-// [0x2452c] [D]
-// NOTE: the original calls _main (0x738F0) first; in this IDB that symbol is an
-// 8-byte nullsub, so the call has no effect and is omitted. The decompiler's
-// "result" return value is uninitialized; main's result is unused.
-// [A] NOTE: temporary: 1 skips the CPRIGHT/GT/REF splash screens (750 VSyncs) on the host build.
-#ifndef SKIP_SPLASH
-#ifdef PSX
-#define SKIP_SPLASH 0
-#else
-#define SKIP_SPLASH 1
-#endif
-#endif
+#define SPLASH_FRAMES		250		/* VSyncs each splash screen (CPRIGHT, GT, REF) stays */
+
+// [A]
+// NOTE: [A] waits SPLASH_FRAMES VSyncs as the original does, but a new press of cross ends
+// the wait, as REDRIVER2's ShowHiresScreens does.
+static void WaitSplashScreen(void)
+{
+	int i;
+	unsigned short held;
+
+	ReadControllers();
+	held = Pads[0].mapped;
+
+	for (i = 0; i < SPLASH_FRAMES; i++)
+	{
+		VSync(0);
+		ReadControllers();
+
+		if ((Pads[0].mapped & ~held) & MPAD_CROSS)
+			break;
+
+		held = Pads[0].mapped;
+	}
+}
 
 #ifndef PSX
 // [A] set by "-motel" on the command line (redriver2_psxpc.cpp): start straight in the motel room
@@ -391,6 +403,12 @@ int gUnlockAll = 0;
 static int takearide_levels[7] = { 0, 0, 1, 1, 3, 5, 5 };
 #endif
 
+// [0x2452c] [D] [A]
+// NOTE: the original calls _main (0x738F0) first; in this IDB that symbol is an
+// 8-byte nullsub, so the call has no effect and is omitted. The decompiler's
+// "result" return value is uninitialized; main's result is unused.
+// NOTE: [A] the splash screens can be skipped with cross (WaitSplashScreen); the CPRIGHT wait
+// comes after the init calls instead of before them, so the controllers are read already.
 #ifdef PSX
 int main(void)
 #else
@@ -418,11 +436,7 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	SsSetSerialVol(0, 0, 0);
 	SpuInit();
 
-#if !SKIP_SPLASH
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
-	for (i = 0; i < 250; i++)
-		VSync(0);
-#endif
 
 	InitGeom();
 	SetGeomOffset(256, 120);
@@ -433,20 +447,17 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	Init_FileSystem();
 	InitSound();
 
-#if !SKIP_SPLASH
+	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
 	SetDispMask(0);
 	ShowLoadingScreen("GFX\\GT.TIM", 1);
-	for (i = 0; i < 250; i++)
-		VSync(0);
+	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\GT.TIM", 2);
 	SetDispMask(0);
 	ShowLoadingScreen("GFX\\REF.TIM", 1);
-	for (i = 0; i < 250; i++)
-		VSync(0);
+	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\REF.TIM", 2);
 	SetDispMask(0);
-#endif
 
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	CheckMemoryCards();
