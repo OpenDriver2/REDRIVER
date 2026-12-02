@@ -29,12 +29,10 @@
 #define BUILDING_DAMAGE_SPEED	10		/* the car is damaged from this speed on */
 
 /* Data in address order. */
-CDATA2D cd[2];							/* 0xb70c4 */
-CRET2D collisionResult;					/* 0xb7184 */
-char gPlayerCarDamaged;					/* 0xc6f00 */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int player_damage_factor;	/* 0x977B0 */
+int player_damage_factor;				/* 0x977B0 */
+CDATA2D cd[2];							/* 0xB70C4 */
+CRET2D collisionResult;					/* 0xB7184 */
+char gPlayerCarDamaged;					/* 0xC6F00 */
 
 // [0x3f2e0] [D]
 int bcollided2d(CDATA2D *body)

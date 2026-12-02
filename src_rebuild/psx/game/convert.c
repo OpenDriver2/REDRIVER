@@ -8,17 +8,6 @@
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts: the fields used here sit at the verified
-   IDA offsets. Propose moving SVECTOR/VECTOR/MATRIX to a shared PSX header. */
-
-
-
-/* Other-file data. NOTE: IDA types CameraCnt as char[4]; game/main.c defines
-   it as an int and iview/interview.c as int[4]. The byte array matches the
-   accesses in this file (the first byte of the little-endian int). */
-
-/* LIBGTE / LIBC externs (PsyQ prototypes). */
-
 /* NOTE: randomTable occupies 0xBDD40-0xBDE3E and IDA's unk_BDE3F is the byte
    at 0xBDE3F. RandomInit's descending loop relies on their adjacency, so one
    256-byte array is used: randomTable[i] = i, unk_BDE3F = 255. */
@@ -27,10 +16,16 @@ static unsigned char randomTable[256];
 // [0x4E948] [D]
 void Calc_Object_MatrixYZX(MATRIX *mat, SVECTOR *angles)
 {
-	memset(mat, 0, sizeof(*mat));
-	mat->m[0][0] = 4096;
-	mat->m[1][1] = 4096;
-	mat->m[2][2] = 4096;
+	/* only the rotation part: the translation is kept */
+	mat->m[0][0] = ONE;
+	mat->m[0][1] = 0;
+	mat->m[0][2] = 0;
+	mat->m[1][0] = 0;
+	mat->m[1][1] = ONE;
+	mat->m[1][2] = 0;
+	mat->m[2][0] = 0;
+	mat->m[2][1] = 0;
+	mat->m[2][2] = ONE;
 	RotMatrixX(angles->vx, mat);
 	RotMatrixZ(angles->vz, mat);
 	RotMatrixY(angles->vy, mat);
@@ -39,10 +34,16 @@ void Calc_Object_MatrixYZX(MATRIX *mat, SVECTOR *angles)
 // [0x4E9C4] [D]
 MATRIX *Calc_Object_MatrixXYZ(MATRIX *matrix, SVECTOR *angles)
 {
-	memset(matrix, 0, sizeof(*matrix));
-	matrix->m[0][0] = 4096;
-	matrix->m[1][1] = 4096;
-	matrix->m[2][2] = 4096;
+	/* only the rotation part: the translation is kept */
+	matrix->m[0][0] = ONE;
+	matrix->m[0][1] = 0;
+	matrix->m[0][2] = 0;
+	matrix->m[1][0] = 0;
+	matrix->m[1][1] = ONE;
+	matrix->m[1][2] = 0;
+	matrix->m[2][0] = 0;
+	matrix->m[2][1] = 0;
+	matrix->m[2][2] = ONE;
 	RotMatrixX(angles->vx, matrix);
 	RotMatrixY(angles->vy, matrix);
 	return RotMatrixZ(angles->vz, matrix);

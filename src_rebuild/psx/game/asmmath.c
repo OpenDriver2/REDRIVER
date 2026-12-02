@@ -7,20 +7,8 @@
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts: the fields used here sit at the verified
-   IDA offsets. Propose moving these to a shared PSX type header. */
-
-
-
-
-
-/* NOTE: BOOL is int in the original PSX build. */
-
 /* GTE: raw register moves without a PsyQ macro use MTC2/MFC2/CTC2/CFC2 (PsyCross
    inline_c.h, the PsyQ macros' building blocks). */
-
-
-/* Other-file data (addresses from the IDB). */
 
 // [0x24370] [D]
 BOOL PointInTri2d(int x, int z, XYPAIR *verts)

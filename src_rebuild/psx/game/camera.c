@@ -7,20 +7,11 @@
 
 #include "../dr_types.h"
 
-/* Data in address order; only these files' functions use it. */
-int viewChange;							/* 0x9706c */
-int cammapht;							/* 0x973bc */
-CAR_DATA *jcam;							/* 0x973c0 */
-int minimum_height;						/* 0x973c4 */
-int cameraTargetDist;					/* 0x973c8 */
-int carheight;							/* 0x973cc */
-int FBframe;							/* 0x977d4 */
-int FBid;								/* 0x977d8 */
-VECTOR flyby_positions[40];				/* 0xc71ec */
-VECTOR flyby_angles[41];				/* 0xc74cc */
-VECTOR flyby_angle;						/* 0xc77c4 */
+/* Data in address order. */
+VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC */
+MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A1EC */
+VECTOR camera_position = { 0, -380 };	/* 0x8A8F0 */
 
-/* the fly-by spline and bars */
 /* the Catmull-Rom basis (times 2) of CalcSplinePoint */
 int SplineMatrix[4][4] =
 {
@@ -29,14 +20,51 @@ int SplineMatrix[4][4] =
 	{ -1, 0, 1, 0 },
 	{ 0, 2, 0, 0 },
 };										/* 0x8D0AC */
+
+int CameraCar;							/* 0x9688C */
+int TargetCar;							/* 0x96890 */
+unsigned char cameraview;				/* 0x96897 */
+/* NOTE: 0x9689C and 0x968A0 are never read; placed here as the words before inGameCamera (guess). */
+static int camera_unused_9689C;			/* 0x9689C */
+static int camera_unused_968A0 = -1;	/* 0x968A0 */
+char inGameCamera[4] = { 1, 0, 2, 1 };	/* 0x968A4 */
+int switch_detail_distance = 10000;		/* 0x96A48 */
+int cameraAngle = 1024;					/* 0x96A58 */
+static int camera_unused_96A5C;			/* 0x96A5C: never read */
+int gCameraDistance = 1600;				/* 0x96A60 */
+int gCameraAngle = 2048;				/* 0x96A6C */
+static int camera_unused_96A70 = -10;	/* 0x96A70: never read */
+int gHeadTurnTarget;					/* 0x96A74 */
+int gHeadTurn;							/* 0x96A78 */
+int headTimer;							/* 0x96A7C */
+static int camera_unused_96A80;			/* 0x96A80: never read */
+int incar_camera_dist = 500;			/* 0x96A84 */
+SVECTOR camera_angle;					/* 0x96C48 */
+int FBsegmentFrames = 20;				/* 0x96F74 */
+/* NOTE: 0x96F78 and 0x96F7C are never read; placed after FBsegmentFrames (guess). */
+static int camera_unused_96F78 = 1;		/* 0x96F78 */
+static int camera_unused_96F7C;			/* 0x96F7C */
+int FBnumPoints;						/* 0x96F84 */
+int flyby_fade_level = 255;				/* 0x96F88 */
+unsigned char flyby_bar_height;			/* 0x96F8C */
+int viewChange;							/* 0x9706C */
+int cammapht;							/* 0x973BC */
+CAR_DATA *jcam;							/* 0x973C0 */
+int minimum_height;						/* 0x973C4 */
+int cameraTargetDist;					/* 0x973C8 */
+int carheight;							/* 0x973CC */
+unsigned char tracking_car;				/* 0x97658 */
+int FBframe;							/* 0x977D4 */
+int FBid;								/* 0x977D8 */
+MATRIX inv_camera_matrix;				/* 0xBBE84 */
+MATRIX camera_matrix;					/* 0xBBEA4 */
+VECTOR flyby_positions[40];				/* 0xC71EC */
 POLY_F4 flyby_bar_bottom[2];			/* 0xC746C */
 POLY_F4 flyby_bar_top[2];				/* 0xC749C */
+VECTOR flyby_angles[41];				/* 0xC74CC */
 POLY_GT4 flyby_fade_tpage[2];			/* 0xC775C */
+VECTOR flyby_angle;						/* 0xC77C4 */
 POLY_G4 flyby_fade[2];					/* 0xC77E4 */
-int flyby_fade_level;					/* 0x96F88 */
-unsigned char flyby_bar_height;		/* 0x96F8C */
-
-/* IDA _RotMatrixY, the game wrapper in asmmath.c (the header names it RotMatrixY). */
 
 // [A]
 // NOTE: inline in PlaceCameraFollowCar, PlaceCameraInCar and PlaceCameraBumper (D2 TurnHead):
@@ -63,29 +91,6 @@ static void UpdateHeadTurnTarget(void)
 		gHeadTurnTarget = 0;
 	}
 }
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC */
-MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A1EC */
-VECTOR camera_position = { 0, -380 };	/* 0x8A8F0 */
-int CameraCar;	/* 0x9688C */
-int TargetCar;	/* 0x96890 */
-unsigned char cameraview;	/* 0x96897 */
-char inGameCamera[4] = { 1, 0, 2, 1 };	/* 0x968A4 */
-int switch_detail_distance = 10000;	/* 0x96A48 */
-int cameraAngle = 1024;	/* 0x96A58 */
-int gCameraDistance = 1600;	/* 0x96A60 */
-int gCameraAngle = 2048;	/* 0x96A6C */
-int gHeadTurnTarget;	/* 0x96A74 */
-int gHeadTurn;	/* 0x96A78 */
-int headTimer;	/* 0x96A7C */
-int incar_camera_dist = 500;	/* 0x96A84 */
-SVECTOR camera_angle;	/* 0x96C48 */
-int FBsegmentFrames = 20;	/* 0x96F74 */
-int FBnumPoints;	/* 0x96F84 */
-unsigned char tracking_car;	/* 0x97658 */
-MATRIX inv_camera_matrix;	/* 0xBBE84 */
-MATRIX camera_matrix;	/* 0xBBEA4 */
 
 // [0x22168] [D]
 // NOTE: the camera button (0x100) steps through inGameCamera {1, 0, 2, 1}, once per press; a
@@ -509,59 +514,34 @@ int OK_To_Zoom(void)
 // [0x6D688] [D]
 void CalcSplinePoint(VECTOR *points, VECTOR *out, int reverse, int frame)
 {
-	int t2;
-	int n2;
-	int t3;
-	int n3;
+	int t2, t3;
+	int n2, n3;
 	int c0, c1, c2, c3;
-	int ax, ay, az;
-	int bx, by, bz;
-	int index;
-	int divisor;
-	int sum;
+	int step;
+	int x, y, z;
 
+	/* NOTE: the divide-by-zero breaks of the original are left out; FBsegmentFrames is 20 */
 	t2 = frame * frame;
-	n2 = FBsegmentFrames * FBsegmentFrames;
 	t3 = frame * frame * frame;
+	n2 = FBsegmentFrames * FBsegmentFrames;
 	n3 = FBsegmentFrames * FBsegmentFrames * FBsegmentFrames;
-	c0 = (t3 * SplineMatrix[0][0]
-	    + frame * frame * SplineMatrix[1][0] * FBsegmentFrames
-	    + frame * SplineMatrix[2][0] * n2
-	    + SplineMatrix[3][0] * n3) / FBsegmentFrames;
-	c1 = (t3 * SplineMatrix[0][1]
-	    + t2 * SplineMatrix[1][1] * FBsegmentFrames
-	    + frame * SplineMatrix[2][1] * n2
-	    + SplineMatrix[3][1] * n3) / FBsegmentFrames;
-	c2 = (t3 * SplineMatrix[0][2]
-	    + t2 * SplineMatrix[1][2] * FBsegmentFrames
-	    + frame * SplineMatrix[2][2] * n2
-	    + SplineMatrix[3][2] * n3) / FBsegmentFrames;
-	c3 = (t3 * SplineMatrix[0][3]
-	    + t2 * SplineMatrix[1][3] * FBsegmentFrames
-	    + frame * SplineMatrix[2][3] * n2
-	    + SplineMatrix[3][3] * n3) / FBsegmentFrames;
-	/* NOTE: the four _break() divide guards from the decompiler are omitted;
-	   FBsegmentFrames is initialised to 20 and never set to zero by the game. */
-	index = reverse ? -1 : 1;
-	ax = c1 * points[index].vx;
-	bx = c2 * points[2 * index].vx;
-	index = reverse ? -3 : 3;
-	az = c3 * points[index].vx;
-	ay = c0 * points->vy
-	   + c1 * points[reverse ? -1 : 1].vy
-	   + c2 * points[reverse ? -2 : 2].vy
-	   + c3 * points[reverse ? -3 : 3].vy;
-	by = c0 * points->vz
-	   + c1 * points[reverse ? -1 : 1].vz
-	   + c2 * points[reverse ? -2 : 2].vz
-	   + c3 * points[reverse ? -3 : 3].vz;
-	bz = points[reverse ? -3 : 3].vz;
-	divisor = FBsegmentFrames * FBsegmentFrames;
-	sum = c0 * points->vx + ax + bx + az;
-	out->vx = (sum >> 1) / divisor;
-	out->vy = (ay >> 1) / divisor;
-	out->vz = (by >> 1) / divisor;
-	(void)bz;
+	c0 = (t3 * SplineMatrix[0][0] + t2 * SplineMatrix[1][0] * FBsegmentFrames
+		+ frame * SplineMatrix[2][0] * n2 + SplineMatrix[3][0] * n3) / FBsegmentFrames;
+	c1 = (t3 * SplineMatrix[0][1] + t2 * SplineMatrix[1][1] * FBsegmentFrames
+		+ frame * SplineMatrix[2][1] * n2 + SplineMatrix[3][1] * n3) / FBsegmentFrames;
+	c2 = (t3 * SplineMatrix[0][2] + t2 * SplineMatrix[1][2] * FBsegmentFrames
+		+ frame * SplineMatrix[2][2] * n2 + SplineMatrix[3][2] * n3) / FBsegmentFrames;
+	c3 = (t3 * SplineMatrix[0][3] + t2 * SplineMatrix[1][3] * FBsegmentFrames
+		+ frame * SplineMatrix[2][3] * n2 + SplineMatrix[3][3] * n3) / FBsegmentFrames;
+
+	/* the four points from points[0] forwards, or backwards when reverse */
+	step = reverse ? -1 : 1;
+	x = c0 * points[0].vx + c1 * points[step].vx + c2 * points[2 * step].vx + c3 * points[3 * step].vx;
+	y = c0 * points[0].vy + c1 * points[step].vy + c2 * points[2 * step].vy + c3 * points[3 * step].vy;
+	z = c0 * points[0].vz + c1 * points[step].vz + c2 * points[2 * step].vz + c3 * points[3 * step].vz;
+	out->vx = (x >> 1) / (FBsegmentFrames * FBsegmentFrames);
+	out->vy = (y >> 1) / (FBsegmentFrames * FBsegmentFrames);
+	out->vz = (z >> 1) / (FBsegmentFrames * FBsegmentFrames);
 }
 
 // [0x6dbc8] [D]
