@@ -62,9 +62,6 @@ int CopsAllowed;						/* 0x976F8 */
 int gDoDusk;							/* 0x977A4 */
 int gDoDawn;							/* 0x977A8 */
 
-/* Extern functions (owned by other files, not translated yet). */
-extern void SsSetSerialVol(char bvd, short volL, short volR);
-
 // [0x22344] [D]
 void ProcessLumps(char *lump_ptr)
 {
@@ -371,6 +368,11 @@ int gStartLevel = -1;
 int gStartPosX = 0;
 int gStartPosZ = 0;
 
+// [A] set by "-unlockall" (redriver2_psxpc.cpp): all cities and cheats open, as REDRIVER2 unlockAll
+int gUnlockAll = 0;
+
+#define CHEAT_OPEN			-2		/* CheatCodes[i][0] of an open cheat */
+
 // [A] the level of each Take a Ride mission (120..126), as the city menu sets it (takearide.c)
 static int takearide_levels[7] = { 0, 0, 1, 1, 3, 5, 5 };
 #endif
@@ -436,6 +438,18 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	CheckMemoryCards();
 
 #ifndef PSX
+	// NOTE: [A] -unlockall: all cities open (Take a Ride, the driving games) and all cheats open,
+	// as the end of the game does (GT_RENDER 70..73 in GameStart), like REDRIVER2's unlockAll;
+	// for testing
+	if (gUnlockAll)
+	{
+		gNumCitiesOpen = NUM_CITIES;
+		gSaveData.numCitiesOpen = NUM_CITIES;
+
+		for (i = 0; i < NumCheats; i++)
+			CheatCodes[i][0] = CHEAT_OPEN;
+	}
+
 	// NOTE: [A] -motel: the motel room without the mission ladder, as RunLadderRoom calls it,
 	// with an empty room (no answerphone messages); for testing
 	if (gStartInMotel)

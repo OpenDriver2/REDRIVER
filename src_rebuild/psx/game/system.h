@@ -55,6 +55,8 @@ extern short rcossin_tbl[8192];
 #define FIXEDH(a)			((a) >> 12)				/* as REDRIVER2 */
 #define FIXED_ROUND(a)		(((a) + ONE / 2) >> 12)	/* a 4.12 product, rounded */
 
+#define TPAGE_SEMITRANS_ADD	0x20		/* tpage abr 1: additive blending */
+
 #ifdef PSX
 #define PRIMTAB_SIZE		0x1E000
 #else

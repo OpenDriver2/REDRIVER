@@ -13,12 +13,14 @@
    propose adding CHEATS to a shared header if another file needs it. */
 
 /* Other-file symbols. NOTE: gFrontendScreen (0x1CDE5C) belongs to main.c;
-   CheatCodes (0x8671C, int[6][14]), NumCheats (0x967D8) and the game settings
-   belong to the game modules; cheats_unused (0x8686C) is set and never read. */
+   CheatCodes (0x8671C, int[8][14]), NumCheats (0x967D8) and the game settings
+   belong to the game modules. */
 
 
 
 /* Menu strings (0x1C0748..0x1C07C0), in address order. */
+
+#define CHEAT_DISABLED		6	/* CheatCodes entry 6 ({3, -1}): SelectCheats closes it */
 
 /* 0x1CEA40: labels per CheatCodes entry; entry 6 has no effect in SelectCheats. */
 static char *cheats_names[8] =
@@ -47,7 +49,7 @@ int SelectCheats(void)
 
 	cheats_num_open = 0;
 	cheats_selection = 0;
-	cheats_unused = -1;
+	CheatCodes[CHEAT_DISABLED][0] = -1;	/* NOTE: closes entry 6, a one-button code (IDB was cheats_unused) */
 	if (NumCheats > 0)
 	{
 		code = CheatCodes[0];

@@ -3,21 +3,9 @@
    IDA folder: CRED/CREDITS.C, addresses 0x1A06B8-0x1A1C0C.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
+#include <libpress.h>
+
 #include "../dr_types.h"
-
-
-
-
-
-
-
-
-
-
-
-
-typedef unsigned short DECDCTTAB[64];
-
 
 /* Credit strings at 0x1A0000..0x1A1AB8, in address order. */
 static char asc_1A05C4[] = "...";
@@ -198,7 +186,7 @@ static POLY_FT4 credits_photo_prims[2];
 static int credits_current_texture_slot = 0;
 static int credits_current_entry = 0;
 static u_long *credits_mdec_decode_buffer = 0;
-static u_short credits_dct_vlc_table[64];
+static DECDCTTAB credits_dct_vlc_table;	/* 0x1A27F8, NOTE: the IDB types it u_short; the PsyQ table is 0x11000 bytes */
 static int credits_mdec_slice_index = 0;
 static int dword_1B3800 = 0;
 static int dword_1B3808 = 0;
@@ -306,25 +294,21 @@ void CreditsDCTOutCallback(void)
 // [0x1A0974] [D]
 int GetCreditsTexture(int photo_index, int texture_slot)
 {
-	unsigned char *face_entry;
-	int clut_offset;
-	int pixel_offset;
-	unsigned char *pixel_data;
+	int *face_entry;
+	unsigned char *image;
 	u_long *compressed_data;
-	u_long *clut_data;
 	short texture_y;
 
-	face_entry = &credits_faces_data[8 * photo_index];
-	clut_offset = face_entry[0];
-	pixel_offset = face_entry[1];
+	/* FACES.TEX: per photo the offsets of its MDEC stream and of its clut/border image */
+	face_entry = (int *)&credits_faces_data[8 * photo_index];
+	compressed_data = (u_long *)&credits_faces_data[face_entry[0]];
+	image = &credits_faces_data[face_entry[1]];
+
 	credits_load_rect.x = 944;
 	credits_load_rect.y = texture_slot + 448;
 	credits_load_rect.w = 16;
 	credits_load_rect.h = 1;
-	pixel_data = &credits_faces_data[pixel_offset];
-	compressed_data = (u_long *)&credits_faces_data[clut_offset];
-	clut_data = (u_long *)(pixel_data + 64);
-	LoadImage(&credits_load_rect, (u_long *)(pixel_data + 5));
+	LoadImage(&credits_load_rect, (u_long *)(image + 0x14));
 	if ( texture_slot != 0 )
 	{
 		credits_load_rect.x = 896;
@@ -338,7 +322,7 @@ int GetCreditsTexture(int photo_index, int texture_slot)
 	credits_load_rect.y = texture_y;
 	credits_load_rect.w = 20;
 	credits_load_rect.h = 64;
-	LoadImage(&credits_load_rect, clut_data);
+	LoadImage(&credits_load_rect, (u_long *)(image + 0x40));
 	credits_load_rect.x = 16 * ((5 * texture_slot) & 3) + 896;
 	credits_load_rect.y = (((5 * texture_slot) >> 2) << 6) + 256;
 	credits_load_rect.w = 16;
@@ -503,16 +487,14 @@ int DrawCreditsTextWithTexture(int texture_slot, int y_pos)
 	y = y_pos;
 	if ( y_pos + 72 < 48 )
 		return 0;
-	fade = -80 - y_pos;
-	if ( 176 - y_pos >= 0 )
-	{
-		if ( 176 - y_pos >= 41 )
-			fade = 40;
-	}
-	else
-	{
+	/* 176 - y_pos, kept in 0..40 */
+	if (176 - y_pos < 0)
 		fade = 0;
-	}
+	else if (176 - y_pos > 40)
+		fade = 40;
+	else
+		fade = 176 - y_pos;
+
 	if ( credits_texture_slots[texture_slot] == 9 )
 		DrawCreditsPhotoOverlay(350, y_pos, texture_slot, fade);
 	/* the original copies the 10 words of the prepared POLY_FT4 in 16-byte blocks */
@@ -688,7 +670,7 @@ int DrawCreditsLogo(int logo, int y_pos)
 	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, texture->tpageid, 0);
 	db2 = current;
 	addPrim(&db2->ot[5], &primptr[1]);
-	db2->primptr = (char *)&primptr[1].u0;
+	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
 	return 1;
 }
 
@@ -799,7 +781,7 @@ void DrawCreditsFade(int fade)
 	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, 64, 0);
 	db2 = current;
 	addPrim(&db2->ot[1], &primptr[1]);
-	db2->primptr = (char *)&primptr[1].r1;
+	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
 }
 
 // [0x1A19B4] [D]

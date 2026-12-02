@@ -26,55 +26,54 @@ int cell_list_start[5];					/* 0xbc798 */
 #define MAX_BBOXES			60
 #define MIN_CAMERA_DIST		260
 
-// [0x4a9f4] [D]
+#define OBJECT_CLEARANCE	580		/* added to a model's bounding sphere for the clearance tests */
+
+// [0x4A9F4] [D]
+// 1 when no collidable object of the cell around position (cell centres at half a cell) is within
+// its bounding sphere + OBJECT_CLEARANCE in x/z; 1 too when the cell's region is not loaded.
 int CellEmpty(VECTOR *position)
 {
-	int x;
-	int z;
+	int cellx, cellz;
+	int regx, regz;
 	int barrel;
-	int regionX;
-	int regionZ;
-	int index;
-	int cell;
-	unsigned short *entry;
-	char *object;
+	unsigned short index;
+	CELL_DATA *cell;
+	CELL_OBJECT *cop;
 	MODEL *model;
-	int dz;
-	int radius;
-	int result;
+	int dx, dz, radius;
 
-	x = (position->vx + units_across_halved - 1500) / 3000;
-	regionX = x / region_size;
-	z = (position->vz + units_down_halved - 1500) / 3000;
-	regionZ = z / region_size;
+	cellx = (position->vx + units_across_halved - CELL_SIZE / 2) / CELL_SIZE;
+	cellz = (position->vz + units_down_halved - CELL_SIZE / 2) / CELL_SIZE;
+	regx = cellx / region_size;
+	regz = cellz / region_size;
+	barrel = (regx & 1) + (regz & 1) * 2;
 
-	barrel = ((regionX) & 1) + 2 * ((regionZ) & 1);
-	index = barrel * region_size * region_size + (x % region_size) + (z % region_size) * region_size;
-	if (RoadMapRegions[barrel] == regionX + regionZ * (cells_across / region_size))
-		cell = *(short *)(2 * index + (char *)cell_ptrs);
-	else
-		cell = -1;
-	if (cell == -1 || cell == 0xFFFF)
+	if (RoadMapRegions[barrel] != regx + regz * (cells_across / region_size))
 		return 1;
 
-	while (1)
+	index = cell_ptrs[barrel * region_size * region_size + (cellx - regx * region_size) +
+		(cellz - regz * region_size) * region_size];
+
+	while (index != 0xFFFF)
 	{
-		entry = (unsigned short *)((char *)cells + 4 * cell);
-		object = cell_objects + 16 * *entry;
-		model = modelpointers[*(unsigned short *)(object + 7)];
+		cell = &cells[index];
+		cop = (CELL_OBJECT *)cell_objects + cell->num;
+		model = modelpointers[cop->type];
+
 		if (model->collision_block != 0)
 		{
-			dz = *(int *)(object + 2) - position->vz;
-			radius = model->bounding_sphere + 580;
-			if ((*(int *)object - position->vx) * (*(int *)object - position->vx) + dz * dz < radius * radius)
+			dx = cop->pos.vx - position->vx;
+			dz = cop->pos.vz - position->vz;
+			radius = model->bounding_sphere + OBJECT_CLEARANCE;
+
+			if (dx * dx + dz * dz < radius * radius)
 				return 0;
 		}
-		cell = entry[1];
-		if (cell == 0xFFFF)
-			return 1;
+
+		index = cell->next;
 	}
-	result = 1;
-	return result;
+
+	return 1;
 }
 
 // [0x4AC88] [D]
@@ -275,7 +274,7 @@ void CheckScenaryCollisions(int id)
 			cp->where.t[1] = pos.vy;
 		}
 
-		radius = model->bounding_sphere + cp->speed + 580;
+		radius = model->bounding_sphere + cp->speed + OBJECT_CLEARANCE;
 
 		dx = cop->pos.vx - pos.vx;
 		dz = cop->pos.vz - pos.vz;

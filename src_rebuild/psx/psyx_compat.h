@@ -42,4 +42,8 @@ typedef uintptr_t	u_intptr;
 
 #endif
 
+/* PsyQ LIBSND: libsnd.h is not included (the game has its own sound code); the only call
+   used. [A] host: a no-op in sound/xaplay.c. */
+void SsSetSerialVol(char s_num, short voll, short volr);
+
 #endif // PSYX_COMPAT_H

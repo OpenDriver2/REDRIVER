@@ -46,6 +46,7 @@ void InitGameVariables(void);                                                   
 #ifndef PSX
 extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) */
 extern int gStartPosZ;
+extern int gUnlockAll;		/* [A] -unlockall, as REDRIVER2 unlockAll */
 #endif
 /* ---- end of hand-written ---- */
 

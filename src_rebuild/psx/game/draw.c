@@ -3,8 +3,6 @@
    Driver 1 PSX - the map draw: cell culling, the frustum and camera matrices, and the
    sorting of the visible cell objects to the building, tile, sprite and motel draws.
    Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: only the functions checked against the IDB are here; the rest of the folder
-   (DrawShinyObjects, DrawLevel5FixedMesh) come from stubs.c until they are translated.
    SetupDrawMap, DrawEventModel, DrawShinyObjects and DrawLevel5FixedMesh were tagged MAP.C in
    the IDB, but lie inside this object; their IDB folder is now DRAW.C.
    NOTE: the MSVC division guards (_break 6/7) of the IDA output are omitted. */
@@ -1807,14 +1805,9 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 
 // [0x2C6B0] [D]
 // NOTE: asm fragment of Asm_PlotSprite: tpage and clut of a poly's first word (the same as
-// Tile_GetPolyTPage); inline there.
-static void Spr_GetTPageClut(unsigned int w0, unsigned short *tpage, unsigned short *clut)
-{
-	int page = (w0 >> 8) & 0xFF;
-
-	*tpage = texture_pages[page];
-	*clut = texture_cluts[0][page * 32 + ((w0 >> 16) & 0x7F)];
-}
+// Tile_GetPolyTPage); inline there (SPR_TPAGE, SPR_CLUT).
+#define SPR_TPAGE(w0)	texture_pages[((w0) >> 8) & 0xFF]
+#define SPR_CLUT(w0)	texture_cluts[0][(((w0) >> 8) & 0xFF) * 32 + (((w0) >> 16) & 0x7F)]	/* flat, as the original */
 
 // [0x2C6DC] [D]
 // NOTE: a sprite: the model's 4 (or 8: two quads) vertices through the face-camera rotation set
@@ -1861,7 +1854,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 		/* two quads: vertices 4-7 (poly words 5, 7, 8) first, under vertices 0-3 */
 		gte_ldv3(&verts[4], &verts[5], &verts[6]);
 		gte_rtpt();
-		Spr_GetTPageClut(poly[5], &tpage, &clut);
+		tpage = SPR_TPAGE(poly[5]);
+		clut = SPR_CLUT(poly[5]);
 		sxy4 = MFC2(12);
 		sxy5 = MFC2(13);
 		sxy6 = MFC2(14);
@@ -1892,7 +1886,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 		gte_rtps();
 	}
 
-	Spr_GetTPageClut(poly[0], &tpage, &clut);
+	tpage = SPR_TPAGE(poly[0]);
+	clut = SPR_CLUT(poly[0]);
 	p = (POLY_FT4 *)prim;
 	setPolyFT4(p);
 	*(unsigned int *)&p->r0 = scratchpad.plot.colours[0];
@@ -2165,6 +2160,325 @@ int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos)
 	}
 
 	return 1;
+}
+
+/* DrawShinyObjects: the window reflections */
+#define SHINY_U_ORIGIN		1125	/* model x -> u: (x + 1125) / 64 */
+#define SHINY_U_SHIFT		6
+#define SHINY_V_ORIGIN		800		/* model y -> v: (y + 800) / 32 */
+#define SHINY_V_SHIFT		5
+#define SHINY_SCROLL_MASK	0x3F	/* the camera scroll of the uvs, 0..63 */
+#define SHINY_SCREEN_RIGHT	512		/* drawn when a corner is at x <= 512 */
+#define SHINY_OT_BIAS		20		/* added to OTZ / 2 */
+#define SHINY_OT_MIN		10		/* not drawn nearer */
+#define SHINY_UNDERLAY		20		/* the subtracted grey under the reflection */
+#define SHINY_TINT_RG		30		/* the reflection colour */
+#define SHINY_TINT_B		34
+#define SHINY_MODE_TPAGE	0x40	/* the DR_MODE tpage: semitransparency 2 (subtract) for the underlay */
+#define SHINY_YANG_X		0x20	/* yang bit: the uvs scroll with camera x, else with camera z */
+
+// [A] a model coordinate -> its shiny u/v (C division, as the original's rounding)
+#define SHINY_U(x, off)		((off) + ((x) + SHINY_U_ORIGIN) / (1 << SHINY_U_SHIFT))
+#define SHINY_V(y, off)		((off) + ((y) + SHINY_V_ORIGIN) / (1 << SHINY_V_SHIFT))
+
+// [0x2EB94] [D]
+// The window reflections: the shiny objects DrawMapPSX collected in transparent_buffer. The
+// first polygon of each model gets a subtracted grey underlay (POLY_F3/F4) and the
+// ShinyTexturePage reflection on top (POLY_FT3/FT4, additive), behind a DR_MODE that sets the
+// underlay's subtract mode; the uvs come from the model x/y and scroll with the camera.
+// NOTE: the matrix, translation, scroll and texture are set up only for the first object (as in
+// the original); the others are drawn with them too.
+// NOTE: the original keeps the screen points, uvs and scroll in the scratchpad
+// (SCRATCHPAD.shiny: verts, uv, u_offset/v_offset); locals here.
+void DrawShinyObjects(int count)
+{
+	CELL_OBJECT **list;
+	CELL_OBJECT *cop;
+	MODEL *model;
+	SVECTOR *verts;
+	unsigned char *poly_block;
+	DVECTOR sxy[4];
+	unsigned char uv[4][2];
+	int u_offset, v_offset;
+	unsigned short clut, tpage;
+	POLY_FT3 *ft3;
+	POLY_F3 *f3;
+	POLY_FT4 *ft4;
+	POLY_F4 *f4;
+	DR_MODE *mode;
+	OTTYPE *ot;
+	int index, otz;
+
+	list = transparent_buffer;
+	u_offset = v_offset = 0;
+	clut = tpage = 0;
+
+	for (index = 0; index < count; index++)
+	{
+		cop = list[index];
+		model = modelpointers[cop->type];
+		poly_block = (unsigned char *)model->poly_block;
+		verts = (SVECTOR *)model->vertices;
+
+		if (index == 0)
+		{
+			if (cop->yang & SHINY_YANG_X)
+				u_offset = (camera_position.vx >> 7) & SHINY_SCROLL_MASK;
+			else
+				u_offset = (camera_position.vz >> 7) & SHINY_SCROLL_MASK;
+
+			v_offset = (camera_position.vy >> 5) & SHINY_SCROLL_MASK;
+
+			Apply_InvCameraMatrixSetTrans((VECTOR *)&cop->pos);
+			gte_SetRotMatrix((MATRIX *)&CompoundMatrix[cop->yang]);
+
+			clut = texture_cluts[ShinyTexturePage][0];
+			tpage = texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD;
+		}
+
+		gte_ldv3(&verts[0], &verts[1], &verts[2]);
+		gte_rtpt();
+
+		uv[0][0] = SHINY_U(verts[0].vx, u_offset);
+		uv[1][0] = SHINY_U(verts[1].vx, u_offset);
+		uv[2][0] = SHINY_U(verts[2].vx, u_offset);
+		uv[0][1] = SHINY_V(verts[0].vy, v_offset);
+		uv[1][1] = SHINY_V(verts[1].vy, v_offset);
+		uv[2][1] = SHINY_V(verts[2].vy, v_offset);
+
+		gte_stsxy3(&sxy[0], &sxy[1], &sxy[2]);
+
+		if (*poly_block & 1)
+		{
+			/* a quad: the fourth vertex */
+			gte_ldv0(&verts[3]);
+			gte_rtps();
+
+			uv[3][0] = SHINY_U(verts[3].vx, u_offset);
+			uv[3][1] = SHINY_V(verts[3].vy, v_offset);
+
+			gte_avsz4();
+			gte_stsxy(&sxy[3]);
+
+			if (sxy[0].vx < 0 && sxy[1].vx < 0 && sxy[2].vx < 0 && sxy[3].vx < 0)
+				continue;
+
+			if (sxy[0].vx > SHINY_SCREEN_RIGHT && sxy[1].vx > SHINY_SCREEN_RIGHT &&
+				sxy[2].vx > SHINY_SCREEN_RIGHT && sxy[3].vx > SHINY_SCREEN_RIGHT)
+				continue;
+		}
+		else
+		{
+			gte_avsz3();
+
+			if (sxy[0].vx < 0 && sxy[1].vx < 0 && sxy[2].vx < 0)
+				continue;
+
+			if (sxy[0].vx > SHINY_SCREEN_RIGHT && sxy[1].vx > SHINY_SCREEN_RIGHT &&
+				sxy[2].vx > SHINY_SCREEN_RIGHT)
+				continue;
+		}
+
+		gte_stotz(&otz);
+		otz = (otz >> 1) + SHINY_OT_BIAS;
+
+		if (otz < SHINY_OT_MIN)
+			continue;
+
+		ot = current->ot + otz;
+
+		if (*poly_block & 1)
+		{
+			ft4 = (POLY_FT4 *)current->primptr;
+			f4 = (POLY_F4 *)(ft4 + 1);
+			mode = (DR_MODE *)(f4 + 1);
+
+			setPolyF4(f4);
+			setPolyFT4(ft4);
+			setSemiTrans(f4, 1);
+			setSemiTrans(ft4, 1);
+			setRGB0(f4, SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
+			setRGB0(ft4, SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
+
+			*(DVECTOR *)&ft4->x0 = sxy[0];
+			*(DVECTOR *)&ft4->x1 = sxy[1];
+			*(DVECTOR *)&ft4->x2 = sxy[3];
+			*(DVECTOR *)&ft4->x3 = sxy[2];
+			*(DVECTOR *)&f4->x0 = sxy[0];
+			*(DVECTOR *)&f4->x1 = sxy[1];
+			*(DVECTOR *)&f4->x2 = sxy[3];
+			*(DVECTOR *)&f4->x3 = sxy[2];
+
+			setUV4(ft4, uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[3][0], uv[3][1], uv[2][0], uv[2][1]);
+			ft4->clut = clut;
+			ft4->tpage = tpage;
+			ft4->pad1 = 0;
+			ft4->pad2 = 0;
+
+			SetDrawMode(mode, 1, 1, SHINY_MODE_TPAGE, NULL);
+
+			addPrim(ot, ft4);
+			addPrim(ot, f4);
+			addPrim(ot, mode);
+			current->primptr = (char *)(mode + 1);
+		}
+		else
+		{
+			ft3 = (POLY_FT3 *)current->primptr;
+			f3 = (POLY_F3 *)(ft3 + 1);
+			mode = (DR_MODE *)(f3 + 1);
+
+			setPolyF3(f3);
+			setPolyFT3(ft3);
+			setSemiTrans(f3, 1);
+			setSemiTrans(ft3, 1);
+			setRGB0(f3, SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
+			setRGB0(ft3, SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
+
+			*(DVECTOR *)&ft3->x0 = sxy[0];
+			*(DVECTOR *)&ft3->x1 = sxy[1];
+			*(DVECTOR *)&ft3->x2 = sxy[2];
+			*(DVECTOR *)&f3->x0 = sxy[0];
+			*(DVECTOR *)&f3->x1 = sxy[1];
+			*(DVECTOR *)&f3->x2 = sxy[2];
+
+			setUV3(ft3, uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1]);
+			ft3->clut = clut;
+			ft3->tpage = tpage;
+			ft3->pad1 = 0;
+
+			SetDrawMode(mode, 1, 1, SHINY_MODE_TPAGE, NULL);
+
+			addPrim(ot, ft3);
+			addPrim(ot, f3);
+			addPrim(ot, mode);
+			current->primptr = (char *)(mode + 1);
+		}
+	}
+}
+
+/* DrawLevel5FixedMesh: a long box of flat quads on level 5 (x -110250..192750, z near -447750),
+   drawn behind everything */
+#define LVL5_MESH_POINTS	12
+#define LVL5_MESH_SHIFT		4		/* the camera-relative points are scaled down by 16 */
+#define LVL5_MESH_X_NEAR	20000	/* the relative x is kept in near..far on the side faced */
+#define LVL5_MESH_X_FAR		262000
+#define LVL5_MESH_MIN_Z		701		/* a quad is drawn when all its points are this far */
+
+static const VECTOR lvl5_mesh_points[LVL5_MESH_POINTS] =	/* 0x89384 */
+{
+	{ -95250, 0, -446250 },  { -95250, 0, -449250 },  { -95250, 1500, -449250 },  { -95250, 1500, -446250 },
+	{ 177750, 0, -446250 },  { 177750, 0, -449250 },  { 177750, 1500, -449250 },  { 177750, 1500, -446250 },
+	{ -110250, 0, -449250 }, { -110250, 0, -446250 }, { 192750, 0, -449250 },  { 192750, 0, -446250 }
+};
+
+/* the quads: points x0 x1 x2 x3 and the colour (lvl5MeshColour0..2); 3-point ones repeat x2 */
+static const unsigned char lvl5_mesh_sides[4][5] =
+{
+	{ 0, 1, 4, 5, 0 }, { 1, 2, 5, 6, 1 }, { 2, 3, 6, 7, 2 }, { 3, 0, 7, 4, 1 }
+};
+
+static const unsigned char lvl5_mesh_end_west[3][5] =	/* inv_camera_matrix.m[2][0] <= 0 */
+{
+	{ 2, 3, 8, 9, 2 }, { 1, 2, 8, 8, 2 }, { 0, 3, 9, 9, 2 }
+};
+
+static const unsigned char lvl5_mesh_end_east[3][5] =	/* inv_camera_matrix.m[2][0] > 0 */
+{
+	{ 6, 7, 10, 11, 2 }, { 5, 6, 10, 10, 2 }, { 4, 7, 11, 11, 2 }
+};
+
+// [A] one quad of DrawLevel5FixedMesh (the original repeats this code nine times)
+static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
+{
+	POLY_F4 *poly;
+	int colour;
+
+	colour = q[4] == 0 ? lvl5MeshColour0 : q[4] == 1 ? lvl5MeshColour1 : lvl5MeshColour2;
+
+	if (gNight != 0)
+		colour >>= 2;
+
+	if (p[q[0]].vz < LVL5_MESH_MIN_Z || p[q[1]].vz < LVL5_MESH_MIN_Z ||
+		p[q[2]].vz < LVL5_MESH_MIN_Z || p[q[3]].vz < LVL5_MESH_MIN_Z)
+		return;
+
+	poly = (POLY_F4 *)current->primptr;
+
+	gte_ldv3(&p[q[0]], &p[q[1]], &p[q[2]]);
+	gte_rtpt();
+
+	setPolyF4(poly);
+	setRGB0(poly, colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+
+	gte_ldv0(&p[q[3]]);
+	gte_rtps();
+
+	addPrim(current->ot + OTSIZE - 1, poly);
+	gte_stsxy(&poly->x3);
+	current->primptr += sizeof(POLY_F4);
+}
+
+// [0x2F444] [D]
+// A fixed mesh on level 5 (RenderGame, near camera z < -445000, x > -123000): the 12 points
+// relative to the camera (x clamped to 20000..262000 on the side faced, so the box ends stay in
+// GTE range), scaled down by 16 and turned by inv_camera_matrix, then the four long sides and
+// the three quads of the end faced are drawn flat, in the farthest OT entry; darker at night.
+// NOTE: the original returns whatever is in $v0 (current, or a compare result); the caller
+// ignores it. Here current.
+DB *DrawLevel5FixedMesh(void)
+{
+	SVECTOR p[LVL5_MESH_POINTS];
+	VECTOR v;
+	const unsigned char (*end)[5];
+	int i;
+
+	for (i = 0; i < LVL5_MESH_POINTS; i++)
+	{
+		v.vx = lvl5_mesh_points[i].vx - camera_position.vx;
+		v.vy = lvl5_mesh_points[i].vy - camera_position.vy;
+		v.vz = lvl5_mesh_points[i].vz - camera_position.vz;
+
+		if (inv_camera_matrix.m[2][0] > 0)
+		{
+			if (v.vx > LVL5_MESH_X_FAR)
+				v.vx = LVL5_MESH_X_FAR;
+
+			if (v.vx < LVL5_MESH_X_NEAR)
+				v.vx = LVL5_MESH_X_NEAR;
+		}
+		else
+		{
+			if (v.vx > -LVL5_MESH_X_NEAR)
+				v.vx = -LVL5_MESH_X_NEAR;
+
+			if (v.vx < -LVL5_MESH_X_FAR)
+				v.vx = -LVL5_MESH_X_FAR;
+		}
+
+		v.vx >>= LVL5_MESH_SHIFT;
+		v.vz >>= LVL5_MESH_SHIFT;
+		v.vy >>= LVL5_MESH_SHIFT;
+		Apply_Inv_CameraMatrix(&v);
+
+		p[i].vx = v.vx;
+		p[i].vy = v.vy;
+		p[i].vz = v.vz;
+	}
+
+	SetRotMatrix(&fixedMeshMatrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	for (i = 0; i < 4; i++)
+		Lvl5MeshQuad(p, lvl5_mesh_sides[i]);
+
+	end = inv_camera_matrix.m[2][0] <= 0 ? lvl5_mesh_end_west : lvl5_mesh_end_east;
+
+	for (i = 0; i < 3; i++)
+		Lvl5MeshQuad(p, end[i]);
+
+	return current;
 }
 
 /* The model polygon handlers. They take no arguments: the polygon is scratchpad.model.poly,

@@ -21,6 +21,8 @@ void CalcObjectRotationMatrices(void);                                          
 void PlotMDL_less_than_128(MODEL *model);                                       /* 0x2DCAC */
 void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias);         /* 0x2E230 */
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);                  /* 0x2E6B8 */
+void DrawShinyObjects(int count);                                               /* 0x2EB94 */
+DB *DrawLevel5FixedMesh(void);                                                  /* 0x2F444 */
 void TilePolyF3(void);                                                          /* 0x30380 */
 void TilePolyF4(void);                                                          /* 0x303E8 */
 void TilePolyFT3_Sub1(void);                                                    /* 0x30464 */

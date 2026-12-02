@@ -12,7 +12,14 @@
 
 typedef void (*CdlCB)(int intr);	/* NOTE: PsyQ has (u_char, u_char *); only stored/restored here. */
 
-extern void SsSetSerialVol(char bvd, short volL, short volR);
+#ifndef PSX
+// [A]
+// NOTE: [A] host: PsyQ LIBSND's CD/serial input volume; PsyCross has no LIBSND, and the XA
+// stream volume is not set this way on the host, so it does nothing.
+void SsSetSerialVol(char s_num, short voll, short volr)
+{
+}
+#endif
 
 
 

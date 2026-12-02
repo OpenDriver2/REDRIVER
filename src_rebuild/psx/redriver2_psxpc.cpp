@@ -26,6 +26,7 @@ extern "C" int gStartGameType;
 extern "C" int gStartLevel;
 extern "C" int gStartPosX;
 extern "C" int gStartPosZ;
+extern "C" int gUnlockAll;
 extern "C" int gFastLoadingScreens;
 
 extern "C" char gDataFolder[64];
@@ -327,6 +328,11 @@ int main(int argc, char** argv)
 			// [A] REDRIVER2: the player start position <x> <z>
 			gStartPosX = atoi(argv[++i]);
 			gStartPosZ = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-unlockall"))
+		{
+			// [A] REDRIVER2 unlockAll: all cities and cheats open
+			gUnlockAll = 1;
 		}
 	}
 

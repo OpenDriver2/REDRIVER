@@ -6,7 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-
 /* Data owned by other files. */
 
 /* Forward declarations for the menu callbacks below (referenced by the
@@ -44,12 +43,6 @@ static int moteldetail__peddensity_choosefunc(void);
 static void moteldetail__viewdistance_selfunc(int flag);
 static void moteldetail__viewdistance_unselfunc(int flag);
 static int moteldetail__viewdistance_choosefunc(void);
-static void MotelDetailSliderNull0(void);
-static void MotelDetailSliderNull1(void);
-static void MotelDetailSliderNull2(void);
-static void MotelDetailSliderNull3(void);
-
-static void SetOptionsMotelDetail(void);
 
 /* 0x1cf468..0x1cf6C0: verified unused Detail menu records and state. */
 static FE_TEXT moteldetail_textitems[22] =
@@ -109,7 +102,7 @@ static int moteldetail_indices[16] =
 // NOTE: frontend (guess): fills the motel Detail menu labels (gLangBuffer
 // 92..103) and On/Off values; no loop for this menu was found, likely unused
 // (PC DoMotelDetailOptions).
-static void SetOptionsMotelDetail(void)
+void SetOptionsMotelDetail(void)
 {
 	char *off_label = gLangBuffer[moteldetail_indices[0]];	// Off
 
@@ -401,24 +394,24 @@ static int moteldetail__viewdistance_choosefunc(void)
 // NOTE: frontend (guess): empty left/right handlers of the motel Detail
 // sliders (table 0x1CF678..0x1CF6A8); the motel Options table shows the pair
 // order does not follow the item order, so 0..3 are by table slot.
-static void MotelDetailSliderNull1(void)
+void MotelDetailSliderNull1(void)
 {
 }
 
 // [0x1CD58C] [D]
 // NOTE: guess no-op Detail slider callback in table slot 0.
-static void MotelDetailSliderNull0(void)
+void MotelDetailSliderNull0(void)
 {
 }
 
 // [0x1CD594] [D]
 // NOTE: guess no-op Detail slider callback in table slot 3.
-static void MotelDetailSliderNull3(void)
+void MotelDetailSliderNull3(void)
 {
 }
 
 // [0x1CD59C] [D]
 // NOTE: guess no-op Detail slider callback in table slot 2.
-static void MotelDetailSliderNull2(void)
+void MotelDetailSliderNull2(void)
 {
 }

@@ -52,18 +52,6 @@ static int moteloptions__sfxvolume_choosefunc(void);
 static void moteloptions__musicvolume_selfunc(int flag);
 static void moteloptions__musicvolume_unselfunc(int flag);
 static int moteloptions__musicvolume_choosefunc(void);
-static void MotelSfxVolumeUp(void);
-static void MotelSfxVolumeDown(void);
-static void MotelMusicVolumeUp(void);
-static void MotelMusicVolumeDown(void);
-
-static void SetupMotelControls(void);
-static void FlashMotelControlsItem(void);
-static void SetOptionsMotelControls(void);
-static void SetupMotelOptions(void);
-static void FlashMotelOptionsItem(void);
-static void SetOptionsMotelOptions(void);
-static void ResetMotelMenuItem(int item);
 
 /* Strings at 0x1C0A80..0x1C0AE3 (FRONTEND segment), in address order. */
 static char moteloptions_empty_text[] = "";	/* 0x1C0AB8: one-byte NUL placeholder for the live volume values */
@@ -239,7 +227,7 @@ int DoMotelControls(void)
 // [0x1CCDF4] [D]
 // NOTE: frontend (guess): resets input device to keyboard and fills the
 // Controls menu labels.
-static void SetupMotelControls(void)
+void SetupMotelControls(void)
 {
 	motelcontrols_input_device = 0;
 	SetOptionsMotelControls();
@@ -247,7 +235,7 @@ static void SetupMotelControls(void)
 
 // [0x1CCE18] [D]
 // NOTE: frontend (guess): fills the Controls menu labels from gLangBuffer.
-static void SetOptionsMotelControls(void)
+void SetOptionsMotelControls(void)
 {
 	if ( motelcontrols_input_device != 0 )
 	{
@@ -270,7 +258,7 @@ static void SetOptionsMotelControls(void)
 // [0x1CCEDC] [D]
 // NOTE: frontend (guess): pulses the highlight colour of the current
 // Controls item.
-static void FlashMotelControlsItem(void)
+void FlashMotelControlsItem(void)
 {
 	if ( motelcontrols_flash_direction != 0 )
 	{
@@ -449,7 +437,7 @@ int DoMotelOptions(void)
 // [0x1CD780] [D]
 // NOTE: frontend (pc): PC SetupMotelOptions - resets items 1/3/5/7 and fills
 // values.
-static void SetupMotelOptions(void)
+void SetupMotelOptions(void)
 {
 	ResetMotelMenuItem(1);
 	ResetMotelMenuItem(3);
@@ -461,7 +449,7 @@ static void SetupMotelOptions(void)
 // [0x1CD7C0] [D]
 // NOTE: frontend (guess): fills the motel Options values (volumes as %d,
 // On/Off).
-static void SetOptionsMotelOptions(void)
+void SetOptionsMotelOptions(void)
 {
 	sprintf(moteloptions_sfx_volume_text, "%d", gMasterVolume / 100 + 100);
 	sprintf(moteloptions_music_volume_text, "%d", gMusicVolume / 100 + 100);
@@ -488,7 +476,7 @@ static void SetOptionsMotelOptions(void)
 // [0x1CD90C] [D]
 // NOTE: frontend (guess): pulses the highlight colour of the current Options
 // item.
-static void FlashMotelOptionsItem(void)
+void FlashMotelOptionsItem(void)
 {
 	if ( moteloptions_flash_direction != 0 )
 	{
@@ -519,7 +507,7 @@ static void FlashMotelOptionsItem(void)
 // [0x1CD9FC] [D]
 // NOTE: frontend (guess): sets item colour to white (unhighlight) in the
 // Options menu.
-static void ResetMotelMenuItem(int item)
+void ResetMotelMenuItem(int item)
 {
 	moteloptions_textitems[item].color.r = -1;
 	moteloptions_textitems[item].color.g = -1;
@@ -662,7 +650,7 @@ static int moteloptions__musicvolume_choosefunc(void)
 
 // [0x1CDB98] [D]
 // NOTE: frontend (guess): motel Options left/right table - sfx volume +100.
-static void MotelSfxVolumeUp(void)
+void MotelSfxVolumeUp(void)
 {
 	if ( gMasterVolume < 0 )
 	{
@@ -674,7 +662,7 @@ static void MotelSfxVolumeUp(void)
 
 // [0x1CDBD0] [D]
 // NOTE: frontend (guess): motel Options left/right table - sfx volume -100.
-static void MotelSfxVolumeDown(void)
+void MotelSfxVolumeDown(void)
 {
 	if ( gMasterVolume >= -9999 )
 	{
@@ -687,7 +675,7 @@ static void MotelSfxVolumeDown(void)
 // [0x1CDC0C] [D]
 // NOTE: frontend (guess): motel Options left/right table - music volume +100
 // (SetXMVolume).
-static void MotelMusicVolumeUp(void)
+void MotelMusicVolumeUp(void)
 {
 	if ( gMusicVolume < 0 )
 	{
@@ -700,7 +688,7 @@ static void MotelMusicVolumeUp(void)
 // [0x1CDC44] [D]
 // NOTE: frontend (guess): motel Options left/right table - music volume -100
 // (SetXMVolume).
-static void MotelMusicVolumeDown(void)
+void MotelMusicVolumeDown(void)
 {
 	if ( gMusicVolume >= -9999 )
 	{

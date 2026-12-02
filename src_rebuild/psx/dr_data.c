@@ -12,7 +12,7 @@ int CameraCar;                                               /* 0x9688C TEXT */
 VECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC TEXT */
 int CarLightFadeBack;                                        /* 0x97440 DATA */
 int CarLightFadeFront;                                       /* 0x97468 DATA */
-int CheatCodes[6][14] = { { 0, 1, 2, 3, 0, 2, 3, 1, 2, 3, 0, 1, 2, -1 }, { 1, 1, 3, 3, 1, 3, 1, 0, 3, 2, 1, 0, 0, -1 }, { 0, 1, 2, 2, 2, 2, 1, 1, 2, 2, 0, 0, 3, -1 }, { 2, 2, 2, 3, 1, 2, 3, 1, 0, 3, 2, 1, 0, -1 }, { 2, 3, 2, 3, 0, 1, 2, 3, 0, 2, 1, 1, 1, -1 }, { 3, 1, 2, 3, 1, 0, 3, 3, 1, 1, 0, 3, 2, -1 } };	/* 0x8671C TEXT */
+int CheatCodes[8][14] = { { 0, 1, 2, 3, 0, 2, 3, 1, 2, 3, 0, 1, 2, -1 }, { 1, 1, 3, 3, 1, 3, 1, 0, 3, 2, 1, 0, 0, -1 }, { 0, 1, 2, 2, 2, 2, 1, 1, 2, 2, 0, 0, 3, -1 }, { 2, 2, 2, 3, 1, 2, 3, 1, 0, 3, 2, 1, 0, -1 }, { 2, 3, 2, 3, 0, 1, 2, 3, 0, 2, 1, 1, 1, -1 }, { 3, 1, 2, 3, 1, 0, 3, 3, 1, 1, 0, 3, 2, -1 }, { 3, -1 }, { 3, 3, 2, 1, 0, 3, 1, 0, 3, 3, 1, 3, 0, -1 } };	/* 0x8671C TEXT */
 MISSION_TEXT_PSX CheckpointTexts[2] = { { 369, 13, "Checkpoint" }, { 369, 52, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 TEXT */
 int ClearCameras;                                            /* 0x96DD8 TEXT */
 MATRIX2 CompoundMatrix[64];                                  /* 0xA5E3C DATA */
@@ -108,7 +108,6 @@ SURFACEINFO *SurfacePtrs[900];                               /* 0x9D904 DATA */
 int TargetCar;                                               /* 0x96890 TEXT */
 int TheRecordingCar;                                         /* 0x96884 TEXT */
 MISSION_TEXT_PSX TrailblazerTexts[4] = { { 369, 13, "Flags" }, { 369, 52, "best" }, { 369, 80, "time: ", 3, (int *)((char *)&mission + 232) }, { 369, 66, "flags: ", 0, (int *)((char *)&mission + 244) } };	/* 0x8C248 TEXT */
-int TriggerBomb;                                             /* 0x9776C DATA */
 int VABID = -1;	/* 0x96C8C TEXT */
 int WindMagnitude;                                           /* 0x96C20 TEXT */
 CAR_DATA *active_car_list[25];                               /* 0x9AC48 DATA */
@@ -157,7 +156,6 @@ int cells_across_halved;                                     /* 0x97394 DATA */
 int cells_down = 1000;	/* 0x96A28 TEXT */
 int cells_down_halved;                                       /* 0x9736C DATA */
 TEXTURE_DETAILS chasecar;                                    /* 0xBBC20 DATA */
-int cheats_unused = 3;	/* 0x8686C TEXT */
 TEXTURE_DETAILS chest1_texture;                              /* 0xB9220 DATA */
 TEXTURE_DETAILS choosecar;                                   /* 0xB7F2C DATA */
 int chunk_complete;                                          /* 0x97200 DATA */
@@ -169,6 +167,13 @@ int combointensity;                                          /* 0x971A0 DATA */
 char continuous_track;                                       /* 0x9701C DATA */
 int cop_respawn_timer;                                       /* 0x96FC8 DATA */
 TEXTURE_DETAILS cop_texture;                                 /* 0xB9210 DATA */
+int crateLength = 32;	/* 0x8BC64 TEXT */
+VECTOR crateLocation;                                        /* 0x8BC44 TEXT */
+int crateOffsetY = 20;	/* 0x8BC6C TEXT */
+int crateOffsetZ = 60;	/* 0x8BC68 TEXT */
+int crateScale = 1200;	/* 0x8BC54 TEXT */
+VECTOR crateVelocity;                                        /* 0x8BC34 TEXT */
+int crateWidth = 64;	/* 0x8BC60 TEXT */
 TEXTURE_DETAILS credits_dlogo_tex;                           /* 0x1A3850 CRED */
 TEXTURE_DETAILS credits_gt_tex;                              /* 0x1A3836 CRED */
 TEXTURE_DETAILS credits_reflec_tex;                          /* 0x1A3828 CRED */
@@ -210,6 +215,8 @@ VECTOR dummy;                                                /* 0x8909C TEXT */
 TEXTURE_DETAILS editcam;                                     /* 0xB90C0 DATA */
 int effectsSliderActive = 1;	/* 0x96C9C TEXT */
 int endchunk;                                                /* 0x97224 DATA */
+int explosionInitialised;                                    /* 0x96E74 TEXT */
+MATRIX explosionMatrix;                                      /* 0x8BCC4 TEXT */
 MATRIX face_camera;                                          /* 0xAF9C0 DATA */
 MATRIX face_camera_work = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8A1EC TEXT */
 FELONY_DATA felonyData;                                      /* 0x988C8 DATA */
@@ -366,11 +373,16 @@ TEXTURE_DETAILS lightref_texture;                            /* 0xB9230 DATA */
 TRI_POINT litter_rot[32];                                    /* 0xBBC30 DATA */
 TEXTURE_DETAILS litter_texture;                              /* 0xB90D0 DATA */
 TRI_POINT_LONG litter_vert = { { -50, 0, 50 }, { 50, 0, 50 }, { -50, 0, -50 } };	/* 0x8A81C TEXT */
+int littleBoxRange = 400;	/* 0x8BC5C TEXT */
+int littleBoxWidth = 256;	/* 0x8BC58 TEXT */
 int loadbank_read;                                           /* 0x97268 DATA */
 int loadbank_write;                                          /* 0x97244 DATA */
 short loading_region[4];                                     /* 0x9728C DATA */
 TEXTURE_DETAILS lookcar;                                     /* 0xBBDC0 DATA */
 char loseTailTargetArrowTris[24] = { 7, 8, 9, 7, 9, 10, 11, 12, 13, 11, 13, 14, 18, 11, 14, 18, 14, 15, 17, 18, 15, 17, 15, 16 };	/* 0x8B4AC TEXT */
+int lvl5MeshColour0 = 7640224;	/* 0x969A8 TEXT */
+int lvl5MeshColour1 = 6321286;	/* 0x969AC TEXT */
+int lvl5MeshColour2 = 3159092;	/* 0x969B0 TEXT */
 int main_cop_light_pos;                                      /* 0x97488 DATA */
 unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C TEXT */
 VECTOR map_translate = { 448, 190 };	/* 0x10C84 TEXT */
@@ -382,6 +394,7 @@ int maxrevrise = 1600;	/* 0x96C6C TEXT */
 MCS_POINT *mcsCameraParts[4] = { (MCS_POINT *)&mcsData, (MCS_POINT *)((char *)&mcsData + 24), (MCS_POINT *)((char *)&mcsData + 56), (MCS_POINT *)((char *)&mcsData + 80) };	/* 0x8B9F8 TEXT */
 MCS_DATA mcsData;                                            /* 0xC017C DATA */
 VECTOR *mcsLookTargets[4] = { (VECTOR *)&EventTargetPosition, (VECTOR *)((char *)&pedestrians + 1672), (VECTOR *)((char *)&pedestrians + 1584), (VECTOR *)((char *)&pedestrians + 1496) };	/* 0x8B9E8 TEXT */
+int modelOtOffset = 14;	/* 0x96E6C TEXT */
 CELL_OBJECT *model_object_ptrs[256];                         /* 0xA76AC DATA */
 char *model_spool_buffer;                                    /* 0x97238 DATA */
 MODEL *modelpointers[804];                                   /* 0xA0E20 DATA */
@@ -524,7 +537,6 @@ int wetness;                                                 /* 0x97424 DATA */
 int wheelheight[4];                                          /* 0x9B094 DATA */
 int whichCP;                                                 /* 0x973B0 DATA */
 char windowTargetArrowTris[30] = { 19, 20, 21, 19, 21, 22, 26, 19, 22, 26, 22, 23, 25, 26, 23, 25, 23, 24, 27, 28, 34, 28, 33, 34, 29, 30, 31, 29, 31, 32 };	/* 0x8B4C4 TEXT */
-VECTOR x;                                                    /* 0xC6CD8 DATA */
 unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 TEXT */
 
 /* NOTE: unresolved while generating:

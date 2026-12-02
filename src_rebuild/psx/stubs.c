@@ -5,43 +5,5 @@
 #include "stubs.h"
 
 /* functions of the excluded files */
-void ControlCrate(void) { UNIMPLEMENTED(); }
-void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
-void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
-void DrawCrate(void) { UNIMPLEMENTED(); }
-int DrawCredits(void) { UNIMPLEMENTED(); return 0; }
-void DrawCreditsBackground(void) { UNIMPLEMENTED(); }
-void DrawCreditsFade(int fade) { UNIMPLEMENTED(); }
-int DrawCreditsLogo(int logo, int y_pos) { UNIMPLEMENTED(); return 0; }
-void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fade) { UNIMPLEMENTED(); }
-int DrawCreditsText(char *text, int y_pos, int pen) { UNIMPLEMENTED(); return 0; }
-int DrawCreditsTextWithTexture(int texture_slot, int y_pos) { UNIMPLEMENTED(); return 0; }
-BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
-int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
-void InitCrate(void) { UNIMPLEMENTED(); }
-void InitCredits(void) { UNIMPLEMENTED(); }
-void ScrollCredits(void) { UNIMPLEMENTED(); }
-void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
-BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
 
 /* functions no source defines (untranslated files) */
-DB *DrawLevel5FixedMesh(void) { UNIMPLEMENTED(); return 0; }
-void DrawShinyObjects(int count) { UNIMPLEMENTED(); }
-void FlashMotelControlsItem(void) { UNIMPLEMENTED(); }
-void FlashMotelOptionsItem(void) { UNIMPLEMENTED(); }
-void MotelDetailSliderNull0(void) { UNIMPLEMENTED(); }
-void MotelDetailSliderNull1(void) { UNIMPLEMENTED(); }
-void MotelDetailSliderNull2(void) { UNIMPLEMENTED(); }
-void MotelDetailSliderNull3(void) { UNIMPLEMENTED(); }
-void MotelMusicVolumeDown(void) { UNIMPLEMENTED(); }
-void MotelMusicVolumeUp(void) { UNIMPLEMENTED(); }
-void MotelSfxVolumeDown(void) { UNIMPLEMENTED(); }
-void MotelSfxVolumeUp(void) { UNIMPLEMENTED(); }
-void ResetMotelMenuItem(int item) { UNIMPLEMENTED(); }
-void SetOptionsMotelControls(void) { UNIMPLEMENTED(); }
-void SetOptionsMotelDetail(void) { UNIMPLEMENTED(); }
-void SetOptionsMotelOptions(void) { UNIMPLEMENTED(); }
-void SetupMotelControls(void) { UNIMPLEMENTED(); }
-void SetupMotelOptions(void) { UNIMPLEMENTED(); }
-void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
-void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }

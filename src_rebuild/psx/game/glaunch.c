@@ -19,7 +19,6 @@ extern int gPlayerCopCarType;
 extern DB drawBuffersUnused;
 
 extern void VSyncWait(void);
-extern void SsSetSerialVol(char a, short b, short c);
 extern void DrawSyncStub(void);
 extern void nullsub_5(void);
 extern char aLoadingScreen[];

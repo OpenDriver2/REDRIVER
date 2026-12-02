@@ -4060,7 +4060,7 @@ struct SHINY_PLOT
   DVECTOR verts[4];
   char pad10[48];
   unsigned short uv[4][2];
-  char pad48[24];
+  char pad50[16];
   int u_offset;
   int v_offset;
 };
@@ -4610,7 +4610,7 @@ DR_SIZE(MISSION_TEXT_PSX, 16);
 DR_SIZE(MISSION_PSX, 744);
 DR_SIZE(MODEL_PLOT, 868);
 DR_SIZE(PED_PLOT, 656);
-DR_SIZE(SHINY_PLOT, 112);
+DR_SIZE(SHINY_PLOT, 104);
 DR_SIZE(MOTEL_VERTEX, 8);
 DR_SIZE(MOTEL_PLOT, 1024);
 DR_SIZE(MESH_PLOT, 504);

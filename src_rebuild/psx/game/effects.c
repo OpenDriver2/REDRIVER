@@ -37,7 +37,6 @@
 #define LIGHTNING_HAZE			50		/* add_haze top colour */
 #define LIGHTNING_FLASH			12		/* frames of the bright flash (lightning) */
 
-#define TPAGE_SEMITRANS_ADD		0x20	/* tpage abr 1: additive blending */
 
 // [0x49538] [D]
 void SetupRain(void)

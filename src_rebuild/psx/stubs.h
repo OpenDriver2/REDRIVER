@@ -4,25 +4,5 @@
 
 #include "reversing.h"
 
-DB *DrawLevel5FixedMesh(void);
-void DrawShinyObjects(int count);
-void FlashMotelControlsItem(void);
-void FlashMotelOptionsItem(void);
-void MotelDetailSliderNull0(void);
-void MotelDetailSliderNull1(void);
-void MotelDetailSliderNull2(void);
-void MotelDetailSliderNull3(void);
-void MotelMusicVolumeDown(void);
-void MotelMusicVolumeUp(void);
-void MotelSfxVolumeDown(void);
-void MotelSfxVolumeUp(void);
-void ResetMotelMenuItem(int item);
-void SetOptionsMotelControls(void);
-void SetOptionsMotelDetail(void);
-void SetOptionsMotelOptions(void);
-void SetupMotelControls(void);
-void SetupMotelOptions(void);
-void Spr_GetTPageClut(void);
-void SsSetSerialVol(char, short, short);
 
 #endif
