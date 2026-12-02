@@ -61,3 +61,23 @@ cmd //c 'D:\Projects\OpenDriver1\Driver\src_rebuild\build_vc2022.bat' > <scratch
   `Game.exe` is a different build than the IDA database (same MSVC 6, data addresses differ), so
   use it only for its data files. Running overwrites `data\debug.log` (back it up first) and shows
   a message box on errors.
+
+## psx-pc (branch `psx-port-platform-update`)
+
+The PC engine with the PSX content: `src_rebuild/premake5_psxpc.lua` makes the separate workspace
+`OpenDriver1PSXPC` (`build_psxpc/`, the exe in `bin_psxpc/`) from `src_rebuild/psx-pc/` only.
+C without `/J` (as `psx/`), x86, static CRT; links SDL2. See `docs/psx_platform_update.md` (the
+plan) and `docs/psx_inventory.md`.
+
+```bash
+cd src_rebuild && premake5.exe vs2022 --file=premake5_psxpc.lua
+msbuild build_psxpc/OpenDriver1PSXPC.sln /p:Configuration=Debug /p:Platform=Win32
+```
+
+- Stage 2 state: the game step builds without PsyCross. The PSX GTE / libgte math of the step is
+  integer, PC style, in `game/asmmath.c` (`I` functions, `ratan2`, `MulMatrix0`,
+  `ApplyRotMatrixLV`, `psx_rand`; the tables in `asmmath_tbl.c`).
+- The drawing and platform functions wait for stages 4-6: their PSX bodies stay under `#if 0`
+  with `// TODO: psx-pc stage 4`, the PSX primitive types are memberless (`psx_prim_types.h`).
+- `host_main.c` reads the command line of the psx-port build and `[fs] dataFolder` of
+  `config.ini`; `hosttime.c` gives the 60 Hz blank count for `VSync(-1)`.

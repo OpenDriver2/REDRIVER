@@ -1,0 +1,112 @@
+#include "driver.h"
+/* Driver 1 PSX - motel exit ("Are You Sure?") menu.
+   IDA folder: FLAT/EXIT.C, addresses 0x1CAF70-0x1CB10C.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include "../dr_types.h"
+#include "../frontend/frontend.h"
+
+
+/* Data at 0x1CF208..0x1CF280, in address order. */
+FE_TEXT areyousure_textitems[4] =
+{
+	{ 40, 80, 0, 1, 0, 0, "Are You Sure?", { 255, 255, 255, 255 } },
+	{ 196, 100, 0, 0, 0, 0, "YES",      { 255, 255, 255, 255 } },
+	{ 280, 100, 0, 0, 0, 0, "NO",       { 255, 255, 255, 255 } },
+	{ -1, -1, 0, 0, 0, 0, NULL,         { 255, 255, 255, 255 } },
+};
+
+FE_BUTTON areyousure_buttons[2] =
+{
+	{ areyousure__yes_selfunc, areyousure__yes_unselfunc, areyousure__yes_choosefunc, 1, 1, 0, 0 },
+	{ areyousure__no_selfunc, areyousure__no_unselfunc, areyousure__no_choosefunc, 0, 0, 1, 1 },
+};
+
+int areyousure_selected = 0;
+/* 0x1CF270 / 0x1CF274 are never read. */
+static int areyousure_unused_1CF270 = 1;
+static int areyousure_unused_1CF274 = 2;
+int areyousure_answer = -1;
+int areyousure_done = 0;
+
+// [0x1CAF70] [D]
+int DoMotelExit(void)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	areyousure_selected = 1;
+	areyousure_textitems[1].color.r = 255;
+	areyousure_textitems[1].color.g = 255;
+	areyousure_textitems[1].color.b = 255;
+	areyousure_textitems[2].color.r = 255;
+	areyousure_textitems[2].color.g = 0;
+	areyousure_textitems[2].color.b = 0;
+	areyousure_done = 0;
+	on_slider = 0;
+	do
+	{
+		ReadInput();
+		areyousure_selected = MotelMenuKeyControl(areyousure_buttons, areyousure_selected);
+		if ( areyousure_selected == -1 )
+			areyousure_done = 1;
+		StartOfMotelFrame();
+		FadeTextToFadeColour();
+		DrawMotelMenu(areyousure_textitems);
+		DrawSync(0);
+		SwapDrawBuffers();
+	}
+	while ( areyousure_done == 0 );
+	return areyousure_answer;
+#endif
+	return 0;
+}
+
+// [0x1CB054] [D]
+// NOTE: menu callbacks are named after the PC menu scheme (item._kind) and are
+// non-static because FLAT/FRONTEND.C's generic handler invokes them.
+void areyousure__yes_selfunc(int flag)
+{
+	areyousure_textitems[1].color.r = 255;
+	areyousure_textitems[1].color.g = 0;
+	areyousure_textitems[1].color.b = 0;
+}
+
+// [0x1CB070] [D]
+void areyousure__yes_unselfunc(int flag)
+{
+	areyousure_textitems[1].color.r = 255;
+	areyousure_textitems[1].color.g = 255;
+	areyousure_textitems[1].color.b = 255;
+}
+
+// [0x1CB08C] [D]
+int areyousure__yes_choosefunc(void)
+{
+	areyousure_done = 1;
+	areyousure_answer = 1;
+	return -1;
+}
+
+// [0x1CB0A8] [D]
+void areyousure__no_selfunc(int flag)
+{
+	areyousure_textitems[2].color.r = 255;
+	areyousure_textitems[2].color.g = 0;
+	areyousure_textitems[2].color.b = 0;
+}
+
+// [0x1CB0C4] [D]
+void areyousure__no_unselfunc(int flag)
+{
+	areyousure_textitems[2].color.r = 255;
+	areyousure_textitems[2].color.g = 255;
+	areyousure_textitems[2].color.b = 255;
+}
+
+// [0x1CB0E0] [D]
+int areyousure__no_choosefunc(void)
+{
+	areyousure_done = 1;
+	areyousure_answer = -1;
+	return -1;
+}

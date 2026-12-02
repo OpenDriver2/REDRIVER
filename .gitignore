@@ -7,3 +7,6 @@ psx/*
 src_rebuild/build_psx
 src_rebuild/bin_psx
 psx/tools/.regen/
+
+src_rebuild/build_psxpc
+src_rebuild/bin_psxpc

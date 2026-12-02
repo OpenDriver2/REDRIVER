@@ -1,0 +1,74 @@
+// [A]
+/*
+ * host_main.c - [A] psx-pc: the host main(): the command line, config.ini, then driver_main
+ *
+ * Not an original file. The command line and the [fs] dataFolder of config.ini as the psx-port
+ * host main (psx/redriver2_psxpc.cpp), without PsyCross.
+ * TODO: psx-pc stages 3-6 - the PC window, input, sound and the rest of config.ini.
+ */
+
+#include "driver.h"
+#include "utils/ini.h"
+
+// [A]
+// NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
+// -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall.
+int main(int argc, char **argv)
+{
+	ini_t *config;
+	const char *configFilename = "config.ini";
+	const char *dataFolderStr;
+	int len;
+	int i;
+
+	for (i = 1; i < argc; i++)
+	{
+		if (!strcmp(argv[i], "-ini") && i + 1 < argc)
+			configFilename = argv[++i];
+		else if (!strcmp(argv[i], "-motel"))
+			gStartInMotel = 1;
+		else if (!strcmp(argv[i], "-mission") && i + 1 < argc)
+			gStartMission = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-gametype") && i + 1 < argc)
+			gStartGameType = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-level") && i + 1 < argc)
+			gStartLevel = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-replay"))
+		{
+			gStartReplay = 1;
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				gStartReplay = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-startpos") && i + 2 < argc)
+		{
+			gStartPosX = atoi(argv[++i]);
+			gStartPosZ = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-unlockall"))
+			gUnlockAll = 1;
+	}
+
+	config = ini_load(configFilename);
+	if (config)
+	{
+		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
+
+		dataFolderStr = ini_get(config, "fs", "dataFolder");
+		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
+		{
+			strcpy(gDataFolder, dataFolderStr);
+			len = (int)strlen(gDataFolder);
+			if (len > 0 && gDataFolder[len - 1] != '\\')
+			{
+				gDataFolder[len] = '\\';
+				gDataFolder[len + 1] = '\0';
+			}
+		}
+		ini_free(config);
+	}
+
+	InitMemoryMap();
+	driver_main();
+
+	return 0;
+}

@@ -1,0 +1,218 @@
+#include "driver.h"
+/* IDA folder: GAME\TARGETS.C, addresses 0x56754-0x57968.
+   Driver 1 PSX - 3D mission target markers and the mission stop zone.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include "../dr_types.h"
+
+/* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
+/* GTE/LIBGPU helpers: declared until the shared PsyQ headers are available. */
+
+/* Extern data - owned by other files. */
+
+/* Extern functions. */
+
+/* Data owned by this file: the IDB types and initial values, in address order. */
+IVECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 }, { 500, 0, -500 } };	/* 0x10C94 */
+
+// [0x56754] [D]
+// NOTE: D1 has no invert argument and no blue-arrow mode; all triangles are red.
+// The third argument is skipStopZone (DrawStopZone runs when it is zero).
+void DrawTargetArrowModel(TARGET_ARROW_MODEL *model, IVECTOR *position, int skipStopZone)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	IVECTOR cameraPosition[2];
+	IVECTOR *src;
+	int i;
+	char *tri;
+
+	if (PositionVisible(position) == 0 || FrustrumCheck(position, 800) == -1)
+		return;
+
+	/* The two source positions are the arrow origin and its tip. */
+	src = position;
+	for (i = 0; i < 2; ++i)
+	{
+		cameraPosition[i].vx = src->vx - camera_position.vx;
+		cameraPosition[i].vy = src->vy - camera_position.vy;
+		cameraPosition[i].vz = src->vz - camera_position.vz;
+		cameraPosition[i].pad = src->pad;
+		Apply_Inv_CameraMatrix(&cameraPosition[i]);
+		++src;
+	}
+
+	ISetRotMatrix(&norot);
+	gte_ldtr(cameraPosition[0].vx, cameraPosition[0].vy, cameraPosition[0].vz);
+
+	for (tri = model->pTris; tri < model->pTris + 3 * model->numTris; tri += 3)
+	{
+		POLY_F3 *poly = (POLY_F3 *)current->primptr;
+		int depth;
+		unsigned int otIndex;
+		DB *db;
+
+		gte_ldv0(&model->pVerts[(unsigned char)tri[0]]);
+		gte_ldv1(&model->pVerts[(unsigned char)tri[1]]);
+		gte_ldv2(&model->pVerts[(unsigned char)tri[2]]);
+		gte_rtpt();
+
+		setPolyF3(poly);
+		poly->r0 = 0xFF;
+		poly->g0 = 0;
+		poly->b0 = 0;
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+		gte_stsz(&depth);
+
+		db = current;
+		otIndex = depth >> 3;
+		addPrim(&db->ot[otIndex], poly);
+		db->primptr += sizeof(POLY_F3);
+	}
+
+	if (skipStopZone == 0)
+		DrawStopZone(position);
+#endif
+}
+
+// [0x57510] [D]
+// NOTE: overlay (guess): a red/green triangle marker above a visible target.
+char *Draw3DTarget(IVECTOR *position)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	char *result = (char *)PositionVisible(position);
+	SVECTOR v15[3];
+	POLY_G3 *poly;
+	int p;
+	int flag;
+	IVECTOR v;
+	int depth;
+	unsigned int otIndex;
+	DB *db;
+	int i;
+
+	if (result == 0 || FrustrumCheck(position, 800) == -1)
+		return result;
+
+	v15[0].vx = 0; v15[0].vy = 0; v15[0].vz = 0; v15[0].pad = 0;
+	v15[1].vx = -150; v15[1].vy = -300; v15[1].vz = 0; v15[1].pad = 0;
+	v15[2].vx = 150; v15[2].vy = -300; v15[2].vz = 0; v15[2].pad = 0;
+
+	v.vx = position->vx - camera_position.vx;
+	v.vy = -MapHeight(position) - camera_position.vy;
+	v.vz = position->vz - camera_position.vz;
+	v.pad = 0;
+	Apply_Inv_CameraMatrix(&v);
+
+	poly = (POLY_G3 *)current->primptr;
+	setPolyG3(poly);
+	poly->r0 = 0; poly->g0 = 0; poly->b0 = 0;
+	/* NOTE: the packed *&primptr->r1 = 255 / primptr->b1 = 0 writes are
+	   expanded to the individual colour bytes. */
+	poly->r1 = 255; poly->g1 = 0; poly->b1 = 0;
+	poly->r2 = 255; poly->g2 = 0; poly->b2 = 0;
+
+	ISetRotMatrix(&norot);
+	gte_ldtr(v.vx, v.vy, v.vz);
+
+	for (i = 0; i < 3; ++i)
+	{
+		DVECTOR sxy;
+		RotTransPers(&v15[i], &sxy, &p, &flag);
+		/* NOTE: Hex-Rays picks x2/x1/x0 by comparing the destination pointer;
+		   the net effect is one screen XY per source vertex. */
+		if (i == 0) { poly->x0 = sxy.vx; poly->y0 = sxy.vy; }
+		else if (i == 1) { poly->x1 = sxy.vx; poly->y1 = sxy.vy; }
+		else { poly->x2 = sxy.vx; poly->y2 = sxy.vy; }
+	}
+	gte_stsz(&depth);
+
+	db = current;
+	otIndex = p >> 3;
+	addPrim(&db->ot[otIndex], poly);
+	db->primptr += sizeof(POLY_G3);
+	return db->primptr;
+#endif
+	return 0;
+}
+
+// [0x57734] [D] [A]
+// NOTE: [A] the host clamps the OT index (#ifndef PSX).
+// NOTE: rotates four corners with CameraCnt, projects them with RotTransPers and
+// emits one semi-transparent light_texture quad at OT depth (z >> 4) + 512.
+void DrawStopZone(IVECTOR *position)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	IVECTOR points[4];
+	SVECTOR temp;
+	int depth;
+	int clipFlags;
+	int z;
+	POLY_FT4 *poly;
+	DB *db;
+	int i;
+
+	for (i = 0; i < 4; ++i)
+	{
+		points[i] = stopZonePoints[i];
+	}
+
+	ISetRotMatrix(&norot);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	poly = (POLY_FT4 *)current->primptr;
+	setPolyFT4(poly);
+
+	for (i = 0; i < 4; ++i)
+	{
+		int scaleX = -CameraCnt;
+		int frame = CameraCnt;
+		int scaleZ = -frame;
+		DVECTOR *screen = (i == 0) ? &poly->x0 : (i == 1) ? &poly->x1 : (i == 2) ? &poly->x2 : &poly->x3;
+
+		if (CameraCnt > 0)
+			scaleX = 15 - CameraCnt;
+		points[i].vx = points[i].vx * (-CameraCnt - 16 * (scaleX >> 4)) / 16;
+		if (frame > 0)
+			scaleZ = 15 - frame;
+		points[i].vz = points[i].vz * (-frame - 16 * (scaleZ >> 4)) / 16;
+		points[i].vx += position->vx;
+		points[i].vz += position->vz;
+		points[i].vy = -MapHeight(&points[i]);
+		points[i].vx -= camera_position.vx;
+		points[i].vy -= camera_position.vy;
+		points[i].vz -= camera_position.vz;
+		Apply_Inv_CameraMatrix(&points[i]);
+		temp.vx = points[i].vx;
+		temp.vy = points[i].vy;
+		temp.vz = points[i].vz;
+		temp.pad = 0;
+		RotTransPers(&temp, screen, &depth, &clipFlags);
+	}
+	gte_stsz(&z);		/* the OT depth: SZ of the last corner */
+
+	poly->r0 = 64; poly->g0 = 64; poly->b0 = 64;
+	poly->code |= 2;
+	poly->u0 = light_texture.coords.u0; poly->v0 = light_texture.coords.v0;
+	poly->u1 = light_texture.coords.u1; poly->v1 = light_texture.coords.v1;
+	poly->u2 = light_texture.coords.u2; poly->v2 = light_texture.coords.v2;
+	poly->u3 = light_texture.coords.u3; poly->v3 = light_texture.coords.v3;
+	poly->tpage = light_texture.tpageid | (gNight ? 0x20 : 0x40);
+	poly->clut = light_texture.clutid;
+
+	db = current;
+	{
+		unsigned int otIndex = z >> 4;
+
+#ifndef PSX
+		/* [A] SZ above 59392 would link past the OT (OTSIZE); the original does not check */
+		if (otIndex + 512 >= OTSIZE)
+			otIndex = OTSIZE - 1 - 512;
+#endif
+		addPrim(&db->ot[otIndex + 512], poly);
+	}
+	db->primptr += sizeof(POLY_FT4);
+#endif
+}

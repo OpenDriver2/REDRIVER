@@ -1,0 +1,63 @@
+-- premake5_psxpc.lua - psx-pc: the PC engine with the PSX content and the PSX game step
+-- Invoke explicitly: premake5.exe vs2022 --file=premake5_psxpc.lua
+-- See docs/psx_platform_update.md and docs/psx_inventory.md.
+
+GAME_REGION = os.getenv("GAME_REGION") or "NTSC_VERSION"
+
+workspace "OpenDriver1PSXPC"
+	location "build_psxpc"
+	configurations { "Debug", "Release" }
+	platforms { "x86" }
+	startproject "DriverPSXPC"
+
+	language "C"
+	characterset "MBCS"
+	architecture "x86"
+	symbols "On"
+	staticruntime "On"
+
+	defines { "WIN32", "_WINDOWS", "_CRT_SECURE_NO_WARNINGS", "SDL_MAIN_HANDLED", GAME_REGION }
+
+	filter "configurations:Debug"
+		defines { "_DEBUG" }
+		optimize "Off"
+
+	filter "configurations:Release"
+		defines { "NDEBUG" }
+		optimize "Speed"
+
+	filter {}
+
+project "DriverPSXPC"
+	kind "ConsoleApp"
+	targetdir "bin_psxpc/%{cfg.buildcfg}"
+	targetname "Driver"
+
+	files {
+		"psx-pc/**.c",
+		"psx-pc/**.h",
+	}
+
+	includedirs {
+		"psx-pc",
+		"dependency",
+		"dependency/SDL2/include",
+		"dependency/openal-soft/include",
+	}
+
+	libdirs {
+		"dependency/SDL2/lib/x86",
+	}
+
+	links {
+		"SDL2",
+	}
+
+	-- main() with no console window of its own choosing, without SDL2main (as premake5.lua)
+	entrypoint "mainCRTStartup"
+
+	linkoptions { "/SAFESEH:NO" }
+
+	postbuildcommands {
+		'{COPYFILE} "' .. path.translate(path.getabsolute("dependency/SDL2/lib/x86/SDL2.dll")) .. '" "%{cfg.buildtarget.directory}"',
+	}

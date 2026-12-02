@@ -1,0 +1,119 @@
+#include "driver.h"
+/* Driver 1 PSX - matrix / GTE conversion helpers and the random table.
+   IDA folder: GAME\CONVERT.C, addresses 0x4E948-0x4FFE8.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+#include <stdlib.h>
+#include <string.h>
+
+#include "../dr_types.h"
+
+/* NOTE: randomTable occupies 0xBDD40-0xBDE3E and IDA's unk_BDE3F is the byte
+   at 0xBDE3F. RandomInit's descending loop relies on their adjacency, so one
+   256-byte array is used: randomTable[i] = i, unk_BDE3F = 255. */
+static unsigned char randomTable[256];
+
+// [0x4E948] [D]
+void Calc_Object_MatrixYZX(IMATRIX *mat, SVECTOR *angles)
+{
+	/* only the rotation part: the translation is kept */
+	mat->m[0][0] = ONE;
+	mat->m[0][1] = 0;
+	mat->m[0][2] = 0;
+	mat->m[1][0] = 0;
+	mat->m[1][1] = ONE;
+	mat->m[1][2] = 0;
+	mat->m[2][0] = 0;
+	mat->m[2][1] = 0;
+	mat->m[2][2] = ONE;
+	IRotMatrixX(angles->vx, mat);
+	IRotMatrixZ(angles->vz, mat);
+	IRotMatrixY(angles->vy, mat);
+}
+
+// [0x4E9C4] [D]
+IMATRIX *Calc_Object_MatrixXYZ(IMATRIX *matrix, SVECTOR *angles)
+{
+	/* only the rotation part: the translation is kept */
+	matrix->m[0][0] = ONE;
+	matrix->m[0][1] = 0;
+	matrix->m[0][2] = 0;
+	matrix->m[1][0] = 0;
+	matrix->m[1][1] = ONE;
+	matrix->m[1][2] = 0;
+	matrix->m[2][0] = 0;
+	matrix->m[2][1] = 0;
+	matrix->m[2][2] = ONE;
+	IRotMatrixX(angles->vx, matrix);
+	IRotMatrixY(angles->vy, matrix);
+	return IRotMatrixZ(angles->vz, matrix);
+}
+
+// [0x4EA98] [D]
+IMATRIX *RotMatrixXYZ(IMATRIX *matrix, SVECTOR *rotation)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	return RotMatrix(rotation, matrix);
+#endif
+	return 0;
+}
+
+// [0x4FA7C] [D]
+// NOTE: IDA's v1..v9 copy the rotated matrix into dead locals; dropped.
+void ScaleCamera(void)
+{
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
+	IMATRIX m;
+	IMATRIX m0;
+	IMATRIX m2;
+	IVECTOR v;
+	SVECTOR r;
+
+	r.vx = 0;
+	r.vz = 0;
+	memset(&v, 0, 12);
+	r.vy = camera_angle.vy;
+	RotMatrixYXZ(&r, &m);
+
+	memset(&m0, 0, sizeof(m0));
+	m0.m[0][0] = 4096;
+	m0.m[1][1] = 4096;
+	m0.m[2][2] = 4096;
+
+	MulMatrix0(&m0, &inv_camera_matrix, &m2);
+	TransMatrix(&m2, &v);
+	ISetRotMatrix(&m2);
+	ISetTransMatrix(&m2);
+#endif
+}
+
+// [0x4FF4C] [D]
+// NOTE: seed1 and seed2 are in the IDB signature but never read by the body.
+void RandomInit(int seed1, int seed2)
+{
+	int i;
+	int j;
+	int k;
+	unsigned char tmp;
+
+	(void)seed1;
+	(void)seed2;
+	for (i = 0; i < 256; i++)
+		randomTable[i] = (unsigned char)i;
+	for (i = 0; i < 1000; i++)
+	{
+		j = rand() & 0xFF;
+		k = rand() & 0xFF;
+		tmp = randomTable[j];
+		randomTable[j] = randomTable[k];
+		randomTable[k] = tmp;
+	}
+}
+
+// [0x4FFE8] [D]
+int Random(unsigned char index)
+{
+	return randomTable[(CameraCnt + index) & 0xFF] | (randomTable[(CameraCnt - index) & 0xFF] << 8);
+}
