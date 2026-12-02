@@ -29,6 +29,13 @@ extern void XM_SetSongAddress(unsigned char *Address);
 
 /* NOTE: VOICES.BLK load buffer at 0x80100000; outside this folder. */
 
+/* ControlCarRevs */
+#define FREE_REVS				20000	/* the revs of an engine running free (wheelspin, rear wheels up) */
+#define FREE_REVS_MIN			8000	/* the revs it starts from */
+#define REVSVOL_IDLE_SPEED		31		/* the speed below which a car without thrust idles */
+#define REVSVOL_IDLE_RISE		200		/* revsvol per frame while idling */
+#define REVSVOL_MAX				10000
+
 /* Data in address order. All are global in the IDB. */
 int copmusic;						/* 0x96C70 */
 int current_music_id;				/* 0x97298 */
@@ -185,65 +192,67 @@ int GetEngineRevs(CAR_DATA *car)
 	return ratio * v5;
 }
 
-/* [0x4C72C] [D] */
+// [0x4C72C] [D]
+// NOTE: the engine follows the wheels (GetEngineRevs) unless it runs free: with wheelspin, or with
+// both rear wheels off the ground (always in training and missions 127, 170..179, and for the chase
+// car 23 off the dirt track). Running free it revs at FREE_REVS in gear 0, from FREE_REVS_MIN up.
+// A drop of more than maxrevdrop is a gear change: changingGear is set (ProcessCarPad cuts the
+// thrust next frame) and the revs fall by maxrevdrop; they rise by at most maxrevrise.
 void ControlCarRevs(CAR_DATA *cp)
 {
 	int thrust = cp->thrust;
-	unsigned int revs = (unsigned short)cp->revs;
-	int wheelspin = cp->wheelspin;
-	unsigned short EngineRevs = 0;
-	unsigned short v6;
-	int v8;
-	short v9;
-	short v10;
+	int revs = (unsigned short)cp->revs;
+	int engineRevs;
+	unsigned short newRevs;
+	int minVol;
+	short vol;
 
 	cp->changingGear = 0;
-	if (wheelspin != 0)
+	if (cp->wheelspin == 0
+		&& ((((unsigned char)cp->id != MISSION_CAR_ID || GameType == GT_DIRTTRACK)
+				&& mission.id != 127 && (unsigned)(mission.id - 170) >= 10 && gDoTraining == 0)
+			|| gDoTraining != 0
+			|| cp->wheel[1].susCompression != 0
+			|| cp->wheel[3].susCompression != 0))
 	{
-		EngineRevs = 20000;
-	}
-	/* NOTE: the comma expression in the original assigns 20000 only when the
-	   wheel[3] test is reached; preserved here. */
-	else if (((cp->id != 23 || GameType == GT_DIRTTRACK)
-			&& mission.id != 127 && (unsigned)(mission.id - 170) >= 10 && gDoTraining == 0)
-		|| gDoTraining != 0
-		|| cp->wheel[1].susCompression != 0
-		|| (EngineRevs = 20000, cp->wheel[3].susCompression != 0))
-	{
-		EngineRevs = (unsigned short)GetEngineRevs(cp);
+		engineRevs = (unsigned short)GetEngineRevs(cp);
 	}
 	else
 	{
+		/* the original takes this path with wheelspin too (gear 0, revs from FREE_REVS_MIN) */
+		engineRevs = FREE_REVS;
 		cp->gear = 0;
-		if (revs < 0x1F40)
-			revs = 8000;
+		if (revs < FREE_REVS_MIN)
+			revs = FREE_REVS_MIN;
 	}
-	v6 = EngineRevs;
-	if ((int)(maxrevdrop) < (int)(revs - EngineRevs))
+	newRevs = (unsigned short)engineRevs;
+	if (maxrevdrop < revs - engineRevs)
 	{
 		thrust = 0;
-		v6 = (unsigned short)(revs - maxrevdrop);
+		newRevs = (unsigned short)(revs - (unsigned short)maxrevdrop);
 		cp->changingGear = 1;
 	}
-	if ((int)(maxrevrise) < (int)(v6 - revs))
-		v6 = (unsigned short)(revs + maxrevrise);
-	cp->revs = (short)v6;
-	if (thrust != 0 || cp->speed >= 31)
+	if (maxrevrise < newRevs - revs)
+		newRevs = (unsigned short)(revs + (unsigned short)maxrevrise);
+	cp->revs = (short)newRevs;
+	/* the engine volume: down while it drives (to revsvolIdleMin rolling without thrust), up
+	   when it idles */
+	if (thrust != 0 || cp->speed >= REVSVOL_IDLE_SPEED)
 	{
-		v8 = 0;
+		minVol = 0;
 		if (thrust == 0)
-			v8 = revsvolIdleMin;
-		v9 = (short)(cp->revsvol - revsvolDrop);
-		cp->revsvol = v9;
-		if (v9 < v8)
-			cp->revsvol = (short)v8;
+			minVol = revsvolIdleMin;
+		vol = (short)(cp->revsvol - revsvolDrop);
+		cp->revsvol = vol;
+		if (vol < minVol)
+			cp->revsvol = (short)minVol;
 	}
 	else
 	{
-		v10 = (short)(cp->revsvol + 200);
-		cp->revsvol = v10;
-		if (v10 >= 10001)
-			cp->revsvol = 10000;
+		vol = (short)(cp->revsvol + REVSVOL_IDLE_RISE);
+		cp->revsvol = vol;
+		if (vol > REVSVOL_MAX)
+			cp->revsvol = REVSVOL_MAX;
 	}
 }
 
