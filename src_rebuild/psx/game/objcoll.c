@@ -322,10 +322,14 @@ void CheckScenaryCollisions(int id)
 				yang = cop->yang + collide->yang;
 			}
 
-			building.theta = (yang << 6) & 0xFFF;
-			building.height = collide->ysize;
+			// another packet type keeps all of the box of the packet before, theta and height too
+			if (collide->type == COLLISION_CYLINDER || collide->type == COLLISION_BOX)
+			{
+				building.theta = (yang << 6) & 0xFFF;
+				building.height = collide->ysize;
 
-			gLastModelCollisionCheck = cop->type;
+				gLastModelCollisionCheck = cop->type;
+			}
 
 			if (id == CAMERA_CAR_ID)
 			{
@@ -402,14 +406,12 @@ void CheckScenaryCollisions(int id)
 		return;
 	}
 
-	// the camera: pull it in towards the player car while it is in a box
-	// NOTE: the binary tests box i + 1 with the object i (box 0 is never tested, box copcount
-	// is an empty one); kept, without reading past pbbox when copcount is MAX_BBOXES
+	// the camera: pull it in towards the player car while it is in a box (the last box first)
 	for (i = copcount - 1; i >= 0; i--)
 	{
-		bbox = &pbbox[i + 1];
+		bbox = &pbbox[i];
 
-		if (i + 1 >= MAX_BBOXES || !bbox->xsize)
+		if (!bbox->xsize)
 			continue;
 
 		tries = 5;
