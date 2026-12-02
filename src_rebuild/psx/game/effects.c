@@ -16,9 +16,6 @@ short gRainAlloc[180];				/* 0xB8028 */
 RAIN_TYPE gRain[180];				/* 0xB81C8 */
 
 /* Extern functions. */
-extern void GetSmokeDrift(VECTOR *Wind);
-extern int ShowLight(VECTOR *position, CVECTOR *colour, short size, TEXTURE_DETAILS *texture);
-extern void add_haze(int top_col, int bot_col, short ot_pos);
 
 // [0x49538] [D]
 void SetupRain(void)

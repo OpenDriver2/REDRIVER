@@ -10,12 +10,6 @@
 /* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
    CAR_DATA / FELONY_DATA / MISSION_PSX / ROADBLOCK to a shared PSX header. */
 
-
-
-
-#define LOBYTE(x)	((unsigned char)((x) & 0xFF))
-#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
-
 /* Other-file symbols (addresses from the IDB). */
 
 

@@ -10,7 +10,6 @@
 
 #include "../dr_types.h"
 
-#define FIXEDH(a)			((a) >> 12)	/* as REDRIVER2 */
 
 #define PED_PING_DIST		2000		/* no new pedestrian within this of another (squared below) */
 #define PED_PING_DIST_WIDE	6000		/* ... or of one with PED_FLAG_WIDE_PING */
@@ -1095,17 +1094,17 @@ void PedReachedCameraTarget(PEDESTRIAN *pPed, MCS_DATA *mcs)
 
 	speed = pPed->speed;
 
-	dz = mcs->cameras[0].field_20 - pPed->position.vz;
-	dx = mcs->cameras[0].field_18 - pPed->position.vx;
+	dz = mcs->cameras[0].end.position.vz - pPed->position.vz;
+	dx = mcs->cameras[0].end.position.vx - pPed->position.vx;
 
-	if (mcs->field_70 == &pPed->position && (mcs->cameras[0].field_36 & 3) == 1)
+	if (mcs->look_target == &pPed->position && (mcs->cameras[0].flags & MCS_CAMERA_FOLLOW_MASK) == MCS_CAMERA_FOLLOW_TARGET)
 		SetMCSCameraProgress(mcs->cameras, &pPed->position);
 
 	if (dx >= -PED_CAMERA_REACH && dx <= PED_CAMERA_REACH && dz >= -PED_CAMERA_REACH && dz <= PED_CAMERA_REACH)
 	{
 		// NOTE: DestroyPedestrian is inlined here in the original
 		DestroyPedestrian(pPed);
-		mcs->field_d0--;
+		mcs->num_actors--;
 	}
 
 	// walk on to the camera target

@@ -4,24 +4,11 @@
 
 #include "reversing.h"
 
-void AddGroundDebris(void);
-int AddLeaf(VECTOR *position, int numLeaves, int type);
-char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z);
-int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type);
-int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags);
-int AddWater(int id, short height, int lastSplash);
-int CreateBirds(VECTOR *position, int count);
-void DoWeather(void);
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);
-void DrawLensFlare(void);
 DB *DrawLevel5FixedMesh(void);
 void DrawShinyObjects(int count);
-void FindCarLightFade(int id);
 void FlashMotelControlsItem(void);
 void FlashMotelOptionsItem(void);
-void GetSmokeDrift(VECTOR *Wind);
-void HandleDebris(void);
-void InitDebris(void);
 void MotelDetailSliderNull0(void);
 void MotelDetailSliderNull1(void);
 void MotelDetailSliderNull2(void);
@@ -30,23 +17,14 @@ void MotelMusicVolumeDown(void);
 void MotelMusicVolumeUp(void);
 void MotelSfxVolumeDown(void);
 void MotelSfxVolumeUp(void);
-int PlacePoolForCar(int id, CVECTOR *col, int front);
-void PreLampStreak(void);
 void ResetMotelMenuItem(int item);
-void RoundShadow(VECTOR *position, CVECTOR *colour, short size);
 void SetOptionsMotelControls(void);
 void SetOptionsMotelDetail(void);
 void SetOptionsMotelOptions(void);
 void SetupMotelControls(void);
 void SetupMotelOptions(void);
-void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type);
-void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust);
-void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType);
-void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag);
-char *ShowGroundLight(VECTOR *position, CVECTOR *colour, short size);
 void Spr_GetTPageClut(void);
 void SsSetSerialVol(char, short, short);
-void SwirlLeaves(int id);
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
 

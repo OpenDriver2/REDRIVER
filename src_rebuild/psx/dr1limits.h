@@ -51,4 +51,22 @@
 #define LIGHT_SHORT_PERIOD		100
 #define RED_LIGHT_GRACE_TIMER	295	/* the first 5 frames of red are forgiven (JunctionLightsTimer < 295) */
 
+/* debris, smoke, leaves, birds, lamps, rain (debris.c) */
+#define MAX_DEBRIS				60	/* debris[60], debris_alloc[60] */
+#define MAX_SMOKE				80	/* smoke[80], smoke_alloc[80] */
+#define MAX_LEAVES				50	/* leaf[50], leaf_alloc[50] */
+#define MAX_BIRDS				4	/* birds[4] */
+#define MAX_LAMP_STREAKS		20	/* Known_Lamps[21] / NewLamp[21]: the loops use 20 */
+#define MAX_RAIN_DROPS			180	/* gRain[180], gRainAlloc[180] */
+#define MAX_GROUND_DEBRIS		16	/* ground_debris[16] */
+#define MAX_DAMAGED_OBJECTS		8	/* damaged_object[8] */
+#define DEBRIS_ROT_STEPS		32	/* debris_rot1..3/leaf_rot/litter_rot[32]: precomputed spin frames */
+#define NUM_DEBRIS_SHAPES		5	/* debris_rot_table[5], debris_data[5] */
+#define NUM_FLARES				8	/* flare_info[8] */
+
+/* tyre tracks and car shadows (shadow.c) */
+#define MAX_TYRE_TRACKS			64	/* track_buffer[4][64]: a ring of quads per wheel */
+#define NUM_TRACK_WHEELS		4	/* 2 rear wheels of the player, 2 of the tracked civilian car */
+#define MAX_SHADOW_CARS			25	/* shadowPolys[2][25]: one shadow quad per car per draw buffer */
+
 #endif // DR1LIMITS_H

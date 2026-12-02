@@ -567,7 +567,8 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 	SAVED_CAR_POS_PSX *saved;
 	CIV_STATE *civ;
 	MCS_CAMERA *cam;
-	unsigned char *part;
+	MCS_ACTOR *actor;
+	MCS_POINT *point;
 	int *script_end;
 	int i, n, id, label, value;
 
@@ -858,7 +859,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_74:
-				mcsData.field_d0 = p[0];
+				mcsData.num_actors = p[0];
 				break;
 
 			case DMS_COM_77:
@@ -871,22 +872,22 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_80:
-				/* the p[0]th five-int part from mcsData.field_94 */
-				part = (unsigned char *)(&mcsData.field_94 + 5 * p[0]);
-				((int *)part)[0] = p[1];
-				((int *)part)[1] = 0;
-				((int *)part)[2] = p[2];
-				part[0x12] = p[3];
-				part[0x10] = p[4];
-				part[0x11] = p[5];
-				((int *)part)[3] = p[6];
+				/* mini cut scene actor: index, x, z, speed, type, pallet, flags */
+				actor = &mcsData.actors[p[0]];
+				actor->x = p[1];
+				actor->y = 0;
+				actor->z = p[2];
+				actor->speed = p[3];
+				actor->type = p[4];
+				actor->pallet = p[5];
+				actor->flags = p[6];
 				break;
 
 			case DMS_COM_82:
-				/* part, three ints (pointed at), byte */
-				part = (unsigned char *)mcsCameraParts[p[0]];
-				*(int **)(part + 0x10) = p + 1;
-				part[0x14] = p[4];
+				/* mini cut scene path point: index, x, y, z (pointed at), mode */
+				point = mcsCameraParts[p[0]];
+				point->path = p + 1;
+				point->mode = p[4];
 				break;
 
 			case DMS_COM_83:
@@ -899,10 +900,9 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 				if (cam != NULL)
 				{
-					cam->field_36 = p[1];
-					cam->field_34 = 0;
-					cam->field_35 = 0;
-					cam->field_37 = 0;
+					cam->flags = p[1];
+					cam->progress = 0;		/* two byte stores in the original */
+					cam->pad = 0;
 				}
 				break;
 
@@ -949,9 +949,9 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_93:
-				mcsData.field_74.vx = p[0];
-				mcsData.field_74.vy = p[1];
-				mcsData.field_74.vz = p[2];
+				mcsData.look_offset.vx = p[0];
+				mcsData.look_offset.vy = p[1];
+				mcsData.look_offset.vz = p[2];
 				break;
 
 			case DMS_COM_94:
@@ -1113,7 +1113,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_111:
-				mcsData.field_70 = mcsLookTargets[p[0]];
+				mcsData.look_target = mcsLookTargets[p[0]];
 				break;
 
 			case DMS_COM_DOPPLERPOSITION:

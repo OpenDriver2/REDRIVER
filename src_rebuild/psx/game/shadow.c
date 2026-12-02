@@ -1,47 +1,73 @@
 #include "driver.h"
 /* IDA folder: GAME\SHADOW.C, addresses 0x29980-0x2BDE0.
-   Driver 1 PSX - tyre tracks, car shadows and the shadow clipping pipeline.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
-
-#include <stdlib.h>
+   Driver 1 PSX - tyre tracks, car shadows and the light pool clipping pipeline. */
 
 #include "../dr_types.h"
 
-/* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
-/* GTE helpers: declared until the shared PsyQ headers are available. */
 
-/* Extern data - owned by other files. */
-extern short unk_9B094[];			/* 0x9B094 */
+/* tyre tracks */
+#define TRACK_HALF_WIDTH		40		/* p1/p3 are offset this far sideways from p2/p4 */
+#define TRACK_GROUND_LIFT		10		/* the quad sits this far above the wheel height */
+#define TRACK_SMOKE_LIFT		50		/* tyre smoke starts this far above the wheel */
+#define TRACK_SMOKE_PERIOD		3		/* smoke_count & 3 == 1: one puff every 4 tracks */
+#define TRACK_DRAW_DIST			9000	/* tracks farther than this from the camera (x or z) are not drawn */
+#define TRACK_DRAW_RANGE		(2 * TRACK_DRAW_DIST + 1)
+#define TRACK_MIN_Z				51		/* nearer quads are not drawn */
+#define TRACK_SURFACE_ROAD		1
+#define TRACK_SURFACE_GRASS		2
+#define TRACK_ROAD_GREY			26
+#define TRACK_GRASS_R			17
+#define TRACK_GRASS_GB			35
+#define TRACK_REAR_WHEEL_X		25		/* the second rear wheel is moved out this far */
 
-/* Global state owned by GAME\SHADOW.C, in address order. */
-char continuous_track;				/* 0x9701C */
-char gPlayerOnGrass;				/* 0x97028 */
+/* car shadows */
+#define SHADOW_GREY				80
+#define SHADOW_SUBDIV_POLYS		8		/* SubdivShadow splits a shadow into 8 quads */
+#define SHADOW_Z_NEAR			29		/* subdivided shadow depths below this are drawn at SHADOW_Z_MIN */
+#define SHADOW_Z_BIAS			20
+#define SHADOW_Z_MIN			8
+#define SHADOW_XY_BIAS			0x08008000	/* makes a packed screen x/y pair unsigned so it can be averaged */
+#define SHADOW_UV_MASK			0xFEFF		/* clears the low bit of v so a packed u/v pair can be averaged */
+
+/* light pools */
+#define POOL_NEAR_Z				1001	/* pool quads with a nearer corner are clipped */
+#define POOL_MIN_OT				64		/* clipped pool triangles nearer than this go to OT slot 8 */
+#define POOL_NEAR_OT			8
+#define NULL_TPAGE				0x20	/* the texture page the off-screen POLY_FT3 resets to */
+
+#define TPAGE_SEMITRANS_SUB		0x40	/* tpage abr 2: subtractive blending */
+
+/* NOTE: _numcv (0x97160) and _lastcv (0x97170) have no type in the IDB, so the data generator
+   skips them; they are only used here. int as the decompile treats them. */
 int numcv;							/* 0x97160 */
 int lastcv;							/* 0x97170 */
-UV shadowuv;						/* 0x97174 */
-POLY_F3 *spolys;					/* 0x9717C */
-int gShadowTexturePage;				/* 0x97184 */
-int gShadowTextureNum;				/* 0x97188 */
-int Cont[4];						/* 0xA1C08 */
-SVECTOR cv[12];						/* 0xA1C58 */
-int num_tyre_tracks[4];				/* 0xA1CCC */
-VECTOR tyre_save_positions[4];		/* 0xA20DC */
-VECTOR tyre_new_positions[4];		/* 0xA211C */
-POLY_FT4 shadowPolys[2][25];		/* 0xA216C */
-int smoke_count[4];					/* 0xA294C */
-TYRE_TRACK track_buffer[4][64];		/* 0xA295C */
-int tyre_track_offset[4];			/* 0xA5D7C */
 
-/* Extern functions. */
-extern void GetSmokeDrift(VECTOR *Wind);
-extern void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust);
-extern void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType);
+// [A] writes a packed 32-bit screen x/y pair (x low, y high) as the original's sw does
+static void SetPackedXY(short *xy, unsigned int packed)
+{
+	xy[0] = (short)packed;
+	xy[1] = (short)(packed >> 16);
+}
+
+// [A] reads a packed screen x/y pair as the original's lw does
+static unsigned int GetPackedXY(short *xy)
+{
+	return (unsigned short)xy[0] | ((unsigned int)(unsigned short)xy[1] << 16);
+}
+
+// [A] writes a packed 16-bit u/v pair (u low, v high) as the original's sh does
+static void SetPackedUV(unsigned char *uv, unsigned int packed)
+{
+	uv[0] = (unsigned char)packed;
+	uv[1] = (unsigned char)(packed >> 8);
+}
 
 // [0x29980] [D]
 void InitTyreTracks(void)
 {
 	int i;
-	for (i = 0; i < 4; ++i)
+
+	for (i = 0; i < NUM_TRACK_WHEELS; i++)
 	{
 		tyre_track_offset[i] = 0;
 		num_tyre_tracks[i] = 0;
@@ -49,92 +75,121 @@ void InitTyreTracks(void)
 }
 
 // [0x299b8] [D]
+// the rear wheel positions of the player (tracks 0, 1) or the tracked civilian car (tracks 2, 3)
 void GetTyreTrackPositions(int player_id)
 {
-	CAR_DATA *cp = car_data;
-	CAR_COSMETICS *cosmetics;
-	int base = 0;
+	CAR_DATA *cp;
+	CAR_COSMETICS *car_cos;
+	int base;
 	int i;
 	VECTOR pos;
-	short *heights = unk_9B094;
+
+	cp = car_data;
+	base = player_id;
 
 	if (player_id != 0)
 	{
 		cp = &car_data[player_id];
-		cosmetics = &car_cosmetics[civilian_ai_data[player_id - 1].model];
+		car_cos = &car_cosmetics[civilian_ai_data[player_id - 1].model];
 		SetRotMatrix(&drawCarMat[player_id]);
 		base = 2;
 	}
 	else
 	{
 		SetRotMatrix(drawCarMat);
-		cosmetics = &car_cosmetics[1];
+		car_cos = &car_cosmetics[1];
 	}
 
 	for (i = 0; i < 4; i += 2)
 	{
-		int vx = cosmetics->wheelDisp[0].vx + ((i & 2) ? 25 : 0);
-		pos.vx = vx;
+		if (i & 2)
+			pos.vx = car_cos->wheelDisp[i].vx + TRACK_REAR_WHEEL_X;
+		else
+			pos.vx = car_cos->wheelDisp[i].vx;
+
 		pos.vy = 0;
-		pos.vz = -cosmetics->wheelDisp[(i + 1) & 3].vz;
-		pos.pad = 0;
+		pos.vz = -car_cos->wheelDisp[(i + 1) & 3].vz;
+
 		MatrixRotate(&pos);
+
 		pos.vx += cp->location.vx;
 		pos.vz += cp->location.vz;
+
 		tyre_new_positions[(i >> 1) + base].vx = pos.vx;
 		tyre_new_positions[(i >> 1) + base].vz = pos.vz;
+
 		if (base != 0)
 			tyre_new_positions[(i >> 1) + base].vy = MapHeight(&pos);
 		else
-			tyre_new_positions[i >> 1].vy = *heights;
-		heights += 2;
+			tyre_new_positions[i >> 1].vy = wheelheight[i];
 	}
 }
 
 // [0x29b88] [D]
 void SetTyreTrackOldPositions(int player_id)
 {
-	int base = (player_id != 0) ? 2 : 0;
-	tyre_save_positions[base] = tyre_new_positions[base];
-	tyre_save_positions[base + 1] = tyre_new_positions[base + 1];
+	if (player_id != 0)
+		player_id = 2;
+
+	tyre_save_positions[player_id] = tyre_new_positions[player_id];
+	tyre_save_positions[player_id + 1] = tyre_new_positions[player_id + 1];
 }
 
 // [0x29c00] [D]
 void AddTyreTrack(int wheel)
 {
-	int index = tyre_track_offset[wheel] + num_tyre_tracks[wheel];
-	VECTOR *old = &tyre_save_positions[wheel];
-	VECTOR *newp = &tyre_new_positions[wheel];
-	TYRE_TRACK *track;
-	ROUTE_DATA route;
-	VECTOR ipos, ispeed, grass_vector;
-	VECTOR Wind;
+	VECTOR *old;
+	VECTOR *new_pos;
+	TYRE_TRACK *tt_p;
+	MODEL *model;
+	int index;
 	int angle;
+	int dx, dz;
+	VECTOR ipos;
+	VECTOR Wind;
+	ROUTE_DATA route;
+	VECTOR grass_vector;
 
-	if (index >= 64)
-		index -= 64;
-	track = &track_buffer[wheel][index];
+	index = tyre_track_offset[wheel] + num_tyre_tracks[wheel];
+	old = &tyre_save_positions[wheel];
+	new_pos = &tyre_new_positions[wheel];
 
-	if (ROADS_GetRouteData(newp->vx, newp->vz, &route) == 0)
-		track->surface = 1;
+	if (index >= MAX_TYRE_TRACKS)
+		index -= MAX_TYRE_TRACKS;
+
+	tt_p = &track_buffer[wheel][index];
+
+	if (ROADS_GetRouteData(new_pos->vx, new_pos->vz, &route) == 0)
+	{
+		tt_p->surface = TRACK_SURFACE_ROAD;
+	}
 	else
 	{
-		void *model = modelpointers[route.type];
-		if (((MODEL *)model)->shape_flags & SHAPE_FLAG_WATER)
+		model = modelpointers[route.type];
+
+		if (model->shape_flags & SHAPE_FLAG_WATER)
 			return;
-		track->surface = (((MODEL *)model)->flags2 & MODEL_FLAG_GRASS) ? 2 : 1;
-		if (track->surface == 2)
+
+		if (model->flags2 & MODEL_FLAG_GRASS)
+		{
+			tt_p->surface = TRACK_SURFACE_GRASS;
 			gPlayerOnGrass = 1;
+		}
+		else
+		{
+			tt_p->surface = TRACK_SURFACE_ROAD;
+		}
 	}
 
-	ipos.vx = newp->vx;
-	ipos.vy = -newp->vy - 50;
-	ipos.vz = newp->vz;
-	ipos.pad = 0;
-	if (((smoke_count[wheel]++) & 3) == 1)
+	ipos.vx = new_pos->vx;
+	ipos.vy = -new_pos->vy - TRACK_SMOKE_LIFT;
+	ipos.vz = new_pos->vz;
+
+	if ((smoke_count[wheel]++ & TRACK_SMOKE_PERIOD) == 1)
 	{
 		GetSmokeDrift(&Wind);
-		if (track->surface == 2)
+
+		if (tt_p->surface == TRACK_SURFACE_GRASS)
 		{
 			grass_vector = tyreGrassSmokePos;
 			Setup_Smoke(&ipos, 100, 500, 3, 0, &Wind, 0);
@@ -146,151 +201,196 @@ void AddTyreTrack(int wheel)
 		}
 	}
 
-	angle = 2 * (-ratan2(old->vz - newp->vz, old->vx - newp->vx) & 0xFFF);
-	{
-		int dz = 40 * rcossin_tbl[angle + 1] / 4096;
-		int dx = 40 * rcossin_tbl[angle] / 4096;
-		track->p1.vx = old->vx + dx;
-		track->p1.vy = old->vy - 10;
-		track->p1.vz = old->vz + dz;
-		track->p2.vx = old->vx;
-		track->p2.vy = old->vy - 10;
-		track->p2.vz = old->vz;
-		track->p3.vx = newp->vx + dx;
-		track->p3.vy = newp->vy - 10;
-		track->p3.vz = newp->vz + dz;
-		track->p4.vx = newp->vx;
-		track->p4.vy = newp->vy - 10;
-		track->p4.vz = newp->vz;
-	}
+	angle = 2 * (-ratan2(old->vz - new_pos->vz, old->vx - new_pos->vx) & 0xFFF);
+	dz = TRACK_HALF_WIDTH * rcossin_tbl[angle + 1] / ONE;
+	dx = TRACK_HALF_WIDTH * rcossin_tbl[angle] / ONE;
 
-	if (num_tyre_tracks[wheel] == 64)
+	if (num_tyre_tracks[wheel] == MAX_TYRE_TRACKS)
 	{
-		int offset = tyre_track_offset[wheel];
-		tyre_track_offset[wheel] = offset + 1;
-		if (offset + 1 >= 64)
-			tyre_track_offset[wheel] = offset - 63;
+		index = tyre_track_offset[wheel];
+		tyre_track_offset[wheel] = index + 1;
+
+		if (index + 1 >= MAX_TYRE_TRACKS)
+			tyre_track_offset[wheel] = index - (MAX_TYRE_TRACKS - 1);
 	}
 	else
 	{
-		++num_tyre_tracks[wheel];
+		num_tyre_tracks[wheel]++;
 	}
-	track->type = Cont[wheel] == 1 && continuous_track == 1;
+
+	tt_p->type = Cont[wheel] == 1 && continuous_track == 1;
+
+	tt_p->p1.vx = old->vx + dx;
+	tt_p->p1.vy = old->vy - TRACK_GROUND_LIFT;
+	tt_p->p1.vz = old->vz + dz;
+
+	tt_p->p2.vx = old->vx;
+	tt_p->p2.vy = old->vy - TRACK_GROUND_LIFT;
+	tt_p->p2.vz = old->vz;
+
+	tt_p->p3.vx = new_pos->vx + dx;
+	tt_p->p3.vy = new_pos->vy - TRACK_GROUND_LIFT;
+	tt_p->p3.vz = new_pos->vz + dz;
+
+	tt_p->p4.vx = new_pos->vx;
+	tt_p->p4.vy = new_pos->vy - TRACK_GROUND_LIFT;
+	tt_p->p4.vz = new_pos->vz;
+
 	Cont[wheel] = 1;
-	(void)ispeed;
 }
 
 // [0x2a084] [D]
-// NOTE: the original is hand-written GTE assembly. The C translation keeps the
-// same ring walk, camera-relative tests, OT slot (depth >> 3) and packet setup;
-// the two transformed screen points of a continuation reuse the last packet.
+// A continuing track (type 1) after a drawn quad reuses that quad's far edge (x2/x3) as its near
+// edge (x0/x1) and transforms only p3/p4. All other tracks transform p1..p4.
 void DrawTyreTracks(void)
 {
-	int wheel, trackLoop, trackIndex;
-	POLY_FT4 *lastPoly;
+	int wheel;
+	int track_loop;
+	int track_index;
 	int broken;
-	SVECTOR point3, point4;
 	int depth;
+	TYRE_TRACK *tt_p;
+	POLY_FT4 *poly;
+	POLY_FT4 *last_poly;
+	unsigned char gb;
+	DB *db;
+	SVECTOR old_points[2];
+	SVECTOR point3;
+	SVECTOR point4;
 
 	SetRotMatrix(&inv_camera_matrix);
 	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
 
-	for (wheel = 0; wheel < 4; ++wheel)
+	for (wheel = 0; wheel < NUM_TRACK_WHEELS; wheel++)
 	{
-		int count = num_tyre_tracks[wheel];
-		if (count == 0)
+		if (num_tyre_tracks[wheel] == 0)
 			continue;
-		lastPoly = 0;
-		broken = 1;
-		trackIndex = tyre_track_offset[wheel];
-		for (trackLoop = 0; trackLoop < count; ++trackLoop)
-		{
-			TYRE_TRACK *track = &track_buffer[wheel][trackIndex];
-			++trackIndex;
-			if (trackIndex == 64)
-				trackIndex = 0;
 
-			if (lastPoly != 0 && track->type != 0 && !broken)
+		last_poly = NULL;
+		broken = 1;
+		track_index = tyre_track_offset[wheel];
+
+		for (track_loop = 0; track_loop < num_tyre_tracks[wheel]; track_loop++)
+		{
+			tt_p = &track_buffer[wheel][track_index];
+
+			if (++track_index == MAX_TYRE_TRACKS)
+				track_index = 0;
+
+			if (last_poly != NULL && tt_p->type != 0 && !broken)
 			{
-				POLY_FT4 *poly = (POLY_FT4 *)current->primptr;
+				poly = (POLY_FT4 *)current->primptr;
 				broken = 1;
-				if ((int)(track->p3.vx - camera_position.vx + 9000) < 0x4651
-					&& (int)(track->p3.vz - camera_position.vz + 9000) < 0x4651)
-				{
-					point3.vx = (short)track->p3.vx - (short)camera_position.vx;
-					point3.vy = -(short)track->p3.vy - (short)camera_position.vy;
-					point3.vz = (short)track->p3.vz - (short)camera_position.vz;
-					point4.vx = (short)track->p4.vx - (short)camera_position.vx;
-					point4.vy = -(short)track->p4.vy - (short)camera_position.vy;
-					point4.vz = (short)track->p4.vz - (short)camera_position.vz;
-					gte_ldv0(&point3);
-					gte_rtps();
-					gte_stsz(&depth);
-					gte_stsxy(&point3);
-					gte_ldv0(&point4);
-					gte_rtps();
-					gte_stsxy(&point4);
-					if (depth < 51)
-						continue;
-					poly->x0 = lastPoly->x2; poly->y0 = lastPoly->y2;
-					poly->x1 = lastPoly->x3; poly->y1 = lastPoly->y3;
-					poly->x2 = point4.vx; poly->y2 = point4.vy;
-					broken = 0;
-				}
-				else
+
+				if ((unsigned int)(tt_p->p3.vx - camera_position.vx + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE ||
+					(unsigned int)(tt_p->p3.vz - camera_position.vz + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE)
 					continue;
+
+				point3.vx = tt_p->p3.vx - camera_position.vx;
+				point3.vz = tt_p->p3.vz - camera_position.vz;
+				point3.vy = -tt_p->p3.vy - camera_position.vy;
+
+				gte_ldv0(&point3);
+				gte_rtps();
+
+				point4.vx = tt_p->p4.vx - camera_position.vx;
+				point4.vy = -tt_p->p4.vy - camera_position.vy;
+				point4.vz = tt_p->p4.vz - camera_position.vz;
+
+				gte_stsxy(&poly->x2);
+				gte_stsz(&depth);
+
+				gte_ldv0(&point4);
+				gte_rtps();
+
+				if (depth < TRACK_MIN_Z)
+					continue;
+
+				poly->x0 = last_poly->x2;
+				poly->y0 = last_poly->y2;
+				broken = 0;
+				poly->x1 = last_poly->x3;
+				poly->y1 = last_poly->y3;
+
+				gte_stsxy(&poly->x3);
 			}
 			else
 			{
-				POLY_FT4 *poly = (POLY_FT4 *)current->primptr;
-				SVECTOR points[3];
 				broken = 1;
-				if ((int)(track->p1.vx - camera_position.vx + 9000) >= 0x4651
-					|| (int)(track->p1.vz - camera_position.vz + 9000) >= 0x4651)
+
+				if ((unsigned int)(tt_p->p1.vx - camera_position.vx + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE ||
+					(unsigned int)(tt_p->p1.vz - camera_position.vz + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE)
 					continue;
-				points[0].vx = (short)track->p1.vx - (short)camera_position.vx;
-				points[0].vy = -(short)track->p1.vy - (short)camera_position.vy;
-				points[0].vz = (short)track->p1.vz - (short)camera_position.vz;
-				points[1].vx = (short)track->p2.vx - (short)camera_position.vx;
-				points[1].vy = -(short)track->p2.vy - (short)camera_position.vy;
-				points[1].vz = (short)track->p2.vz - (short)camera_position.vz;
-				point3.vx = (short)track->p3.vx - (short)camera_position.vx;
-				point3.vy = -(short)track->p3.vy - (short)camera_position.vy;
-				point3.vz = (short)track->p3.vz - (short)camera_position.vz;
-				gte_ldv3(&points[0], &points[1], &point3);
+
+				old_points[0].vx = tt_p->p1.vx - camera_position.vx;
+				old_points[0].vz = tt_p->p1.vz - camera_position.vz;
+				old_points[0].vy = -tt_p->p1.vy - camera_position.vy;
+
+				point3.vx = tt_p->p3.vx - camera_position.vx;
+				point3.vz = tt_p->p3.vz - camera_position.vz;
+				point3.vy = -tt_p->p3.vy - camera_position.vy;
+
+				old_points[1].vx = tt_p->p2.vx - camera_position.vx;
+				old_points[1].vy = -tt_p->p2.vy - camera_position.vy;
+				old_points[1].vz = tt_p->p2.vz - camera_position.vz;
+
+				poly = (POLY_FT4 *)current->primptr;
+
+				// old_points[0], old_points[1] and point3 are adjacent on the stack in the original
+				gte_ldv3(&old_points[0], &old_points[1], &point3);
 				gte_rtpt();
+
+				point4.vx = tt_p->p4.vx - camera_position.vx;
+				point4.vy = -tt_p->p4.vy - camera_position.vy;
+				point4.vz = tt_p->p4.vz - camera_position.vz;
+
 				gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
 				gte_stsz(&depth);
-				point4.vx = (short)track->p4.vx - (short)camera_position.vx;
-				point4.vy = -(short)track->p4.vy - (short)camera_position.vy;
-				point4.vz = (short)track->p4.vz - (short)camera_position.vz;
+
 				gte_ldv0(&point4);
 				gte_rtps();
 				gte_stsxy(&poly->x3);
-				if (depth < 51)
+
+				if (depth < TRACK_MIN_Z)
 					continue;
+
 				broken = 0;
 			}
 
+			setPolyFT4(poly);
+
+			if (tt_p->surface == TRACK_SURFACE_ROAD)
 			{
-				POLY_FT4 *poly = (POLY_FT4 *)current->primptr;
-				unsigned char grey = (track->surface == 1) ? 26 : 35;
-				unsigned int otIndex = depth >> 3;
-				DB *db = current;
-				setPolyFT4(poly);
-				poly->r0 = (track->surface == 1) ? 26 : 17;
-				poly->g0 = grey; poly->b0 = grey;
-				poly->u0 = gTyreTexture.coords.u0; poly->v0 = gTyreTexture.coords.v0;
-				poly->u1 = gTyreTexture.coords.u1; poly->v1 = gTyreTexture.coords.v1;
-				poly->u2 = gTyreTexture.coords.u2; poly->v2 = gTyreTexture.coords.v2;
-				poly->u3 = gTyreTexture.coords.u3; poly->v3 = gTyreTexture.coords.v3;
-				poly->tpage = gTyreTexture.tpageid | 0x40;
-				poly->clut = gTyreTexture.clutid;
-				poly->code |= 2;
-				addPrim(&db->ot[otIndex], poly);
-				lastPoly = poly;
-				db->primptr += sizeof(POLY_FT4);
+				gb = TRACK_ROAD_GREY;
+				poly->r0 = TRACK_ROAD_GREY;
 			}
+			else
+			{
+				poly->r0 = TRACK_GRASS_R;
+				gb = TRACK_GRASS_GB;
+			}
+
+			poly->g0 = gb;
+			poly->b0 = gb;
+
+			poly->u0 = gTyreTexture.coords.u0;
+			poly->v0 = gTyreTexture.coords.v0;
+			poly->u1 = gTyreTexture.coords.u1;
+			poly->v1 = gTyreTexture.coords.v1;
+			poly->u2 = gTyreTexture.coords.u2;
+			poly->v2 = gTyreTexture.coords.v2;
+			poly->u3 = gTyreTexture.coords.u3;
+			poly->v3 = gTyreTexture.coords.v3;
+
+			poly->tpage = gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB;
+			setSemiTrans(poly, 1);
+			poly->clut = gTyreTexture.clutid;
+
+			db = current;
+			addPrim(&db->ot[depth >> 3], poly);
+
+			last_poly = poly;
+			db->primptr += sizeof(POLY_FT4);
 		}
 	}
 }
@@ -299,353 +399,597 @@ void DrawTyreTracks(void)
 void InitShadow(void)
 {
 	TEXINF *texinf;
-	TPAN tpan;
+	POLY_FT4 *poly;
 	int i, j;
-	unsigned int v8;
+	TPAN tpan;
 
 	if (gInMotel == 1)
 		return;
 
 	texinf = GetTEXINFName("CARSHAD", &tpan);
+
 	gShadowTexturePage = tpan.texture_page;
 	gShadowTextureNum = tpan.texture_number;
+
 	shadowuv.u0 = texinf->x;
 	shadowuv.v0 = texinf->y;
 	shadowuv.u1 = texinf->x + texinf->width - 1;
 	shadowuv.v1 = texinf->y;
 	shadowuv.u2 = texinf->x;
 	shadowuv.v2 = texinf->y + texinf->height - 1;
-	shadowuv.u3 = shadowuv.u1;
-	shadowuv.v3 = shadowuv.v2;
+	shadowuv.u3 = texinf->x + texinf->width - 1;
+	shadowuv.v3 = texinf->y + texinf->height - 1;
+
 	if (GameLevel == 1)
 	{
-		shadowuv.u1 -= 1;
-		shadowuv.u3 -= 1;
+		shadowuv.u1 = texinf->x + texinf->width - 2;
+		shadowuv.u3 = texinf->x + texinf->width - 2;
 	}
 
-	v8 = gShadowTexturePage << 6;
-	for (j = 0; j < 2; ++j)
+	for (j = 0; j < 2; j++)
 	{
-		for (i = 0; i < 25; ++i)
+		for (i = 0; i < MAX_SHADOW_CARS; i++)
 		{
-			POLY_FT4 *poly = &shadowPolys[j][i];
+			poly = &shadowPolys[j][i];
+
 			setPolyFT4(poly);
-			poly->r0 = 80; poly->g0 = 80; poly->b0 = 80;
-			poly->code |= 2;
-			poly->tpage = texture_pages[gShadowTexturePage] | 0x40;
+
+			poly->r0 = SHADOW_GREY;
+			poly->g0 = SHADOW_GREY;
+			poly->b0 = SHADOW_GREY;
+
+			poly->tpage = texture_pages[gShadowTexturePage] | TPAGE_SEMITRANS_SUB;
+			setSemiTrans(poly, 1);
 			poly->clut = texture_cluts[gShadowTexturePage][gShadowTextureNum];
-			poly->u0 = shadowuv.u0; poly->v0 = shadowuv.v0;
-			poly->u1 = shadowuv.u1; poly->v1 = shadowuv.v1;
-			poly->u2 = shadowuv.u2; poly->v2 = shadowuv.v2;
-			poly->u3 = shadowuv.u3; poly->v3 = shadowuv.v3;
+
+			poly->u0 = shadowuv.u0;
+			poly->v0 = shadowuv.v0;
+			poly->u1 = shadowuv.u1;
+			poly->v1 = shadowuv.v1;
+			poly->u2 = shadowuv.u2;
+			poly->v2 = shadowuv.v2;
+			poly->u3 = shadowuv.u3;
+			poly->v3 = shadowuv.v3;
 		}
-		(void)v8;
 	}
 }
 
 // [0x2a808] [D]
-// NOTE: subdivides one shadow quad into eight, interpolating screen XY and UV
-// with the fixed bias 134219776 (0x08008000) and blending the four depths.
+// Splits the shadow quad sps into 2 x 4 quads (x0-x1 halved, x0-x2 quartered) and sorts each
+// strip by its own depth. Screen x/y and u/v are averaged as packed pairs, as the original does.
+// NOTE: the return value is a guess: v0 holds the 24-bit address of the last quad at the end.
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 {
-	POLY_FT4 *spd = (POLY_FT4 *)current->primptr;
+	POLY_FT4 *spd;
+	DB *db;
 	int i;
-	unsigned int tag = sps->tag;
-	unsigned int colour = *(unsigned int *)&sps->r0;
-	int otIndex[8];
-	unsigned int lastPrim;
+	unsigned int p0, p1, p2, p3;
+	unsigned int mid01, mid02, mid13, mid23;
+	unsigned int quarter02From0, quarter02From2, quarter13From1, quarter13From3;
+	unsigned int inner01, inner23, center;
+	unsigned int uv0, uv1, uv2, uv3;
+	unsigned int uvMid01, uvMid02, uvMid13, uvMid23;
+	unsigned int uvQuarter02From0, uvQuarter02From2, uvQuarter13From1, uvQuarter13From3;
+	unsigned int uvInner01, uvInner23, uvCenter;
 
-	current->primptr += sizeof(POLY_FT4) * 8;
-	for (i = 7; i >= 1; --i)
-		spd[i].tag = tag;
-	spd->tag = tag;
-	for (i = 0; i < 8; ++i)
+	spd = (POLY_FT4 *)current->primptr;
+	current->primptr += SHADOW_SUBDIV_POLYS * sizeof(POLY_FT4);
+
+	for (i = 0; i < SHADOW_SUBDIV_POLYS; i++)
 	{
-		*(unsigned int *)&spd[i].r0 = colour;
-		*(unsigned int *)&spd[i].u0 = *(unsigned int *)&sps->u0;
-		*(unsigned int *)&spd[i].u1 = *(unsigned int *)&sps->u1;
-		*(unsigned int *)&spd[i].u2 = *(unsigned int *)&sps->u2;
-		*(unsigned int *)&spd[i].u3 = *(unsigned int *)&sps->u3;
+		// the tag (link and length) and the colour/code word
+		setaddr(&spd[i], getaddr(sps));
+		setlen(&spd[i], getlen(sps));
+		spd[i].r0 = sps->r0;
+		spd[i].g0 = sps->g0;
+		spd[i].b0 = sps->b0;
+		spd[i].code = sps->code;
 	}
 
-	/* NOTE: the full midpoint/quarter grid follows the original bit-exact
-	   sequence; the helper below encodes one interpolation step. */
+	for (i = 0; i < SHADOW_SUBDIV_POLYS; i++)
 	{
-		int bias = 134219776;
-		int p[4];
-		int uv[4];
-		int mid[6];
-		for (i = 0; i < 4; ++i)
-		{
-			p[i] = ((int *)&sps->x0)[i * 2] + bias;
-			uv[i] = ((unsigned short *)&sps->u0)[i * 2] & 0xFEFF;
-		}
-		for (i = 0; i < 6; ++i)
-			mid[i] = 0;
-		(void)mid;
+		// the u/v words, with clut and tpage
+		spd[i].u0 = sps->u0; spd[i].v0 = sps->v0; spd[i].clut = sps->clut;
+		spd[i].u1 = sps->u1; spd[i].v1 = sps->v1; spd[i].tpage = sps->tpage;
+		spd[i].u2 = sps->u2; spd[i].v2 = sps->v2; spd[i].pad1 = sps->pad1;
+		spd[i].u3 = sps->u3; spd[i].v3 = sps->v3; spd[i].pad2 = sps->pad2;
 	}
 
-	otIndex[0] = (7 * z0 + z3) >> 6;
-	otIndex[1] = (5 * z0 + 3 * z3) >> 6;
-	otIndex[2] = (3 * z0 + 5 * z3) >> 6;
-	otIndex[3] = (z0 + 7 * z3) >> 6;
-	otIndex[4] = (7 * z1 + z2) >> 6;
-	otIndex[5] = (5 * z1 + 3 * z2) >> 6;
-	otIndex[6] = (3 * z1 + 5 * z2) >> 6;
-	otIndex[7] = (z1 + 7 * z2) >> 6;
-	{
-		DB *db = current;
-		for (i = 0; i < 8; ++i)
-		{
-			addPrim(&db->ot[otIndex[i]], &spd[i]);
-		}
-		lastPrim = (unsigned int)&spd[7] & 0xFFFFFF;
-	}
-	return lastPrim;
+	// screen x/y
+	p0 = GetPackedXY(&sps->x0) + SHADOW_XY_BIAS;
+	p1 = GetPackedXY(&sps->x1) + SHADOW_XY_BIAS;
+	p2 = GetPackedXY(&sps->x2) + SHADOW_XY_BIAS;
+	p3 = GetPackedXY(&sps->x3) + SHADOW_XY_BIAS;
+
+	mid01 = (p0 + p1) >> 1;
+	mid02 = (p0 + p2) >> 1;
+	mid13 = (p1 + p3) >> 1;
+	mid23 = (p2 + p3) >> 1;
+	quarter02From0 = (p0 + mid02) >> 1;
+	quarter13From1 = (p1 + mid13) >> 1;
+	quarter02From2 = (p2 + mid02) >> 1;
+	quarter13From3 = (p3 + mid13) >> 1;
+	inner01 = (quarter02From0 + quarter13From1) >> 1;
+	center = (mid02 + mid13) >> 1;
+	inner23 = (quarter02From2 + quarter13From3) >> 1;
+
+	SetPackedXY(&spd[0].x0, p0 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[0].x1, mid01 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[0].x2, quarter02From0 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[0].x3, inner01 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[1].x0, quarter02From0 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[1].x1, inner01 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[1].x2, mid02 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[1].x3, center - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[2].x0, mid02 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[2].x1, center - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[2].x2, quarter02From2 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[2].x3, inner23 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[3].x0, quarter02From2 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[3].x1, inner23 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[3].x2, p2 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[3].x3, mid23 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[4].x0, mid01 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[4].x1, p1 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[4].x2, inner01 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[4].x3, quarter13From1 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[5].x0, inner01 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[5].x1, quarter13From1 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[5].x2, center - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[5].x3, mid13 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[6].x0, center - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[6].x1, mid13 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[6].x2, inner23 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[6].x3, quarter13From3 - SHADOW_XY_BIAS);
+
+	SetPackedXY(&spd[7].x0, inner23 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[7].x1, quarter13From3 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[7].x2, mid23 - SHADOW_XY_BIAS);
+	SetPackedXY(&spd[7].x3, p3 - SHADOW_XY_BIAS);
+
+	// texture u/v
+	uv0 = (sps->u0 | (sps->v0 << 8)) & SHADOW_UV_MASK;
+	uv1 = (sps->u1 | (sps->v1 << 8)) & SHADOW_UV_MASK;
+	uv2 = (sps->u2 | (sps->v2 << 8)) & SHADOW_UV_MASK;
+	uv3 = (sps->u3 | (sps->v3 << 8)) & SHADOW_UV_MASK;
+
+	uvMid01 = (uv0 + uv1) >> 1;
+	uvMid02 = ((uv0 + uv2) >> 1) & SHADOW_UV_MASK;
+	uvMid13 = ((uv1 + uv3) >> 1) & SHADOW_UV_MASK;
+	uvMid23 = (uv2 + uv3) >> 1;
+	uvQuarter02From0 = (uv0 + uvMid02) >> 1;
+	uvQuarter13From1 = (uv1 + uvMid13) >> 1;
+	uvQuarter02From2 = (uv2 + uvMid02) >> 1;
+	uvQuarter13From3 = (uv3 + uvMid13) >> 1;
+	uvInner01 = (uvQuarter02From0 + uvQuarter13From1) >> 1;
+	uvCenter = (uvMid02 + uvMid13) >> 1;
+	uvInner23 = (uvQuarter02From2 + uvQuarter13From3) >> 1;
+
+	SetPackedUV(&spd[0].u0, uv0);
+	SetPackedUV(&spd[0].u1, uvMid01);
+	SetPackedUV(&spd[0].u2, uvQuarter02From0);
+	SetPackedUV(&spd[0].u3, uvInner01);
+
+	SetPackedUV(&spd[1].u0, uvQuarter02From0);
+	SetPackedUV(&spd[1].u1, uvInner01);
+	SetPackedUV(&spd[1].u2, uvMid02);
+	SetPackedUV(&spd[1].u3, uvCenter);
+
+	SetPackedUV(&spd[2].u0, uvMid02);
+	SetPackedUV(&spd[2].u1, uvCenter);
+	SetPackedUV(&spd[2].u2, uvQuarter02From2);
+	SetPackedUV(&spd[2].u3, uvInner23);
+
+	SetPackedUV(&spd[3].u0, uvQuarter02From2);
+	SetPackedUV(&spd[3].u1, uvInner23);
+	SetPackedUV(&spd[3].u2, uv2);
+	SetPackedUV(&spd[3].u3, uvMid23);
+
+	SetPackedUV(&spd[4].u0, uvMid01);
+	SetPackedUV(&spd[4].u1, uv1);
+	SetPackedUV(&spd[4].u2, uvInner01);
+	SetPackedUV(&spd[4].u3, uvQuarter13From1);
+
+	SetPackedUV(&spd[5].u0, uvInner01);
+	SetPackedUV(&spd[5].u1, uvQuarter13From1);
+	SetPackedUV(&spd[5].u2, uvCenter);
+	SetPackedUV(&spd[5].u3, uvMid13);
+
+	SetPackedUV(&spd[6].u0, uvCenter);
+	SetPackedUV(&spd[6].u1, uvMid13);
+	SetPackedUV(&spd[6].u2, uvInner23);
+	SetPackedUV(&spd[6].u3, uvQuarter13From3);
+
+	SetPackedUV(&spd[7].u0, uvInner23);
+	SetPackedUV(&spd[7].u1, uvQuarter13From3);
+	SetPackedUV(&spd[7].u2, uvMid23);
+	SetPackedUV(&spd[7].u3, uv3);
+
+	// the x0-x2 strip sorts by z0/z3, the x1-x3 strip by z1/z2
+	db = current;
+	addPrim(&db->ot[(7 * z0 + z3) >> 6], &spd[0]);
+	addPrim(&db->ot[(5 * z0 + 3 * z3) >> 6], &spd[1]);
+	addPrim(&db->ot[(3 * z0 + 5 * z3) >> 6], &spd[2]);
+	addPrim(&db->ot[(z0 + 7 * z3) >> 6], &spd[3]);
+	addPrim(&db->ot[(7 * z1 + z2) >> 6], &spd[4]);
+	addPrim(&db->ot[(5 * z1 + 3 * z2) >> 6], &spd[5]);
+	addPrim(&db->ot[(3 * z1 + 5 * z2) >> 6], &spd[6]);
+	addPrim(&db->ot[(z1 + 7 * z2) >> 6], &spd[7]);
+
+	return (unsigned int)(uintptr_t)&spd[7] & 0xFFFFFF;
 }
 
 // [0x2adec] [D]
+// shadowPoints 0, 1, 3 go to x0, x1, x3 and shadowPoint 2 to x2
 void PlaceShadowForCar(int id)
 {
-	CAR_DATA *cp = &car_data[id];
+	CAR_DATA *cp;
 	POLY_FT4 *sps;
+	DB *db;
+	int maxZ;
+	int zSum;
 	SVECTOR points[4];
 	int depths[4];
-	int maxZ;
-	int i;
-	unsigned int otIndex;
-	DB *db;
 
 	if (id == 0 && gTrainingDemo == 1)
 		return;
 
-	for (i = 0; i < 3; ++i)
-	{
-		int src = (i == 2) ? 3 : i;
-		points[i].vx = (short)cp->shadowPoints[src].vx - (short)camera_position.vx;
-		points[i].vy = -(short)cp->shadowPoints[src].vy - (short)camera_position.vy;
-		points[i].vz = (short)cp->shadowPoints[src].vz - (short)camera_position.vz;
-		points[i].pad = 0;
-	}
-	points[3].vx = (short)cp->shadowPoints[2].vx - (short)camera_position.vx;
-	points[3].vy = -(short)cp->shadowPoints[2].vy - (short)camera_position.vy;
-	points[3].vz = (short)cp->shadowPoints[2].vz - (short)camera_position.vz;
-	points[3].pad = 0;
+	cp = &car_data[id];
+
+	points[0].vx = cp->shadowPoints[0].vx - camera_position.vx;
+	points[0].vy = -cp->shadowPoints[0].vy - camera_position.vy;
+	points[0].vz = cp->shadowPoints[0].vz - camera_position.vz;
+
+	points[1].vx = cp->shadowPoints[1].vx - camera_position.vx;
+	points[1].vy = -cp->shadowPoints[1].vy - camera_position.vy;
+	points[1].vz = cp->shadowPoints[1].vz - camera_position.vz;
+
+	points[2].vx = cp->shadowPoints[3].vx - camera_position.vx;
+	points[2].vy = -cp->shadowPoints[3].vy - camera_position.vy;
+	points[2].vz = cp->shadowPoints[3].vz - camera_position.vz;
 
 	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
-	SetRotMatrix(&inv_camera_matrix);
+	gte_SetRotMatrix(&inv_camera_matrix);
+
 	sps = &shadowPolys[current->id][id];
 
 	gte_ldv3(&points[0], &points[1], &points[2]);
 	gte_rtpt();
-	gte_stsxy3(&points[0], &points[1], &points[2]);
+
+	points[3].vx = cp->shadowPoints[2].vx - camera_position.vx;
+	points[3].vy = -cp->shadowPoints[2].vy - camera_position.vy;
+	points[3].vz = cp->shadowPoints[2].vz - camera_position.vz;
+
+	gte_stsxy3(&sps->x0, &sps->x1, &sps->x3);
 	gte_stsz3(&depths[0], &depths[1], &depths[2]);
+
 	gte_ldv0(&points[3]);
 	gte_rtps();
-	gte_stsz(&depths[3]);
-	gte_stsxy(&points[3]);
 
 	maxZ = depths[0];
-	for (i = 1; i < 4; ++i)
-		if (maxZ < depths[i]) maxZ = depths[i];
 
-	if ((GameLevel == 1 || GameLevel == 5)
-		&& ((cp->shadowPoints[0].vy | cp->shadowPoints[1].vy
-			| cp->shadowPoints[2].vy | cp->shadowPoints[3].vy) & 1) != 0)
+	if (depths[0] < depths[1])
+		maxZ = depths[1];
+
+	if (maxZ < depths[2])
+		maxZ = depths[2];
+
+	gte_stsz(&depths[3]);
+	gte_stsxy(&sps->x2);
+
+	if (maxZ < depths[3])
+		maxZ = depths[3];
+
+	if ((GameLevel == 1 || GameLevel == 5) &&
+		((cp->shadowPoints[0].vy | cp->shadowPoints[1].vy | cp->shadowPoints[2].vy | cp->shadowPoints[3].vy) & 1) != 0)
 	{
-		int sum;
-		sum = depths[0] + depths[1];
-		if (depths[0] >= depths[1]) depths[1] = sum / 2;
-		else depths[0] = sum / 2;
-		sum = depths[2] + depths[3];
-		if (depths[2] >= depths[3]) depths[3] = sum / 2;
-		else depths[2] = sum / 2;
-		for (i = 0; i < 4; ++i)
-			depths[i] = (depths[i] >= 29) ? depths[i] - 20 : 8;
+		// pull the far depth of each edge halfway to the near one
+		zSum = depths[0] + depths[1];
+
+		if (depths[0] >= depths[1])
+			depths[1] = zSum / 2;
+		else
+			depths[0] = zSum / 2;
+
+		zSum = depths[2] + depths[3];
+
+		if (depths[2] >= depths[3])
+			depths[3] = zSum / 2;
+		else
+			depths[2] = zSum / 2;
+
+		depths[0] = depths[0] >= SHADOW_Z_NEAR ? depths[0] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
+		depths[1] = depths[1] >= SHADOW_Z_NEAR ? depths[1] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
+		depths[2] = depths[2] >= SHADOW_Z_NEAR ? depths[2] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
+		depths[3] = depths[3] >= SHADOW_Z_NEAR ? depths[3] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
+
 		SubdivShadow(depths[0], depths[1], depths[2], depths[3], sps);
 	}
 	else
 	{
-		otIndex = maxZ >> 3;
 		db = current;
-		addPrim(&db->ot[otIndex], sps);
+		addPrim(&db->ot[(unsigned int)maxZ >> 3], sps);
 	}
 }
 
 // [0x2b20c] [D]
-// NOTE: clips the polygon cv[0..numcv-1] against the near Z plane, inserting
-// interpolated points. The _break() checks of the original are divide-by-zero
-// guards; the C translation keeps the interpolation maths.
+// Clips the polygon cv[lastcv - numcv + 1 .. lastcv] against z > 0 (Sutherland-Hodgman).
+// The vertices are walked down from lastcv; the result is written down from lastcv + 2, so it
+// overlaps the input it has already read. The colour in .pad is interpolated with x and y.
 int clipAgainstZ(void)
 {
-	int result = 0;
+	SVECTOR *cur;
+	SVECTOR *prev;
+	SVECTOR *out;
+	int count;
 	int i;
-	int inside0 = cv[lastcv - numcv + 1].vz > 0;
-	int code = 2 * inside0;
+	int code;
+	int cz, pz, dz;
 
-	for (i = 0; i < numcv; ++i)
+	count = 0;
+	cur = &cv[lastcv];
+	prev = &cv[lastcv - numcv + 1];
+	out = &cv[lastcv + 2];
+
+	code = 2 * (prev->vz > 0);
+
+	for (i = numcv - 1; i >= 0; i--, cur--)
 	{
-		SVECTOR *a = &cv[lastcv - i];
-		SVECTOR *b = &cv[lastcv - i - 1];
-		int za = a->vz, zb = b->vz;
-		code = (code >> 1) | (za > 0 ? 2 : 0);
-		if (code == 1)
-			break;
+		cz = cur->vz;
+
+		code >>= 1;
+
+		if (cz > 0)
+			code |= 2;
+
+		if (code == 1 || code == 2)
+		{
+			// the edge crosses z = 0: add the crossing point
+			pz = prev->vz;
+			dz = pz - cz;
+
+			out->vx = (cur->vx * pz - prev->vx * cz) / dz;
+			out->vy = (cur->vy * pz - prev->vy * cz) / dz;
+			out->vz = 0;
+			out->pad = (cur->pad * pz - prev->pad * cz) / dz;
+			out--;
+			count++;
+		}
+
 		if (code >= 2)
 		{
-			int den = za - zb;
-			if (den == 0)
-				break;
-			b->vx = (a->vx * za - b->vx * zb) / den;
-			b->vy = (a->vy * za - b->vy * zb) / den;
-			b->vz = 0;
-			b->pad = (a->pad * za - b->pad * zb) / den;
-			result += 2;
+			// the vertex is in front
+			*out-- = *cur;
+			count++;
 		}
+
+		prev = cur;
 	}
-	numcv = result;
-	result = lastcv + 2;
+
+	numcv = count;
 	lastcv += 2;
-	(void)inside0;
-	return result;
+
+	return lastcv;
 }
 
 // [0x2b560] [D]
+// Clips the light pool polygon in cv[] against the four view frustum planes (each one turned
+// into z > 0 for clipAgainstZ, then turned back) and draws it as a fan of POLY_G3s at spolys.
 void clippedPoly(void)
 {
+	POLY_G3 *poly;
+	POLY_FT3 *null;
+	DB *db;
+	SVECTOR *v;
 	int i;
 	int count;
+	int index;
+	int depth;
+	unsigned int otIndex;
+	int z[3];
 
-	POLY_G3 *poly = (POLY_G3 *)spolys;
-	for (i = 0; i < numcv; ++i)
-		cv[lastcv - i].vz -= cv[lastcv - i].vx;
-	clipAgainstZ();
-	if (numcv < 3) return;
-	for (i = 0; i < numcv; ++i)
-		cv[lastcv - i].vz += 2 * cv[lastcv - i].vx;
-	clipAgainstZ();
-	if (numcv < 3) return;
-	for (i = 0; i < numcv; ++i)
-		cv[lastcv - i].vz -= cv[lastcv - i].vx + 2 * cv[lastcv - i].vy;
-	clipAgainstZ();
-	if (numcv < 3) return;
-	for (i = 0; i < numcv; ++i)
-		cv[lastcv - i].vz += 4 * cv[lastcv - i].vy;
-	clipAgainstZ();
-	if (numcv < 3) return;
-	for (i = 0; i < numcv; ++i)
-		cv[lastcv - i].vz -= 2 * cv[lastcv - i].vy;
+	poly = (POLY_G3 *)spolys;
 
-	count = numcv - 3;
-	if (count >= 0)
+	// left plane: z - x > 0
+	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
+		v->vz -= v->vx;
+
+	clipAgainstZ();
+
+	if (numcv < 3)
+		return;
+
+	// right plane: z + x > 0
+	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
+		v->vz += 2 * v->vx;
+
+	clipAgainstZ();
+
+	if (numcv < 3)
+		return;
+
+	// top plane: z - 2y > 0
+	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
+		v->vz -= v->vx + 2 * v->vy;
+
+	clipAgainstZ();
+
+	if (numcv < 3)
+		return;
+
+	// bottom plane: z + 2y > 0
+	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
+		v->vz += 4 * v->vy;
+
+	clipAgainstZ();
+
+	if (numcv < 3)
+		return;
+
+	// back to z
+	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
+		v->vz -= 2 * v->vy;
+
+	index = lastcv;
+
+	for (count = numcv - 3; count >= 0; count--)
 	{
-		int index = lastcv;
-		do
-		{
-			unsigned int otIndex;
-			DB *db;
-			gte_ldv3(&cv[lastcv], &cv[index - 1], &cv[index - 2]);
-			gte_rtpt();
-			setPolyG3(poly);
-			setSemiTrans(poly, 1);
-			/* the vertex colours are kept in the low byte of cv[].pad */
-			poly->r0 = poly->g0 = poly->b0 = (unsigned char)cv[lastcv].pad;
-			poly->r1 = poly->g1 = poly->b1 = (unsigned char)cv[index - 1].pad;
-			poly->r2 = poly->g2 = poly->b2 = (unsigned char)cv[index - 2].pad;
-			gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
-			{
-				int s0, s1, s2;
-				gte_stsz3(&s0, &s1, &s2);
-				{
-					int depth = (s0 + s1 + s2) / 3 + LightSortCorrect;
-					otIndex = depth >= 64 ? depth >> 3 : 8;
-				}
-			}
-			db = current;
-			addPrim(&db->ot[otIndex], poly);
-			{
-				/* an off-screen POLY_FT3 that only resets the texture page (0x20) */
-				POLY_FT3 *reset = (POLY_FT3 *)(poly + 1);
-				setPolyFT3(reset);
-				reset->x0 = -1; reset->y0 = -1;
-				reset->x1 = -1; reset->y1 = -1;
-				reset->x2 = -1; reset->y2 = -1;
-				reset->tpage = 0x20;
-				db = current;
-				addPrim(&db->ot[otIndex], reset);
-				/* NOTE: the original steps only 28 bytes (a POLY_G3) past the reset prim, so
-				   the next tag overwrites its unused uv2 word; kept, with the host sizes.
-				   primptr is advanced as in the original although the prims live in spolys. */
-				poly = (POLY_G3 *)((char *)reset + sizeof(POLY_G3));
-				db->primptr += sizeof(POLY_FT3);
-			}
-			--index;
-			--count;
-		}
-		while (count >= 0);
+		gte_ldv3(&cv[lastcv], &cv[index - 1], &cv[index - 2]);
+		gte_rtpt();
+
+		setPolyG3(poly);
+		setSemiTrans(poly, 1);
+
+		poly->r0 = cv[lastcv].pad;
+		poly->g0 = cv[lastcv].pad;
+		poly->b0 = cv[lastcv].pad;
+		poly->r1 = cv[index - 1].pad;
+		poly->g1 = cv[index - 1].pad;
+		poly->b1 = cv[index - 1].pad;
+		poly->r2 = cv[index - 2].pad;
+		poly->g2 = cv[index - 2].pad;
+		poly->b2 = cv[index - 2].pad;
+
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+		gte_stsz3(&z[0], &z[1], &z[2]);
+
+		depth = (z[0] + z[1] + z[2]) / 3 + LightSortCorrect;
+		otIndex = depth >= POOL_MIN_OT ? depth >> 3 : POOL_NEAR_OT;
+
+		index--;
+
+		db = current;
+		addPrim(&db->ot[otIndex], poly);
+
+		// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
+		null = (POLY_FT3 *)(poly + 1);
+		setPolyFT3(null);
+
+		null->x0 = -1;
+		null->y0 = -1;
+		null->x1 = -1;
+		null->y1 = -1;
+		null->x2 = -1;
+		null->y2 = -1;
+		null->tpage = NULL_TPAGE;
+
+		addPrim(&db->ot[otIndex], null);
+
+		// NOTE: as in the original, the next POLY_G3 starts one POLY_G3 after the null prim, so its
+		// tag overlaps the null prim's unused u2/v2/pad word. primptr is moved as in the original
+		// although the prims live at spolys; the caller sets primptr from spolys afterwards.
+		poly = (POLY_G3 *)((char *)null + sizeof(POLY_G3));
+		db->primptr += sizeof(POLY_FT3);
 	}
+
 	spolys = (POLY_F3 *)poly;
 }
 
 // [0x2b9bc] [D]
+// a light pool quad: v0 dark, v1 lit, v2/v3 dark. Quads too near the camera are clipped as two
+// triangles (v0 v1 v3, v2 v1 v3).
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 {
 	POLY_G4 *poly;
-	int z[4];
+	POLY_FT3 *null;
+	DB *db;
 	int depth;
 	unsigned int otIndex;
-	DB *db;
+	int z[4];
 
-	if (v0->vz < 1001 || v1->vz < 1001 || v2->vz < 1001 || v3->vz < 1001)
+	if (v0->vz < POOL_NEAR_Z || v1->vz < POOL_NEAR_Z || v2->vz < POOL_NEAR_Z || v3->vz < POOL_NEAR_Z)
 	{
 		if (v0->vz > 0 || v1->vz > 0 || v2->vz > 0 || v3->vz > 0)
 		{
-			cv[0] = *v0; cv[1] = *v1; cv[2] = *v3;
-			cv[0].pad = 0; cv[2].pad = 0; cv[1].pad = light_col;
-			numcv = 3; lastcv = 2;
+			cv[0] = *v0;
+			cv[1] = *v1;
+			cv[2] = *v3;
+			cv[0].pad = 0;
+			cv[2].pad = 0;
+			numcv = 3;
+			lastcv = 2;
+			cv[1].pad = light_col;
+
 			clippedPoly();
-			cv[0] = *v2; cv[1] = *v3; cv[2] = *v0;
-			cv[0].pad = 0; cv[2].pad = 0; cv[1].pad = light_col;
-			numcv = 3; lastcv = 2;
+
+			cv[0] = *v2;
+			cv[1] = *v1;
+			cv[2] = *v3;
+			cv[0].pad = 0;
+			cv[2].pad = 0;
+			numcv = 3;
+			lastcv = 2;
+			cv[1].pad = light_col;
+
 			clippedPoly();
 		}
+
 		return;
 	}
 
 	poly = (POLY_G4 *)spolys;
+
 	gte_ldv3(v0, v1, v3);
 	gte_rtpt();
+
 	setPolyG4(poly);
 	setSemiTrans(poly, 1);
-	poly->r0 = 0; poly->g0 = 0; poly->b0 = 0;
-	poly->r1 = light_col; poly->g1 = light_col; poly->b1 = light_col;
-	poly->r2 = 0; poly->g2 = 0; poly->b2 = 0;
-	poly->r3 = 0; poly->g3 = 0; poly->b3 = 0;
+
+	poly->r0 = 0;
+	poly->g0 = 0;
+	poly->b0 = 0;
+	poly->r1 = light_col;
+	poly->g1 = light_col;
+	poly->b1 = light_col;
+	poly->r2 = 0;
+	poly->g2 = 0;
+	poly->b2 = 0;
+	poly->r3 = 0;
+	poly->g3 = 0;
+	poly->b3 = 0;
+
 	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
 	gte_stsz3(&z[0], &z[1], &z[2]);
+
 	gte_ldv0(v2);
 	gte_rtps();
+
 	gte_stsxy(&poly->x3);
 	gte_stsz(&z[3]);
 
 	depth = ((z[0] + z[1] + z[2] + z[3]) >> 2) + LightSortCorrect;
-	if (depth < 0) depth = 0;
+
+	if (depth < 0)
+		depth = 0;
+
 	otIndex = depth >> 3;
+
 	db = current;
 	addPrim(&db->ot[otIndex], poly);
-	{
-		/* an off-screen POLY_FT3 that only resets the texture page (0x20) after the light */
-		POLY_FT3 *reset = (POLY_FT3 *)(poly + 1);
-		setPolyFT3(reset);
-		reset->x0 = -1; reset->y0 = -1;
-		reset->x1 = -1; reset->y1 = -1;
-		reset->x2 = -1; reset->y2 = -1;
-		reset->tpage = 0x20;
-		db = current;
-		addPrim(&db->ot[otIndex], reset);
-		/* NOTE: as in the original, primptr is advanced although both prims live in spolys,
-		   and the next one starts a POLY_G4 after the reset prim */
-		db->primptr += sizeof(POLY_FT3);
-		spolys = (POLY_F3 *)((char *)reset + sizeof(POLY_G4));
-	}
+
+	// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
+	null = (POLY_FT3 *)(poly + 1);
+	setPolyFT3(null);
+
+	null->x0 = -1;
+	null->y0 = -1;
+	null->x1 = -1;
+	null->y1 = -1;
+	null->x2 = -1;
+	null->y2 = -1;
+	null->tpage = NULL_TPAGE;
+
+	db = current;
+	addPrim(&db->ot[otIndex], null);
+
+	// NOTE: as in the original, the next prim starts one POLY_G4 (not POLY_FT3) after the null
+	// prim, and primptr is moved although the prims live at spolys.
+	spolys = (POLY_F3 *)((char *)null + sizeof(POLY_G4));
+	db->primptr += sizeof(POLY_FT3);
 }

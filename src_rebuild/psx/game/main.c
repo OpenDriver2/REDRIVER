@@ -63,12 +63,7 @@ int gDoDusk;							/* 0x977A4 */
 int gDoDawn;							/* 0x977A8 */
 
 /* Extern functions (owned by other files, not translated yet). */
-extern void AddGroundDebris(void);
-extern void DoWeather(void);
-extern void DrawLensFlare(void);
-extern void InitDebris(void);
 extern void SsSetSerialVol(char bvd, short volL, short volR);
-extern void SwirlLeaves(int id);
 
 // [0x22344] [D]
 void ProcessLumps(char *lump_ptr)
@@ -371,6 +366,10 @@ int gStartInMotel = 0;
 int gStartMission = -1;
 int gStartGameType = -1;
 int gStartLevel = -1;
+
+// [A] set by "-startpos <x> <z>" (redriver2_psxpc.cpp): the player start position, as REDRIVER2
+int gStartPosX = 0;
+int gStartPosZ = 0;
 
 // [A] the level of each Take a Ride mission (120..126), as the city menu sets it (takearide.c)
 static int takearide_levels[7] = { 0, 0, 1, 1, 3, 5, 5 };

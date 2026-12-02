@@ -21,6 +21,14 @@
 
 #define M_BIT(x) (1 << (x))
 
+/* low and high byte of a short, as the IDA decompiler shows them */
+#ifndef LOBYTE
+#define LOBYTE(x)	((unsigned char)((x) & 0xFF))
+#endif
+#ifndef HIBYTE
+#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
+#endif
+
 /* --------------------------------------- */
 
 /* NOTE: [A] Driver 1's .c files are compiled as C (the .cpp host glue is C++),

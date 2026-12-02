@@ -20,8 +20,6 @@ extern DB drawBuffersUnused;
 
 extern void VSyncWait(void);
 extern void SsSetSerialVol(char a, short b, short c);
-extern void HandleDebris(void);
-extern void PreLampStreak(void);
 extern void DrawSyncStub(void);
 extern void nullsub_5(void);
 extern char aLoadingScreen[];
@@ -244,6 +242,19 @@ void GameInit(void)
 	gPlayerSirenOn = 0;
 	gSirenSoundTimer = 0;
 	gHudEnabled = 1;
+
+#ifndef PSX
+	// [A] as REDRIVER2: the host heap is its own buffer; report whether the level fits the PSX one
+	if (NewLevel != 0)
+	{
+		printInfo("malloctab 0x%08x to 0x%08x (%d bytes) (Final: 0x%08x)\n", malloctab, mallocptr, (int)(mallocptr - malloctab), mallocptr);
+
+		if (mallocptr < malloctab + PSX_MALLOC_SIZE)
+			printInfo("COOL: Level fits on blue station by %d bytes!\n", (int)(malloctab + PSX_MALLOC_SIZE - mallocptr));
+		else
+			printWarning("WARNING: Level too big to fit on blue station by %d bytes!\n", (int)(mallocptr - (malloctab + PSX_MALLOC_SIZE)));
+	}
+#endif
 }
 
 /* Helper for the repeated "fade out through DrawGame" blocks in LaunchGame. */

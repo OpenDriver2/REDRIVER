@@ -10,7 +10,6 @@
 #define MAX_DAMAGE_ZONE_VERTS	50
 #define MAX_DAMAGE_ZONE_POLYS	70
 
-#define FIXEDH(a)				((a) >> 12)		/* as REDRIVER2 */
 
 void nullsub_2(void);	// NOTE: not in the IDB declarations, so no generated prototype
 

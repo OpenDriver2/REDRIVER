@@ -24,6 +24,7 @@ typedef struct COP_ROUTE_ENTRY COP_ROUTE_ENTRY;
 typedef struct COP COP;
 typedef struct ROUTE_SEARCH_NODE_PSX ROUTE_SEARCH_NODE_PSX;
 typedef struct WHEEL WHEEL;
+typedef struct SXYPAIR SXYPAIR;
 typedef struct CAR_DATA CAR_DATA;
 typedef struct LEAD_CAR LEAD_CAR;
 typedef struct RVECTOR RVECTOR;
@@ -37,7 +38,6 @@ typedef struct BSPHERE BSPHERE;
 typedef struct RGB RGB;
 typedef struct UV_INFO UV_INFO;
 typedef struct XYPAIR XYPAIR;
-typedef struct SXYPAIR SXYPAIR;
 typedef struct GAP_INFO GAP_INFO;
 typedef struct PSXBUTTON PSXBUTTON;
 typedef struct PADRECORD PADRECORD;
@@ -273,7 +273,9 @@ typedef struct ROAD ROAD;
 typedef struct MISSION_LOOKUP MISSION_LOOKUP;
 typedef struct ROADBOUNDS ROADBOUNDS;
 typedef struct ROAD_LANE_INFO ROAD_LANE_INFO;
+typedef struct MCS_POINT MCS_POINT;
 typedef struct MCS_CAMERA MCS_CAMERA;
+typedef struct MCS_ACTOR MCS_ACTOR;
 typedef struct MCS_DATA MCS_DATA;
 typedef struct BIRD BIRD;
 typedef struct POLYGT3 POLYGT3;
@@ -666,6 +668,12 @@ struct WHEEL
   unsigned char surface;
 };
 
+struct SXYPAIR
+{
+  short x;
+  short y;
+};
+
 struct CAR_DATA
 {
   char id;
@@ -698,24 +706,8 @@ struct CAR_DATA
   char coplife;
   char life2;
   char field_133;
-  int field_134;
-  int field_138;
-  int field_13C;
-  int field_140;
-  int field_144;
-  int field_148;
-  int field_14C;
-  int field_150;
-  int field_154;
-  int field_158;
-  int field_15C;
-  int field_160;
-  int field_164;
-  int field_168;
-  int field_16C;
-  int field_170;
-  int field_174;
-  int field_178;
+  SXYPAIR light_trails[4][4];
+  short old_clock[4];
   short totalDamage;
   char autobrake;
   char analog_steer;
@@ -849,12 +841,6 @@ struct XYPAIR
 {
   int x;
   int y;
-};
-
-struct SXYPAIR
-{
-  short x;
-  short y;
 };
 
 struct GAP_INFO
@@ -3564,58 +3550,55 @@ typedef enum DMSCommandType
   DMS_COM_RECREATECAR = 0x72,
 } DMSCommandType;
 
+struct MCS_POINT
+{
+  VECTOR position;
+  int *path;
+  char mode;
+  char pad[3];
+};
+
 struct MCS_CAMERA
 {
-  int field_00;
-  int field_04;
-  int field_08;
-  int field_0c;
-  int field_10;
-  int field_14;
-  int field_18;
-  int field_1c;
-  int field_20;
-  int field_24;
-  int field_28;
-  int field_2c;
-  int field_30;
-  char field_34;
-  char field_35;
-  char field_36;
-  char field_37;
+  MCS_POINT start;
+  MCS_POINT end;
+  int length;
+  short progress;
+  unsigned char flags;
+  char pad;
+};
+
+struct MCS_ACTOR
+{
+  int x;
+  int y;
+  int z;
+  int flags;
+  unsigned char type;
+  unsigned char pallet;
+  unsigned char speed;
+  char pad;
 };
 
 struct MCS_DATA
 {
   MCS_CAMERA cameras[2];
-  VECTOR *field_70;
-  VECTOR field_74;
-  int field_84;
-  int field_88;
-  int field_8c;
-  int field_90;
-  int field_94;
-  int field_98;
-  int field_9c;
-  int field_a0;
-  int field_a4;
-  int field_a8;
-  int field_ac;
-  int field_b0;
-  int field_b4;
-  int field_b8;
-  int field_bc;
-  int field_c0;
-  int field_c4;
-  int field_c8;
-  int field_cc;
-  char field_d0;
+  VECTOR *look_target;
+  VECTOR look_offset;
+  int saved_x;
+  int saved_y;
+  int saved_z;
+  int saved_cameraview;
+  MCS_ACTOR actors[3];
+  unsigned char num_actors;
+  unsigned char active;
+  char pad[2];
 };
 
 struct BIRD
 {
-  VECTOR_NOPAD position;
-  VECTOR_NOPAD direction;
+  VECTOR position;
+  SVECTOR direction;
   short life;
   short step;
 };
@@ -4344,6 +4327,7 @@ DR_SIZE(COP_ROUTE_ENTRY, 28);
 DR_SIZE(COP, 1960);
 DR_SIZE(ROUTE_SEARCH_NODE_PSX, 4);
 DR_SIZE(WHEEL, 4);
+DR_SIZE(SXYPAIR, 4);
 DR_SIZE(CAR_DATA, 396);
 DR_SIZE(LEAD_CAR, 104);
 DR_SIZE(RVECTOR, 24);
@@ -4357,7 +4341,6 @@ DR_SIZE(BSPHERE, 20);
 DR_SIZE(RGB, 4);
 DR_SIZE(UV_INFO, 2);
 DR_SIZE(XYPAIR, 8);
-DR_SIZE(SXYPAIR, 4);
 DR_SIZE(GAP_INFO, 6);
 DR_SIZE(PSXBUTTON, 60);
 DR_SIZE(PADRECORD, 3);
@@ -4591,7 +4574,9 @@ DR_SIZE(ROAD, 16);
 DR_SIZE(MISSION_LOOKUP, 4);
 DR_SIZE(ROADBOUNDS, 20);
 DR_SIZE(ROAD_LANE_INFO, 20);
+DR_SIZE(MCS_POINT, 24);
 DR_SIZE(MCS_CAMERA, 56);
+DR_SIZE(MCS_ACTOR, 20);
 DR_SIZE(MCS_DATA, 212);
 DR_SIZE(BIRD, 28);
 DR_SIZE(POLYGT3, 24);

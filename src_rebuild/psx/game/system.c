@@ -87,6 +87,14 @@ void InitMemoryMap(void)
 #define MEMMAP_PTR(type, name, addr)	name = (type)PSX_RAM(addr);
 	MEMMAP_LIST
 #undef MEMMAP_PTR
+
+	/* [A] as REDRIVER2: the heap is a buffer of its own, so a level that does not fit the PSX
+	   heap (PSX_MALLOC_SIZE) does not overwrite replay_buffer and the overlays after it */
+	{
+		static char heap[HOST_MALLOC_SIZE];
+
+		malloctab = heap;
+	}
 #endif
 }
 

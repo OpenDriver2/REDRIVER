@@ -9,8 +9,6 @@
 #include "../dr_types.h"
 #include "../stubs.h"		// RoundShadow is not translated yet
 
-#define ONE					4096	/* 1.0 in the 4096 fixed point, as PsyQ libgte.h */
-#define FIXED_ROUND(a)		(((a) + 2048) >> 12)	/* a 4096 fixed product, rounded */
 
 /* The motion lump: [0] frame count, [1] frame step (motionLumpFlags), [2] bone count,
    [4..] a short offset per frame to its packed bones (one word per bone: x 11 bits,

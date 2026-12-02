@@ -127,7 +127,8 @@ char *Draw3DTarget(VECTOR *position)
 	return db->primptr;
 }
 
-// [0x57734] [D]
+// [0x57734] [D] [A]
+// NOTE: [A] the host clamps the OT index (#ifndef PSX).
 // NOTE: rotates four corners with CameraCnt, projects them with RotTransPers and
 // emits one semi-transparent light_texture quad at OT depth (z >> 4) + 512.
 void DrawStopZone(VECTOR *position)
@@ -135,7 +136,8 @@ void DrawStopZone(VECTOR *position)
 	VECTOR points[4];
 	SVECTOR temp;
 	int depth;
-	int clipFlags[3];
+	int clipFlags;
+	int z;
 	POLY_FT4 *poly;
 	DB *db;
 	int i;
@@ -175,9 +177,9 @@ void DrawStopZone(VECTOR *position)
 		temp.vy = points[i].vy;
 		temp.vz = points[i].vz;
 		temp.pad = 0;
-		RotTransPers(&temp, screen, &depth, clipFlags);
+		RotTransPers(&temp, screen, &depth, &clipFlags);
 	}
-	gte_stsz(&depth);
+	gte_stsz(&z);		/* the OT depth: SZ of the last corner */
 
 	poly->r0 = 64; poly->g0 = 64; poly->b0 = 64;
 	poly->code |= 2;
@@ -190,7 +192,13 @@ void DrawStopZone(VECTOR *position)
 
 	db = current;
 	{
-		unsigned int otIndex = clipFlags[1] >> 4;
+		unsigned int otIndex = z >> 4;
+
+#ifndef PSX
+		/* [A] SZ above 59392 would link past the OT (OTSIZE); the original does not check */
+		if (otIndex + 512 >= OTSIZE)
+			otIndex = OTSIZE - 1 - 512;
+#endif
 		addPrim(&db->ot[otIndex + 512], poly);
 	}
 	db->primptr += sizeof(POLY_FT4);

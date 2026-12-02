@@ -3,7 +3,5 @@
 # and psx/tools/gen_stubs.py (their functions become stubs in stubs.c). Remove a line once the
 # file compiles and is checked against the IDB.
 cred/credits.c
-game/shadow.c
 game/job_fx.c
-game/minicut.c
 game/effects.c

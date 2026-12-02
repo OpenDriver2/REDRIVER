@@ -7,9 +7,6 @@
 
 #include "../dr_types.h"
 
-#define LOBYTE(x)	((unsigned char)((x) & 0xFF))
-#define HIBYTE(x)	((unsigned char)(((unsigned short)(x)) >> 8))
-
 /* AI tuning constants, values from the original binary (engine limits live in dr1limits.h). */
 #define CIV_MAX_SPEED			130	/* the speed traffic approaches junctions and unparks at (lane_max_speeds[0]) */
 #define BRAKE_SPEED_DIVISOR		24	/* ControlSpeed: the approach speed at a stop is distAhead / 24 */
@@ -951,7 +948,8 @@ int BuildJunctionPingInfo(void)
 	return angle & 0xFFF;
 }
 
-// [0x148c4] [D]
+// [0x148c4] [D] [A]
+// NOTE: [A] -startpos (host only) overrides the start position.
 void InitPlayerCarPosition(void)
 {
 	VECTOR start;
@@ -980,6 +978,20 @@ void InitPlayerCarPosition(void)
 		car_data[0].direction = mission.player_rotation;
 		TempBuildHandlingMatrix(&car_data[0], 0);
 	}
+
+#ifndef PSX
+	// [A] as REDRIVER2: -startpos <x> <z> overrides the start position
+	if (gStartPosX != 0 || gStartPosZ != 0)
+	{
+		car_data[0].location.vx = gStartPosX;
+		car_data[0].location.vz = gStartPosZ;
+		car_data[0].location.vy = MapHeight(&car_data[0].location) + 164;
+		start = car_data[0].location;
+		InitCarPhysics(&car_data[0], (LONGVECTOR *)&start);
+		TempBuildHandlingMatrix(&car_data[0], 0);
+	}
+#endif
+
 	camera_position.vx = car_data[0].location.vx;
 	camera_position.vy = -car_data[0].location.vy - 200;
 	camera_position.vz = car_data[0].location.vz;

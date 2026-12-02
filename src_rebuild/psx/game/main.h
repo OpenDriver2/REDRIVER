@@ -43,6 +43,10 @@ void RenderGame(void);                                                          
 int DrawGame(void);                                                             /* 0x25C04 */
 void InitGameVariables(void);                                                   /* 0x26040 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+#ifndef PSX
+extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) */
+extern int gStartPosZ;
+#endif
 /* ---- end of hand-written ---- */
 
 #endif

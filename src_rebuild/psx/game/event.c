@@ -10,7 +10,6 @@
 #include "../dr_types.h"
 #include "../stubs.h"		// the effect functions not translated yet
 
-#define FIXEDH(a)			((a) >> 12)	/* as REDRIVER2 */
 
 /* PATH_EVENT flags. NOTE: the names are ours, from what the code does with each flag. */
 #define EV_COLLIDE			0x1			/* a cell object for collisions, slow turns (trams) */

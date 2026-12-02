@@ -29,9 +29,6 @@ short unk_C6D88[36];
 short unk_C6E18[36];
 
 /* Extern functions. */
-extern void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust);
-extern void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type);
-extern void add_haze(int top_col, int bot_col, short ot_pos);
 
 // [0x661a8] [D]
 void InitCrate(void)

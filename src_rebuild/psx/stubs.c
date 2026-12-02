@@ -5,13 +5,10 @@
 #include "stubs.h"
 
 /* functions of the excluded files */
-void AddTyreTrack(int wheel) { UNIMPLEMENTED(); }
 void ControlCrate(void) { UNIMPLEMENTED(); }
-int ControlMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); return 0; }
 void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
 char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords) { UNIMPLEMENTED(); return 0; }
 void DisplaySplashes(void) { UNIMPLEMENTED(); }
-int Distance3D(VECTOR *posA, VECTOR *posB) { UNIMPLEMENTED(); return 0; }
 void DoLightning(void) { UNIMPLEMENTED(); }
 void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
 void DrawCrate(void) { UNIMPLEMENTED(); }
@@ -25,50 +22,20 @@ int DrawCreditsTextWithTexture(int texture_slot, int y_pos) { UNIMPLEMENTED(); r
 BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
 void DrawRainDrops(void) { UNIMPLEMENTED(); }
 void DrawSnow(void) { UNIMPLEMENTED(); }
-void DrawTyreTracks(void) { UNIMPLEMENTED(); }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
-int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
-void GetTyreTrackPositions(int player_id) { UNIMPLEMENTED(); }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
-BOOL InitMiniCutScene(MCS_DATA *mcsData) { UNIMPLEMENTED(); return 0; }
-int InitMiniCutSceneCamera(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
-void InitShadow(void) { UNIMPLEMENTED(); }
-void InitTyreTracks(void) { UNIMPLEMENTED(); }
-int MiniCutSceneWalk(MCS_CAMERA *camera) { UNIMPLEMENTED(); return 0; }
-void PlaceCameraMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
-void PlaceShadowForCar(int id) { UNIMPLEMENTED(); }
 void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
-int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position) { UNIMPLEMENTED(); return 0; }
-void SetTyreTrackOldPositions(int player_id) { UNIMPLEMENTED(); }
 void SetupRain(void) { UNIMPLEMENTED(); }
-void StartMiniCutScene(MCS_DATA *mcs) { UNIMPLEMENTED(); }
-unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps) { UNIMPLEMENTED(); return 0; }
-int clipAgainstZ(void) { UNIMPLEMENTED(); return 0; }
-void clippedPoly(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
-void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3) { UNIMPLEMENTED(); }
 
 /* functions no source defines (untranslated files) */
-void AddGroundDebris(void) { UNIMPLEMENTED(); }
-int AddLeaf(VECTOR *position, int numLeaves, int type) { UNIMPLEMENTED(); return 0; }
-char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z) { UNIMPLEMENTED(); return 0; }
-int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type) { UNIMPLEMENTED(); return 0; }
-int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags) { UNIMPLEMENTED(); return 0; }
-int AddWater(int id, short height, int lastSplash) { UNIMPLEMENTED(); return 0; }
-int CreateBirds(VECTOR *position, int count) { UNIMPLEMENTED(); return 0; }
-void DoWeather(void) { UNIMPLEMENTED(); }
 int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
-void DrawLensFlare(void) { UNIMPLEMENTED(); }
 DB *DrawLevel5FixedMesh(void) { UNIMPLEMENTED(); return 0; }
 void DrawShinyObjects(int count) { UNIMPLEMENTED(); }
-void FindCarLightFade(int id) { UNIMPLEMENTED(); }
 void FlashMotelControlsItem(void) { UNIMPLEMENTED(); }
 void FlashMotelOptionsItem(void) { UNIMPLEMENTED(); }
-void GetSmokeDrift(VECTOR *Wind) { UNIMPLEMENTED(); }
-void HandleDebris(void) { UNIMPLEMENTED(); }
-void InitDebris(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull0(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull1(void) { UNIMPLEMENTED(); }
 void MotelDetailSliderNull2(void) { UNIMPLEMENTED(); }
@@ -77,22 +44,13 @@ void MotelMusicVolumeDown(void) { UNIMPLEMENTED(); }
 void MotelMusicVolumeUp(void) { UNIMPLEMENTED(); }
 void MotelSfxVolumeDown(void) { UNIMPLEMENTED(); }
 void MotelSfxVolumeUp(void) { UNIMPLEMENTED(); }
-int PlacePoolForCar(int id, CVECTOR *col, int front) { UNIMPLEMENTED(); return 0; }
-void PreLampStreak(void) { UNIMPLEMENTED(); }
 void ResetMotelMenuItem(int item) { UNIMPLEMENTED(); }
-void RoundShadow(VECTOR *position, CVECTOR *colour, short size) { UNIMPLEMENTED(); }
 void SetOptionsMotelControls(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelDetail(void) { UNIMPLEMENTED(); }
 void SetOptionsMotelOptions(void) { UNIMPLEMENTED(); }
 void SetupMotelControls(void) { UNIMPLEMENTED(); }
 void SetupMotelOptions(void) { UNIMPLEMENTED(); }
-void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type) { UNIMPLEMENTED(); }
-void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust) { UNIMPLEMENTED(); }
-void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType) { UNIMPLEMENTED(); }
-void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag) { UNIMPLEMENTED(); }
-char *ShowGroundLight(VECTOR *position, CVECTOR *colour, short size) { UNIMPLEMENTED(); return 0; }
 void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
 void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }
-void SwirlLeaves(int id) { UNIMPLEMENTED(); }
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }

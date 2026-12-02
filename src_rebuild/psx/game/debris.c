@@ -1,11 +1,582 @@
 #include "driver.h"
-/* IDA folder: GAME\DEBRIS.C, addresses 0x40BAC-0x46D00.
-   Driver 1 PSX - debris, smoke, sparks, leaves, birds and the effect texture lookups.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: only part of the file is translated so far; the other DEBRIS.C functions are
-   still stubs (stubs.c). */
+/* IDA folder: GAME\DEBRIS.C, addresses 0x40BAC-0x4A064.
+   Driver 1 PSX - debris, smoke, sparks, leaves, birds, light pools, lamp and car light
+   streaks, lens flare and rain drop spawning.
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+
+#define POOL_FRONT_POINTS		12		/* the front light pool: 12 ground points, 4 quads */
+#define POOL_REAR_POINTS		4		/* the rear light pool: one quad */
+#define POOL_FRONT_QUADS		4
+#define POOL_MAX_STEP			500		/* a ground point more than this above/below the pool centre uses the centre height */
+#define DAMAGED_LAMP_SLOTS		4		/* NOTE: damaged_lamp[5], but InitDebris/AddSmallStreetLight/damage_lamp scan 4 */
+#define GROUND_LEAVES_LIMIT		40		/* AddGroundDebris adds leaves while next_leaf < 40 */
+#define LIGHT_FAR_Z				10000	/* ShowLight: no streak tail beyond this depth */
+#define LIGHT_MIN_Z				40		/* ShowLight/ShowLight1/ShowFlare: nearer lights are not drawn */
+#define LIGHT_SORT_DEFAULT		(-10)	/* LightSortCorrect between light effects */
+#define TRAFFIC_LIGHT_VIEW		1000	/* AddTrafficLight: max pitch + yaw away from the light to see it */
+#define DEBRIS_VIEW_DIST		10000	/* DisplayDebris: farther debris dies */
+#define DEBRIS_MIN_Z			224		/* DisplayDebris: nearer debris is not drawn */
+#define SMOKE_MAX_W				800		/* smoke and water stop growing at this width */
+#define BIRD_MIN_Z				150
+#define BIRD_FRAMES				8		/* the wing flap cycle */
+#define FLARE_SCREEN_CX			256		/* the lens flare axis: the screen centre */
+#define FLARE_SCREEN_CY			120
+#define FLARE_OT				10		/* the lens flare sprites' OT index */
+#define FLARE_MOVE_OT			32		/* the DR_MOVE that grabs the sun pixels */
+#define WETNESS_MAX				7000
+#define WETNESS_REFLECT			10		/* ShowCarlight draws a reflection from this wetness on */
+
+// [0x40BAC] [D]
+// NOTE: the rear pool colour is stored as (r, b, g) >> 1, as in the original.
+int PlacePoolForCar(int id, CVECTOR *col, int front)
+{
+	int inCar;
+	int poolMode;
+	int numPoints;
+	CAR_DATA *cp;
+	int pointCount;
+	VECTOR *point;
+	SVECTOR *outPoint;
+	int midHeight;
+	int groundHeight;
+	POLY_FT4 *poly;
+	int i;
+	int quad;
+	unsigned char *indices;
+	short lightLevel;
+	SVECTOR points[27];
+	SVECTOR sout[27];
+	VECTOR s1[12];
+	VECTOR averagepos;
+	VECTOR mid_position;
+	VECTOR toss;
+	int z;
+
+	inCar = 0;
+	poolMode = 0;
+	cp = &car_data[id];
+
+	if (cameraview == 2)
+		inCar = (id == CameraCar);
+
+	if (front != 0)
+	{
+		s1[0].vx = 200;
+		s1[1].vx = -600;
+		s1[2].vx = -30;
+		s1[3].vx = -210;
+		s1[4].vx = 600;
+		s1[5].vx = -200;
+		s1[6].vx = 210;
+		s1[7].vx = 30;
+		s1[8].vx = -120;
+		s1[9].vx = -120;
+		s1[10].vx = 120;
+		s1[11].vx = 120;
+
+		s1[2].vz = -550;
+		s1[3].vz = -550;
+		s1[6].vz = -550;
+		s1[7].vz = -550;
+
+		if (inCar)
+		{
+			s1[0].vz = -1650;
+			s1[1].vz = -1650;
+			s1[4].vz = -1650;
+			s1[5].vz = -1650;
+			s1[8].vz = -2650;
+			s1[10].vz = -2650;
+			s1[9].vz = -540;
+			s1[11].vz = -540;
+			LightSortCorrect = -800;
+		}
+		else
+		{
+			s1[0].vz = -2150;
+			s1[1].vz = -2150;
+			s1[4].vz = -2150;
+			s1[5].vz = -2150;
+			s1[8].vz = -2250;
+			s1[10].vz = -2250;
+			s1[9].vz = -550;
+			s1[11].vz = -550;
+			LightSortCorrect = -90;
+		}
+
+		poolMode = 3;
+	}
+	else
+	{
+		s1[0].vx = -300;
+		s1[0].vz = 750;
+		s1[1].vx = 300;
+		s1[1].vz = 750;
+		s1[2].vx = -300;
+		s1[2].vz = 450;
+		s1[3].vx = 300;
+		s1[3].vz = 450;
+	}
+
+	SetRotMatrix(&drawCarMat[id]);
+
+	averagepos.vx = 0;
+	averagepos.vz = 0;
+
+	mid_position.vx = 0;
+	mid_position.vy = 0;
+	mid_position.vz = -500;
+	MatrixRotate(&mid_position);
+	mid_position.vx += cp->location.vx;
+	mid_position.vz += cp->location.vz;
+	midHeight = -MapHeight(&mid_position);
+
+	/* the ground points; one far above or below the pool centre gets the centre height */
+	numPoints = (poolMode == 3) ? POOL_FRONT_POINTS : POOL_REAR_POINTS;
+	point = s1;
+	outPoint = points;
+
+	for (pointCount = 0; pointCount < numPoints; pointCount++, point++, outPoint++)
+	{
+		point->vy = 0;
+		MatrixRotate(point);
+
+		toss.vx = point->vx + cp->location.vx;
+		toss.vz = point->vz + cp->location.vz;
+
+		outPoint->vx = toss.vx - camera_position.vx;
+		outPoint->vz = toss.vz - camera_position.vz;
+
+		averagepos.vx += outPoint->vx;
+		averagepos.vz += outPoint->vz;
+
+		groundHeight = -MapHeight(&toss);
+
+		if (groundHeight - midHeight > POOL_MAX_STEP || midHeight - groundHeight > POOL_MAX_STEP)
+			groundHeight = midHeight;
+
+		outPoint->vy = groundHeight - camera_position.vy;
+	}
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	if (poolMode != 0)
+	{
+		for (i = 0; i < POOL_FRONT_POINTS; i++)
+		{
+			gte_ldv0(&points[i]);
+			gte_rt();
+			gte_stsv(&sout[i]);
+		}
+
+		indices = (unsigned char *)PoolPrimData;
+
+		for (quad = 0; quad < POOL_FRONT_QUADS; quad++, indices += 4)
+		{
+			spolys = (POLY_F3 *)current->primptr;
+
+			SetRotMatrix(&fixedMeshMatrix);
+			gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+			lightLevel = (quad & 2) ? LeftLight : RightLight;
+			light_col = (lightLevel * 4 + lightLevel) * 16;
+
+			if (light_col == 0)
+				continue;
+
+			if (quad & 1)
+				sQuad(&sout[indices[0]], &sout[indices[2]], &sout[indices[3]], &sout[indices[1]]);
+			else
+				sQuad(&sout[indices[1]], &sout[indices[3]], &sout[indices[2]], &sout[indices[0]]);
+
+			current->primptr = (char *)spolys;
+		}
+	}
+	else
+	{
+		gte_ldv3(&points[0], &points[1], &points[2]);
+		gte_rtpt();
+
+		poly = (POLY_FT4 *)current->primptr;
+
+		poly->u0 = light_pool_texture.coords.u0;
+		poly->v0 = light_pool_texture.coords.v0;
+		poly->u1 = light_pool_texture.coords.u1;
+		poly->v1 = light_pool_texture.coords.v1;
+		poly->u2 = light_pool_texture.coords.u2;
+		poly->v2 = light_pool_texture.coords.v2;
+		poly->u3 = light_pool_texture.coords.u3;
+		poly->v3 = light_pool_texture.coords.v3;
+
+		setPolyFT4(poly);
+		setSemiTrans(poly, 1);
+
+		poly->r0 = col->r >> 1;
+		poly->g0 = col->b >> 1;
+		poly->b0 = col->g >> 1;
+
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+		gte_stsz(&z);
+
+		if (z > 40)
+			z -= 40;
+
+		if (z >= 50)
+		{
+			gte_ldv0(&points[3]);
+			gte_rtps();
+
+			poly->tpage = light_pool_texture.tpageid | 0x20;
+			poly->clut = light_pool_texture.clutid;
+
+			addPrim(&current->ot[z >> 3], poly);
+			current->primptr += sizeof(POLY_FT4);
+
+			gte_stsxy(&poly->x3);
+		}
+	}
+
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+	return LIGHT_SORT_DEFAULT;
+}
+
+// [0x412D4] [D]
+// NOTE: the return value is a leftover register (callers ignore it): pauseflag when
+// paused, the failed AllocateSmoke result, else -1.
+int AddWater(int id, short height, int lastSplash)
+{
+	int count;
+	int i;
+	int num;
+	CAR_DATA *cp;
+	SMOKE *mysmoke;
+	VECTOR pos;
+	ROUTE_DATA route;
+
+	if (pauseflag != 0)
+		return pauseflag;
+
+	count = (lastSplash != 0) ? 20 : 15;
+
+	for (i = count - 1; i != -1; i--)
+	{
+		pos.vx = (rand() & 0x1FF) - 256;
+
+		if (lastSplash != 0)
+			pos.vz = rand() % 1024 - 512;
+		else
+			pos.vz = (rand() & 0x400) - 512;
+
+		SetRotMatrix(&drawCarMat[id]);
+		MatrixRotate(&pos);
+
+		cp = &car_data[id];
+		pos.vy = -height;
+		pos.vx += cp->location.vx;
+		pos.vz += cp->location.vz;
+
+		num = AllocateSmoke();
+		if (num < 0)
+			return num;
+
+		if (lastSplash != 0)
+		{
+			/* the last splash spreads water only on the road */
+			if (ROADS_GetRouteData(pos.vx, pos.vz, &route) == 0 || (modelpointers[route.type]->shape_flags & 0x80) == 0)
+				continue;
+
+			mysmoke = &smoke[num];
+			mysmoke->position = pos;
+			mysmoke->flags = SMOKE_FLAG_WATER | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+			mysmoke->transparency = 200;
+			mysmoke->t_step = (rand() & 7) + 5;
+			mysmoke->start_w = 300;
+			mysmoke->final_w = 700;
+			mysmoke->step = 10;
+			mysmoke->life = 100;
+		}
+		else
+		{
+			mysmoke = &smoke[num];
+			mysmoke->position = pos;
+			mysmoke->flags = SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+			mysmoke->transparency = 200;
+			mysmoke->t_step = (rand() & 0xF) + 10;
+			mysmoke->start_w = 100;
+			mysmoke->step = 10;
+			mysmoke->life = 50;
+			mysmoke->final_w = 200;
+		}
+	}
+
+	return -1;
+}
+
+// [0x4157C] [D]
+// NOTE: the return value is a leftover register (callers ignore it).
+int CreateBirds(VECTOR *position, int count)
+{
+	BIRD *bird;
+	int i;
+
+	count++;
+	if (count >= MAX_BIRDS)
+		count = MAX_BIRDS;
+
+	if (birds[0].life != 0)
+		return birds[0].life;
+
+	numBirds = count;
+
+	bird = birds;
+	for (i = count - 1; i != -1; i--, bird++)
+	{
+		bird->position.vx = position->vx - 32 + (rand() & 0x3F);
+		bird->position.vy = position->vy - 32 + (rand() & 0x3F);
+		bird->position.vz = position->vz - 32 + (rand() & 0x3F);
+		bird->direction.vx = (rand() & 0x3F) - 32;
+		bird->direction.vy = -5 - (rand() & 0xF);
+		bird->direction.vz = (rand() & 0x3F) - 32;
+		bird->life = 60;
+		bird->step = BIRD_FRAMES;
+	}
+
+	return (count != 0) ? -1 : 0;
+}
+
+// [0x41690] [D]
+void DisplayBirds(void)
+{
+	BIRD *bird;
+	int i;
+	short w;
+	short h;
+	TEXTURE_DETAILS *tex;
+	POLY_FT4 *poly;
+	VECTOR v;
+	SVECTOR verts[4];
+	int z;
+
+	if (birds[0].life == 0)
+		return;
+
+	bird = birds;
+	for (i = numBirds - 1; i != -1; i--, bird++)
+	{
+		if (bird->life <= 0)
+			continue;
+
+		v.vx = bird->position.vx - camera_position.vx;
+		v.vy = bird->position.vy - camera_position.vy;
+		v.vz = bird->position.vz - camera_position.vz;
+		Apply_Inv_CameraMatrix(&v);
+
+		gte_ldtr(v.vx, v.vy, v.vz);
+		SetRotMatrix(&norot);
+
+		/* out of the 225..13499 depth range: all the birds go */
+		if ((unsigned int)(v.vz - 225) >= 13275)
+		{
+			bird->life = 0;
+			return;
+		}
+
+		if (bird->step < 4)
+		{
+			w = 40;
+			h = 19;
+		}
+		else
+		{
+			w = 64;
+			h = 24;
+		}
+
+		verts[0].vx = -w;
+		verts[0].vy = -h;
+		verts[0].vz = 0;
+		verts[1].vx = w;
+		verts[1].vy = -h;
+		verts[1].vz = 0;
+		verts[2].vx = -w;
+		verts[2].vy = h;
+		verts[2].vz = 0;
+		verts[3].vx = w;
+		verts[3].vy = h;
+		verts[3].vz = 0;
+
+		gte_ldv3(&verts[0], &verts[1], &verts[2]);
+		gte_rtpt();
+
+		poly = (POLY_FT4 *)current->primptr;
+
+		tex = (bird->step < 4) ? &bird_texture2 : &bird_texture1;
+		poly->u0 = tex->coords.u0;
+		poly->v0 = tex->coords.v0;
+		poly->u1 = tex->coords.u1;
+		poly->v1 = tex->coords.v1;
+		poly->u2 = tex->coords.u2;
+		poly->v2 = tex->coords.v2;
+		poly->u3 = tex->coords.u3;
+		poly->v3 = tex->coords.v3;
+		poly->tpage = tex->tpageid;
+		poly->clut = tex->clutid;
+
+		setPolyFT4(poly);
+		poly->r0 = 128;
+		poly->g0 = 128;
+		poly->b0 = 128;
+
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+		gte_stsz(&z);
+
+		if (z < BIRD_MIN_Z)
+			return;
+
+		gte_ldv0(&verts[3]);
+		gte_rtps();
+
+		addPrim(&current->ot[z >> 3], poly);
+		current->primptr += sizeof(POLY_FT4);
+
+		bird->position.vx += bird->direction.vx;
+		bird->position.vy += bird->direction.vy;
+		bird->position.vz += bird->direction.vz;
+
+		gte_stsxy(&poly->x3);
+
+		bird->step--;
+		if (bird->step == -1)
+			bird->step = BIRD_FRAMES;
+
+		bird->life--;
+	}
+}
+
+// [0x41AC4] [D]
+// NOTE: the return value is a leftover register (callers ignore it).
+int AddLeaf(VECTOR *position, int numLeaves, int type)
+{
+	int i;
+	int seed;
+	int num;
+	LEAF *lf;
+
+	if (gDoLeaves == 0)
+		return 0;
+
+	for (i = 0; i < numLeaves; i++)
+	{
+		seed = rand();
+
+		if (next_leaf >= MAX_LEAVES)
+			return -1;
+
+		num = leaf_alloc[next_leaf++];
+
+		lf = &leaf[num];
+		lf->position.vx = position->vx + (seed & 0xFE);
+		lf->position.vy = position->vy;
+		lf->position.vz = position->vz + ((seed >> 8) & 0xFE);
+		lf->life = 600;
+		lf->flags = DEBRIS_FLAG_ACTIVE;
+		lf->pos = (seed >> 7);
+		lf->step = (seed & 7) + 1;
+		lf->direction.vx = 0;
+		lf->direction.vy = 0;
+		lf->direction.vz = 0;
+
+		if (type == 1)
+		{
+			/* leaves: green, brown or dark yellow */
+			switch (seed & 3)
+			{
+				case 0:
+					lf->rgb.r = 110;
+					lf->rgb.g = 112;
+					lf->rgb.b = 15;
+					break;
+				case 1:
+					lf->rgb.r = 20;
+					lf->rgb.g = 44;
+					lf->rgb.b = 0;
+					break;
+				default:
+					lf->rgb.r = 60;
+					lf->rgb.g = 50;
+					lf->rgb.b = 30;
+					break;
+			}
+		}
+		else
+		{
+			/* paper litter: grey */
+			lf->rgb.r = lf->rgb.g = lf->rgb.b = (seed & 0x3F) + 80;
+		}
+
+		/* the original shifts the packed RGB word and masks each byte (pad included) */
+		if (gNight != 0)
+		{
+			lf->rgb.r >>= 2;
+			lf->rgb.g >>= 2;
+			lf->rgb.b >>= 2;
+			lf->rgb.pad >>= 2;
+		}
+		else if (gRainCount != 0)
+		{
+			lf->rgb.r >>= 1;
+			lf->rgb.g >>= 1;
+			lf->rgb.b >>= 1;
+			lf->rgb.pad >>= 1;
+		}
+
+		lf->sin_index1 = seed & 0xFFF;
+		lf->sin_index2 = (seed >> 4) & 0xFFF;
+		lf->sin_addition1 = -(seed & 3);
+		lf->sin_addition2 = -((seed >> 8) & 7);
+		lf->type = type;
+	}
+
+	return (numLeaves > 0) ? 0 : gDoLeaves;
+}
+
+// [0x41CE4] [D]
+void SwirlLeaves(int id)
+{
+	CAR_DATA *cp;
+	LEAF *lf;
+	int count;
+	int dx;
+	int dz;
+
+	cp = &car_data[id];
+
+	/* the original tests wheel_speed > 79999 or < -39999 with one unsigned compare */
+	if ((unsigned int)(cp->wheel_speed + 39999) <= 119998 || gDoLeaves == 0)
+		return;
+
+	if (pauseflag != 0)
+		return;
+
+	lf = leaf;
+	for (count = 0; count < MAX_LEAVES; count++, lf++)
+	{
+		if ((lf->flags & DEBRIS_FLAG_ACTIVE) == 0 || lf->position.vy + cp->location.vy < -199)
+			continue;
+
+		dx = cp->location.vx - lf->position.vx;
+		dz = cp->location.vz - lf->position.vz;
+
+		if ((unsigned int)(dx + 359) < 719 && dz < 360 && dz > -360)
+		{
+			lf->direction.vy = -30 - (rand() & 0x3F);
+			lf->position.vy--;
+		}
+	}
+}
 
 // [0x41E2C] [D]
 void InitDebrisNames(void)
@@ -75,4 +646,2401 @@ void InitDebrisNames(void)
 
 	GetTextureDetails("LIGHTREF", &lightref_texture);
 	GetTextureDetails("SUN2", &light_pool_texture);
+}
+
+// [0x42290] [D]
+void InitDebris(void)
+{
+	int i;
+	int j;
+	SMOKE *sm;
+	TRI_POINT_LONG temptri;
+	TRI_POINT *tp;
+
+	for (i = 0; i < MAX_LAMP_STREAKS; i++)
+		Known_Lamps[i].set = 0;
+
+	texture_is_icon = 0;
+	StreakCount1 = 0;
+
+	if (gInMotel == 1)
+		return;
+
+	main_cop_light_pos = rand() % 7;
+
+	for (i = 0; i < MAX_DEBRIS; i++)
+	{
+		debris_alloc[i] = i;
+		debris[i].num = i;
+		debris[i].pos = 0;
+	}
+
+	debris_rotvec.vx = 0;
+	debris_rotvec.vy = 0;
+	debris_rotvec.vz = 0;
+	leaf_rotvec.vx = 0;
+	leaf_rotvec.vy = 0;
+	leaf_rotvec.vz = 0;
+
+	/* the spin frames of each debris shape */
+	for (next_debris = 0; next_debris < DEBRIS_ROT_STEPS; next_debris++)
+	{
+		RotMatrixXYZ(&debris_mat, &debris_rotvec);
+		RotMatrixXYZ(&leaf_mat, &leaf_rotvec);
+
+		for (j = 0; j < NUM_DEBRIS_SHAPES; j++)
+		{
+			if (j == 1)
+				SetRotMatrix(&leaf_mat);
+			else
+				SetRotMatrix(&debris_mat);
+
+			temptri = *debris_data[j];
+
+			/* NOTE: TRI_POINT_LONG vertices have no pad; MatrixRotate only touches vx..vz */
+			MatrixRotate((VECTOR *)&temptri.v0);
+			MatrixRotate((VECTOR *)&temptri.v1);
+			MatrixRotate((VECTOR *)&temptri.v2);
+
+			tp = &debris_rot_table[j][next_debris];
+			tp->v0.vx = temptri.v0.vx;
+			tp->v0.vy = temptri.v0.vy;
+			tp->v0.vz = temptri.v0.vz;
+			tp->v1.vx = temptri.v1.vx;
+			tp->v1.vy = temptri.v1.vy;
+			tp->v1.vz = temptri.v1.vz;
+			tp->v2.vx = temptri.v2.vx;
+			tp->v2.vy = temptri.v2.vy;
+			tp->v2.vz = temptri.v2.vz;
+		}
+
+		debris_rotvec.vx += 128;
+		debris_rotvec.vy += 256;
+		debris_rotvec.vz += 128;
+		leaf_rotvec.vy += 128;
+	}
+
+	next_debris = 0;
+	next_smoke = 0;
+
+	sm = smoke;
+	for (i = 0; i < MAX_SMOKE; i++, sm++)
+	{
+		smoke_alloc[i] = i;
+		sm->num = i;
+		/* NOTE: the original clears an unnamed short right after SMOKE.num (offset 78) */
+		((short *)&sm->num)[1] = 0;
+		sm->flags = 0;
+	}
+
+	next_smoke = 0;
+	next_debris_unused = 0;
+	next_leaf = 0;
+
+	for (i = 0; i < MAX_LEAVES; i++)
+	{
+		leaf_alloc[i] = i;
+		leaf[i].num = i;
+		leaf[i].pos = 0;
+	}
+
+	next_leaf = 0;
+	birds[0].life = 0;
+	damagedLampIndex = 0;
+
+	for (i = 0; i < DAMAGED_LAMP_SLOTS; i++)
+		damaged_lamp[i].cop = NULL;
+
+	for (i = 0; i < MAX_DAMAGED_OBJECTS; i++)
+		damaged_object[i].cop = NULL;
+
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+	giSmashablesHit = 0;
+}
+
+// [0x42678] [D]
+int AllocateSmoke(void)
+{
+	if (next_smoke >= MAX_SMOKE)
+		return -1;
+
+	return smoke_alloc[next_smoke++];
+}
+
+// [0x426B4] [D]
+void AddGroundDebris(void)
+{
+	int seed;
+	int dx;
+	int dz;
+	int count;
+	CELL_OBJECT *cop;
+	MODEL *model;
+	VECTOR Position;
+	ROUTE_DATA routeData;
+
+	/* only while the player car is fast: |wheel_speed| > 99999 */
+	if ((unsigned int)(car_data[0].wheel_speed + 99999) <= 199998)
+		return;
+
+	groundDebrisPtr = ground_debris;
+
+	for (count = 0; count < MAX_GROUND_DEBRIS; count++, groundDebrisPtr++)
+	{
+		cop = *groundDebrisPtr;
+
+		if (cop == NULL)
+			break;
+
+		dx = cop->pos.vx - camera_position.vx;
+		dz = cop->pos.vz - camera_position.vz;
+
+		if (dx < 0)
+			dx = -dx;
+		if (dz < 0)
+			dz = -dz;
+
+		/* leaves are spawned in a ring 7000..9000 around the camera */
+		if (dx > 9000 || dz > 9000)
+			break;
+
+		if (dx < 7000 && dz < 7000)
+			break;
+
+		if (next_leaf >= GROUND_LEAVES_LIMIT)
+			break;
+
+		seed = rand();
+		Position.vx = cop->pos.vx + (seed & 0x3FF) - 512;
+		Position.vz = cop->pos.vz + (rand() & 0x3FF) - 512;
+
+		ROADS_GetRouteData(Position.vx, Position.vz, &routeData);
+		Position.vy = -routeData.height;
+
+		model = modelpointers[cop->type];
+
+		if (model->flags2 & 0x2000)
+			AddLeaf(&Position, (seed & 7) + 1, 1);
+		else
+			AddLeaf(&Position, (seed & 3) + 1, 2);
+	}
+}
+
+// [0x42C8C] [D]
+// NOTE: the reflection height is MapHeight of the camera-relative lamp position, as in the original.
+int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type)
+{
+	short size;
+	int i;
+	unsigned char damage;
+	VECTOR pos;
+	VECTOR position;
+	VECTOR lightPos;
+	CVECTOR colour;
+	CVECTOR colour1;
+
+	colour = streetLightColour;
+	colour1 = streetLightColourDim;
+
+	size = (type != 0) ? 100 : 50;
+
+	pos.vx = cop->pos.vx - camera_position.vx + x;
+	pos.vz = cop->pos.vz - camera_position.vz + z;
+
+	/* a damaged lamp flickers; a broken one is dark */
+	for (i = 0; i < DAMAGED_LAMP_SLOTS; i++)
+	{
+		if (damaged_lamp[i].cop != cop)
+			continue;
+
+		damage = damaged_lamp[i].damage;
+
+		if (damage >= 3)
+			return 0;
+
+		colour.r = colour.g = colour.b = (rand() & 0x3F) - (damage * 32 - 90);
+		colour1.r = colour1.g = colour1.b = colour.b >> 1;
+		break;
+	}
+
+	pos.vy = cop->pos.vy - camera_position.vy + y;
+
+	position.vx = pos.vx;
+	position.vz = pos.vz;
+	position.vy = -MapHeight(&pos) - camera_position.vy;
+
+	colour.cd = 0;
+	LightSortCorrect = -30;
+
+	lightPos = pos;
+
+	LightIndex = find_lamp_streak((int)(intptr_t)cop + x);
+	if (LightIndex >= 0)
+		colour.cd = LIGHT_CD_LAMP | LIGHT_CD_NARROW;
+
+	ShowLight(&lightPos, &colour, size, &light_texture);
+	ShowLight1(&lightPos, &colour1, size * 3, &light_texture);
+	DisplayLightReflections(&position, &colour1, size * 2, &lightref_texture.coords.u0);
+
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+	return LIGHT_SORT_DEFAULT;
+}
+
+// [0x42EBC] [D]
+// NOTE: a yang outside 0..63 leaves pos.vx/vz unset, as in the original.
+char *AddLightEffect(CELL_OBJECT *cop, int x, int y, int z)
+{
+	VECTOR pos;
+	VECTOR position;
+	VECTOR lightPos;
+	CVECTOR colour;
+	CVECTOR colour1;
+
+	switch (cop->yang >> 4)
+	{
+		case 0:
+			pos.vx = cop->pos.vx - camera_position.vx + x;
+			pos.vz = cop->pos.vz - camera_position.vz + z;
+			break;
+		case 1:
+			pos.vx = cop->pos.vx - camera_position.vx + z;
+			pos.vz = cop->pos.vz - camera_position.vz - x;
+			break;
+		case 2:
+			pos.vx = cop->pos.vx - camera_position.vx - x;
+			pos.vz = cop->pos.vz - camera_position.vz - z;
+			break;
+		case 3:
+			pos.vx = cop->pos.vx - camera_position.vx - z;
+			pos.vz = cop->pos.vz - camera_position.vz + x;
+			break;
+	}
+
+	colour.r = 25;
+	colour.g = 25;
+	colour.b = 25;
+
+	pos.vy = cop->pos.vy - camera_position.vy + y;
+
+	position.vx = pos.vx;
+	position.vz = pos.vz;
+	position.vy = -MapHeight(&pos) - camera_position.vy;
+
+	colour.cd = 0;
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+
+	lightPos = pos;
+	ShowLight(&lightPos, &colour, 400, &light_texture);
+
+	colour1.r = 140;
+	colour1.g = 140;
+	colour1.b = 140;
+
+	return DisplayLightReflections(&position, &colour1, 80, &lightref_texture.coords.u0);
+}
+
+// [0x430B8] [D]
+void PreLampStreak(void)
+{
+	int count;
+
+	/* the lamps not seen last frame give their slots to the new ones */
+	for (count = 0; count < MAX_LAMP_STREAKS && StreakCount1 != 0; count++)
+	{
+		if (Known_Lamps[count].set == 0)
+		{
+			Known_Lamps[count].id = NewLamp[--StreakCount1];
+			Known_Lamps[count].clock = FrameCnt - 2;
+		}
+	}
+
+	for (count = 0; count < MAX_LAMP_STREAKS; count++)
+	{
+		NewLamp[count] = 0;
+		Known_Lamps[count].set = 0;
+	}
+
+	StreakCount1 = 0;
+}
+
+// [0x4315C] [D]
+int find_lamp_streak(int LampId)
+{
+	int count;
+
+	for (count = 0; count < MAX_LAMP_STREAKS; count++)
+	{
+		if (Known_Lamps[count].id == LampId)
+		{
+			Known_Lamps[count].set = 1;
+			return count;
+		}
+	}
+
+	if (StreakCount1 < MAX_LAMP_STREAKS)
+		NewLamp[StreakCount1++] = LampId;
+
+	return -1;
+}
+
+// [0x4343C] [D]
+// NOTE: the original inlines find_lamp_streak here. The ground light height is MapHeight
+// of pos after ShowLight moved it to camera space, as in the original. Flags without a
+// colour bit leave the colour unset, as in the original.
+int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
+{
+	int pitch;
+	int pitchAbs;
+	unsigned int yawWrapped;
+	int yaw;
+	int yawAbs;
+	int fade;
+	CVECTOR colour;
+	CVECTOR colour1;
+	VECTOR pos;
+	VECTOR position;
+
+	if (flags & 0x200)
+	{
+		colour.r = 255;
+		colour.g = 25;
+		colour.b = 25;
+	}
+	else if (flags & 0x400)
+	{
+		colour.r = 255;
+		colour.g = 100;
+		colour.b = 35;
+	}
+	else if (flags & 0x800)
+	{
+		colour.r = 25;
+		colour.g = 255;
+		colour.b = 25;
+	}
+
+	colour.cd = 0;
+
+	switch ((cop->yang + 8) >> 4)
+	{
+		case 0:
+			pos.vx = cop->pos.vx - camera_position.vx + x;
+			pos.vz = cop->pos.vz - camera_position.vz + z;
+			break;
+		case 1:
+			pos.vx = cop->pos.vx - camera_position.vx + z;
+			pos.vz = cop->pos.vz - camera_position.vz - x;
+			break;
+		case 2:
+			pos.vx = cop->pos.vx - camera_position.vx - x;
+			pos.vz = cop->pos.vz - camera_position.vz - z;
+			break;
+		case 3:
+			pos.vx = cop->pos.vx - camera_position.vx - z;
+			pos.vz = cop->pos.vz - camera_position.vz + x;
+			break;
+	}
+
+	pitch = ((camera_angle.vx + 2048) & 0xFFF) - 2048;
+	pitchAbs = (pitch < 0) ? -pitch : pitch;
+
+	pos.vy = cop->pos.vy - camera_position.vy + y;
+
+	/* the camera yaw relative to the way the light faces */
+	yawWrapped = ((-camera_angle.vy & 0xFFF) - (cop->yang << 6) + 2048) & 0xFFF;
+	yaw = yawWrapped - 2048;
+	yawAbs = (yaw < 0) ? -yaw : yaw;
+
+	if (yawAbs > TRAFFIC_LIGHT_VIEW)
+		return 0;
+
+	colour1.r = colour.r >> 4;
+	colour1.g = colour.g >> 4;
+	colour1.b = colour.b >> 4;
+
+	position.vx = pos.vx;
+	position.vz = pos.vz;
+
+	if (pitchAbs + yawAbs < TRAFFIC_LIGHT_VIEW)
+	{
+		fade = TRAFFIC_LIGHT_VIEW - (pitchAbs + yawAbs);
+		if (fade < 0)
+			fade = 0;
+
+		colour.r = (colour.r * fade) >> 10;
+		colour.g = (colour.g * fade) >> 10;
+		colour.b = (colour.b * fade) >> 10;
+
+		LightSortCorrect = -140;
+
+		LightIndex = find_lamp_streak((int)(intptr_t)cop + x + y);
+
+		if (LightIndex < 0)
+			colour.cd = 0;
+		else
+			colour.cd = LIGHT_CD_LAMP;
+
+		ShowLight(&pos, &colour, 50, &light_texture);
+
+		colour.r >>= 1;
+		colour.g >>= 1;
+		colour.b >>= 1;
+
+		if (gNight != 0 || GameLevel == 3)
+			ShowFlare(&pos, &colour, 300, ((pitch + yaw + pos.vx + pos.vz) >> 3) & 0x1FFE);
+	}
+
+	position.vy = -MapHeight(&pos) - camera_position.vy;
+
+	if (gNight != 0)
+		ShowGroundLight(&position, &colour1, 400);
+
+	DisplayLightReflections(&position, &colour, 100, &lightref_texture.coords.u0);
+
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+	return LIGHT_SORT_DEFAULT;
+}
+
+// [0x43E8C] [D]
+// NOTE: the original stores the back fade (900 - front angle) in CarLightFadeBack and the
+// front fade (900 - back angle) in CarLightFadeFront; carLightAngle ends as the back angle.
+void FindCarLightFade(int id)
+{
+	CAR_DATA *cp;
+	short carPitch;
+	short frontDirection;
+	short backDirection;
+	short cameraDirection;
+	int wrapped;
+	int angleAbs;
+
+	cp = &car_data[id];
+
+	carPitch = cp->rotation.vx;
+	frontDirection = cp->direction & 0xFFF;
+	backDirection = (cp->direction + 2048) & 0xFFF;
+
+	cameraDirection = ratan2(cp->location.vx - camera_position.vx, cp->location.vz - camera_position.vz);
+
+	wrapped = (camera_angle.vx - carPitch + 2048) & 0xFFF;
+	carLightPitch = wrapped - 2048;
+	carLightPitchAbs = (wrapped >= 2048) ? wrapped - 2048 : 2048 - wrapped;
+
+	wrapped = ((cameraDirection & 0xFFF) - frontDirection + 2048) & 0xFFF;
+	angleAbs = wrapped - 2048;
+	carLightAngle = angleAbs;
+	if (angleAbs < 0)
+		angleAbs = 2048 - wrapped;
+	carLightAngleAbs = angleAbs;
+
+	wrapped = ((cameraDirection & 0xFFF) - backDirection + 2048) & 0xFFF;
+	carLightAngle = wrapped - 2048;
+	CarLightFadeBack = 900 - (angleAbs + carLightPitchAbs);
+
+	if (carLightAngle >= 0)
+		carLightAngleAbs = wrapped - 2048;
+	else
+		carLightAngleAbs = 2048 - wrapped;
+
+	CarLightFadeFront = 900 - (carLightAngleAbs + carLightPitchAbs);
+}
+
+// [0x43FDC] [D]
+// NOTE: reflectionPos is left unset when wetness < 10, as in the original.
+void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag)
+{
+	int CarLightFade;
+	unsigned char lightFlag;
+	CAR_DATA *cp;
+	VECTOR reflectionPos;
+	VECTOR position;
+	SVECTOR localPosition;
+
+	lightFlag = flag;
+
+	if (flag == 255)
+	{
+		CarLightFade = 255;
+		lightFlag = 0;
+	}
+	else
+	{
+		CarLightFade = (flag & 1) ? CarLightFadeFront : CarLightFadeBack;
+
+		if (CarLightFade < 0)
+			return;
+	}
+
+	colour->r = (colour->r * CarLightFade) >> 10;
+	colour->b = (colour->b * CarLightFade) >> 10;
+	colour->g = (colour->g * CarLightFade) >> 10;
+
+	SetRotMatrix(&drawCarMat[carId]);
+
+	cp = &car_data[carId];
+
+	memset(&position, 0, 12);
+	position.vx = cp->location.vx - camera_position.vx;
+	position.vy = -cp->location.vy - camera_position.vy;
+	position.vz = cp->location.vz - camera_position.vz;
+
+	localPosition = *v1;
+
+	gte_ldtr(position.vx, position.vy, position.vz);
+	gte_ldv0(&localPosition);
+	gte_rt();
+	gte_stlvnl(&position);
+
+	if (wetness >= WETNESS_REFLECT)
+	{
+		reflectionPos.vx = position.vx;
+		reflectionPos.vz = position.vz;
+		reflectionPos.pad = position.pad;
+		reflectionPos.vy = -MapHeight(&car_data[carId].location) - camera_position.vy;
+	}
+
+	colour->cd = lightFlag;
+
+	ShowLight(&position, colour, size, texture);
+	ShowFlare(&position, colour, size * 3, ((v1->vx + v1->vz) >> 2) + ((carLightPitch + carLightAngle) & 0xFFF) * 2);
+	DisplayLightReflections(&reflectionPos, colour, size, &lightref_texture.coords.u0);
+}
+
+// [0x4428C] [D]
+// NOTE: uses the GTE translation and rotation left by the previous ShowLight call;
+// v1 is not read. The return value is a leftover register (callers ignore it).
+char *ShowLight1(VECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	int z;
+
+	vert[0].vx = (-3 * size) >> 1;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = (3 * size) >> 1;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = (-3 * size) >> 1;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = (3 * size) >> 1;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	poly->u0 = texture->coords.u0;
+	poly->v0 = texture->coords.v0;
+	poly->u1 = texture->coords.u1;
+	poly->v1 = texture->coords.v1;
+	poly->u2 = texture->coords.u2;
+	poly->v2 = texture->coords.v2;
+	poly->u3 = texture->coords.u3;
+	poly->v3 = texture->coords.v3;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	poly->r0 = colour->r;
+	poly->g0 = colour->g;
+	poly->b0 = colour->b;
+
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+	gte_stsz(&z);
+
+	if (z < LIGHT_MIN_Z)
+		return NULL;
+
+	gte_ldv0(&vert[3]);
+	gte_rtps();
+
+	poly->tpage = texture->tpageid | 0x20;
+	poly->clut = texture->clutid;
+
+	z = (z >> 3) + LightSortCorrect;
+	if (z < 0)
+		z = 0;
+
+	addPrim(&current->ot[z], poly);
+
+	gte_stsxy(&poly->x3);
+
+	current->primptr += sizeof(POLY_FT4);
+	return current->primptr;
+}
+
+// [A] stores a packed 32-bit screen position into a primitive's x/y pair.
+static void SetPackedXY(short *xy, int packed)
+{
+	xy[0] = (short)packed;
+	xy[1] = (short)(packed >> 16);
+}
+
+// [A] the light streak behind a moving lamp or car light: a POLY_G4 from the light's
+// current screen centre back to where it was two frames ago, then a null POLY_FT3 that
+// resets the texture page. Part of ShowLight in the original.
+static void AddLightStreak(POLY_FT4 *light, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
+{
+	POLY_G4 *trail;
+	POLY_FT3 *null;
+	int oldX;
+	int oldY;
+	int centreX;
+	int centreY;
+	int width;
+	int dist;
+	int angle;
+	int dx;
+	int dy;
+	int absX;
+	int absY;
+
+	oldX = trails[(FrameCnt - 3) & 3].x;
+	oldY = trails[(FrameCnt - 3) & 3].y;
+
+	centreX = (light->x0 + light->x3) >> 1;
+	centreY = (light->y0 + light->y3) >> 1;
+
+	*clock = FrameCnt;
+	trails[FrameCnt & 3].x = centreX;
+	trails[FrameCnt & 3].y = centreY;
+
+	width = light->x0 - light->x3;
+	if (width < 0)
+		width = -width;
+
+	absX = oldX - centreX;
+	if (absX < 0)
+		absX = -absX;
+	absY = oldY - centreY;
+	if (absY < 0)
+		absY = -absY;
+	dist = absX + absY;
+
+	/* no streak for a tiny light or one that hardly moved */
+	if (size < 2 || dist < 2)
+		return;
+
+	trail = (POLY_G4 *)current->primptr;
+
+	angle = -ratan2(oldX - centreX, oldY - centreY) & 0xFFF;
+
+	dx = (3 * rcossin_tbl[angle * 2 + 1] * width) >> shift;
+	dy = (3 * rcossin_tbl[angle * 2] * width) >> shift;
+
+	/* the original writes each x/y pair as one word: a negative x borrows from y */
+	SetPackedXY(&trail->x0, ((centreY + dy) << 16) + centreX + dx);
+	SetPackedXY(&trail->x1, ((centreY - dy) << 16) + centreX - dx);
+	SetPackedXY(&trail->x2, ((oldY - tail) << 16) + oldX);
+	SetPackedXY(&trail->x3, ((oldY + tail) << 16) + oldX);
+
+	setPolyG4(trail);
+	setSemiTrans(trail, 1);
+
+	if (halve)
+	{
+		trail->r0 = colour->r >> 1;
+		trail->g0 = colour->g >> 1;
+		trail->b0 = colour->b >> 1;
+		trail->r1 = colour->r >> 1;
+		trail->g1 = colour->g >> 1;
+		trail->b1 = colour->b >> 1;
+	}
+	else
+	{
+		trail->r0 = colour->r;
+		trail->g0 = colour->g;
+		trail->b0 = colour->b;
+		trail->r1 = colour->r;
+		trail->g1 = colour->g;
+		trail->b1 = colour->b;
+	}
+
+	trail->r2 = 0;
+	trail->g2 = 0;
+	trail->b2 = 0;
+	trail->r3 = 0;
+	trail->g3 = 0;
+	trail->b3 = 0;
+
+	addPrim(&current->ot[otz], trail);
+	current->primptr += sizeof(POLY_G4);
+
+	null = (POLY_FT3 *)current->primptr;
+	setPolyFT3(null);
+	null->x0 = -1;
+	null->y0 = -1;
+	null->x1 = -1;
+	null->y1 = -1;
+	null->x2 = -1;
+	null->y2 = -1;
+	null->tpage = 0x20;
+
+	addPrim(&current->ot[otz], null);
+	current->primptr += sizeof(POLY_FT3);
+}
+
+// [A] a light that did not move on screen last frame: all its trail points to the centre.
+static void ResetLightTrails(POLY_FT4 *light, SXYPAIR *trails, short *clock)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		trails[i].x = (light->x0 + light->x3) >> 1;
+		trails[i].y = (light->y0 + light->y3) >> 1;
+	}
+
+	*clock = FrameCnt;
+}
+
+// [0x4449C] [D]
+// NOTE: returns 0; the original returns a leftover register (callers ignore it).
+int ShowLight(VECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	int z;
+	int tail;
+	int index;
+	LAMP_STREAK *lamp;
+	CAR_DATA *cp;
+
+	Apply_Inv_CameraMatrix(v1);
+	gte_ldtr(v1->vx, v1->vy, v1->vz);
+	SetRotMatrix(&norot);
+
+	vert[0].vx = (-3 * size) >> 1;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = (3 * size) >> 1;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = (-3 * size) >> 1;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = (3 * size) >> 1;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	poly->u0 = texture->coords.u0;
+	poly->v0 = texture->coords.v0;
+	poly->u1 = texture->coords.u1;
+	poly->v1 = texture->coords.v1;
+	poly->u2 = texture->coords.u2;
+	poly->v2 = texture->coords.v2;
+	poly->u3 = texture->coords.u3;
+	poly->v3 = texture->coords.v3;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	poly->r0 = colour->r;
+	poly->g0 = colour->g;
+	poly->b0 = colour->b;
+
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+	gte_stsz(&z);
+
+	if (z < LIGHT_MIN_Z)
+		return 0;
+
+	gte_ldv0(&vert[3]);
+	gte_rtps();
+	gte_stsxy(&poly->x3);
+
+	poly->tpage = texture->tpageid | 0x20;
+	poly->clut = texture->clutid;
+
+	z = (z >> 3) + LightSortCorrect;
+	if (z < 0)
+		z = 0;
+
+	tail = (z >= LIGHT_FAR_Z) ? 0 : (LIGHT_FAR_Z - z) >> 13;
+
+	addPrim(&current->ot[z], poly);
+	current->primptr += sizeof(POLY_FT4);
+
+	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
+	{
+		/* a street or traffic lamp */
+		lamp = &Known_Lamps[LightIndex];
+
+		if (CameraChanged == 0 && lamp->clock == FrameCnt - 1)
+			AddLightStreak(poly, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
+		else
+			ResetLightTrails(poly, lamp->light_trails, &lamp->clock);
+
+		return 0;
+	}
+
+	/* a car light */
+	if (colour->cd & LIGHT_CD_TRAIL0)
+		index = 0;
+	else if (colour->cd & LIGHT_CD_TRAIL1)
+		index = 1;
+	else if (colour->cd & LIGHT_CD_TRAIL2)
+		index = 2;
+	else if (colour->cd & LIGHT_CD_TRAIL3)
+		index = 3;
+	else
+		return 0;
+
+	cp = &car_data[gcar_num];
+
+	if (CameraChanged == 0 && cp->old_clock[index] == FrameCnt - 1)
+		AddLightStreak(poly, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
+	else
+		ResetLightTrails(poly, cp->light_trails[index], &cp->old_clock[index]);
+
+	return 0;
+}
+
+// [0x451A8] [D]
+// NOTE: returns NULL; the original returns a leftover register (callers ignore it).
+char *ShowGroundLight(VECTOR *v1, CVECTOR *colour, short size)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	int z;
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	vert[0].vx = v1->vx - size;
+	vert[0].vy = v1->vy;
+	vert[0].vz = v1->vz + size;
+	vert[1].vx = v1->vx + size;
+	vert[1].vy = v1->vy;
+	vert[1].vz = v1->vz + size;
+	vert[2].vx = v1->vx - size;
+	vert[2].vy = v1->vy;
+	vert[2].vz = v1->vz - size;
+	vert[3].vx = v1->vx + size;
+	vert[3].vy = v1->vy;
+	vert[3].vz = v1->vz - size;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	poly->u0 = light_texture.coords.u0;
+	poly->v0 = light_texture.coords.v0;
+	poly->u1 = light_texture.coords.u1;
+	poly->v1 = light_texture.coords.v1;
+	poly->u2 = light_texture.coords.u2;
+	poly->v2 = light_texture.coords.v2;
+	poly->u3 = light_texture.coords.u3;
+	poly->v3 = light_texture.coords.v3;
+	poly->tpage = lensflare_texture.tpageid | 0x20;
+	poly->clut = lensflare_texture.clutid;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	poly->r0 = colour->r;
+	poly->g0 = colour->g;
+	poly->b0 = colour->b;
+
+	gte_stsz(&z);
+
+	/* only 150..10000 deep */
+	if ((unsigned int)(z - 150) < 9851)
+	{
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+
+		gte_ldv0(&vert[3]);
+		gte_rtps();
+
+		addPrim(&current->ot[z >> 3], poly);
+		current->primptr += sizeof(POLY_FT4);
+
+		gte_stsxy(&poly->x3);
+	}
+
+	return NULL;
+}
+
+// [0x45460] [D]
+void RoundShadow(VECTOR *v1, CVECTOR *colour, short size)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	int z;
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	vert[0].vx = v1->vx - size;
+	vert[0].vy = v1->vy;
+	vert[0].vz = v1->vz + size;
+	vert[1].vx = v1->vx + size;
+	vert[1].vy = v1->vy;
+	vert[1].vz = v1->vz + size;
+	vert[2].vx = v1->vx - size;
+	vert[2].vy = v1->vy;
+	vert[2].vz = v1->vz - size;
+	vert[3].vx = v1->vx + size;
+	vert[3].vy = v1->vy;
+	vert[3].vz = v1->vz - size;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	poly->u0 = lensflare_texture.coords.u0;
+	poly->v0 = lensflare_texture.coords.v0;
+	poly->u1 = lensflare_texture.coords.u1;
+	poly->v1 = lensflare_texture.coords.v1;
+	poly->u2 = lensflare_texture.coords.u2;
+	poly->v2 = lensflare_texture.coords.v2;
+	poly->u3 = lensflare_texture.coords.u3;
+	poly->v3 = lensflare_texture.coords.v3;
+	poly->tpage = light_texture.tpageid | 0x40;
+	poly->clut = light_texture.clutid;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	poly->r0 = colour->r;
+	poly->g0 = colour->g;
+	poly->b0 = colour->b;
+
+	gte_stsz(&z);
+
+	if ((unsigned int)(z - 150) < 9851)
+	{
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+
+		gte_ldv0(&vert[3]);
+		gte_rtps();
+
+		addPrim(&current->ot[z >> 3], poly);
+		current->primptr += sizeof(POLY_FT4);
+
+		gte_stsxy(&poly->x3);
+	}
+}
+
+// [0x45718] [D]
+// NOTE: returns NULL; the original returns a leftover register (callers ignore it).
+char *ShowFlare(VECTOR *v1, CVECTOR *colour, short size, int rotation)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	SVECTOR direction;
+	MATRIX temp_matrix;
+	int z;
+
+	gte_ldtr(v1->vx, v1->vy, v1->vz);
+
+	direction.vx = 0;
+	direction.vy = 0;
+	direction.vz = rotation;
+	RotMatrixXYZ(&temp_matrix, &direction);
+
+	/* the flare is 1.5 times wider than high */
+	temp_matrix.m[0][0] = (3 * temp_matrix.m[0][0]) >> 1;
+	temp_matrix.m[0][1] = (3 * temp_matrix.m[0][1]) >> 1;
+	temp_matrix.m[0][2] = (3 * temp_matrix.m[0][2]) >> 1;
+	SetRotMatrix(&temp_matrix);
+
+	vert[0].vx = -size;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = size;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = -size;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = size;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	poly->u0 = flare_texture.coords.u0;
+	poly->v0 = flare_texture.coords.v0;
+	poly->u1 = flare_texture.coords.u1;
+	poly->v1 = flare_texture.coords.v1;
+	poly->u2 = flare_texture.coords.u2;
+	poly->v2 = flare_texture.coords.v2 - 1;
+	poly->u3 = flare_texture.coords.u3;
+	poly->v3 = flare_texture.coords.v3 - 1;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	poly->r0 = colour->r >> 1;
+	poly->g0 = colour->g >> 1;
+	poly->b0 = colour->b >> 1;
+
+	gte_stsz(&z);
+	z >>= 3;
+
+	if (z < LIGHT_MIN_Z)
+		return NULL;
+
+	z += LightSortCorrect;
+	if (z <= 0)
+		z = 1;
+
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+
+	gte_ldv0(&vert[3]);
+	gte_rtps();
+
+	poly->tpage = flare_texture.tpageid | 0x20;
+	poly->clut = flare_texture.clutid;
+
+	addPrim(&current->ot[z], poly);
+	current->primptr += sizeof(POLY_FT4);
+
+	gte_stsxy(&poly->x3);
+
+	return NULL;
+}
+
+// [0x45A04] [D]
+// NOTE: the splash is drawn at height 50 (just below the road), not at smoke->position.vy.
+void DisplayWater(SMOKE *smoke)
+{
+	POLY_FT4 *poly;
+	SVECTOR vert[4];
+	int size;
+	int z;
+	int z1;
+	int z2;
+	int z3;
+	int z4;
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	size = smoke->start_w;
+
+	vert[0].vx = smoke->position.vx - size - camera_position.vx;
+	vert[0].vy = 50 - camera_position.vy;
+	vert[0].vz = smoke->position.vz + size - camera_position.vz;
+	vert[1].vx = smoke->position.vx + size - camera_position.vx;
+	vert[1].vy = 50 - camera_position.vy;
+	vert[1].vz = smoke->position.vz + size - camera_position.vz;
+	vert[2].vx = smoke->position.vx - size - camera_position.vx;
+	vert[2].vy = 50 - camera_position.vy;
+	vert[2].vz = smoke->position.vz - size - camera_position.vz;
+	vert[3].vx = smoke->position.vx + size - camera_position.vx;
+	vert[3].vy = 50 - camera_position.vy;
+	vert[3].vz = smoke->position.vz - size - camera_position.vz;
+
+	gte_ldv3(&vert[0], &vert[1], &vert[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	setPolyFT4(poly);
+	poly->r0 = NightAmbient;
+	poly->g0 = NightAmbient;
+	poly->b0 = NightAmbient;
+	poly->tpage = sea_texture.tpageid;
+
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+	gte_stsz3(&z1, &z2, &z3);
+
+	gte_ldv0(&vert[3]);
+	gte_rtps();
+
+	poly->u0 = sea_texture.coords.u0;
+	poly->v0 = sea_texture.coords.v0;
+	poly->u1 = sea_texture.coords.u1;
+	poly->v1 = sea_texture.coords.v1;
+	poly->u2 = sea_texture.coords.u2;
+	poly->v2 = sea_texture.coords.v2;
+	poly->u3 = sea_texture.coords.u3;
+	poly->v3 = sea_texture.coords.v3;
+	poly->clut = sea_texture.clutid;
+
+	gte_stsz(&z4);
+
+	z = (z1 + z2 + z3 + z4) >> 5;
+
+	addPrim(&current->ot[z], poly);
+
+	gte_stsxy(&poly->x3);
+
+	current->primptr += sizeof(POLY_FT4);
+}
+
+// [0x45CEC] [D]
+void DisplaySpark(SMOKE *spark)
+{
+	POLY_G3 *poly;
+	SVECTOR v[3];
+	int z;
+	unsigned char trans;
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	v[0].vx = spark->position.vx - camera_position.vx;
+	v[0].vy = spark->position.vy - camera_position.vy;
+	v[0].vz = spark->position.vz - camera_position.vz;
+
+	v[1].vx = v[0].vx + 5;
+	v[1].vy = v[0].vy;
+	v[1].vz = v[0].vz + 5;
+
+	v[2].vx = spark->final_tail_pos.vx - camera_position.vx;
+	v[2].vy = spark->final_tail_pos.vy - camera_position.vy;
+	v[2].vz = spark->final_tail_pos.vz - camera_position.vz;
+
+	gte_ldv3(&v[0], &v[1], &v[2]);
+	gte_rtpt();
+
+	poly = (POLY_G3 *)current->primptr;
+	setPolyG3(poly);
+
+	trans = spark->transparency;
+
+	if (spark->start_w == 2)
+	{
+		/* a green glass shard spark (red-brown in the level 6 desert) */
+		if (GameLevel == 6)
+		{
+			poly->r0 = 160;
+			poly->g0 = 60;
+			poly->b0 = 50;
+			poly->r1 = 160;
+			poly->g1 = 60;
+			poly->b1 = 50;
+			poly->r2 = 160;
+			poly->g2 = 60;
+			poly->b2 = 50;
+		}
+		else
+		{
+			poly->r0 = 0;
+			poly->g0 = trans >> 2;
+			poly->b0 = 0;
+			poly->r1 = 0;
+			poly->g1 = trans >> 2;
+			poly->b1 = 0;
+
+			if (gNight != 0)
+			{
+				poly->r2 = 20;
+				poly->g2 = 10;
+				poly->b2 = 0;
+			}
+			else
+			{
+				poly->r2 = (128 - trans) >> 2;
+				poly->g2 = 32;
+				poly->b2 = 0;
+			}
+		}
+	}
+	else
+	{
+		poly->r0 = trans;
+		poly->g0 = trans;
+		poly->b0 = trans >> 1;
+		poly->r1 = trans;
+		poly->g1 = trans;
+		poly->b1 = trans >> 1;
+		poly->r2 = trans;
+		poly->g2 = 0;
+		poly->b2 = 0;
+	}
+
+	gte_stsz(&z);
+
+	if (z > 50)
+	{
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+
+		addPrim(&current->ot[z >> 3], poly);
+		current->primptr += sizeof(POLY_G3);
+	}
+}
+
+// [0x466D4] [D]
+void GetSmokeDrift(VECTOR *Wind)
+{
+	if (SmokeCnt != CameraCnt)
+	{
+		SmokeCnt = CameraCnt;
+
+		SinTabIndex1 = (SinTabIndex1 + 3) & 0xFFF;
+		SinTabIndex2 = (SinTabIndex2 + 5) & 0xFFF;
+		SinTabIndex3 = (SinTabIndex3 + 7) & 0xFFF;
+
+		SinX = rcossin_tbl[SinTabIndex1 * 2] + rcossin_tbl[SinTabIndex2 * 2];
+		CosX = rcossin_tbl[((SinTabIndex1 + 1024) & 0xFFF) * 2] + rcossin_tbl[((SinTabIndex2 + 1024) & 0xFFF) * 2];
+
+		WindMagnitude = rcossin_tbl[SinTabIndex3 * 2] >> 10;
+	}
+
+	Wind->vy = 0;
+	Wind->vx = (WindMagnitude * CosX) >> 12;
+	Wind->vz = (-WindMagnitude * SinX) >> 12;
+}
+
+// [0x46E44] [D] [A]
+// NOTE: [A] on the host the pixel count stops at the end of lensflare_buffer[160]; the
+// original reads 12 rows of 14 (168) shorts, 8 past the end.
+void DrawLensFlare(void)
+{
+	static char last_attempt_failed;
+
+	int flare_col;
+	int i;
+	int j;
+	short *pbuffer;
+	int dx;
+	int dy;
+	int distance;
+	int intensity;
+	int gap;
+	int fsize;
+	int x;
+	int y;
+	FLAREREC *pFlareInfo;
+	POLY_FT4 *poly;
+	DR_MOVE *sample;
+	RECT16 rect;
+	CVECTOR col;
+	DVECTOR pos;
+	int flarez;
+
+	rect = lensflare_source;
+
+	col.r = col.g = col.b = (gNight != 0) ? 96 : 255;
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
+
+	if (gNight != 0)
+	{
+		gte_ldv0(&moon_position);
+	}
+	else
+	{
+		gte_ldv0(&sun_position);
+	}
+
+	gte_rtps();
+	gte_stsxy(&pos);
+	gte_stsz(&flarez);
+
+	/* how much of the sun was visible: white pixels around it, grabbed last frame */
+	flare_col = 0;
+
+	if (last_attempt_failed == 0)
+	{
+		pbuffer = lensflare_buffer;
+		StoreImage(&rect, (u_long *)lensflare_buffer);
+
+		for (i = 2; i < 14; i++)
+		{
+			for (j = 9; j >= 0; j--)
+			{
+#ifndef PSX
+				if (pbuffer >= lensflare_buffer + 160)
+					break;
+#endif
+				if (*pbuffer == -1 || *pbuffer == 0x7FFF)
+					flare_col++;
+
+				pbuffer++;
+			}
+
+			pbuffer += 4;
+		}
+	}
+
+	dx = pos.vx - FLARE_SCREEN_CX;
+	dy = pos.vy - FLARE_SCREEN_CY;
+	distance = SquareRoot0(dx * dx + dy * dy);
+
+	if (flarez > 0 && distance < 500)
+	{
+		if (gNight == 0 && gRainCount == 0 && GameLevel != 3)
+		{
+			DisplaySun(&pos, &col, 11, flare_col);
+			add_haze(((60 - (distance >> 1)) * flare_col) >> 5, ((60 - (distance >> 1)) * flare_col) >> 6, 7);
+		}
+
+		intensity = flare_col / 3 - 80 * distance / 500;
+
+		if (gNight != 0)
+			intensity >>= 1;
+
+		if (intensity >= 0 && flare_col != 0)
+		{
+			pFlareInfo = flare_info;
+
+			for (i = 0; i < NUM_FLARES; i++, pFlareInfo++)
+			{
+				gap = 2 * (128 - pFlareInfo->gapmod);
+				fsize = pFlareInfo->size;
+
+				poly = (POLY_FT4 *)current->primptr;
+
+				setPolyFT4(poly);
+				setSemiTrans(poly, 1);
+
+				y = dy * gap / 256 + FLARE_SCREEN_CY - (fsize >> 1);
+				x = dx * gap / 256 + FLARE_SCREEN_CX - ((fsize * 3) >> 2);
+
+				poly->x0 = x;
+				poly->y0 = y;
+				poly->x1 = x + ((fsize * 3) >> 1);
+				poly->y1 = y;
+				poly->x2 = x;
+				poly->y2 = y + fsize;
+				poly->x3 = x + ((fsize * 3) >> 1);
+				poly->y3 = y + fsize;
+
+				poly->r0 = (pFlareInfo->transparency.r * intensity) >> 6;
+				poly->g0 = (pFlareInfo->transparency.g * intensity) >> 6;
+				poly->b0 = (pFlareInfo->transparency.b * intensity) >> 6;
+
+				poly->u0 = lensflare_texture.coords.u0;
+				poly->v0 = lensflare_texture.coords.v0;
+				poly->u1 = lensflare_texture.coords.u1;
+				poly->v1 = lensflare_texture.coords.v1;
+				poly->u2 = lensflare_texture.coords.u2;
+				poly->v2 = lensflare_texture.coords.v2 - 4;
+				poly->u3 = lensflare_texture.coords.u3;
+				poly->v3 = lensflare_texture.coords.v3 - 4;
+				poly->clut = lensflare_texture.clutid;
+				poly->tpage = lensflare_texture.tpageid | 0x20;
+
+				addPrim(&current->ot[FLARE_OT], poly);
+				current->primptr += sizeof(POLY_FT4);
+			}
+		}
+	}
+
+	/* grab the pixels around the sun for the next frame */
+	rect.x = pos.vx - 8;
+	rect.y = pos.vy - 4;
+
+	if (rect.x >= 0 && rect.y >= 0 && rect.x + 16 < 513 && rect.y + 10 < 241)
+	{
+		last_attempt_failed = 0;
+
+		rect.y += current->disp.disp.y;
+
+		sample = (DR_MOVE *)current->primptr;
+		SetDrawMove(sample, &rect, lensflare_source.x, lensflare_source.y);
+
+		addPrim(&current->ot[FLARE_MOVE_OT], sample);
+		current->primptr += sizeof(DR_MOVE);
+	}
+	else
+	{
+		last_attempt_failed = 1;
+	}
+}
+
+// [0x47824] [D]
+// NOTE: type is (palette << 16) | kind: kind >= 8 uses ispeed as is and grey debris.
+void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type)
+{
+	int i;
+	int num;
+	int seed;
+	int kind;
+	int pal;
+	int vx;
+	int vy;
+	int vz;
+	DEBRIS *mydebris;
+
+	pal = type >> 16;
+	kind = type & 0xFFFF;
+
+	for (i = 0; i < num_debris; i++)
+	{
+		if (next_debris >= MAX_DEBRIS)
+			num = -1;
+		else
+			num = debris_alloc[next_debris++];
+
+		if (num == -1)
+			break;
+
+		mydebris = &debris[num];
+		mydebris->position.vx = ipos->vx;
+		mydebris->position.vy = ipos->vy;
+		mydebris->position.vz = ipos->vz;
+
+		if (kind >= 8)
+		{
+			vx = ispeed->vx;
+			vy = ispeed->vy;
+			vz = ispeed->vz;
+
+			mydebris->step = 2;
+			mydebris->rgb.r = 60;
+			mydebris->rgb.g = 60;
+			mydebris->rgb.b = 60;
+		}
+		else
+		{
+			seed = (short)rand();
+
+			vy = 2 * (seed & 0x7F00) * num_debris;
+			vx = (ispeed->vx + ((seed & 0x7F) - 64) * num_debris) << 10;
+			vz = ispeed->vz + 2 * ((rand() & 0x7FFF) - 0x4000) * num_debris;
+
+			mydebris->step = seed;
+
+			/* a car's palette colour */
+			if (pal >= 2)
+				pal = civilian_ai_data[pal - 2].palette + 1;
+
+			mydebris->rgb.r = debris_colour[pal].r;
+			mydebris->rgb.g = debris_colour[pal].g;
+			mydebris->rgb.b = debris_colour[pal].b;
+
+			if (gNight != 0)
+			{
+				mydebris->rgb.r >>= 1;
+				mydebris->rgb.g >>= 1;
+				mydebris->rgb.b >>= 1;
+			}
+		}
+
+		mydebris->type = kind & 7;
+		mydebris->direction.vx = vx >> 12;
+		mydebris->direction.vy = -(vy >> 12);
+		mydebris->direction.vz = vz >> 12;
+		mydebris->life = 128;
+		mydebris->flags = DEBRIS_FLAG_ACTIVE;
+		mydebris->pos = i & 0x1F;
+	}
+}
+
+// [0x47A90] [D]
+// NOTE: SmokeType 1 black smoke, 2 white, 4 flame, 5 slow white, 6 object smoke, else dust.
+void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int SmokeType, int WheelSpeed, VECTOR *Drift, int Exhaust)
+{
+	int num;
+	SMOKE *mysmoke;
+
+	num = AllocateSmoke();
+	if (num == -1)
+		return;
+
+	mysmoke = &smoke[num];
+
+	if (SmokeType == 4)
+	{
+		mysmoke->position.vx = ipos->vx;
+		mysmoke->position.vy = ipos->vy;
+		mysmoke->position.vz = ipos->vz;
+		mysmoke->start_w = start_w;
+		mysmoke->final_w = end_w;
+		mysmoke->step = ((end_w - start_w) / 128) * 4;
+		mysmoke->flags = SMOKE_FLAG_FLAME | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		mysmoke->life = 20;
+		mysmoke->halflife = 10;
+
+		if (WheelSpeed > 200000)
+			mysmoke->transparency = (800000 - WheelSpeed) >> 11;
+		else
+			mysmoke->transparency = 255;
+
+		mysmoke->t_step = (end_w - start_w) >> 2;
+	}
+	else if (SmokeType == 1)
+	{
+		if (Exhaust != 0)
+		{
+			mysmoke->position.vx = ipos->vx + (rand() & 0x3F);
+			mysmoke->position.vy = ipos->vy;
+			mysmoke->position.vz = ipos->vz + (rand() & 0x3F);
+			mysmoke->flags = SMOKE_FLAG_BLACK | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+			mysmoke->transparency = 140;
+			mysmoke->t_step = 2;
+		}
+		else
+		{
+			mysmoke->position.vx = ipos->vx;
+			mysmoke->position.vy = ipos->vy;
+			mysmoke->position.vz = ipos->vz;
+
+			if (WheelSpeed > 200000)
+				mysmoke->transparency = (800000 - WheelSpeed) >> 11;
+			else
+				mysmoke->transparency = 255;
+
+			mysmoke->t_step = (end_w - start_w) >> 5;
+		}
+
+		mysmoke->start_w = start_w;
+		mysmoke->final_w = end_w;
+		mysmoke->step = ((end_w - start_w) / 128) * 4;
+		mysmoke->flags = SMOKE_FLAG_BLACK | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		mysmoke->life = 40;
+		mysmoke->halflife = 20;
+	}
+	else if (SmokeType == 2 || SmokeType == 5)
+	{
+		if (Exhaust != 0)
+		{
+			mysmoke->position.vx = ipos->vx + (rand() & 7);
+			mysmoke->position.vy = ipos->vy;
+			mysmoke->position.vz = ipos->vz + (rand() & 7);
+			mysmoke->flags = SMOKE_FLAG_EXHAUST | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+			mysmoke->transparency = 70;
+			mysmoke->t_step = 2;
+		}
+		else
+		{
+			mysmoke->position.vx = ipos->vx + (rand() & 0x3F);
+			mysmoke->position.vy = ipos->vy;
+			mysmoke->position.vz = ipos->vz + (rand() & 0x3F);
+			mysmoke->flags = SMOKE_FLAG_WHITE | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		}
+
+		mysmoke->start_w = start_w;
+		mysmoke->final_w = end_w;
+
+		if (SmokeType == 5)
+		{
+			mysmoke->life = 32;
+			mysmoke->step = ((end_w - start_w) / 32) * 4;
+			mysmoke->t_step = (end_w - start_w) >> 5;
+			mysmoke->transparency = WheelSpeed;
+		}
+		else
+		{
+			mysmoke->t_step = (end_w - start_w) >> 6;
+			mysmoke->life = 128;
+			mysmoke->transparency = 80;
+			mysmoke->step = ((end_w - start_w) / 128) * 8;
+		}
+
+		mysmoke->halflife = 64;
+	}
+	else if (SmokeType == 6)
+	{
+		mysmoke->position.vx = ipos->vx;
+		mysmoke->position.vy = ipos->vy;
+		mysmoke->position.vz = ipos->vz;
+		mysmoke->transparency = 160;
+		mysmoke->step = 20;
+		mysmoke->life = 178;
+		mysmoke->flags = SMOKE_FLAG_OBJECT | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		mysmoke->t_step = 5;
+		mysmoke->start_w = start_w;
+		mysmoke->final_w = end_w;
+		mysmoke->halflife = 32;
+	}
+	else
+	{
+		mysmoke->position.vx = ipos->vx + (rand() & 0x3F);
+		mysmoke->position.vy = ipos->vy;
+		mysmoke->position.vz = ipos->vz + (rand() & 0x3F);
+		mysmoke->flags = SMOKE_FLAG_DUST | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		mysmoke->transparency = 60;
+		mysmoke->t_step = 5;
+		mysmoke->start_w = start_w;
+		mysmoke->final_w = end_w;
+		mysmoke->step = ((end_w - start_w) / 128) * 8;
+		mysmoke->life = 128;
+		mysmoke->halflife = 64;
+	}
+
+	if (Exhaust != 0)
+	{
+		mysmoke->drift.vx = Drift->vx;
+		mysmoke->drift.vy = Drift->vy;
+		mysmoke->drift.vz = Drift->vz;
+		mysmoke->drift_change.vx = 0;
+		mysmoke->drift_change.vy = 0;
+		mysmoke->drift_change.vz = 0;
+	}
+	else
+	{
+		mysmoke->drift.vx = 0;
+		mysmoke->drift.vy = 0;
+		mysmoke->drift.vz = 0;
+
+		/* short-lived smoke and flames rise */
+		if ((unsigned char)mysmoke->life < 40 || SmokeType == 4)
+		{
+			mysmoke->drift_change.vx = 0;
+			mysmoke->drift_change.vy = 1;
+			mysmoke->drift_change.vz = 0;
+		}
+		else
+		{
+			mysmoke->drift_change.vx = Drift->vx;
+			mysmoke->drift_change.vy = Drift->vy;
+			mysmoke->drift_change.vz = Drift->vz;
+		}
+	}
+}
+
+// [0x47FA4] [D]
+// NOTE: SparkType 1 white, 2 glass, else long-lived sparks.
+void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType)
+{
+	int i;
+	int num;
+	int seed;
+	int vx;
+	int vy;
+	SMOKE *mysmoke;
+
+	if (pauseflag != 0)
+		return;
+
+	for (i = 0; i < num_sparks; i++)
+	{
+		num = AllocateSmoke();
+		if (num < 0)
+			break;
+
+		seed = (short)rand();
+
+		mysmoke = &smoke[num];
+		mysmoke->position.vx = ipos->vx;
+		mysmoke->position.vy = ipos->vy;
+		mysmoke->position.vz = ipos->vz;
+		mysmoke->drift = mysmoke->position;
+		mysmoke->final_tail_pos = mysmoke->position;
+
+		/* NOTE: the original writes an unnamed short right after SMOKE.num (offset 78) */
+		((short *)&mysmoke->num)[1] = i * 4;
+
+		mysmoke->step = seed & 0x3F;
+		mysmoke->flags = SMOKE_FLAG_SPARK | SMOKE_FLAG_ACTIVE;
+
+		vx = (ispeed->vx - 0x4000 + (seed & 0x7F00)) * 4;
+		vy = (ispeed->vy + (seed & 0x7F)) << 10;
+
+		mysmoke->drift_change.vx = vx >> 12;
+		mysmoke->drift_change.vy = -(vy >> 12);
+		mysmoke->drift_change.vz = (ispeed->vz - 64 + (rand() & 0x7F)) >> 2;
+
+		if (SparkType == 1)
+		{
+			mysmoke->transparency = 200;
+			mysmoke->life = 10;
+			mysmoke->t_step = 2;
+			mysmoke->start_w = 0;
+		}
+		else if (SparkType == 2)
+		{
+			mysmoke->life = 10;
+			mysmoke->transparency = 255;
+			mysmoke->t_step = 2;
+			mysmoke->start_w = 2;
+		}
+		else
+		{
+			mysmoke->life = 40;
+			mysmoke->transparency = 255;
+			mysmoke->t_step = 10;
+			mysmoke->start_w = 1;
+		}
+	}
+}
+
+// [0x481C8] [D]
+// NOTE: leaves are passed as DEBRIS (LEAF starts with the same fields); type 1 (leaf) and
+// 2 (litter) are drawn as gouraud quads, the rest as triangles.
+void DisplayDebris(DEBRIS *debris, char type)
+{
+	int pos;
+	int z;
+	unsigned int rgb;
+	unsigned int rgb1;
+	unsigned int rgb3;
+	TRI_POINT *tv;
+	POLY_FT3 *poly;
+	POLY_GT4 *poly1;
+	VECTOR debrisvec;
+	SVECTOR v[4];
+
+	pos = debris->pos;
+
+	debrisvec.vx = debris->position.vx - camera_position.vx;
+	debrisvec.vy = debris->position.vy - camera_position.vy;
+	debrisvec.vz = debris->position.vz - camera_position.vz;
+
+	if (debrisvec.vx < -DEBRIS_VIEW_DIST || debrisvec.vz < -DEBRIS_VIEW_DIST || debrisvec.vx > DEBRIS_VIEW_DIST || debrisvec.vz > DEBRIS_VIEW_DIST)
+	{
+		debris->life = 1;
+		return;
+	}
+
+	tv = &debris_rot_table[debris->type][(pos >> 3) & (DEBRIS_ROT_STEPS - 1)];
+
+	v[0].vx = tv->v0.vx + debrisvec.vx;
+	v[0].vy = tv->v0.vy + debrisvec.vy;
+	v[0].vz = tv->v0.vz + debrisvec.vz;
+	v[1].vx = tv->v1.vx + debrisvec.vx;
+	v[1].vy = tv->v1.vy + debrisvec.vy;
+	v[1].vz = tv->v1.vz + debrisvec.vz;
+	v[2].vx = tv->v2.vx + debrisvec.vx;
+	v[2].vy = tv->v2.vy + debrisvec.vy;
+	v[2].vz = tv->v2.vz + debrisvec.vz;
+
+	gte_ldv3(&v[0], &v[1], &v[2]);
+	gte_rtpt();
+
+	if ((unsigned char)(type - 1) >= 2)
+	{
+		poly = (POLY_FT3 *)current->primptr;
+
+		setPolyFT3(poly);
+
+		poly->u0 = debris_texture.coords.u0;
+		poly->v0 = debris_texture.coords.v0;
+		poly->u1 = debris_texture.coords.u1;
+		poly->v1 = debris_texture.coords.v1;
+		poly->u2 = debris_texture.coords.u2;
+		poly->v2 = debris_texture.coords.v2;
+
+		gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+		gte_stsz(&z);
+
+		poly->r0 = debris->rgb.r;
+		poly->g0 = debris->rgb.g;
+		poly->b0 = debris->rgb.b;
+		poly->tpage = debris_texture.tpageid;
+		poly->clut = debris_texture.clutid;
+
+		if (z >= DEBRIS_MIN_Z)
+		{
+			addPrim(&current->ot[z >> 3], poly);
+			current->primptr += sizeof(POLY_FT3);
+		}
+	}
+	else
+	{
+		poly1 = (POLY_GT4 *)current->primptr;
+
+		/* the fourth corner mirrors the first through the centre */
+		v[3].vx = debrisvec.vx - tv->v0.vx;
+		v[3].vy = debrisvec.vy - tv->v0.vy;
+		v[3].vz = debrisvec.vz - tv->v0.vz;
+
+		poly1->u0 = litter_texture.coords.u0;
+		poly1->v0 = litter_texture.coords.v0;
+		poly1->clut = litter_texture.clutid;
+		poly1->u1 = litter_texture.coords.u1;
+		poly1->v1 = litter_texture.coords.v1;
+		poly1->tpage = litter_texture.tpageid;
+		poly1->u2 = litter_texture.coords.u2;
+		poly1->v2 = litter_texture.coords.v2;
+		poly1->u3 = litter_texture.coords.u3;
+		poly1->v3 = litter_texture.coords.v3;
+
+		gte_stsxy3(&poly1->x0, &poly1->x1, &poly1->x2);
+		gte_stsz(&z);
+
+		if (z >= DEBRIS_MIN_Z)
+		{
+			gte_ldv0(&v[3]);
+			gte_rtps();
+
+			setPolyGT4(poly1);
+
+			/* the original adds to the packed colour word: a channel overflow carries */
+			rgb = (debris->rgb.b << 16) | (debris->rgb.g << 8) | debris->rgb.r;
+			rgb1 = rgb + 0x202020;
+			rgb3 = rgb + 0x606060;
+
+			poly1->r0 = rgb;
+			poly1->g0 = rgb >> 8;
+			poly1->b0 = rgb >> 16;
+			poly1->r2 = rgb;
+			poly1->g2 = rgb >> 8;
+			poly1->b2 = rgb >> 16;
+			poly1->r1 = rgb1;
+			poly1->g1 = rgb1 >> 8;
+			poly1->b1 = rgb1 >> 16;
+			poly1->r3 = rgb3;
+			poly1->g3 = rgb3 >> 8;
+			poly1->b3 = rgb3 >> 16;
+
+			addPrim(&current->ot[z >> 3], poly1);
+
+			gte_stsxy(&poly1->x3);
+
+			current->primptr += sizeof(POLY_GT4);
+		}
+	}
+}
+
+// [0x48660] [D]
+void HandleDebris(void)
+{
+	int count;
+	int i;
+	int sinA;
+	int cosA;
+	int ground;
+	int onRoad;
+	DEBRIS *db;
+	LEAF *lf;
+	SMOKE *sm;
+	VECTOR zero;
+	VECTOR Wind;
+	ROUTE_DATA routeData;
+
+	memset(&zero, 0, sizeof(zero));
+	sinA = 0;
+
+	GetSmokeDrift(&Wind);
+	MoveHubcap();
+	DisplayBirds();
+
+	SetRotMatrix(&inv_camera_matrix);
+	gte_ldtr(zero.vx, zero.vy, zero.vz);
+
+	/* debris: fall and spin until it hits the ground */
+	count = next_debris;
+
+	if (count != 0)
+	{
+		db = debris;
+
+		do {
+			if (db->flags & DEBRIS_FLAG_ACTIVE)
+			{
+				DisplayDebris(db, 0);
+
+				if (pauseflag == 0)
+				{
+					if (--db->life != 0 && db->position.vy <= 0)
+					{
+						db->position.vx += db->direction.vx;
+						db->position.vy += db->direction.vy;
+						db->position.vz += db->direction.vz;
+						db->pos += db->step;
+
+						if (db->type == 3)
+							db->direction.vy += 1;
+						else
+							db->direction.vy += 6;
+					}
+					else
+					{
+						db->flags = 0;
+						debris_alloc[--next_debris] = db->num;
+					}
+				}
+
+				count--;
+			}
+
+			db++;
+		} while (count != 0);
+	}
+
+	/* leaves: sway down, blown by the wind */
+	count = next_leaf;
+
+	if (count != 0)
+	{
+		lf = leaf;
+
+		do {
+			if (lf->flags & DEBRIS_FLAG_ACTIVE)
+			{
+				if (pauseflag == 0)
+				{
+					if (lf->life == 1)
+					{
+						lf->flags = 0;
+						leaf_alloc[--next_leaf] = lf->num;
+					}
+					else
+					{
+						lf->sin_index1 = (lf->sin_index1 + lf->sin_addition1) & 0xFFF;
+						lf->sin_index2 = (lf->sin_index2 + lf->sin_addition2) & 0xFFF;
+
+						sinA = rcossin_tbl[lf->sin_index1 * 2] + rcossin_tbl[lf->sin_index2 * 2];
+						cosA = rcossin_tbl[lf->sin_index1 * 2 + 1] + rcossin_tbl[lf->sin_index2 * 2 + 1];
+
+						lf->direction.vx = (sinA * 5) >> 11;
+						lf->direction.vz = (cosA * 5) >> 11;
+
+						GetSmokeDrift(&Wind);
+
+						ground = (gDoInterview != 0) ? 0 : -50;
+
+						if (lf->position.vy < ground)
+						{
+							lf->position.vx += lf->direction.vx + Wind.vx;
+							lf->position.vy += lf->direction.vy + Wind.vy;
+							lf->position.vz += lf->direction.vz + Wind.vz;
+							lf->pos += lf->step;
+						}
+						else
+						{
+							lf->position.vy = ground;
+						}
+
+						lf->direction.vy = (sinA >> 11) + 4;
+					}
+				}
+
+				count--;
+				DisplayDebris((DEBRIS *)lf, lf->type);
+			}
+
+			lf++;
+		} while (count != 0);
+	}
+
+	/* the identity rotation the sprites are drawn with */
+	norot.m[0][0] = ONE;
+	norot.m[0][1] = 0;
+	norot.m[0][2] = 0;
+	norot.m[1][0] = 0;
+	norot.m[1][1] = ONE;
+	norot.m[1][2] = 0;
+	norot.m[2][0] = 0;
+	norot.m[2][1] = 0;
+	norot.m[2][2] = ONE;
+
+	sm = smoke;
+
+	for (i = 0; i < MAX_SMOKE; i++, sm++)
+	{
+		if ((sm->flags & SMOKE_FLAG_ACTIVE) == 0)
+			continue;
+
+		if (sm->flags & SMOKE_FLAG_SMOKE)
+		{
+			if (sm->flags & SMOKE_FLAG_WATER)
+				DisplayWater(sm);
+			else
+				DisplaySmoke(sm);
+
+			if (pauseflag == 0)
+			{
+				if (sm->flags & SMOKE_FLAG_WATER)
+				{
+					/* water spreads while both corners are on the road */
+					ROADS_GetRouteData(sm->position.vx - sm->start_w, sm->position.vz - sm->start_w, &routeData);
+					onRoad = modelpointers[routeData.type]->shape_flags & 0x80;
+
+					ROADS_GetRouteData(sm->position.vx + sm->start_w, sm->position.vz + sm->start_w, &routeData);
+					onRoad &= modelpointers[routeData.type]->shape_flags & 0x80;
+
+					if (sm->start_w < SMOKE_MAX_W && onRoad != 0)
+						sm->start_w += sm->step;
+					else
+						sm->start_w -= sm->step;
+				}
+				else
+				{
+					if (sm->start_w < SMOKE_MAX_W)
+						sm->start_w += sm->step;
+
+					sm->position.vx += sm->drift.vx;
+					sm->position.vy += sm->drift.vy;
+					sm->position.vz += sm->drift.vz;
+
+					if ((unsigned char)sm->halflife < (unsigned char)sm->life)
+					{
+						sm->drift.vx -= sm->drift_change.vx;
+						sm->drift.vy -= sm->drift_change.vy;
+						sm->drift.vz -= sm->drift_change.vz;
+					}
+				}
+			}
+		}
+		else if (sm->flags & SMOKE_FLAG_SPARK)
+		{
+			DisplaySpark(sm);
+
+			if (pauseflag == 0)
+			{
+				/* drift holds the last position, final_tail_pos the one before */
+				sm->final_tail_pos = sm->drift;
+				sm->drift = sm->position;
+
+				sm->position.vx += sm->drift_change.vx;
+				sm->position.vy += sm->drift_change.vy;
+				sm->position.vz += sm->drift_change.vz;
+
+				sm->drift_change.vy += 6;
+
+				if (sm->position.vy > 0)
+				{
+					sm->flags = 0;
+					smoke_alloc[--next_smoke] = sm->num;
+				}
+			}
+		}
+
+		if ((sm->flags & SMOKE_FLAG_FADES) && pauseflag == 0)
+		{
+			sm->transparency -= sm->t_step;
+
+			if (sm->transparency <= 0)
+			{
+				sm->transparency = 0;
+				sm->life = 1;
+			}
+
+			if (--sm->life == 0)
+			{
+				sm->flags = 0;
+				smoke_alloc[--next_smoke] = sm->num;
+			}
+		}
+	}
+
+	main_cop_light_pos = (main_cop_light_pos + 1) & 7;
+
+	if (variable_weather != 0)
+	{
+		weather_level = rcossin_tbl[(CameraCnt & 0xFFF) * 2] + rcossin_tbl[(CameraCnt & 0x3FFC) >> 1];
+
+		if (weather_level > 0)
+		{
+			gRainCount = weather_level >> 8;
+			gSnowCount = 0;
+
+			if (gRainCount > MAX_RAIN_DROPS)
+				gRainCount = MAX_RAIN_DROPS;
+		}
+		else
+		{
+			gSnowCount = -weather_level >> 8;
+
+			if (gSnowCount > MAX_RAIN_DROPS)
+				gSnowCount = MAX_RAIN_DROPS;
+
+			gRainCount = 0;
+		}
+	}
+}
+
+// [0x48E88] [D] [A]
+// NOTE: [A] on the host the OT index is clamped at 0; near smoke ((SZ >> 3) below the
+// sort offset) links before the OT in the original.
+void DisplaySmoke(SMOKE *smoke)
+{
+	POLY_FT4 *poly;
+	VECTOR v;
+	SVECTOR smokemesh[4];
+	int size;
+	int tmode;
+	int otSub;
+	int z;
+	int cx;
+	int cy;
+	unsigned char trans;
+	unsigned char b;
+
+	otSub = 0;
+	size = smoke->start_w;
+
+	v.vx = smoke->position.vx - camera_position.vx;
+	v.vy = smoke->position.vy - camera_position.vy;
+	v.vz = smoke->position.vz - camera_position.vz;
+	Apply_Inv_CameraMatrix(&v);
+
+	gte_ldtr(v.vx, v.vy, v.vz);
+	SetRotMatrix(&norot);
+
+	smokemesh[0].vx = -((size * 3) >> 1);
+	smokemesh[0].vy = -size;
+	smokemesh[0].vz = 0;
+	smokemesh[1].vx = (size * 3) >> 1;
+	smokemesh[1].vy = -size;
+	smokemesh[1].vz = 0;
+	smokemesh[2].vx = -((size * 3) >> 1);
+	smokemesh[2].vy = size;
+	smokemesh[2].vz = 0;
+	smokemesh[3].vx = (size * 3) >> 1;
+	smokemesh[3].vy = size;
+	smokemesh[3].vz = 0;
+
+	gte_ldv3(&smokemesh[0], &smokemesh[1], &smokemesh[2]);
+	gte_rtpt();
+
+	poly = (POLY_FT4 *)current->primptr;
+
+	tmode = 0x20;
+	trans = smoke->transparency;
+
+	if (smoke->flags & SMOKE_FLAG_EXHAUST)
+	{
+		poly->r0 = trans;
+		poly->g0 = trans;
+		poly->b0 = trans;
+	}
+	else if (smoke->flags & SMOKE_FLAG_BLACK)
+	{
+		if (gNight != 0)
+		{
+			poly->r0 = smoke->transparency >> 1;
+			poly->g0 = smoke->transparency >> 1;
+			poly->b0 = smoke->transparency >> 1;
+		}
+		else
+		{
+			poly->r0 = smoke->transparency >> 2;
+			poly->g0 = smoke->transparency >> 2;
+			poly->b0 = smoke->transparency >> 2;
+		}
+
+		tmode = 0x40;
+		otSub = 17;
+	}
+	else if (smoke->flags & SMOKE_FLAG_FLAME)
+	{
+		b = smoke->transparency >> 3;
+		otSub = 18;
+
+		poly->r0 = trans;
+		poly->g0 = ((unsigned char)(b + 50) < 60) ? (unsigned char)(smoke->transparency >> 2) : (unsigned char)(b + 50);
+		poly->b0 = b;
+	}
+	else if (smoke->flags & SMOKE_FLAG_DUST)
+	{
+		if (GameLevel == 6)
+		{
+			poly->r0 = trans;
+			poly->g0 = trans + 10;
+		}
+		else
+		{
+			poly->r0 = smoke->transparency >> 1;
+			poly->g0 = trans;
+		}
+
+		poly->b0 = trans + 10;
+		tmode = 0x40;
+	}
+	else if (smoke->flags & SMOKE_FLAG_OBJECT)
+	{
+		if (gNight != 0)
+		{
+			poly->r0 = smoke->transparency >> 3;
+			poly->g0 = smoke->transparency >> 3;
+			poly->b0 = (smoke->transparency + 10) >> 3;
+		}
+		else
+		{
+			poly->r0 = smoke->transparency >> 2;
+			poly->g0 = smoke->transparency >> 2;
+			poly->b0 = smoke->transparency >> 2;
+		}
+	}
+	else
+	{
+		if (gNight != 0)
+		{
+			poly->r0 = smoke->transparency >> 1;
+			poly->g0 = smoke->transparency >> 1;
+			poly->b0 = (smoke->transparency + 10) >> 1;
+		}
+		else
+		{
+			poly->r0 = trans;
+			poly->g0 = trans;
+			poly->b0 = trans + 10;
+		}
+
+		otSub = 25;
+	}
+
+	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
+	gte_stsz(&z);
+
+	gte_ldv0(&smokemesh[3]);
+	gte_rtps();
+
+	poly->u0 = smoke_texture.coords.u0;
+	poly->v0 = smoke_texture.coords.v0;
+	poly->clut = smoke_texture.clutid;
+	poly->u1 = smoke_texture.coords.u1;
+	poly->v1 = smoke_texture.coords.v1;
+	poly->tpage = smoke_texture.tpageid | tmode;
+	poly->u2 = smoke_texture.coords.u2;
+	poly->v2 = smoke_texture.coords.v2 - 4;
+	poly->u3 = smoke_texture.coords.u3;
+	poly->v3 = smoke_texture.coords.v3 - 4;
+
+	setPolyFT4(poly);
+	setSemiTrans(poly, 1);
+
+	z = (z >> 3) - otSub;
+#ifndef PSX
+	if (z < 0)
+		z = 0;
+#endif
+
+	addPrim(&current->ot[z], poly);
+
+	gte_stsxy(&poly->x3);
+
+	/* a sprite wider than 200 pixels is shrunk to 100x100 around its centre */
+	if ((poly->x1 - poly->x0) >> 1 > 100)
+	{
+		cx = (poly->x0 + poly->x3) >> 1;
+		cy = (poly->y0 + poly->y3) >> 1;
+
+		SetPackedXY(&poly->x0, ((cy - 50) << 16) + cx - 50);
+		SetPackedXY(&poly->x1, ((cy - 50) << 16) + cx + 50);
+		SetPackedXY(&poly->x2, ((cy + 50) << 16) + cx - 50);
+		SetPackedXY(&poly->x3, ((cy + 50) << 16) + cx + 50);
+	}
+
+	current->primptr += sizeof(POLY_FT4);
+}
+
+// [0x493CC] [D]
+// NOTE: bot_col is not used.
+void add_haze(int top_col, int bot_col, short ot_pos)
+{
+	TILE *polys;
+	POLY_FT3 *null;
+
+	if (top_col < 10 || FastForward != 0)
+		return;
+
+	polys = (TILE *)current->primptr;
+
+	setTile(polys);
+	setSemiTrans(polys, 1);
+
+	polys->r0 = top_col;
+	polys->g0 = top_col;
+	polys->b0 = top_col;
+	polys->x0 = 0;
+	polys->y0 = 0;
+	polys->w = 512;
+	polys->h = 240;
+
+	addPrim(&current->ot[ot_pos], polys);
+	current->primptr += sizeof(TILE);
+
+	/* a null triangle sets the additive texture page for the tile */
+	null = (POLY_FT3 *)current->primptr;
+	setPolyFT3(null);
+
+	null->x0 = -1;
+	null->y0 = -1;
+	null->x1 = -1;
+	null->y1 = -1;
+	null->x2 = -1;
+	null->y2 = -1;
+	null->tpage = 0x20;
+
+	addPrim(&current->ot[ot_pos], null);
+	current->primptr += sizeof(POLY_FT3);
+}
+
+// [0x49DB8] [D]
+void DoWeather(void)
+{
+	int first;
+	int count;
+	int RainIndex;
+	int rand1;
+	int rand2;
+	int mult;
+	RAIN_TYPE *RainPtr;
+	SVECTOR pos;
+	ROUTE_DATA routeData;
+
+	first = 1;
+
+	if (pauseflag != 0)
+		return;
+
+	NoRainIndoors = 0;
+
+	count = (gRainCount != 0) ? gRainCount : gSnowCount;
+
+	wetness += 5;
+	if (wetness > WETNESS_MAX)
+		wetness = WETNESS_MAX;
+
+	SetRotMatrix(&camera_matrix);
+	gte_ldtr(camera_position.vx, camera_position.vy, camera_position.vz);
+
+	for (count--; count != -1; count--)
+	{
+		if (gNextRainDrop >= MAX_RAIN_DROPS)
+			RainIndex = -1;
+		else
+			RainIndex = gRainAlloc[gNextRainDrop++];
+
+		if (RainIndex < 0)
+			break;
+
+		/* a drop at a random spot in front of the camera, spread wider further away */
+		rand1 = 1664525 * rain_rand + 1013904223;
+		rand2 = 1664525 * rand1 + 1013904223;
+		rain_rand = 1664525 * rand2 + 1013904223;
+
+		pos.vz = ((rand1 >> 20) & 0x1FF) + 200;
+		pos.vy = -((rand2 >> 20) & 0x1FF);
+		pos.vx = ((rain_rand >> 20) & 0x1FF) - 256;
+
+		if (pos.vz >= 256)
+		{
+			mult = (pos.vz >> 8) + 1;
+			pos.vy *= mult;
+			pos.vx *= mult;
+		}
+
+		RainPtr = &gRain[RainIndex];
+
+		gte_ldv0(&pos);
+		gte_rt();
+
+		RainPtr->oldposition.vx = 0;
+		RainPtr->oldposition.vy = 0;
+		RainPtr->oldposition.pad = RainIndex;
+
+		gte_stlvnl(&RainPtr->position);
+
+		/* no rain inside: the first drop decides */
+		if (first != 0)
+		{
+			ROADS_GetRouteData(RainPtr->position.vx, RainPtr->position.vz, &routeData);
+
+			if (modelpointers[routeData.type]->flags2 & 0x100)
+			{
+				NoRainIndoors = 1;
+				gRainAlloc[--gNextRainDrop] = RainIndex;
+				return;
+			}
+		}
+
+		first = 0;
+	}
 }

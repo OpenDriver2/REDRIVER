@@ -24,10 +24,6 @@
 /* Other globals used here. */
 
 /* Called externals. */
-extern void ShowCarlight(SVECTOR *position, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag);
-extern int PlacePoolForCar(int id, CVECTOR *col, int front);
-extern void GetSmokeDrift(VECTOR *wind);
-extern void Setup_Smoke(VECTOR *ipos, int start_w, int end_w, int smokeType, int wheelSpeed, VECTOR *drift, int exhaust);
 
 // [0x4388c] [D]
 void AddReverseLight(int id)
@@ -196,7 +192,7 @@ void AddCopCarLight(int id)
 				position.pad = 0;
 				patternPos &= 7;
 				if ((unsigned char)*copLife >= 0x80)
-					lightSize = 255 - *copLife;
+					lightSize = 255 - (unsigned char)*copLife;
 				else
 					lightSize = (unsigned char)*copLife;
 				if (side != 0)
@@ -363,7 +359,6 @@ void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 	SVECTOR svec;
 	VECTOR drift;
 	SVECTOR svecCopy;
-	VECTOR transformed;
 
 	damagedCopy = damaged;
 	if ((CameraCnt & 3) != (id & 3))
@@ -390,9 +385,8 @@ void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 	gte_ldtr(exhaust.vx, exhaust.vy, exhaust.vz);
 	gte_ldv0(&svecCopy);
 	gte_rt();
-	gte_stlvnl(&transformed);
+	gte_stlvnl(&exhaust);
 
-	/* NOTE: the GTE result is discarded by the original; drift is overwritten. */
 	drift.vy = -1;
 	drift.vx = 0;
 	drift.vz = 2;
@@ -424,7 +418,6 @@ void AddSmokingEngine(int id, int blackSmoke, int WheelSpeed)
 	VECTOR drift;
 	SVECTOR svec;
 	SVECTOR svecCopy;
-	VECTOR transformed;
 
 	if ((CameraCnt & 3) != (id & 3))
 		return;
@@ -453,7 +446,7 @@ void AddSmokingEngine(int id, int blackSmoke, int WheelSpeed)
 	gte_ldtr(smokePos.vx, smokePos.vy, smokePos.vz);
 	gte_ldv0(&svecCopy);
 	gte_rt();
-	gte_stlvnl(&transformed);
+	gte_stlvnl(&smokePos);
 
 	GetSmokeDrift(&drift);
 	if (blackSmoke != 0)
@@ -479,7 +472,6 @@ void AddFlamingEngine(int id)
 	SVECTOR svec;
 	VECTOR drift;
 	SVECTOR svecCopy;
-	VECTOR transformed;
 
 	if ((CameraCnt & 1) != (id & 1))
 		return;
@@ -505,7 +497,7 @@ void AddFlamingEngine(int id)
 	gte_ldtr(smokePos.vx, smokePos.vy, smokePos.vz);
 	gte_ldv0(&svecCopy);
 	gte_rt();
-	gte_stlvnl(&transformed);
+	gte_stlvnl(&smokePos);
 
 	memset(&drift, 0, sizeof(drift));
 	Setup_Smoke(&smokePos, 50, 100, 4, 0, &drift, 0);

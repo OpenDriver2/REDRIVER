@@ -24,6 +24,8 @@ extern "C" int gStartInMotel;
 extern "C" int gStartMission;
 extern "C" int gStartGameType;
 extern "C" int gStartLevel;
+extern "C" int gStartPosX;
+extern "C" int gStartPosZ;
 extern "C" int gFastLoadingScreens;
 
 extern "C" char gDataFolder[64];
@@ -319,6 +321,12 @@ int main(int argc, char** argv)
 		{
 			// [A] the level for -mission
 			gStartLevel = atoi(argv[++i]);
+		}
+		else if (!strcmp(argv[i], "-startpos") && i + 2 < argc)
+		{
+			// [A] REDRIVER2: the player start position <x> <z>
+			gStartPosX = atoi(argv[++i]);
+			gStartPosZ = atoi(argv[++i]);
 		}
 	}
 

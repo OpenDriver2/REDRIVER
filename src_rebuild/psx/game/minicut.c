@@ -1,328 +1,286 @@
 #include "driver.h"
-/* Driver 1 PSX - mini cut scenes: camera paths and cutscene pedestrians.
-   IDA folder: GAME\MINICUT.C, addresses 0x3D6C0-0x61BB0.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
-
-#include <string.h>
-
-#include "../dr_types.h"
-
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   MCS_CAMERA/MCS_DATA/PEDESTRIAN/CAR_DATA to a shared PSX type header. */
+/* Driver 1 PSX - mini cut scenes: a scripted camera path and up to three
+   pedestrians walking along cameras[0] (started by the mission script).
+   IDA folder: GAME/MINICUT.C, addresses 0x3D6C0, 0x61220-0x61BB0. */
 
 
+#define MCS_SCREEN_Z			256
+#define MCS_DETAIL_DISTANCE		10000
+#define MCS_LOOK_HEIGHT			(-300)	/* StartMiniCutScene: look_offset.vy */
 
-/* Other-file data (addresses from the IDB). */
-
-extern void _MatrixRotate(VECTOR *pos);
+/* MiniCutSceneWalk: the side points behind / in front of the car */
+#define MCS_SIDE_DIST_NEAR		250
+#define MCS_SIDE_DIST_MID		750
+#define MCS_SIDE_DIST_FAR		1500
 
 // [0x3D6C0] [D]
 void PlaceCameraMiniCutScene(MCS_DATA *mcs)
 {
-	int y, x, z;
+	int dx, dy, dz;
 
 	GetMCSCameraPosition(&mcs->cameras[1], &camera_position);
-	y = mcs->field_70->vx + mcs->field_74.vx - camera_position.vx;
-	x = mcs->field_70->vy + mcs->field_74.vy - camera_position.vy;
-	z = mcs->field_70->vz + mcs->field_74.vz - camera_position.vz;
-	camera_angle.vx = (short)((1024 - ratan2(SquareRoot0(y * y + z * z), x)) & 0xFFF);
-	camera_angle.vy = (short)(-ratan2(y, z) & 0xFFF);
+
+	dx = mcs->look_target->vx + mcs->look_offset.vx - camera_position.vx;
+	dy = mcs->look_target->vy + mcs->look_offset.vy - camera_position.vy;
+	dz = mcs->look_target->vz + mcs->look_offset.vz - camera_position.vz;
+
+	camera_angle.vx = (1024 - ratan2(SquareRoot0(dx * dx + dz * dz), dy)) & 0xFFF;
+	camera_angle.vy = -ratan2(dx, dz) & 0xFFF;
 	camera_angle.vz = 0;
-	SetGeomScreen(256);
-	scr_z = 256;
-	switch_detail_distance = 10000;
+
+	SetGeomScreen(MCS_SCREEN_Z);
+	scr_z = MCS_SCREEN_Z;
+	switch_detail_distance = MCS_DETAIL_DISTANCE;
 	BuildWorldMatrix();
 }
 
 // [0x61220] [D]
-int InitMiniCutScene(MCS_DATA *mcsData)
+BOOL InitMiniCutScene(MCS_DATA *mcsData)
 {
-	return ClearMem(mcsData, 0xD4);
+	return ClearMem(mcsData, sizeof(MCS_DATA));
 }
 
 // [0x61240] [D]
+// Returns the number of actors still walking; restores the camera when none is left.
 int ControlMiniCutScene(MCS_DATA *mcs)
 {
-	int active;
+	int num_actors;
 
-	active = mcs->field_d0;
-	/* NOTE: original copies the four bytes at field_34 with one dword store. */
-	memcpy(&mcs->cameras[1].field_34, &mcs->cameras[0].field_34, 4);
-	if (active)
+	num_actors = mcs->num_actors;
+	mcs->cameras[1].progress = mcs->cameras[0].progress;
+
+	if (num_actors != 0)
 	{
+		/* one path point a frame */
 		MiniCutSceneWalk(mcsCameraParts[CameraCnt % 4]);
 	}
 	else
 	{
 		ping_in_pedestrians = 1;
-		camera_position.vx = mcs->field_84;
-		camera_position.vy = mcs->field_88;
-		camera_position.vz = mcs->field_8c;
-		cameraview = (unsigned char)mcs->field_90;
-		mcs->field_d1 = 0;
+		camera_position.vx = mcs->saved_x;
+		camera_position.vy = mcs->saved_y;
+		camera_position.vz = mcs->saved_z;
+		cameraview = (unsigned char)mcs->saved_cameraview;
+		mcs->active = 0;
 	}
-	return active;
+
+	return num_actors;
 }
 
 // [0x612FC] [D]
 int Distance3D(VECTOR *posA, VECTOR *posB)
 {
-	int dy = posA->vy - posB->vy;
-	int dz = posA->vz - posB->vz;
+	int dx, dy, dz;
 
-	return SquareRoot0((posA->vx - posB->vx) * (posA->vx - posB->vx) + dy * dy + dz * dz);
+	dx = posA->vx - posB->vx;
+	dy = posA->vy - posB->vy;
+	dz = posA->vz - posB->vz;
+
+	return SquareRoot0(dx * dx + dy * dy + dz * dz);
 }
 
 // [0x61374] [D]
-int GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position)
+void GetMCSCameraPosition(MCS_CAMERA *camera, VECTOR *position)
 {
 	int progress;
-	int result;
-	int dz;
 
-	progress = *(int *)&camera->field_34;
-	result = camera->field_36 & 0x10;
-	if ((camera->field_36 & 0x10) == 0)
+	progress = camera->progress;
+
+	if ((camera->flags & MCS_CAMERA_FIXED) == 0)
 	{
-		position->vx = camera->field_00 + ((progress * (camera->field_18 - camera->field_00) + 2048) >> 12);
-		position->vy = camera->field_04 + ((progress * (camera->field_1c - camera->field_04) + 2048) >> 12);
-		dz = camera->field_08;
-		result = (progress * (camera->field_20 - dz) + 2048) >> 12;
-		position->vz = dz + result;
+		position->vx = camera->start.position.vx + FIXED_ROUND(progress * (camera->end.position.vx - camera->start.position.vx));
+		position->vy = camera->start.position.vy + FIXED_ROUND(progress * (camera->end.position.vy - camera->start.position.vy));
+		position->vz = camera->start.position.vz + FIXED_ROUND(progress * (camera->end.position.vz - camera->start.position.vz));
 	}
-	return result;
 }
 
 // [0x61408] [D]
-int SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position)
+void SetMCSCameraProgress(MCS_CAMERA *camera, VECTOR *position)
 {
-	int result;
-	int dy, dz, distance, scaled;
-
-	result = camera->field_36 & 0x10;
-	if ((camera->field_36 & 0x10) == 0)
-	{
-		dy = position->vy - camera->field_04;
-		dz = position->vz - camera->field_08;
-		distance = SquareRoot0((position->vx - camera->field_00) * (position->vx - camera->field_00) + dy * dy + dz * dz);
-		scaled = distance << 12;
-		if (camera->field_30 == -1 && scaled == 0x80000000)
-			_break(6, 0);
-		*(int *)&camera->field_34 = scaled / camera->field_30;
-		return scaled / camera->field_30;
-	}
-	return result;
+	if ((camera->flags & MCS_CAMERA_FIXED) == 0)
+		camera->progress = (Distance3D(position, &camera->start.position) * ONE) / camera->length;
 }
 
 // [0x614DC] [D]
-int MiniCutSceneWalk(MCS_CAMERA *camera)
+// Places a path point: the script position made relative to its base, then optionally
+// snapped to the nearer / farther of the two points behind and in front of a car.
+void MiniCutSceneWalk(MCS_POINT *point)
 {
 	int *path;
-	signed char mode;
-	int vx, vy, vz;
-	int v20, v21, v22;
-	int v23;							// NOTE: never assigned in the IDB pseudocode
-	VECTOR pos;
-	int d0, d1, d2;
-	int dA, dB, dC;
-	int distA, distB;
-	int result;
+	int mode;
+	int x, y, z;
+	VECTOR behind;
+	VECTOR front;
+	int distBehind, distFront;
 
-	vx = car_data[0].location.vx;
-	vy = car_data[0].location.vy;
-	vz = car_data[0].location.vz;
-	path = camera->field_10;
-	mode = camera->field_14;
-	camera->field_00 = path[0];
-	camera->field_04 = path[1];
-	camera->field_08 = path[2];
-	switch (mode & 7)
+	x = car_data[0].location.vx;
+	y = car_data[0].location.vy;
+	z = car_data[0].location.vz;
+
+	path = point->path;
+	mode = point->mode;
+
+	point->position.vx = path[0];
+	point->position.vy = path[1];
+	point->position.vz = path[2];
+
+	switch (mode & MCS_POINT_BASE_MASK)
 	{
-	case 1:
-		camera->field_00 += vx;
-		camera->field_04 -= vy;
-		camera->field_08 += vz;
-		break;
-	case 2:
-		camera->field_00 += mcsData.field_84;
-		camera->field_04 += mcsData.field_88;
-		camera->field_08 += mcsData.field_8c;
-		break;
-	case 3:
-		goto use_car_23;
-	case 4:
-		SetRotMatrix(drawCarMat);
-		_MatrixRotate((VECTOR *)camera);
-		camera->field_00 += vx;
-		camera->field_04 -= vy;
-		camera->field_08 += vz;
-		break;
-	case 6:
-		SetRotMatrix(&drawCarMat[23]);
-		_MatrixRotate((VECTOR *)camera);
-	use_car_23:
-		camera->field_00 += car_data[23].location.vx;
-		camera->field_04 -= car_data[23].location.vy;
-		camera->field_08 += car_data[23].location.vz;
-		break;
-	default:
-		break;
+		case MCS_POINT_PLAYER:
+			point->position.vx += x;
+			point->position.vy -= y;
+			point->position.vz += z;
+			break;
+		case MCS_POINT_SAVED_CAMERA:
+			point->position.vx += mcsData.saved_x;
+			point->position.vy += mcsData.saved_y;
+			point->position.vz += mcsData.saved_z;
+			break;
+		case MCS_POINT_PLAYER_ROTATED:
+			SetRotMatrix(&drawCarMat[0]);
+			MatrixRotate(&point->position);
+			point->position.vx += x;
+			point->position.vy -= y;
+			point->position.vz += z;
+			break;
+		case MCS_POINT_MISSION_ROTATED:
+			SetRotMatrix(&drawCarMat[MISSION_CAR_ID]);
+			MatrixRotate(&point->position);
+			/* fall through */
+		case MCS_POINT_MISSION_CAR:
+			point->position.vx += car_data[MISSION_CAR_ID].location.vx;
+			point->position.vy -= car_data[MISSION_CAR_ID].location.vy;
+			point->position.vz += car_data[MISSION_CAR_ID].location.vz;
+			break;
 	}
-	pos.vx = 0;
-	pos.vy = 0;
-	pos.vz = 0;
-	switch (mode & 0x60)
+
+	behind.vy = 0;
+	behind.vz = 0;
+
+	switch (mode & MCS_POINT_DIST_MASK)
 	{
-	case 0x20:
-		pos.vx = -750;
-		break;
-	case 0x40:
-		pos.vx = -1500;
-		break;
-	default:
-		pos.vx = -250;
-		break;
+		case MCS_POINT_DIST_MID:
+			behind.vx = -MCS_SIDE_DIST_MID;
+			break;
+		case MCS_POINT_DIST_FAR:
+			behind.vx = -MCS_SIDE_DIST_FAR;
+			break;
+		default:
+			behind.vx = -MCS_SIDE_DIST_NEAR;
+			break;
 	}
-	SetRotMatrix(drawCarMat);
-	_MatrixRotate(&pos);
-	if (mode < 0)
+
+	/* the player car matrix, also when the points are around the mission car */
+	SetRotMatrix(&drawCarMat[0]);
+	MatrixRotate(&behind);
+
+	if (mode & MCS_POINT_SIDE_MISSION_CAR)
 	{
-		vx = car_data[23].location.vx;
-		vy = car_data[23].location.vy;
-		vz = car_data[23].location.vz;
+		x = car_data[MISSION_CAR_ID].location.vx;
+		y = car_data[MISSION_CAR_ID].location.vy;
+		z = car_data[MISSION_CAR_ID].location.vz;
 	}
-	v20 = vx - pos.vx;
-	v21 = -vy - pos.vy;
-	v22 = vz - pos.vz;
-	pos.vx += vx;
-	pos.vy -= vy;
-	pos.vz += vz;
-	d0 = pos.vx - camera->field_00;
-	d1 = pos.vy - camera->field_04;
-	d2 = pos.vz - camera->field_08;
-	distA = SquareRoot0(d0 * d0 + d1 * d1 + d2 * d2);
-	dA = v20 - camera->field_00;
-	dB = v21 - camera->field_04;
-	dC = v22 - camera->field_08;
-	distB = SquareRoot0(dA * dA + dB * dB + dC * dC);
-	if ((mode & 0x18) == 8)
+
+	front.vx = x - behind.vx;
+	front.vy = -y - behind.vy;
+	front.vz = z - behind.vz;
+	front.pad = 0;		/* NOTE: left unset in the original (never read) */
+
+	behind.vx += x;
+	behind.vy -= y;
+	behind.vz += z;
+
+	distBehind = Distance3D(&behind, &point->position);
+	distFront = Distance3D(&front, &point->position);
+
+	switch (mode & MCS_POINT_SIDE_MASK)
 	{
-		if (distA < distB)
-			goto closer_alt;
-		goto use_alt;
+		case MCS_POINT_SIDE_NEAR:
+			point->position = distBehind < distFront ? behind : front;
+			break;
+		case MCS_POINT_SIDE_FAR:
+			point->position = distFront < distBehind ? behind : front;
+			break;
 	}
-	result = 16;
-	if ((unsigned)(mode & 0x18) >= 9)
-	{
-		result = distB < distA;
-		if ((mode & 0x18) == 0x10)
-		{
-			if (distB < distA)
-			{
-			closer_alt:
-				result = pos.vx;
-				*(VECTOR *)&camera->field_00 = pos;
-				return result;
-			}
-		use_alt:
-			result = v20;
-			v23 = 0;				// NOTE: uninitialised in the original
-			camera->field_00 = v20;
-			camera->field_04 = v21;
-			camera->field_08 = v22;
-			camera->field_0c = v23;
-		}
-	}
-	return result;
 }
 
 // [0x618C8] [D]
-int InitMiniCutSceneCamera(MCS_CAMERA *camera)
+void InitMiniCutSceneCamera(MCS_CAMERA *camera)
 {
-	int dy, dz;
-	int result;
+	MiniCutSceneWalk(&camera->start);
+	MiniCutSceneWalk(&camera->end);
 
-	MiniCutSceneWalk(camera);
-	MiniCutSceneWalk((MCS_CAMERA *)&camera->field_18);
-	if ((camera->field_36 & 0x10) == 0)
+	if ((camera->flags & MCS_CAMERA_FIXED) == 0)
+		camera->length = Distance3D(&camera->start.position, &camera->end.position);
+
+	switch (camera->flags & MCS_CAMERA_RELATIVE_MASK)
 	{
-		dy = camera->field_04 - camera->field_1c;
-		dz = camera->field_08 - camera->field_20;
-		camera->field_30 = SquareRoot0(
-			(camera->field_00 - camera->field_18) * (camera->field_00 - camera->field_18)
-			+ dy * dy + dz * dz);
+		case MCS_CAMERA_START_RELATIVE:
+			camera->start.position.vx += camera->end.position.vx;
+			camera->start.position.vy += camera->end.position.vy;
+			camera->start.position.vz += camera->end.position.vz;
+			break;
+		case MCS_CAMERA_END_RELATIVE:
+			camera->end.position.vx += camera->start.position.vx;
+			camera->end.position.vy += camera->start.position.vy;
+			camera->end.position.vz += camera->start.position.vz;
+			break;
 	}
-	result = (camera->field_36 & 0xC) < 5;
-	if ((camera->field_36 & 0xC) == 4)
-	{
-		dy = camera->field_1c;
-		dz = camera->field_20;
-		camera->field_00 += camera->field_18;
-		result = camera->field_04 + dy;
-		camera->field_04 = result;
-		camera->field_08 += dz;
-	}
-	else if ((unsigned)(camera->field_36 & 0xC) >= 5)
-	{
-		result = 8;
-		if ((camera->field_36 & 0xC) == 8)
-		{
-			dy = camera->field_04;
-			dz = camera->field_08;
-			camera->field_18 += camera->field_00;
-			result = camera->field_1c + dy;
-			camera->field_1c = result;
-			camera->field_20 += dz;
-		}
-	}
-	return result;
 }
 
 // [0x61A14] [D]
-// NOTE: the IDB's byte/int pointer arithmetic is written with named fields.
-// mcs->field_d1 (byte after field_d0) is the "started" flag.
+// Saves the camera and sends the actors (the last pedestrian slots) from around
+// cameras[0].start to cameras[0].end; the camera follows cameras[1].
 void StartMiniCutScene(MCS_DATA *mcs)
 {
-	unsigned int count;
+	int num_actors;
 	int i;
-	PEDESTRIAN *ped;
-	int *actorData;
-	unsigned char *extra;
+	PEDESTRIAN *pPed;
+	MCS_ACTOR *actor;
 
-	count = mcs->field_d0;
-	if (!count)
+	num_actors = mcs->num_actors;
+	if (num_actors == 0)
 		return;
-	mcs->field_84 = camera_position.vx;
-	mcs->field_88 = camera_position.vy;
-	mcs->field_8c = camera_position.vz;
-	mcs->field_90 = (int)cameraview;
+
+	mcs->saved_x = camera_position.vx;
+	mcs->saved_y = camera_position.vy;
+	mcs->saved_z = camera_position.vz;
+	*(unsigned char *)&mcs->saved_cameraview = cameraview;	/* only the low byte is stored */
 	ping_in_pedestrians = 0;
+
 	InitMiniCutSceneCamera(&mcs->cameras[1]);
-	cameraview = 6;
-	mcs->field_74.vx = 0;
-	mcs->field_74.vy = -300;
-	mcs->field_74.vz = 0;
-	InitMiniCutSceneCamera(mcs->cameras);
-	ped = &pedestrians[19];
-	mcs->field_70 = &ped->position;
-	actorData = &mcs->field_94;
-	extra = (unsigned char *)mcs + 0xA6;
-	for (i = 0; i < (int)count; i++)
+	cameraview = CAMERAVIEW_MINICUT;
+
+	mcs->look_offset.vx = 0;
+	mcs->look_offset.vy = MCS_LOOK_HEIGHT;
+	mcs->look_offset.vz = 0;
+
+	InitMiniCutSceneCamera(&mcs->cameras[0]);
+
+	pPed = &pedestrians[MAX_PEDESTRIANS - 1];
+	mcs->look_target = &pPed->position;
+	actor = mcs->actors;
+
+	for (i = 0; i < num_actors; i++)
 	{
-		ped->type = extra[-2];
-		InitPedestrianMotion(ped);
-		ped->position.vx = mcs->cameras[0].field_00 + actorData[0];
-		ped->position.vz = mcs->cameras[0].field_08 + *(int *)&extra[-10];
-		ped->position.vy = -MapHeight(&ped->position);
-		ped->target.vx = mcs->cameras[0].field_18;
-		ped->target.vy = mcs->cameras[0].field_1c;
-		ped->target.vz = mcs->cameras[0].field_20;
-		ped->flags = *(int *)&extra[-6] | 0x50;
-		ped->pallet = extra[-1];
-		ped->speed = extra[0];
-		--ped;
-		actorData += 5;
-		extra += 20;
+		pPed->type = actor->type;
+		InitPedestrianMotion(pPed);
+
+		pPed->position.vx = mcs->cameras[0].start.position.vx + actor->x;
+		pPed->position.vz = mcs->cameras[0].start.position.vz + actor->z;
+		pPed->position.vy = -MapHeight(&pPed->position);
+
+		pPed->target.vx = mcs->cameras[0].end.position.vx;
+		pPed->target.vy = mcs->cameras[0].end.position.vy;
+		pPed->target.vz = mcs->cameras[0].end.position.vz;
+
+		pPed->flags = actor->flags | PED_FLAG_ACTIVE | PED_FLAG_CAMERA_TARGET;
+		pPed->pallet = actor->pallet;
+		pPed->speed = actor->speed;
+
+		pPed--;
+		actor++;
 	}
-	mcs->field_d1 = 1;
+
+	mcs->active = 1;
 }

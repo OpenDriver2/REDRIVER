@@ -9,7 +9,6 @@
 #include "../dr_types.h"
 
 /* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE. */
-#define FIXEDH(a)				((a) >> 12)	/* as REDRIVER2 */
 
 #define CAMERA_BAR_CENTRE		256
 #define CAMERA_BAR_LEFT			50		/* marks are drawn at x 50..462 */

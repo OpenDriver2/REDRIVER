@@ -47,6 +47,14 @@ void CopyFrameBuffer(void);                                                     
 extern short rcossin_tbl[8192];
 #define RSIN(a)				(rcossin_tbl[((a) & 4095) * 2])		/* as REDRIVER2 dr2math.h */
 #define RCOS(a)				(rcossin_tbl[((a) & 4095) * 2 + 1])
+
+/* 4.12 fixed point (GTE) */
+#ifndef ONE
+#define ONE					4096		/* 1.0, as PsyQ libgte.h (PsyCross does not define it) */
+#endif
+#define FIXEDH(a)			((a) >> 12)				/* as REDRIVER2 */
+#define FIXED_ROUND(a)		(((a) + ONE / 2) >> 12)	/* a 4.12 product, rounded */
+
 #ifdef PSX
 #define PRIMTAB_SIZE		0x1E000
 #else
@@ -71,7 +79,9 @@ extern char *font_buffer;					/* 0xF8600 */
 extern char *CardVerifyBuffer;				/* 0x10E600 */
 extern char *CardVerifyReplayBuffer;		/* 0x110600 */
 extern char *scratch_buffer_4k;				/* 0x114600 */
-extern char *malloctab;						/* 0x115600, the game heap */
+extern char *malloctab;						/* 0x115600, the game heap (host: its own buffer) */
+#define PSX_MALLOC_SIZE		(0x1AABBC - 0x115600)	/* [A] the PSX heap: malloctab up to replay_buffer */
+#define HOST_MALLOC_SIZE	0x200000				/* [A] as REDRIVER2: the host heap */
 extern char *cred_overlay_load_addr;		/* 0x1A0000, CRED.BIN */
 extern char *replay_buffer;				/* 0x1AABBC, replay streams and the memory card replay */
 extern char *frontend_overlay_load_addr;	/* 0x1C0000, FRONTEND.BIN */

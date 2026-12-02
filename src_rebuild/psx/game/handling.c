@@ -29,8 +29,6 @@ RigidBodyState d1[25];					/* 0x9a728 */
 
 /* NOTE: MODEL is opaque here; only shape_flags/flags2 are read. */
 /* Called externals. */
-extern void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char type);
-extern void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type);
 extern void _break(unsigned code, int subcode);
 
 // [0x1b380] [D]
