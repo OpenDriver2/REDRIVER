@@ -18,6 +18,24 @@ void AdjustFelony(FELONY_DATA *pFelonyData);                                    
 #define FELONY_HARD_HIT_COP			16
 #define FELONY_HARD_HIT_CIV			32
 
+/* NoteFelony types (names from the REDRIVER2 FELONY_DEBUG messages) */
+#define FELONY_TYPE_PEDESTRIANS		1	/* scaring pedestrians */
+#define FELONY_TYPE_SPEEDING		2
+#define FELONY_TYPE_RED_LIGHT		3
+#define FELONY_TYPE_HIT_CAR			4	/* collision with another vehicle */
+#define FELONY_TYPE_HIT_COP			5	/* collision with a cop car */
+#define FELONY_TYPE_HIT_BUILDING	6
+#define FELONY_TYPE_DAMAGE_PROPERTY	7
+#define FELONY_TYPE_WRONG_WAY		8
+#define FELONY_TYPE_NO_LIGHTS		9	/* driving without lights (both headlights broken at night) */
+#define FELONY_TYPE_RECKLESS		10	/* reckless driving (wheelspin or sliding) */
+
+/* cop speeches queued by NoteFelony / AdjustFelony (gSpeechQueue sample slots) */
+#define FELONY_SPEECH_HEADING		0	/* NOTE: guess - "suspect heading", followed by slu[direction] */
+#define FELONY_SPEECH_HIT_CAR		7	/* played for FELONY_TYPE_HIT_CAR */
+#define FELONY_SPEECH_RED_LIGHT		10	/* played for FELONY_TYPE_RED_LIGHT */
+#define SPEECH_QUEUE_SIZE			7	/* SPEECH_QUEUE.slot[7] */
+
 /* ---- end of hand-written ---- */
 
 #endif

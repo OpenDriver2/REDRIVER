@@ -1,34 +1,29 @@
 #include "driver.h"
-/* IDA folder: GAME\BCOLL3D.C, addresses 0x67838-0x67E5C.
-   Driver 1 PSX - oriented car-box collision test.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - the oriented box test of two cars (separating axes of the box faces).
+   IDA folder: GAME\BCOLL3D.C, addresses 0x67838-0x67E58. */
 
 #include "../dr_types.h"
 
-/* NOTE: the PSX tree has no shared header for game structs yet (dr_types.h is
-   intentionally not edited). These are file-local layouts; the fields used here
-   sit at the verified IDA offsets and the padding keeps the IDA strides
-   (CAR_DATA 0x18C, MATRIX 32, TestBoundBox 124, TestResult 36). Move them into
-   a shared game_types.h when a second translated file needs them - see
-   psx/agents_game1/report.md. */
+#define BOX_NO_DEPTH			0x40000000	/* TestResult.depth before any face is tested */
 
-
-
-
-
-/* Other-file symbols. */
+/* the car box half sizes (D1 constants; the PC reads car_cosmetics colBox) */
+#define CAR_BOX_HALF_WIDTH		186
+#define CAR_BOX_HALF_HEIGHT		90
+#define CAR_BOX_HALF_LENGTH		520
+#define PURSUER_BOX_HALF_WIDTH	162			/* a pursuer hitting a civilian car: 7/8 */
+#define PURSUER_BOX_HALF_LENGTH	468			/* 9/10 */
 
 // [0x67838] [D]
+// Whether two boxes overlap: the face 2 axes gate the test, then the faces 0 and 1 give the
+// least penetration (least->depth, location, normal).
 int collided3d(TestBoundBox *cp0, TestBoundBox *cp1, TestResult *least)
 {
 	int i;
 	int j;
 
-	least->depth = 0x40000000;
+	least->depth = BOX_NO_DEPTH;
 
-	/* NOTE: Hex-Rays renders this loop as advancing pBox by 4 and pCar by 16;
-	   the field accesses show it scales the three box axes by bounds[0][1..3]:
-	   bounds[i + 1] = the box axis row where[i] scaled by its half size. */
+	/* bounds[i + 1]: the box axis where[i] scaled by its half size bounds[0][i + 1] */
 	for (i = 0; i < 3; i++)
 	{
 		cp0->bounds[i + 1][0] = (cp0->where[i][0] * cp0->bounds[0][i + 1] + 2048) >> 12;
@@ -47,7 +42,7 @@ int collided3d(TestBoundBox *cp0, TestBoundBox *cp1, TestResult *least)
 		PointFaceCheck(cp1, cp0, 2, least, -1);
 		if (least->depth >= 0)
 		{
-			least->depth = 0x40000000;
+			least->depth = BOX_NO_DEPTH;
 			for (j = 0; j < 2; j++)
 			{
 				PointFaceCheck(cp0, cp1, j, least, 1);
@@ -63,7 +58,9 @@ int collided3d(TestBoundBox *cp0, TestBoundBox *cp1, TestResult *least)
 	return 0;
 }
 
-// [0x67a44] [D]
+// [0x67A44] [D]
+// The depth of box bb1 behind face i of box bb0 (both faces along that axis); keeps the
+// least one in least with the deepest corner of bb1 and the face normal (negated for nSign < 0).
 void PointFaceCheck(TestBoundBox *bb0, TestBoundBox *bb1, int i, TestResult *least, int nSign)
 {
 	int normal_vx;
@@ -142,7 +139,8 @@ void PointFaceCheck(TestBoundBox *bb0, TestBoundBox *bb1, int i, TestResult *lea
 	}
 }
 
-// [0x67c9c] [D]
+// [0x67C9C] [D]
+// The collision of two cars as boxes from their matrices (axes: x width, z length, y height).
 int CarCarCollision3(CAR_DATA *c0, CAR_DATA *c1, int *depth, VECTOR *where, VECTOR *normal)
 {
 	TestBoundBox box[2];
@@ -152,7 +150,6 @@ int CarCarCollision3(CAR_DATA *c0, CAR_DATA *c1, int *depth, VECTOR *where, VECT
 	CAR_DATA *cp1;
 	int i;
 	int collided;
-	int halfWidth;
 
 	bbox = &box[0];
 	cp0 = c0;
@@ -172,20 +169,18 @@ int CarCarCollision3(CAR_DATA *c0, CAR_DATA *c1, int *depth, VECTOR *where, VECT
 		bbox->trans[1] = cp0->where.t[1];
 		bbox->trans[2] = cp0->where.t[2];
 
-		/* NOTE: D1 uses fixed half sizes 186 x 90 x 520 (the PC reads the
-		   cosmetic colBox); a pursuer hitting a civilian uses 162 x 468. */
+		/* a pursuer (fourWheelDrive 1) hitting a civilian car has a smaller box */
 		if (cp0->fourWheelDrive == 1 && cp1->id != 0 && cp1->fourWheelDrive != 1)
 		{
-			bbox->bounds[0][1] = 162;
-			halfWidth = 468;
+			bbox->bounds[0][1] = PURSUER_BOX_HALF_WIDTH;
+			bbox->bounds[0][2] = PURSUER_BOX_HALF_LENGTH;
 		}
 		else
 		{
-			bbox->bounds[0][1] = 186;
-			halfWidth = 520;
+			bbox->bounds[0][1] = CAR_BOX_HALF_WIDTH;
+			bbox->bounds[0][2] = CAR_BOX_HALF_LENGTH;
 		}
-		bbox->bounds[0][2] = halfWidth;
-		bbox->bounds[0][3] = 90;
+		bbox->bounds[0][3] = CAR_BOX_HALF_HEIGHT;
 
 		bbox = &box[1];
 		cp0 = c1;

@@ -101,6 +101,9 @@ int SetLastHitCar(int carId);                                                   
 		? (void *)&felonyData.reoccurrenceDelay[3] \
 		: (void *)&civilian_ai_data[(id) - 1]))
 
+/* the same record as CIV_STATE (for car 0 its fields overlap felonyData.reoccurrenceDelay[3..]) */
+#define CivState(id)	((CIV_STATE *)(void *)CivRecord(id))
+
 /* ---- end of hand-written ---- */
 
 #endif

@@ -1,326 +1,276 @@
 #include "driver.h"
-/* Driver 1 PSX - road map lookup, junctions, lanes and traffic lights.
+/* Driver 1 PSX - the road map: roads and junctions per 1500 unit cell, lanes, surfaces and
+   traffic lights.
    IDA folder: GAME\ROADBITS.C, addresses 0x20AE4-0x22134.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+
+   Like the cell map, the road map is kept as the four 60x60 cell regions around the player
+   (RoadMapDataRegions: the road or junction of each cell, RoadMapInfoRegions: its info word),
+   unpacked by map.c. A cell's info word: bits 0-15 the ground height, 16-25 the surface model
+   type (SurfacePtrs), 30-31 the heading. */
 
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../sound/xmcompat.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   JUNCTION/ROAD/ROADBOUNDS/ROAD_LANE_INFO/CIV_ROUTE_DATA to a shared header. */
+/* the road map cell of a world position */
+#define ROAD_CELL_X(x)		(((x) + RoadMapUnitXMid) / MAP_CELL_SIZE)
+#define ROAD_CELL_Z(z)		((RoadMapUnitZMid + MAP_HALF_CELL - (z)) / MAP_CELL_SIZE)
 
+/* the region slot of road map cell (cx, cz) and the index in it */
+#define ROAD_REGION(cx, cz)	(2 * ((regions_down - (cz) / MAP_REGION_CELLS) & 1) + (((cx) / MAP_REGION_CELLS) & 1))
+#define ROAD_INDEX(cx, cz)	(MAP_REGION_CELLS * ((cz) % MAP_REGION_CELLS) + (cx) % MAP_REGION_CELLS)
 
+#define ROAD_MAP_CELL(regions, cx, cz)	((regions)[ROAD_REGION(cx, cz)][ROAD_INDEX(cx, cz)])
 
-#define HIWORD(x)	((unsigned short)(((unsigned int)(x)) >> 16))
+#define ROAD_CELL_VALID(cx, cz)	((cx) >= 0 && (cx) < RoadMapWidth && (cz) >= 0 && (cz) < RoadMapHeight)
 
-/* Other-file data (addresses from the IDB). */
-
-extern int Getlong(char *dest, char *source);
+/* a road not entered from the north or south of its junction A runs east - west */
+#define ROAD_RUNS_ACROSS(road) \
+	(Junctions[Roads[road].JunctionA].JunctionEntry[0].ViaRoad != (road) && \
+	 Junctions[Roads[road].JunctionA].JunctionEntry[2].ViaRoad != (road))
 
 // [0x20AE4] [D]
+// The direction (0-3) of the lane at a world position: counts the road's cells from there to
+// its edge and looks up that lane's bit in LaneDirs. -1 off the map; the cell value itself for
+// a junction or an empty cell.
 int ROADS_GetDirectionOfTravel(int vx, int vz)
 {
 	char reverse;
 	char steps;
-	int cellX, cellZ;
-	int result;
-	short *roadCell;
+	int cellX;
+	int cellZ;
 	int road;
-	short startRoad;
-	int entryIndex;
+	int i;
 	JUNCTION *junction;
 
 	reverse = 0;
 	steps = 0;
-	if (!NumRoads)
+
+	if (NumRoads == 0)
 		return -1;
-	cellX = (vx + RoadMapUnitXMid) / MAP_CELL_SIZE;
-	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - vz) / MAP_CELL_SIZE;
-	if (cellX < 0)
+
+	cellX = ROAD_CELL_X(vx);
+	cellZ = ROAD_CELL_Z(vz);
+
+	if (!ROAD_CELL_VALID(cellX, cellZ))
 		return -1;
-	result = -1;
-	if (cellX < RoadMapWidth && cellZ >= 0)
+
+	road = ROAD_MAP_CELL(RoadMapDataRegions, cellX, cellZ);
+
+	if (road & ROAD_NOT_ROAD)
+		return road;
+
+	junction = &Junctions[Roads[road].JunctionA];
+
+	for (i = 0; i < MAX_JUNCTION_ENTRIES; i++)
 	{
-		if (cellZ >= RoadMapHeight)
-			return -1;
-		roadCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
-			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
-		road = *roadCell;
-		startRoad = (short)road;
-		result = road;
-		if ((road & 0xC000) == 0)
-		{
-			entryIndex = 0;
-			junction = &Junctions[Roads[road].JunctionA];
-			do
-			{
-				++entryIndex;
-				if (junction->JunctionEntry[0].ViaRoad == road)
-					break;
-				reverse ^= 1;
-				junction = (JUNCTION *)((unsigned char *)junction + 8);
-			}
-			while (entryIndex < 4);
-			while (startRoad == (&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
-				[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS])
-			{
-				++steps;
-				if (reverse)
-					++cellZ;
-				else
-					++cellX;
-			}
-			if (Roads[startRoad].LaneDirs & (1 << (Roads[startRoad].NumLanes - steps)))
-				return reverse != 0;
-			result = 3;
-			if (!reverse)
-				return 2;
-		}
+		if (junction->JunctionEntry[i].ViaRoad == road)
+			break;
+
+		reverse ^= 1;
 	}
-	return result;
+
+	while (road == ROAD_MAP_CELL(RoadMapDataRegions, cellX, cellZ))
+	{
+		steps++;
+
+		if (reverse)
+			cellZ++;
+		else
+			cellX++;
+	}
+
+	if (Roads[road].LaneDirs & (1 << (Roads[road].NumLanes - steps)))
+		return reverse != 0;
+
+	if (reverse)
+		return 3;
+
+	return 2;
+}
+
+// [A]
+// The adjacent road cell found by ROADS_FindAdjacentRoad: -1 unless it is a road; otherwise its
+// offset and whether the gap to it (the position moved by dx, dz) is clear of objects.
+static int AdjacentRoad(unsigned short cell, int x, int z, int dx, int dz, int offsetX, int offsetZ, ADJACENT_ROAD_INFO *info)
+{
+	VECTOR position;
+
+	if (cell >= ROAD_ADJACENT_LIMIT)
+		return -1;
+
+	position.vx = x + dx;
+	position.vy = 0;
+	position.vz = z + dz;
+	position.pad = 0;
+
+	info->offset.vx = offsetX;
+	info->offset.vy = offsetZ;
+
+	if (CellEmpty(&position))
+	{
+		info->gap.clear = 1;
+		info->gap.offset.vx = position.vx;
+		info->gap.offset.vy = position.vz;
+	}
+	else
+	{
+		info->gap.clear = 0;
+	}
+
+	return (short)cell;
 }
 
 // [0x20DB4] [D]
-// NOTE: `LOWORD(v14) = -1` is a 16-bit truncation of the map-cell word.
+// The road beside the one at a world position, across its width for a block in dir (odd: along
+// z, first the far side; even: along x, first the near side), within the cell's region. -1 if
+// none; info gets its offset and the gap.
+// NOTE: the cell beyond the road is read as an unsigned short and taken only below 0x3C00; the
+// result is the sign-extended short (the draft returned 0xFFFF for none).
 int ROADS_FindAdjacentRoad(int x, int z, char dir, ADJACENT_ROAD_INFO *info)
 {
-	int cellX, cellZ, result;
+	int cellX;
+	int cellZ;
 	short *mapCell;
-	int v13, v16, v19, v22;
-	unsigned short v14, v17, v20;
-	VECTOR position;
-	int origin[4], scratchPos[4];
+	short *scan;
+	int dist;
+	int road;
 
-	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
-	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
-	if (cellX < 0)
+	cellX = ROAD_CELL_X(x);
+	cellZ = ROAD_CELL_Z(z);
+
+	if (!ROAD_CELL_VALID(cellX, cellZ))
 		return -1;
-	result = -1;
-	if (cellX >= RoadMapWidth || cellZ < 0)
-		return result;
-	if (cellZ < RoadMapHeight)
+
+	mapCell = &ROAD_MAP_CELL(RoadMapDataRegions, cellX, cellZ);
+
+	if (*mapCell == -1)
+		return -1;
+
+	if (dir & 1)
 	{
-		mapCell = &(&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
-			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
-		result = -1;
-		if (*mapCell == -1)
-			return result;
-		memset(origin, 0, sizeof(origin));
-		origin[0] = x;
-		origin[2] = z;
-		position.vx = origin[0];
-		position.vy = 0;
-		position.vz = origin[2];
-		position.pad = 0;
-		if (dir & 1)
+		scan = mapCell;
+		dist = 0;
+
+		do
 		{
-			short *scan = mapCell;
-			v13 = 0;
-			do
-			{
-				scan += MAP_REGION_CELLS;
-				v13 += MAP_CELL_SIZE;
-			}
-			while (*scan == *mapCell);
-			v14 = (unsigned short)scan[MAP_REGION_CELLS];
-			if (v14 >= 0x3C00)
-			{
-				v14 = 0xFFFF;
-			}
-			else
-			{
-				position.vz += v13;
-				info->offset.vx = 0;
-				info->offset.vy = v13 + MAP_CELL_SIZE;
-				if (CellEmpty(&position))
-				{
-					info->gap.clear = 1;
-					info->gap.offset.vx = position.vx;
-					info->gap.offset.vy = position.vz;
-				}
-				else
-				{
-					info->gap.clear = 0;
-				}
-			}
-			result = v14;
-			if (v14 == 0xFFFF)
-			{
-				short *back = mapCell;
-				v16 = 0;
-				do
-				{
-					back -= MAP_REGION_CELLS;
-					v16 -= MAP_CELL_SIZE;
-				}
-				while (*back == *mapCell);
-				v17 = (unsigned short)back[-MAP_REGION_CELLS];
-				if (v17 < 0x3C00)
-				{
-					position.vz += v16;
-					info->offset.vx = 0;
-					info->offset.vy = v16 - MAP_CELL_SIZE;
-					if (!CellEmpty(&position))
-					{
-						info->gap.clear = 0;
-						return v17;
-					}
-					info->gap.clear = 1;
-					info->gap.offset.vx = position.vx;
-					info->gap.offset.vy = position.vz;
-					return v17;
-				}
-				v17 = 0xFFFF;
-				return v17;
-			}
-		}
-		else
+			scan += MAP_REGION_CELLS;
+			dist += MAP_CELL_SIZE;
+		} while (*scan == *mapCell);
+
+		road = AdjacentRoad(scan[MAP_REGION_CELLS], x, z, 0, dist, 0, dist + MAP_CELL_SIZE, info);
+
+		if (road != -1)
+			return road;
+
+		scan = mapCell;
+		dist = 0;
+
+		do
 		{
-			short *scan = mapCell;
-			v19 = 0;
-			do
-			{
-				--scan;
-				v19 -= MAP_CELL_SIZE;
-			}
-			while (*scan == *mapCell);
-			v20 = (unsigned short)scan[-1];
-			if (v20 >= 0x3C00)
-			{
-				v20 = 0xFFFF;
-			}
-			else
-			{
-				position.vx += v19;
-				info->offset.vx = v19 - MAP_CELL_SIZE;
-				info->offset.vy = 0;
-				if (CellEmpty(&position))
-				{
-					info->gap.clear = 1;
-					info->gap.offset.vx = position.vx;
-					info->gap.offset.vy = position.vz;
-				}
-				else
-				{
-					info->gap.clear = 0;
-				}
-			}
-			result = v20;
-			if (v20 == 0xFFFF)
-			{
-				short *forward = mapCell;
-				v22 = 0;
-				do
-				{
-					++forward;
-					v22 += MAP_CELL_SIZE;
-				}
-				while (*forward == *mapCell);
-				v17 = (unsigned short)forward[1];
-				if (v17 < 0x3C00)
-				{
-					position.vx += v22;
-					info->offset.vx = v22 + MAP_CELL_SIZE;
-					info->offset.vy = 0;
-					if (!CellEmpty(&position))
-					{
-						info->gap.clear = 0;
-						return v17;
-					}
-					info->gap.clear = 1;
-					info->gap.offset.vx = position.vx;
-					info->gap.offset.vy = position.vz;
-					return v17;
-				}
-				v17 = 0xFFFF;
-				return v17;
-			}
-		}
-		return result;
+			scan -= MAP_REGION_CELLS;
+			dist -= MAP_CELL_SIZE;
+		} while (*scan == *mapCell);
+
+		return AdjacentRoad(scan[-MAP_REGION_CELLS], x, z, 0, dist, 0, dist - MAP_CELL_SIZE, info);
 	}
-	return -1;
+
+	scan = mapCell;
+	dist = 0;
+
+	do
+	{
+		scan--;
+		dist -= MAP_CELL_SIZE;
+	} while (*scan == *mapCell);
+
+	road = AdjacentRoad(scan[-1], x, z, dist, 0, dist - MAP_CELL_SIZE, 0, info);
+
+	if (road != -1)
+		return road;
+
+	scan = mapCell;
+	dist = 0;
+
+	do
+	{
+		scan++;
+		dist += MAP_CELL_SIZE;
+	} while (*scan == *mapCell);
+
+	return AdjacentRoad(scan[1], x, z, dist, 0, dist + MAP_CELL_SIZE, 0, info);
 }
 
-// [0x212F0] [D] [A]
-// NOTE: the original loops while &RoadMapInfoRegions[i] < SurfacePtrs (the array that
-// follows it in the PSX data); the PC has no such layout, so it loops over the 4 regions.
-int ROADS_InitRoadMapRegions(void)
+// [0x212F0] [D]
+// Takes the four road map regions from mallocptr: the road cells filled with ROAD_JUNCTION,
+// the info words cleared.
+// NOTE: the original loops while &RoadMapInfoRegions[i] < SurfacePtrs (the array after it,
+// i.e. 4 times) and returns that test (0).
+BOOL ROADS_InitRoadMapRegions(void)
 {
-	char *ptr;
-	short *fill;
+	short *cell;
 	int i;
 
-	ptr = mallocptr;
-
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < MAP_REGIONS; i++)
 	{
 		RoadMapRegions[i] = -1;
 
-		RoadMapDataRegions[i] = (short *)ptr;
+		RoadMapDataRegions[i] = (short *)mallocptr;
 
-		for (fill = (short *)ptr; fill < (short *)(ptr + 7200); fill++)
-			*fill = 0x4000;
+		for (cell = RoadMapDataRegions[i]; cell < RoadMapDataRegions[i] + MAP_REGION_CELLS * MAP_REGION_CELLS; cell++)
+			*cell = ROAD_JUNCTION;
 
-		ptr += 7200;
+		mallocptr += MAP_REGION_CELLS * MAP_REGION_CELLS * sizeof(short);
 
-		RoadMapInfoRegions[i] = (int *)ptr;
-		ClearMem(ptr, 14400);
+		RoadMapInfoRegions[i] = (int *)mallocptr;
+		ClearMem(mallocptr, MAP_REGION_CELLS * MAP_REGION_CELLS * sizeof(int));
 
-		ptr += 14400;
+		mallocptr += MAP_REGION_CELLS * MAP_REGION_CELLS * sizeof(int);
 	}
 
-	mallocptr = ptr;
-
-	/* NOTE: the original returns its loop flag (0); no caller uses it */
 	return 0;
 }
 
 // [0x213C8] [D]
+// The cells (box: x1, y1, x2, y2) of the road's lanes running in dir: the lanes with their
+// LaneDirs bit set go 0 / 1, the others 2 / 3. Returns 0 (box unchanged) if the road does not
+// run that way.
 int ROADS_GetLaneBox(int road, char dir, int *box)
 {
 	ROADBOUNDS *bounds;
 	ROAD *rd;
-	int v4;
-	int base;
-	int *src;
-	int count;
 	unsigned int laneDirs;
-	int laneCount;
+	int numLanes;
+	int count;
 
 	bounds = &RoadBounds[road];
-	v4 = bounds->dir;
 	rd = &Roads[road];
-	if (!v4)
+
+	if (bounds->dir == 0 && (dir == 1 || dir == 3))
+		return 0;
+
+	if (bounds->dir == 1 && (dir == 0 || dir == 2))
+		return 0;
+
+	box[0] = bounds->x1;
+	box[1] = bounds->y1;
+	box[2] = bounds->x2;
+	box[3] = bounds->y2;
+
+	count = 0;
+	laneDirs = rd->LaneDirs;
+
+	for (numLanes = rd->NumLanes; numLanes != 0; numLanes--)
 	{
-		if (dir == 1)
-			return 0;
-		if (dir == 3)
-			return 0;
+		if (laneDirs & 1)
+			count++;
+
+		laneDirs >>= 1;
 	}
-	base = 4 * road;
-	if (v4 == 1)
+
+	if (bounds->dir)
 	{
-		if (dir == 0)
-			return 0;
-		if (dir == 2)
-			return 0;
-	}
-	src = &RoadBounds->x1 + base + road;
-	*box = src[0];
-	box[1] = src[1];
-	box[2] = src[2];
-	box[3] = src[3];
-	if (v4)
-	{
-		count = 0;
-		laneDirs = rd->LaneDirs;
-		for (laneCount = rd->NumLanes; laneCount; laneCount--)
-		{
-			if (laneDirs & 1)
-				++count;
-			laneDirs >>= 1;
-		}
 		if (dir == 3)
 			box[3] -= count;
 		else
@@ -328,165 +278,158 @@ int ROADS_GetLaneBox(int road, char dir, int *box)
 	}
 	else
 	{
-		count = 0;
-		laneDirs = rd->LaneDirs;
-		for (laneCount = rd->NumLanes; laneCount; laneCount--)
-		{
-			if (laneDirs & 1)
-				++count;
-			laneDirs >>= 1;
-		}
-		if (dir)
+		if (dir != 0)
 			box[2] -= count;
 		else
-			*box += rd->NumLanes - count;
+			box[0] += rd->NumLanes - count;
 	}
+
 	return 1;
 }
 
 // [0x21558] [D]
+// The road (or junction: ROAD_JUNCTION set, ROAD_NONE) at a world position; -1 off the map.
 int ROADS_GetRoadOrJunction(int x, int z)
 {
-	int cellX, cellZ;
+	int cellX;
+	int cellZ;
 
-	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
-	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
-	if (cellX < 0)
+	cellX = ROAD_CELL_X(x);
+	cellZ = ROAD_CELL_Z(z);
+
+	if (!ROAD_CELL_VALID(cellX, cellZ))
 		return -1;
-	if (cellX < RoadMapWidth && cellZ >= 0)
-	{
-		if (cellZ >= RoadMapHeight)
-			return -1;
-		return (&RoadMapDataRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
-			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
-	}
-	return -1;
+
+	return ROAD_MAP_CELL(RoadMapDataRegions, cellX, cellZ);
 }
 
 // [0x21690] [D]
+// The cell info word at a world position; 0 off the map.
 int ROADS_GetMapInfo(int x, int z)
 {
-	int cellX, cellZ;
+	int cellX;
+	int cellZ;
 
-	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
-	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
-	if (cellX < 0)
+	cellX = ROAD_CELL_X(x);
+	cellZ = ROAD_CELL_Z(z);
+
+	if (!ROAD_CELL_VALID(cellX, cellZ))
 		return 0;
-	if (cellX < RoadMapWidth && cellZ >= 0)
-	{
-		if (cellZ >= RoadMapHeight)
-			return 0;
-		return (&RoadMapInfoRegions[2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1)])[(cellX / MAP_REGION_CELLS) & 1]
-			[MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS];
-	}
-	return 0;
+
+	return ROAD_MAP_CELL(RoadMapInfoRegions, cellX, cellZ);
 }
 
 // [0x217C8] [D]
+// The surface type, height and heading of the cell at a world position; 0 off the map or for
+// an empty cell.
 char ROADS_GetRouteData(int x, int z, ROUTE_DATA *pRouteData)
 {
 	unsigned int mapInfo;
 
-	mapInfo = (unsigned int)ROADS_GetMapInfo(x, z);
-	if (!mapInfo)
+	mapInfo = ROADS_GetMapInfo(x, z);
+
+	if (mapInfo == 0)
 		return 0;
-	pRouteData->type = (short)(HIWORD(mapInfo) & 0x3FF);
-	pRouteData->height = (short)mapInfo;
-	pRouteData->objectAngle = (short)(mapInfo >> 30 << 10);
+
+	pRouteData->type = (mapInfo >> 16) & ROAD_INFO_TYPE_MASK;
+	pRouteData->height = mapInfo;
+	pRouteData->objectAngle = (mapInfo >> ROAD_INFO_HEADING_SHIFT) * (ANGLE_CIRCLE / 4);
+
 	return 1;
 }
 
 // [0x21820] [D]
+// The junction ahead of a position driving in lane (direction 0-3): the junction, its entry
+// flags (JFLAG_TRAFFIC_LIGHTS for traffic lights), the distance ahead and along the road, the
+// cell's type and height. Returns 0 on a road, 1 in a junction (junction only), -1 off the map
+// or on an empty cell.
 int ROADS_GetNextJunction(int x, int z, char lane, CIV_ROUTE_DATA *pRouteData)
 {
-	int cellX, cellZ;
-	int result;
-	int cellIndex, regionIndex;
+	int cellX;
+	int cellZ;
+	int region;
+	int index;
 	short roadCell;
 	int mapInfo;
 	ROAD *road;
-	int headingIndex;
+	int entry;
 	JUNCTION *junction;
-	int distance;
 	ROADBOUNDS *bounds;
+	int distance;
 
 	pRouteData->junction = -1;
 	pRouteData->road = -1;
 	pRouteData->field_12 = 0;
 	pRouteData->flags = 0;
-	cellX = (x + RoadMapUnitXMid) / MAP_CELL_SIZE;
-	cellZ = (RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE;
-	if (cellX < 0)
+
+	cellX = ROAD_CELL_X(x);
+	cellZ = ROAD_CELL_Z(z);
+
+	if (!ROAD_CELL_VALID(cellX, cellZ))
 		return -1;
-	result = -1;
-	if (cellX < RoadMapWidth && cellZ >= 0)
+
+	index = ROAD_INDEX(cellX, cellZ);
+	region = ROAD_REGION(cellX, cellZ);
+
+	roadCell = RoadMapDataRegions[region][index];
+	mapInfo = RoadMapInfoRegions[region][index];
+
+	pRouteData->distAlongSegment = INT_MAX;
+	pRouteData->distAhead = INT_MAX;
+
+	if (roadCell == ROAD_NONE)
+		return -1;
+
+	if (roadCell & ROAD_JUNCTION)
 	{
-		if (cellZ >= RoadMapHeight)
-			return -1;
-		cellIndex = MAP_REGION_CELLS * (cellZ % MAP_REGION_CELLS) + cellX % MAP_REGION_CELLS;
-		regionIndex = ((cellX / MAP_REGION_CELLS) & 1) + 2 * ((regions_down - (cellZ / MAP_REGION_CELLS)) & 1);
-		roadCell = RoadMapDataRegions[regionIndex][cellIndex];
-		mapInfo = RoadMapInfoRegions[regionIndex][cellIndex];
-		pRouteData->distAlongSegment = 0x7FFFFFFF;
-		pRouteData->distAhead = 0x7FFFFFFF;
-		if (roadCell == -32768)
-			return -1;
-		if (roadCell & 0x4000)
-		{
-			pRouteData->junction = roadCell & 0x3FFF;
-			return 1;
-		}
-		pRouteData->type = (short)(HIWORD(mapInfo) & 0xC3FF);
-		pRouteData->height = (short)mapInfo;
-		road = &Roads[roadCell];
-		pRouteData->road = roadCell;
-		headingIndex = headings[lane];
-		if (Junctions[road->JunctionA].JunctionEntry[headingIndex].ViaRoad == roadCell)
-			pRouteData->junction = road->JunctionA;
-		else
-			pRouteData->junction = road->JunctionB;
-		junction = &Junctions[pRouteData->junction];
-		pRouteData->flags = junction->JunctionEntry[headingIndex].JunctionFlags;
-		distance = 0;
-		if (junction->Type == 1)
-			pRouteData->flags = 4;
-		bounds = &RoadBounds[roadCell];
-		if (lane == 1)
-		{
-			distance = MAP_CELL_SIZE * (bounds->x2 + 1) - MAP_HALF_CELL - x;
-		}
-		else if (lane >= 2)
-		{
-			if (lane == 2)
-			{
-				distance = MAP_CELL_SIZE * (bounds->y2 + 1) - MAP_HALF_CELL + z;
-			}
-			else if (lane != 3)
-			{
-				pRouteData->distAhead = 0;
-				goto done;
-			}
-			else
-			{
-				distance = x - (MAP_CELL_SIZE * bounds->x1 - MAP_HALF_CELL);
-			}
-		}
-		else if (lane != 0)
-		{
-			pRouteData->distAhead = 0;
-		done:
-			pRouteData->distAlongSegment = MAP_CELL_SIZE * road->Length - distance;
-			return 0;
-		}
-		else
-		{
-			distance = -(MAP_CELL_SIZE * bounds->y1 - MAP_HALF_CELL + z);
-		}
-		pRouteData->distAhead = distance;
-		pRouteData->distAlongSegment = MAP_CELL_SIZE * road->Length - distance;
-		return 0;
+		pRouteData->junction = roadCell & ROAD_JUNCTION_MASK;
+		return 1;
 	}
-	return result;
+
+	pRouteData->type = (mapInfo >> 16) & ROAD_INFO_TYPE_HDG_MASK;
+	pRouteData->height = mapInfo;
+
+	road = &Roads[roadCell];
+	pRouteData->road = roadCell;
+
+	entry = headings[lane];
+
+	if (Junctions[road->JunctionA].JunctionEntry[entry].ViaRoad == roadCell)
+		pRouteData->junction = road->JunctionA;
+	else
+		pRouteData->junction = road->JunctionB;
+
+	junction = &Junctions[pRouteData->junction];
+	pRouteData->flags = junction->JunctionEntry[entry].JunctionFlags;
+
+	if (junction->Type == JUNCTION_TRAFFIC_LIGHTS)
+		pRouteData->flags = JFLAG_TRAFFIC_LIGHTS;
+
+	bounds = &RoadBounds[roadCell];
+
+	switch (lane)
+	{
+		case 0:
+			distance = MAP_HALF_CELL - (MAP_CELL_SIZE * bounds->y1 + z);
+			break;
+		case 1:
+			distance = MAP_CELL_SIZE * (bounds->x2 + 1) - MAP_HALF_CELL - x;
+			break;
+		case 2:
+			distance = MAP_CELL_SIZE * (bounds->y2 + 1) - MAP_HALF_CELL + z;
+			break;
+		case 3:
+			distance = x - (MAP_CELL_SIZE * bounds->x1 - MAP_HALF_CELL);
+			break;
+		default:
+			distance = 0;
+			break;
+	}
+
+	pRouteData->distAhead = distance;
+	pRouteData->distAlongSegment = MAP_CELL_SIZE * road->Length - distance;
+
+	return 0;
 }
 
 // [0x21BEC] [D]
@@ -499,170 +442,136 @@ void ROADS_InitTrafficLights(void)
 }
 
 // [0x21C10] [D]
+// Steps the traffic lights of all junctions: phases 1-4; phases 1 and 3 last
+// LIGHT_LONG_PERIOD frames, the others LIGHT_SHORT_PERIOD.
 void ROADS_ControlTrafficLights(void)
 {
-	int v0;
-
 	if (--JunctionLightsTimer == 0)
 	{
 		if (++JunctionLightsNS > TRAFFIC_LIGHT_PHASES)
 			JunctionLightsNS = 1;
+
 		if (++JunctionLightsWE > TRAFFIC_LIGHT_PHASES)
 			JunctionLightsWE = 1;
-		v0 = LIGHT_SHORT_PERIOD;
+
 		if (JunctionLightsNS == 1 || JunctionLightsNS == 3)
-			v0 = LIGHT_LONG_PERIOD;
-		JunctionLightsTimer = v0;
+			JunctionLightsTimer = LIGHT_LONG_PERIOD;
+		else
+			JunctionLightsTimer = LIGHT_SHORT_PERIOD;
 	}
-	++JunctionLightsChanged;
+
+	JunctionLightsChanged++;
 }
 
 // [0x21CA8] [D]
+// Points SurfacePtrs[type] at each surface model of the surface lump (OrigSurfaceData: a count,
+// then the SURFACEINFO records with their polygons).
 void ROADS_InitSurfaceLookup(void)
 {
 	SURFACEINFO *surface;
-	int i;
-	SURFACEINFO **slot;
 	int count;
-	char dest[8];
+	int i;
 
-	surface = (SURFACEINFO *)((unsigned char *)OrigSurfaceData + 4);
-	Getlong(dest, OrigSurfaceData);
-	for (i = 899, slot = &SurfacePtrs[899]; i >= 0; i--, slot--)
-		*slot = 0;
-	count = *(int *)dest;
-	for (i = 0; i < count; i++, surface = (SURFACEINFO *)((unsigned char *)surface + 0x34 * surface->numpolys + 8))
+	surface = (SURFACEINFO *)(OrigSurfaceData + sizeof(int));
+	Getlong((char *)&count, OrigSurfaceData);
+
+	for (i = MAX_SURFACE_TYPES - 1; i >= 0; i--)
+		SurfacePtrs[i] = NULL;
+
+	for (i = 0; i < count; i++)
+	{
 		SurfacePtrs[surface->type] = surface;
+		surface = (SURFACEINFO *)((char *)surface + sizeof(SIPOLY) * surface->numpolys + sizeof(SURFACEINFO));
+	}
 }
 
 // [0x21D54] [D]
+// Marks the junctions with two roads (bends).
 void ROADS_CalculateBends(void)
 {
+	JUNCTION *junction;
+	int numRoads;
 	int i;
-	char *entry;
-	int count;
 
-	i = 0;
-	if (NumJunctions > 0)
+	junction = Junctions;
+
+	for (i = 0; i < NumJunctions; i++, junction++)
 	{
-		entry = &Junctions->JWH;
-		do
-		{
-			count = entry[7] != -1;
-			if (entry[15] != -1) ++count;
-			if (entry[23] != -1) ++count;
-			if (entry[31] != -1) ++count;
-			*entry = count == 2;
-			++i;
-			entry += 44;
-		}
-		while (i < NumJunctions);
+		numRoads = junction->JunctionEntry[0].ViaRoad != -1;
+
+		if (junction->JunctionEntry[1].ViaRoad != -1)
+			numRoads++;
+
+		if (junction->JunctionEntry[2].ViaRoad != -1)
+			numRoads++;
+
+		if (junction->JunctionEntry[3].ViaRoad != -1)
+			numRoads++;
+
+		junction->JWH = numRoads == 2;
 	}
 }
 
 // [0x21DE8] [D]
+// Marks the one-way roads (all lanes one way): ISONEWAY_SPECIAL + the direction of the lanes;
+// 0 for two-way roads.
 void ROADS_InitOneWayRoads(void)
 {
-	int i;
-	int roadIndex;
-	int packed;
 	int mask;
-	JUNCTION *junction;
-	int reverse;
-	char oneWay;
-	ROAD *road;
+	int road;
 
-	i = 0;
-	if (NumRoads <= 0)
-		return;
-	roadIndex = 0;
-	packed = 0;
-	while (1)
+	for (road = 0; road < NumRoads; road++)
 	{
-		mask = lanes[Roads[roadIndex].NumLanes];
-		if (Roads[roadIndex].LaneDirs & mask)
-			break;
-		junction = &Junctions[Roads[packed >> 16].JunctionA];
-		reverse = 0;
-		if (junction->JunctionEntry[0].ViaRoad != packed >> 16)
-			reverse = junction->JunctionEntry[2].ViaRoad != packed >> 16;
-		oneWay = -126;
-		if (reverse)
-			oneWay = -125;
-		Roads[roadIndex].IsOneWay = oneWay;
-	advance:
-		packed += 0x10000;
-		++i;
-		++roadIndex;
-		if (i >= NumRoads)
-			return;
+		mask = lanes[Roads[road].NumLanes];
+
+		if ((Roads[road].LaneDirs & mask) == 0)
+			Roads[road].IsOneWay = ISONEWAY_SPECIAL + (ROAD_RUNS_ACROSS(road) ? 3 : 2);
+		else if ((Roads[road].LaneDirs & mask) == mask)
+			Roads[road].IsOneWay = ISONEWAY_SPECIAL + (ROAD_RUNS_ACROSS(road) ? 1 : 0);
+		else
+			Roads[road].IsOneWay = 0;
 	}
-	if ((Roads[roadIndex].LaneDirs & mask) != mask)
-	{
-		Roads[roadIndex].IsOneWay = 0;
-		goto advance;
-	}
-	junction = &Junctions[Roads[packed >> 16].JunctionA];
-	reverse = 0;
-	if (junction->JunctionEntry[0].ViaRoad != packed >> 16)
-		reverse = junction->JunctionEntry[2].ViaRoad != packed >> 16;
-	oneWay = -127;
-	if (reverse)
-	{
-		// NOTE: v8 = Roads, then LABEL_15 with v6 = -127
-	}
-	else
-	{
-		oneWay = (char)0x80;
-	}
-	Roads[roadIndex].IsOneWay = oneWay;
-	goto advance;
 }
 
 // [0x21F5C] [D]
-// For every road: the number of lanes leaving through each side (node 0-3) and the
-// corner cell of that side (bounds), from the road's lane boxes. A road whose JunctionA
-// is not on its side 0 or 2 runs the other way: its lanes leave through sides 1 and 3.
+// For every road: the number of lanes leaving through each side (direction 0-3) and the
+// corner cell of that side (bounds), from the road's lane boxes.
+// NOTE: the original reads the box entries 1-3 as shorts (the low halves of the ints).
 void ROADS_InitLaneLookup(void)
 {
 	ROAD_LANE_INFO *info;
-	JUNCTION *junction;
 	int box[4];
-	int reverse;
+	int across;
 	int road;
 
-	/* NOTE: ROADS_GetLaneBox leaves box unchanged for a side the road does not run to,
-	   so the original keeps the previous box there (uninitialised stack for road 0). */
+	/* NOTE: ROADS_GetLaneBox leaves box unchanged for a side the road does not run to, so the
+	   original keeps the previous box there (uninitialised stack for road 0). */
 	box[0] = box[1] = box[2] = box[3] = 0;
 
 	info = RoadLaneInfo;
 
 	for (road = 0; road < NumRoads; road++, info++)
 	{
-		junction = &Junctions[Roads[road].JunctionA];
-
-		reverse = 0;
-		if (junction->JunctionEntry[0].ViaRoad != road)
-			reverse = junction->JunctionEntry[2].ViaRoad != road;
+		across = ROAD_RUNS_ACROSS(road);
 
 		ROADS_GetLaneBox(road, 0, box);
-		info->lanes[0] = reverse ? 0 : box[2] - box[0] + 1;
+		info->lanes[0] = across ? 0 : (short)box[2] - box[0] + 1;
 		info->bounds[0].x = box[0];
-		info->bounds[0].y = -box[3];
+		info->bounds[0].y = -(short)box[3];
 
 		ROADS_GetLaneBox(road, 1, box);
-		info->lanes[1] = reverse ? box[3] - box[1] + 1 : 0;
+		info->lanes[1] = across ? (short)box[3] - (short)box[1] + 1 : 0;
 		info->bounds[1].x = box[0];
-		info->bounds[1].y = -box[1];
+		info->bounds[1].y = -(short)box[1];
 
 		ROADS_GetLaneBox(road, 2, box);
-		info->lanes[2] = reverse ? 0 : box[2] - box[0] + 1;
+		info->lanes[2] = across ? 0 : (short)box[2] - box[0] + 1;
 		info->bounds[2].x = box[2];
-		info->bounds[2].y = -box[1];
+		info->bounds[2].y = -(short)box[1];
 
 		ROADS_GetLaneBox(road, 3, box);
-		info->lanes[3] = reverse ? box[3] - box[1] + 1 : 0;
+		info->lanes[3] = across ? (short)box[3] - (short)box[1] + 1 : 0;
 		info->bounds[3].x = box[2];
-		info->bounds[3].y = -box[3];
+		info->bounds[3].y = -(short)box[3];
 	}
 }

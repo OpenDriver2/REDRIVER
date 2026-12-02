@@ -265,7 +265,7 @@ void CheckScenaryCollisions(int id)
 		}
 
 		// the camera indoors stays above the road
-		if (id == 25 && (model->flags2 & MODEL_FLAG_INDOORS)
+		if (id == CAMERA_CAR_ID && (model->flags2 & MODEL_FLAG_INDOORS)
 			&& (GameLevel == 3
 				|| (GameLevel == 5 && camera_position.vz > -445000)
 				|| (GameLevel == 1 && cp->where.t[2] > 238000)))
@@ -327,7 +327,7 @@ void CheckScenaryCollisions(int id)
 
 			gLastModelCollisionCheck = cop->type;
 
-			if (id == 25)
+			if (id == CAMERA_CAR_ID)
 			{
 				// the camera: no chairs, smashables or thin objects; the boxes are a bit bigger
 				if ((modelpointers[cop->type]->flags2 & (MODEL_FLAG_CHAIR | MODEL_FLAG_SMASHABLE))
@@ -391,7 +391,7 @@ void CheckScenaryCollisions(int id)
 		}
 	}
 
-	if (id != 25)
+	if (id != CAMERA_CAR_ID)
 	{
 		for (i = 0; i < copcount; i++)
 		{

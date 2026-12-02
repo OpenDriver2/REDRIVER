@@ -1,308 +1,319 @@
 #include "driver.h"
-/* Driver 1 PSX - felony rating, collision reporting and speech sequencing.
-   IDA folder: GAME\FELONY.C, addresses 0x13B80-0x65444.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* Driver 1 PSX - the felony rating: offences noted while the cops see the player, the rating
+   growing during a pursuit and falling otherwise, and the cops' heading speeches.
+   IDA folder: GAME\FELONY.C (functions at 0x13B80, 0x1A9BC, 0x4C9EC, 0x650E4, 0x651F0). */
 
 #include <stdio.h>
 
 #include "../dr_types.h"
 
-/* NOTE: minimal file-local layouts at the verified IDA offsets. Propose moving
-   CAR_DATA / FELONY_DATA / MISSION_PSX / ROADBLOCK to a shared PSX header. */
-
-/* Other-file symbols (addresses from the IDB). */
-
+#define WRONG_WAY_FAST_SPEED		120		/* gPlayerWrongWayFast: wrong way above this speed */
+#define LIGHTS_BROKEN_DAMAGE		1000	/* both headlights (damage[0], damage[1]) broken above this */
+#define RECKLESS_REAR_VEL			16000	/* abs(rear_vel) above this counts as reckless (D2: 11100) */
+#define SPEEDING_SPEED				180		/* speeding above this speed (PC: 200) */
+#define HEADING_SPEECH_INTERVAL		240		/* frames since the last speech before a new heading call */
+#define HEADING_SPEECH_MIN_SPEED	20
+#define CHASE_HIT_DELAY				15		/* mission.ChaseHitDelay after hitting the chased car */
+#define CTRL_STATE_FELONY_IGNORED	4		/* NOTE: guess - CIV_STATE.ctrlState of a cop car that is not charged for being hit */
 
 // [0x13B80] [D]
-// The per-car records are taken with CivRecord (see ai.h): the IDB types them as
-// &felonyData.reoccurrenceDelay[20 * id + 3], which is civilian_ai_data[id - 1] for
-// id >= 1 - the record bytes are the CIV_STATE fields id/ctrlState/wrecked/driving,
-// trafficLightPhaseId/IsCopCar/ping_slot/parked/turning, ...
+// Car id0 hit car id1 (handling.c), howHard the impact. In a chase replay a hit between the
+// player and the chased car only sets mission.ChaseHitDelay. Between two other cars both
+// are wrecked if either is wrecked or a cop; a hit by the player wrecks car id0 and notes the
+// collision felony, scaled by howHard (or at full scale above the hard hit thresholds).
+// NOTE: the records are CivState(id): for id 0 (the player as id0) the original writes the
+// wrecked / turning bytes into felonyData.reoccurrenceDelay[3] and [5] (see CivRecord).
 void CarHitByPlayer(int id0, int id1, int howHard)
 {
-	FELONY_DELAY *v5;
-	FELONY_DELAY *v6;
-	int current_high;
-	unsigned char type;
-	short scale;
+	CIV_STATE *civ0;
+	CIV_STATE *civ1;
 
-	v5 = CivRecord(id0);
-	v6 = CivRecord(id1);
+	civ0 = CivState(id0);
+	civ1 = CivState(id1);
+
 	if (ReplayMode == 3 && ((id0 == 0 && id1 == MISSION_CAR_ID) || (id1 == 0 && id0 == MISSION_CAR_ID)))
 	{
-		mission.ChaseHitDelay = 15;
+		mission.ChaseHitDelay = CHASE_HIT_DELAY;
 		return;
 	}
-	if (id1 != 0 && id0 != 0)
+
+	if (id0 != 0 && id1 != 0)
 	{
-		if (LOBYTE(v5->maximum) == 1
-			|| LOBYTE(v6->maximum) == 1
-			|| HIBYTE(v5[1].current) != 0
-			|| HIBYTE(v6[1].current) != 0)
+		if (civ0->wrecked == 1 || civ1->wrecked == 1 || civ0->IsCopCar || civ1->IsCopCar)
 		{
-			if (HIBYTE(v5[1].maximum) != 0)
+			if (civ0->parked)
 				SetLastHitCar(id0);
-			if (HIBYTE(v6[1].maximum) != 0)
+
+			if (civ1->parked)
 				SetLastHitCar(id1);
-			v5->maximum = (short)((v5->maximum & 0xFF00) | 1);
-			v5[2].current = (short)(v5[2].current & 0xFF00);
-			v6->maximum = (short)((v6->maximum & 0xFF00) | 1);
-			v6[2].current = (short)(v6[2].current & 0xFF00);
+
+			civ0->wrecked = 1;
+			civ0->turning = 0;
+			civ1->wrecked = 1;
+			civ1->turning = 0;
 		}
-		if (HIBYTE(v5->current) == 1)
+
+		if (civ0->ctrlState == 1)
 		{
-			v5->maximum = (short)((v5->maximum & 0xFF00) | 1);
-			v5[2].current = (short)(v5[2].current & 0xFF00);
+			civ0->wrecked = 1;
+			civ0->turning = 0;
 		}
-		if (HIBYTE(v6->current) == 1)
+
+		if (civ1->ctrlState == 1)
 		{
-			v6->maximum = (short)((v6->maximum & 0xFF00) | 1);
-			v6[2].current = (short)(v6[2].current & 0xFF00);
+			civ1->wrecked = 1;
+			civ1->turning = 0;
 		}
+
 		return;
 	}
-	if (HIBYTE(v5[1].maximum) != 0)
+
+	if (civ0->parked)
 		SetLastHitCar(id0);
-	current_high = HIBYTE(v5[1].current);
-	v5->maximum = (short)((v5->maximum & 0xFF00) | 1);
-	v5[2].current = (short)(v5[2].current & 0xFF00);
-	if (current_high != 0)
+
+	civ0->wrecked = 1;
+	civ0->turning = 0;
+
+	if (civ0->IsCopCar)
 	{
-		if (HIBYTE(v5->current) == 4)
+		if (civ0->ctrlState == CTRL_STATE_FELONY_IGNORED)
 			return;
+
 		if (howHard >= FELONY_HARD_HIT_COP)
-		{
-			NoteFelony(&felonyData, 5, FELONY_SCALE);
-			return;
-		}
-		type = 5;
-		// NOTE: SHIWORD(howHard << 24) == (short)(howHard << 8).
-		scale = (short)(howHard << 8);
+			NoteFelony(&felonyData, FELONY_TYPE_HIT_COP, FELONY_SCALE);
+		else
+			NoteFelony(&felonyData, FELONY_TYPE_HIT_COP, (short)(howHard << 8));
 	}
 	else
 	{
 		if (howHard >= FELONY_HARD_HIT_CIV)
-		{
-			NoteFelony(&felonyData, 4, FELONY_SCALE);
-			return;
-		}
-		type = 4;
-		// NOTE: SHIWORD(howHard << 23) == (short)(howHard << 7).
-		scale = (short)(howHard << 7);
+			NoteFelony(&felonyData, FELONY_TYPE_HIT_CAR, FELONY_SCALE);
+		else
+			NoteFelony(&felonyData, FELONY_TYPE_HIT_CAR, (short)(howHard << 7));
 	}
-	NoteFelony(&felonyData, type, scale);
 }
 
 // [0x1A9BC] [D]
-// NOTE: the sprintf calls write a dead debug buffer (never read); kept because
-// they are part of the original behaviour.
+// The player's driving offences each frame: running a red light on entering a road, driving
+// the wrong way, without lights at night, recklessly, and speeding.
+// NOTE: the sprintf calls write a debug buffer that is never read; kept from the original.
 void CheckPlayerMiscFelonies(void)
 {
-	unsigned short roadOrJunction;
 	unsigned char travelDirection;
-	short roadValue;
-	int roadIndex;
+	unsigned short cell;
 	int roadDirection;
-	int absRearVelocity;
 	char debugBuffer[80];
 
 	travelDirection = GetCarDirectionOfTravel(car_data[0].direction);
-	roadOrJunction = (unsigned short)ROADS_GetRoadOrJunction(car_data[0].location.vx, car_data[0].location.vz);
-	roadValue = (short)roadOrJunction;
-	roadIndex = roadOrJunction;
-	if (roadOrJunction == 0xFFFF)
+	cell = ROADS_GetRoadOrJunction(car_data[0].location.vx, car_data[0].location.vz);
+
+	if (cell == 0xFFFF)
 	{
 		PlayerLastRoad = -1;
 	}
-	else if (roadOrJunction != 0x8000)
+	else if (cell != (unsigned short)ROAD_NONE)
 	{
-		if (roadOrJunction >= 0x4000)
+		if (cell >= ROAD_JUNCTION)
 		{
-			sprintf(debugBuffer, "Driving on junction %d.\n", roadOrJunction & 0x3FFF);
+			sprintf(debugBuffer, "Driving on junction %d.\n", cell & ROAD_JUNCTION_MASK);
 		}
 		else
 		{
-			sprintf(debugBuffer, "Driving on road %d.\n", roadOrJunction);
-			if (roadIndex != PlayerLastRoad)
+			sprintf(debugBuffer, "Driving on road %d.\n", cell);
+
+			if (cell != PlayerLastRoad)
 			{
-				if (CheckRedLights(roadIndex))
-					NoteFelony(&felonyData, 3, FELONY_SCALE);
-				PlayerLastRoad = roadValue;
+				if (CheckRedLights(cell))
+					NoteFelony(&felonyData, FELONY_TYPE_RED_LIGHT, FELONY_SCALE);
+
+				PlayerLastRoad = cell;
 			}
 		}
 	}
-	roadDirection = ROADS_GetDirectionOfTravel(car_data[0].location.vx, car_data[0].location.vz);
 
 	// wrong way
-	if (roadDirection == -1 || (roadDirection & 0xC000) != 0 || roadDirection != ((travelDirection + 2) & 3))
+	roadDirection = ROADS_GetDirectionOfTravel(car_data[0].location.vx, car_data[0].location.vz);
+
+	if (roadDirection == -1 || (roadDirection & ROAD_NOT_ROAD) || roadDirection != ((travelDirection + 2) & 3))
 	{
-		felonyData.occurrenceDelay[8].current = 0;
+		felonyData.occurrenceDelay[FELONY_TYPE_WRONG_WAY].current = 0;
 	}
 	else
 	{
-		++felonyData.occurrenceDelay[8].current;
-		if (car_data[0].speed >= 121)
+		felonyData.occurrenceDelay[FELONY_TYPE_WRONG_WAY].current++;
+
+		if (car_data[0].speed > WRONG_WAY_FAST_SPEED)
 			gPlayerWrongWayFast = 1;
 	}
-	NoteFelony(&felonyData, 8, FELONY_SCALE);
-	if (gNight && car_data[0].damage[0] >= 1001 && car_data[0].damage[1] >= 1001)
-		NoteFelony(&felonyData, 9, FELONY_SCALE);
-	if (car_data[0].wheelspin)
-		goto LABEL_24;
-	absRearVelocity = car_data[0].rear_vel;
-	if (car_data[0].rear_vel < 0)
-		absRearVelocity = -car_data[0].rear_vel;
-	if (absRearVelocity >= 16001)
-	{
-	LABEL_24:
-		++felonyData.occurrenceDelay[10].current;
-	}
+
+	NoteFelony(&felonyData, FELONY_TYPE_WRONG_WAY, FELONY_SCALE);
+
+	// if lights are off (broken)
+	if (gNight && car_data[0].damage[0] > LIGHTS_BROKEN_DAMAGE && car_data[0].damage[1] > LIGHTS_BROKEN_DAMAGE)
+		NoteFelony(&felonyData, FELONY_TYPE_NO_LIGHTS, FELONY_SCALE);
+
+	// reckless driving: wheelspin or the rear wheels sliding
+	if (car_data[0].wheelspin || ABS(car_data[0].rear_vel) > RECKLESS_REAR_VEL)
+		felonyData.occurrenceDelay[FELONY_TYPE_RECKLESS].current++;
 	else
-	{
-		felonyData.occurrenceDelay[10].current = 0;
-	}
-	NoteFelony(&felonyData, 10, 4096);
+		felonyData.occurrenceDelay[FELONY_TYPE_RECKLESS].current = 0;
+
+	NoteFelony(&felonyData, FELONY_TYPE_RECKLESS, FELONY_SCALE);
 
 	// speeding
-	if (car_data[0].speed >= 181)
-		NoteFelony(&felonyData, 2, FELONY_SCALE);
+	if (car_data[0].speed > SPEEDING_SPEED)
+		NoteFelony(&felonyData, FELONY_TYPE_SPEEDING, FELONY_SCALE);
 }
 
 // [0x4C9EC] [D]
+// Pushes count speeches in front of the speech queue (queueCount: SPEECH_QUEUE.count), each
+// one ahead of the previous; a full queue drops them.
+// NOTE: the result is the last value the original left in $v0 (no caller uses it).
 int PlaySpeechSeq(int *queueCount, int *speechIds, int count)
 {
+	SPEECH_QUEUE *queue;
+	int result;
 	int i;
 	int j;
-	int oldCount;
-	int speechId;
-	int result;
 
+	queue = (SPEECH_QUEUE *)queueCount;
 	result = 0;
+
 	for (i = 0; i < count; i++)
 	{
-		speechId = speechIds[i];
-		oldCount = *queueCount;
-		if (oldCount >= 7)
+		if (queue->count >= SPEECH_QUEUE_SIZE)
 		{
 			result = 0;
 			continue;
 		}
-		*queueCount = oldCount + 1;
-		for (j = oldCount - 1; j >= 0; j--)
-			queueCount[j + 2] = queueCount[j + 1];
-		queueCount[1] = speechId;
-		result = oldCount + 1;
+
+		result = ++queue->count;
+
+		for (j = queue->count - 2; j >= 0; j--)
+		{
+			result = queue->slot[j];
+			queue->slot[j + 1] = result;
+		}
+
+		queue->slot[0] = speechIds[i];
 	}
+
 	return result;
 }
 
 // [0x650E4] [D]
-// NOTE: pFelonyData is advanced by 4 bytes per felony type; each FELONY_DATA
-// byte offset then addresses that type's occurrence/reoccurrence/value fields.
+// Raises FelonyRating for an offence of type, scaled by scale / 4096: only while the cops see
+// the player, once the offence lasted its occurrence delay and not within its reoccurrence
+// delay; the placid value below the pursuit rating, the angry one (scaled) in a pursuit.
 void NoteFelony(FELONY_DATA *pFelonyData, unsigned char type, short scale)
 {
-	FELONY_DATA *felonyEntry;
-	int placid;
-	int offenseType;
+	int value;
 
-	if (gUseCopModel)
-	{
-		felonyEntry = (FELONY_DATA *)((unsigned char *)pFelonyData + 4 * type);
-		if (felonyEntry->occurrenceDelay[0].current >= felonyEntry->occurrenceDelay[0].maximum
-			&& CopsCanSeePlayer
-			&& felonyEntry->reoccurrenceDelay[0].current == 0)
-		{
-			felonyEntry->reoccurrenceDelay[0].current = felonyEntry->reoccurrenceDelay[0].maximum;
-			if (FelonyRating < FELONY_PURSUIT_MIN_VALUE)
-				placid = felonyEntry->value[0].placid;
-			else
-				placid = (felonyEntry->value[0].angry * pFelonyData->pursuitFelonyScale) >> 12;
-			FelonyRating += (placid * scale) >> 12;
-			offenseType = type;
-			if (FelonyRating > FELONY_MAX_VALUE)
-				FelonyRating = FELONY_MAX_VALUE;
-			if (type == 4)
-				PlaySpeech(&gSpeechQueue, 7);
-			if (offenseType == 3)
-				PlaySpeech(&gSpeechQueue, 10);
-		}
-	}
+	if (gUseCopModel == 0)
+		return;
+
+	if (pFelonyData->occurrenceDelay[type].current < pFelonyData->occurrenceDelay[type].maximum)
+		return;
+
+	if (CopsCanSeePlayer == 0 || pFelonyData->reoccurrenceDelay[type].current != 0)
+		return;
+
+	pFelonyData->reoccurrenceDelay[type].current = pFelonyData->reoccurrenceDelay[type].maximum;
+
+	if (FelonyRating < FELONY_PURSUIT_MIN_VALUE)
+		value = pFelonyData->value[type].placid;
+	else
+		value = (pFelonyData->value[type].angry * pFelonyData->pursuitFelonyScale) >> 12;
+
+	FelonyRating += (value * scale) >> 12;
+
+	if (FelonyRating > FELONY_MAX_VALUE)
+		FelonyRating = FELONY_MAX_VALUE;
+
+	if (type == FELONY_TYPE_HIT_CAR)
+		PlaySpeech(&gSpeechQueue, FELONY_SPEECH_HIT_CAR);
+
+	if (type == FELONY_TYPE_RED_LIGHT)
+		PlaySpeech(&gSpeechQueue, FELONY_SPEECH_RED_LIGHT);
 }
 
 // [0x651F0] [D]
+// Once a frame: below the pursuit rating FelonyRating falls by one every FelonyDecreaseTime
+// frames; in a pursuit while the cops see the player it rises every FelonyIncreaseTime frames,
+// the cops call out the player's heading and roadblocks are requested. Counts down all
+// reoccurrence delays.
 void AdjustFelony(FELONY_DATA *pFelonyData)
 {
 	FELONY_DELAY *delay;
-	FELONY_VALUE *valueEnd;
-	unsigned char travelDirection;
+	unsigned char direction;
 	int heading;
-	unsigned char roadblockDirection;
 	int speechIds[2];
 
-	delay = pFelonyData->reoccurrenceDelay;
 	if (FelonyRating != 0 && FelonyRating < FELONY_PURSUIT_MIN_VALUE)
 	{
 		if (FelonyDecreaseTimer == FelonyDecreaseTime)
 		{
-			--FelonyRating;
+			FelonyRating--;
 			FelonyDecreaseTimer = 0;
 		}
 		else
 		{
-			++FelonyDecreaseTimer;
+			FelonyDecreaseTimer++;
 		}
 	}
-	else
+	else if (CopsCanSeePlayer && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 	{
-		if (CopsCanSeePlayer && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
+		if (TimeSinceLastSpeech > HEADING_SPEECH_INTERVAL && car_data[0].speed > HEADING_SPEECH_MIN_SPEED)
 		{
-			if (TimeSinceLastSpeech >= 241 && car_data[0].speed >= 21)
+			direction = GetCarDirectionOfTravel(car_data[0].direction);
+
+			if (car_data[0].wheel_speed < 0)
+				direction = (direction + 2) & 3;
+
+			/* NOTE: guess - the compass of the city map (Miami +1, San Francisco +2 quarter turns) */
+			heading = direction;
+
+			if (GameLevel == 0)
+				heading = direction + 1;
+			else if (GameLevel == 1)
+				heading = direction + 2;
+
+			if (heading != LastHeading)
 			{
-				travelDirection = GetCarDirectionOfTravel(car_data[0].direction);
-				if (car_data[0].wheel_speed < 0)
-					travelDirection = (travelDirection + 2) & 3;
-				heading = travelDirection;
-				if (GameLevel != 0)
-				{
-					if (GameLevel == 1)
-						heading = travelDirection + 2;
-				}
-				else
-				{
-					heading = travelDirection + 1;
-				}
-				if (heading != LastHeading)
-				{
-					speechIds[0] = 0;
-					speechIds[1] = slu[heading & 3];
-					PlaySpeechSeq(&gSpeechQueue.count, speechIds, 2);
-				}
-				LastHeading = heading;
+				speechIds[0] = FELONY_SPEECH_HEADING;
+				speechIds[1] = slu[heading & 3];
+				PlaySpeechSeq(&gSpeechQueue.count, speechIds, 2);
 			}
-			if (FelonyIncreaseTimer == FelonyIncreaseTime)
-			{
-				if (++FelonyRating > FELONY_MAX_VALUE)
-					FelonyRating = FELONY_MAX_VALUE;
-				FelonyIncreaseTimer = 0;
-			}
-			else
-			{
-				++FelonyIncreaseTimer;
-			}
-			if (FelonyRating >= gCopData.roadblockTrigger)
-			{
-				roadblockDirection = GetCarDirectionOfTravel(car_data[0].direction);
-				if (car_data[0].wheel_speed < 0)
-					roadblockDirection = (roadblockDirection + 2) & 3;
-				RequestRoadBlock(&Roadblock, roadblockDirection);
-			}
+
+			LastHeading = heading;
+		}
+
+		if (FelonyIncreaseTimer == FelonyIncreaseTime)
+		{
+			if (++FelonyRating > FELONY_MAX_VALUE)
+				FelonyRating = FELONY_MAX_VALUE;
+
+			FelonyIncreaseTimer = 0;
+		}
+		else
+		{
+			FelonyIncreaseTimer++;
+		}
+
+		if (FelonyRating >= gCopData.roadblockTrigger)
+		{
+			direction = GetCarDirectionOfTravel(car_data[0].direction);
+
+			if (car_data[0].wheel_speed < 0)
+				direction = (direction + 2) & 3;
+
+			RequestRoadBlock(&Roadblock, direction);
 		}
 	}
-	valueEnd = pFelonyData->value;
-	while ((void *)delay < (void *)valueEnd)
+
+	for (delay = pFelonyData->reoccurrenceDelay; delay < (FELONY_DELAY *)pFelonyData->value; delay++)
 	{
 		if (delay->current != 0)
-			--delay->current;
-		++delay;
+			delay->current--;
 	}
 }

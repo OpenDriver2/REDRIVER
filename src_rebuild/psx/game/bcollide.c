@@ -1,6 +1,6 @@
 #include "driver.h"
-/* IDA folder: GAME\BCOLLIDE.C, addresses 0x3F2E0-0x402D4.
-   Driver 1 PSX - car to building collisions and car damage.
+/* Driver 1 PSX - car to building collisions and car damage.
+   IDA folder: GAME\BCOLLIDE.C, addresses 0x3F2E0-0x40BAC.
 
    A building box (BUILDING_BOX, from objcoll.c) and the car are tested as two rectangles on the
    ground (CDATA2D, separating axes). On a hit the car is moved back to the time of the hit
@@ -13,8 +13,20 @@
 #include <string.h>
 
 #include "../dr_types.h"
-#include "../stubs.h"
 #include "../utils/debugoverlay.h"
+
+#define CAR_DAMAGE_MAX			4095	/* CAR_DATA.damage[] cap per region */
+#define CAR_BOX_HALF_LENGTH		520		/* the car's half length (cd[0].length[0]) */
+#define CAR_BOX_HALF_WIDTH		169
+#define PURSUER_BOX_HALF_WIDTH	138		/* a pursuer (fourWheelDrive 1) is narrower */
+#define DAMAGE_REGION_NOSE		(CAR_BOX_HALF_LENGTH / 2)	/* front / back regions beyond +-260 along the car */
+#define DAMAGE_MIN_STRIKE		4096	/* DamageCar3D: no damage below this strike velocity */
+#define PLAYER_DAMAGE_MAX		1143	/* DamageCar3D: the player's damage per hit */
+#define BUILDING_HIT_HEIGHT		60		/* the hit point above the car's origin */
+#define BUILDING_DAMAGE_MAX		2048	/* the damage of one building hit (strikeVel / 300) */
+#define BUILDING_SMASH_STRIKE	0x5000	/* sparks, leaves and the sound above this strike velocity */
+#define BUILDING_DEBRIS_STRIKE	0x28000	/* debris above this */
+#define BUILDING_DAMAGE_SPEED	10		/* the car is damaged from this speed on */
 
 /* Data in address order. */
 CDATA2D cd[2];							/* 0xb70c4 */
@@ -194,7 +206,7 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 
 	hit = 1;
 	neverfree = 1;
-	time = 4096;
+	time = ONE;
 	step = 2048;
 
 	i = 2;
@@ -268,7 +280,7 @@ int bFindCollisionTime(CDATA2D *cd, CRET2D *collisionResult)
 				bcollided2d(cd);
 			}
 
-			time = 4096;
+			time = ONE;
 		}
 	}
 	else
@@ -319,8 +331,8 @@ void ApplyDamage(CAR_DATA *cp, char region, int value, char fakeDamage)
 
 	*pRegion += value;
 
-	if (*pRegion > 4095)
-		*pRegion = 4095;
+	if (*pRegion > CAR_DAMAGE_MAX)
+		*pRegion = CAR_DAMAGE_MAX;
 
 	// the region on the other side of the car gets at least half
 	switch (region)
@@ -368,34 +380,34 @@ int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOther
 	int value;
 	char fakeDamage;
 
-	if (strikeVel < 4096)
+	if (strikeVel < DAMAGE_MIN_STRIKE)
 		return 0;
 
 	nose = ((*delta)[0] * cp->where.m[0][2] + (*delta)[1] * cp->where.m[1][2] + (*delta)[2] * cp->where.m[2][2] + 2048) >> 12;
 	door = ((*delta)[0] * cp->where.m[0][0] + (*delta)[1] * cp->where.m[1][0] + (*delta)[2] * cp->where.m[2][0] + 2048) >> 12;
 
-	// the car box is 520 long: front / back thirds at +-260
+	// the car box is 2 * 520 long: front / back regions beyond +-260
 	if (door <= 0)
 	{
-		if (nose > 260)
+		if (nose > DAMAGE_REGION_NOSE)
 			region = 0;
 		else
-			region = (nose > -260) ? 5 : 4;
+			region = (nose > -DAMAGE_REGION_NOSE) ? 5 : 4;
 	}
 	else
 	{
-		if (nose > 260)
+		if (nose > DAMAGE_REGION_NOSE)
 			region = 1;
 		else
-			region = (nose > -260) ? 2 : 3;
+			region = (nose > -DAMAGE_REGION_NOSE) ? 2 : 3;
 	}
 
 	if (cp->id == 0)
 	{
 		value = (strikeVel / 350 + 512) * 3 / 8;
 
-		if (value > 1143)
-			value = 1143;
+		if (value > PLAYER_DAMAGE_MAX)
+			value = PLAYER_DAMAGE_MAX;
 	}
 	else
 	{
@@ -405,7 +417,7 @@ int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOther
 	// two cop cars hitting each other don't count; the recording car only for the player
 	fakeDamage = 1;
 
-	if (cp->id == 23)
+	if (cp->id == MISSION_CAR_ID)
 	{
 		fakeDamage = (pOtherCar->id != 0);
 	}
@@ -459,7 +471,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 	cd[0].x.vz = oldz;
 	cd[0].theta = cp->direction;
 
-	if (cp->id == 25)
+	if (cp->id == CAMERA_CAR_ID)
 	{
 		// the camera: a box from the camera to the car, the negative width asks for the overlap
 		cd[0].vel.vx = 0;
@@ -475,12 +487,12 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 		cp->where.t[0] += cd[0].vel.vx;
 		cp->where.t[2] += cd[0].vel.vz;
 
-		cd[0].length[0] = 520;
+		cd[0].length[0] = CAR_BOX_HALF_LENGTH;
 
 		if (cp->fourWheelDrive == 1)
-			cd[0].length[1] = 138;
+			cd[0].length[1] = PURSUER_BOX_HALF_WIDTH;
 		else
-			cd[0].length[1] = 169;
+			cd[0].length[1] = CAR_BOX_HALF_WIDTH;
 	}
 
 	cd[0].avel = (5 * ((cp->st.n.angularVelocity[1] + 2048) >> 12)) >> 5;
@@ -512,7 +524,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 	}
 #endif
 
-	if (cp->id == 25)
+	if (cp->id == CAMERA_CAR_ID)
 		return hit != 0;
 
 	if (!hit)
@@ -529,7 +541,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 	collisionResult.surfNormal.vy = 0;
 	collisionResult.surfNormal.vz = -collisionResult.surfNormal.vz;
 
-	collisionResult.hit.vy = cp->where.t[1] + 60;
+	collisionResult.hit.vy = cp->where.t[1] + BUILDING_HIT_HEIGHT;
 
 	// out of the building
 	cp->where.t[0] += (collisionResult.surfNormal.vx * collisionResult.penetration + 2048) >> 12;
@@ -556,15 +568,15 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 		if (cp->id == 0)
 		{
 			NoteFelony(&felonyData,
-				(model->flags2 & MODEL_FLAG_SMASHABLE) ? 7 : 6,
-				(strikeVel >= 32) ? 4096 : strikeVel * 128);
+				(model->flags2 & MODEL_FLAG_SMASHABLE) ? FELONY_TYPE_DAMAGE_PROPERTY : FELONY_TYPE_HIT_BUILDING,
+				(strikeVel >= 32) ? FELONY_SCALE : strikeVel * 128);
 		}
 
 		collisionResult.hit.vy = -collisionResult.hit.vy;
 
-		velocity.vx = cp->st.n.linearVelocity[0] / 4096;
+		velocity.vx = cp->st.n.linearVelocity[0] / ONE;
 		velocity.vy = -17;
-		velocity.vz = cp->st.n.linearVelocity[2] / 4096;
+		velocity.vz = cp->st.n.linearVelocity[2] / ONE;
 
 		if (model->flags2 & MODEL_FLAG_SMASHABLE)
 		{
@@ -614,7 +626,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 			return 0;
 		}
 
-		if (strikeVel > 0x5000 && (unsigned int)(cp->wheel_speed + 16000) > 32000)
+		if (strikeVel > BUILDING_SMASH_STRIKE && (unsigned int)(cp->wheel_speed + 16000) > 32000)
 		{
 			if (model->flags2 & MODEL_FLAG_TREE)
 			{
@@ -656,7 +668,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 				velocity.vy += 20;
 			}
 
-			if (strikeVel > 0x28000)
+			if (strikeVel > BUILDING_DEBRIS_STRIKE)
 			{
 				Setup_Debris(&collisionResult.hit, &velocity, 6, (cp->id + 1) << 16);
 
@@ -668,32 +680,32 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 		}
 
 		// DamageCar, inlined
-		if (cp->id != 23 && cp->speed >= 10)
+		if (cp->id != MISSION_CAR_ID && cp->speed >= BUILDING_DAMAGE_SPEED)
 		{
 			nose = (cd[0].axis[0].vx * (collisionResult.hit.vx - cd[0].x.vx) + cd[0].axis[0].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12;
 			door = (cd[0].axis[1].vx * (collisionResult.hit.vx - cd[0].x.vx) + cd[0].axis[1].vz * (collisionResult.hit.vz - cd[0].x.vz) + 2048) >> 12;
 
 			if (door <= 0)
 			{
-				if (nose > 260)
+				if (nose > DAMAGE_REGION_NOSE)
 					region = 0;
 				else
-					region = (nose > -260) ? 5 : 4;
+					region = (nose > -DAMAGE_REGION_NOSE) ? 5 : 4;
 			}
 			else
 			{
-				if (nose > 260)
+				if (nose > DAMAGE_REGION_NOSE)
 					region = 1;
 				else
-					region = (nose > -260) ? 2 : 3;
+					region = (nose > -DAMAGE_REGION_NOSE) ? 2 : 3;
 			}
 
 			damage = strikeVel / 300;
 
-			if (damage > 2048)
-				damage = 2048;
+			if (damage > BUILDING_DAMAGE_MAX)
+				damage = BUILDING_DAMAGE_MAX;
 
-			ApplyDamage(cp, region, damage - ((damage * cp->damage[region]) >> 13), cp->id == 23);
+			ApplyDamage(cp, region, damage - ((damage * cp->damage[region]) >> 13), cp->id == MISSION_CAR_ID);
 		}
 
 		// the impulse along the normal
@@ -702,7 +714,7 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 			+ collisionResult.surfNormal.vz * lever[2]
 			+ 2048) >> 12;
 
-		denom = ((110 * (lever[0] * lever[0] + lever[2] * lever[2] - dot * dot) + 2048) >> 12) + 4096;
+		denom = ((110 * (lever[0] * lever[0] + lever[2] * lever[2] - dot * dot) + 2048) >> 12) + ONE;
 
 		if (strikeVel > 0x7F000)
 			strikeVel = (strikeVel / denom) << 12;

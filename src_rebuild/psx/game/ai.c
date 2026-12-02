@@ -34,7 +34,6 @@
 #define ROADBLOCK_LATERAL_2		1750	/* difficulty 2 */
 #define SPAWN_CAR_Y				-250	/* the ground height AddRoadBlockCar spawns cars at */
 #define ANGLE_JITTER_BASE		1536	/* the Random & 0x3FF jitter is subtracted from this */
-#define ISONEWAY_SPECIAL		0x80	/* IsOneWay >= 0x80 marks special roads; the low bits pick the node pair */
 #define TRAFFIC_IDLE_FRAMES		20	/* an unhit parked car sleeps after this many frames */
 
 /* CIV_STATE.stateFlags bit roles (partly decoded: 0x40 is the headlights, set from gLightsOn) */

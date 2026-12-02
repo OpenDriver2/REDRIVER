@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../sound/xmcompat.h"
 
 // [0x2DFEC] [D]
 void ProcessMapLump(char *lump_ptr)

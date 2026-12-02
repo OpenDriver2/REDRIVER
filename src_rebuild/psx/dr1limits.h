@@ -27,6 +27,7 @@
 #define MAX_REPLAY_ICONS		24	/* GreyIcons[24]: replay_icons[23] */
 
 #define MISSION_CAR_ID			23	/* car_data[23]: the mission special car (CarHitByPlayer chase check, recording ghost, Scare_NearMiss) */
+#define CAMERA_CAR_ID			25	/* car_data[25]: the camera's collision box (CheckScenaryCollisions, CarBuildingCollision) */
 
 #define MAX_JUNCTION_ENTRIES	4	/* JUNCTION.JunctionEntry[4] */
 #define ANGLE_CIRCLE			4096	/* the 4096-unit angle circle of rcossin_tbl */
@@ -34,6 +35,8 @@
 #define MAP_CELL_SIZE			1500	/* the road-map cell in world units (D2: MAP_CELL_SIZE 2048) */
 #define MAP_HALF_CELL			(MAP_CELL_SIZE / 2)	/* 750: the cell centre offset */
 #define MAP_REGION_CELLS		60	/* the road map is a 60x60 cell grid per region */
+#define MAP_REGIONS				4	/* RoadMapRegions[4]: the road map regions kept around the player */
+#define MAX_SURFACE_TYPES		900	/* SurfacePtrs[900]: the surface model types of the road map info */
 #define NUM_CITIES				4		/* gNumCitiesOpen: Miami, San Francisco, Los Angeles, New York */
 #define CELL_SIZE				3000	/* the cell of the cell-object map (ProcessMapLump: the PSX cellsize) */
 
