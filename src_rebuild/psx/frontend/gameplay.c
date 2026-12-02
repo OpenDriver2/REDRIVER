@@ -9,10 +9,6 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* NOTE: the PSX pad is one 16-byte PAD_PSX (psx/types/pad.h); propose moving
-   this definition to dr_types.h when another translated file needs it. */
-
-
 /* Menu strings (0x1C0628..0x1C0691), in address order.
    NOTE: unk_1C0628 is four zero bytes (empty string). */
 static char gameplay_empty_text[4] = "";	/* 0x1C0628 */

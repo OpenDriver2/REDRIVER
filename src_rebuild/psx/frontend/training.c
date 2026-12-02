@@ -5,10 +5,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copies of IDA types used by the picture primitives. Propose
-   shared POLY_FT4 / TEXTURE_DETAILS / UV / DB types in dr_types.h. */
-
-
 /* Forward declarations for functions below. */
 static void training__carpark_selfunc(int flag);
 static void training__carpark_unselfunc(int flag);

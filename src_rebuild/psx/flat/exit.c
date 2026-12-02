@@ -7,9 +7,6 @@
 #include "../frontend/frontend.h"
 
 
-/* Strings at 0x1C0A28..0x1C0A3E, in address order. */
-
-
 /* Data at 0x1CF208..0x1CF280, in address order. */
 FE_TEXT areyousure_textitems[4] =
 {
@@ -26,6 +23,9 @@ FE_BUTTON areyousure_buttons[2] =
 };
 
 int areyousure_selected = 0;
+/* 0x1CF270 / 0x1CF274 are never read. */
+static int areyousure_unused_1CF270 = 1;
+static int areyousure_unused_1CF274 = 2;
 int areyousure_answer = -1;
 int areyousure_done = 0;
 

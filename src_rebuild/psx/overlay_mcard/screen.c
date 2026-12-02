@@ -5,13 +5,6 @@
 
 #include "../dr_types.h"
 
-
-
-
-/* Data owned by other overlay files. */
-
-/* Strings at 0xE6828..0xE6BFC, in address order. */
-
 /* Data at 0xED7D4..0xED8AC and 0xEF150..0xEF9FC, in address order. */
 int CardSaveSuffix = 0;
 int CardLastSaveSuffix = 0;
@@ -24,8 +17,6 @@ POLY_F4 CardBlockPolys[2][15];
 POLY_F4 CardStatusBoxes[2];
 POLY_F4 CardMessageBox;
 CVECTOR CardHighlightColour = { 16, 16, 16, 0 };
-
-/* Local helpers. */
 
 // [0xE90D8] [D] [A]
 // NOTE: [A] host build: with gFastLoadingScreens, during the boot check (gMemCardBootCheck)
@@ -316,8 +307,13 @@ load_failed:
 	gReplayCheats = CardDataPtr[129];
 	gReplaySettings = CardDataPtr[128];
 	CardDataPtr += 130;
+	/* the replay is copied byte by byte (lbu/sb), CardDataPtr steps one byte */
 	for ( i = 0; i < 13380; ++i )
-		*buffer++ = *CardDataPtr++;
+	{
+		*(unsigned char *)buffer = *(unsigned char *)CardDataPtr;
+		CardDataPtr = (unsigned int *)((unsigned char *)CardDataPtr + 1);
+		buffer = (unsigned int *)((unsigned char *)buffer + 1);
+	}
 	ShowCardMessage("Data Loaded Successfully \n Press X To Continue ", 1);
 	return 1;
 checksum_failed:
@@ -341,6 +337,7 @@ int DoCardSave(short pad, unsigned char *buffer, unsigned int size)
 	int syncRes;
 	int cmds2, rslt2, cmds, rslt;
 	unsigned int blocksNeeded;
+	int accepted;
 	int nameExists;
 	int i;
 	int j;
@@ -363,7 +360,7 @@ int DoCardSave(short pad, unsigned char *buffer, unsigned int size)
 	if ( (slot->status & 4) == 0 )
 	{
 		if ( (slot->blocks[CardBlockSelected].flags & 1) == 0 )
-			goto insufficient;
+			goto name_entry;	/* an empty block: check the free blocks */
 		if ( CardMode == 4 && slot->blocks[CardBlockSelected].numBlocks < 2
 		  && slot->freeBlocks == 0 )
 			goto insufficient;
@@ -398,16 +395,15 @@ int DoCardSave(short pad, unsigned char *buffer, unsigned int size)
 			while ( timeout != -1 );
 			MemCardExist(card);
 			MemCardSync(0, &cmds2, &rslt2);
-			removed = 0;
+			accepted = 0;
 			if ( rslt2 == 0 )
 			{
 				MemCardAccept(card);
 				MemCardSync(0, &cmds2, &rslt2);
-				if ( rslt2 == 0 )
-					removed = 1;
+				accepted = rslt2 == 0;
 			}
-			if ( removed == 0 )
-				break;
+			if ( accepted != 0 )
+				break;	/* a formatted card */
 			card = CardSelected;
 			timeout = 999;
 			cmds2 = 0;
@@ -447,7 +443,6 @@ int DoCardSave(short pad, unsigned char *buffer, unsigned int size)
 		if ( formatted != 0 )
 			goto name_entry;
 		card = CardSelected;
-		ShowCardMessage(card != 0 ? " MEMORY CARD in \n MEMORY CARD slot 2 \n is unformatted.\n Do you wish to format it?" : " MEMORY CARD in \n MEMORY CARD slot 1 \n is unformatted.\n Do you wish to format it?", 0);
 		if ( CardYesNoPrompt(card, card != 0 ? " MEMORY CARD in \n MEMORY CARD slot 2 \n is unformatted.\n Do you wish to format it?" : " MEMORY CARD in \n MEMORY CARD slot 1 \n is unformatted.\n Do you wish to format it?") == 0 )
 			return 0;
 		timeout = 999;
@@ -592,7 +587,7 @@ void InitCardScreenPrims(void)
 		int right = card != 0 ? 344 : 56;
 		v3 = 0;
 		v4 = 16 * card;
-		for ( v5 = 0; v3 < 15; ++v3 )
+		for ( v5 = 15; v3 < 15; ++v3 )	/* v5: the right u, 16 * block + 15 */
 		{
 			icon = &CardIconPolys[0][card * 15 + v3];
 			setPolyFT4(icon);
@@ -636,7 +631,7 @@ void InitCardScreenPrims(void)
 			box->x3 = x + 25;
 		}
 		v6 += 600;
-		statusBox = &CardStatusBoxes[v7];
+		statusBox = &CardStatusBoxes[card];	/* byte offset 8 * (3 * card) */
 		v7 += 3;
 		setPolyF4(statusBox);
 		statusBox->y0 = 90;
@@ -762,6 +757,7 @@ void DrawCardIcons(int card)
 	do
 	{
 		int uvX = 16 * block;
+		int uvRight = 16 * block + 15;
 		if ( (CardSlots[card].blocks[block].flags & 1) == 0 )
 		{
 			db = current;
@@ -775,11 +771,11 @@ void DrawCardIcons(int card)
 		{
 			icon->u0 = uvX;
 			icon->v0 = v0 + 16;
-			icon->u1 = uvX;
+			icon->u1 = uvRight;
 			icon->v1 = v0 + 16;
 			icon->u2 = uvX;
 			icon->v2 = v2;
-			icon->u3 = uvX;
+			icon->u3 = uvRight;
 			icon->v3 = v2;
 		}
 		else if ( frame >= 2 )
@@ -788,11 +784,11 @@ void DrawCardIcons(int card)
 			{
 				icon->u0 = uvX;
 				icon->v0 = v0 + 32;
-				icon->u1 = uvX;
+				icon->u1 = uvRight;
 				icon->v1 = v0 + 32;
 				icon->u2 = uvX;
 				icon->v2 = u;
-				icon->u3 = uvX;
+				icon->u3 = uvRight;
 				icon->v3 = u;
 			}
 		}
@@ -800,11 +796,11 @@ void DrawCardIcons(int card)
 		{
 			icon->u0 = uvX;
 			icon->v0 = v0;
-			icon->u1 = uvX;
+			icon->u1 = uvRight;
 			icon->v1 = v0;
 			icon->u2 = uvX;
 			icon->v2 = v1;
-			icon->u3 = uvX;
+			icon->u3 = uvRight;
 			icon->v3 = v1;
 		}
 		db = current;
@@ -850,10 +846,20 @@ void ShowCardMessage(char *text, int wait)
 	if ( wait != 0 )
 		CardIconPause = 1;
 	frame = 0;
-	while ( wait == 0 || 1 )
+	for ( ;; )
 	{
-		if ( wait == 0 && frame >= 2 )
-			return;
+		/* no wait: two frames; wait: read the pad first, X closes the box */
+		if ( wait == 0 )
+		{
+			if ( frame >= 2 )
+				return;
+		}
+		else
+		{
+			ReadInput();
+			if ( (paddp & 0x40) != 0 )
+				break;
+		}
 		pos = 0;
 		numLines = 0;
 		lineLen = 0;
@@ -906,13 +912,6 @@ void ShowCardMessage(char *text, int wait)
 		DrawCardScreen();
 		++frame;
 		CardFlipBuffers();
-		if ( wait != 0 )
-		{
-			ReadInput();
-			if ( (paddp & 0x40) == 0 )
-				continue;
-			break;
-		}
 	}
 	CardIconPause = 0;
 	ResetCardHighlight();
@@ -1216,19 +1215,19 @@ int EnterSaveName(int card, char *name)
 					}
 					else
 					{
-						i = 1;
-						do
+						/* one row down: 15 printable characters on */
+						for ( i = 0; i < 15; ++i )
 						{
-							do
+							++key;
+							while ( GetCharWidth(AsciiTable[key]) == 0 )
 							{
-								++key;
+								if ( ++key >= 129 )
+								{
+									key = 129;
+									break;
+								}
 							}
-							while ( key < 129 && GetCharWidth(AsciiTable[key]) == 0 );
-							++i;
 						}
-						while ( i < 15 && key < 129 );
-						if ( key >= 129 )
-							key = 129;
 					}
 					repeatDelay = 8;
 				}
@@ -1259,19 +1258,19 @@ int EnterSaveName(int card, char *name)
 						key = 122;
 					else
 					{
-						i = 14;
-						do
+						/* one row up: 15 printable characters back */
+						for ( i = 0; i < 15; ++i )
 						{
-							do
+							--key;
+							while ( GetCharWidth(AsciiTable[key]) == 0 )
 							{
-								--key;
+								if ( --key < 0 )
+								{
+									key = 129;
+									break;
+								}
 							}
-							while ( key >= 0 && GetCharWidth(AsciiTable[key]) == 0 );
-							--i;
 						}
-						while ( i > 0 && key >= 0 );
-						if ( key < 0 )
-							key = 129;
 					}
 					repeatDelay = 8;
 				}
@@ -1337,11 +1336,20 @@ int EnterSaveName(int card, char *name)
 						key = 129;
 					else
 					{
-						++key;
-						while ( key < 129 && GetCharWidth(AsciiTable[key]) == 0 )
-							++key;
-						if ( key >= 129 )
-							key = 129;
+						/* 127 steps onto Delete (128) without a width test */
+						if ( ++key >= 130 )
+							key = 0;
+						if ( key < 128 )
+						{
+							while ( GetCharWidth(AsciiTable[key]) == 0 )
+							{
+								if ( ++key >= 129 )
+								{
+									key = 129;
+									break;
+								}
+							}
+						}
 					}
 					repeatDelay = 8;
 				}
@@ -1376,9 +1384,11 @@ int EnterSaveName(int card, char *name)
 				*cursor = 0;
 			}
 		}
-		else if ( (paddp & 0x10) != 0 )
+		else
 		{
-			break;
+			timeout = 999;
+			if ( (paddp & 0x10) != 0 )
+				break;
 		}
 		db = current;
 		++blinkTimer;
@@ -1463,7 +1473,9 @@ void CardSlotInput(short pad)
 		return;
 	}
 move_cursor:
-	if ( CardSlots[0].dirty == 0 && CardSlots[1].dirty == 0 )
+	/* no input while a card directory is being read */
+	if ( CardSlots[0].dirty != 0 || CardSlots[1].dirty != 0 )
+		return;
 	{
 		if ( (pad & 0x1000) != 0 )
 		{
@@ -1505,6 +1517,7 @@ move_cursor:
 switch_port:
 			CardBlockSelected = 0;
 			CardPortChan ^= 0x10;
+			goto highlight;
 		}
 		return;
 	}

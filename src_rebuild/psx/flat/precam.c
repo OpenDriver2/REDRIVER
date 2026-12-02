@@ -5,10 +5,6 @@
 
 #include "../dr_types.h"
 
-/* Types from psx/types/game.h (proposed for a shared PSX type header). */
-
-
-
 /* Data at 0x1D3150..0x1D3220, in address order. */
 unsigned char *motel_camera_data = 0;
 /* 0x1D3154..0x1D315C: unnamed padding inside this chunk. */
@@ -35,19 +31,19 @@ int motel_camera_frame_count = 0;
 // Strings: "DATA\\%d.PBN" at 0x1C0A18.
 void InitMotelCameras(int level)
 {
-	unsigned int record_size;
+	int record_size;	/* lw + sra: signed */
 	int file_size;
 	int i;
 	MOTEL_CAM_FRAME **frames_out;
 	MOTEL_CAM_PATH **paths_out;
-	unsigned int *data;
+	int *data;
 	MOTEL_CAM_PATH *path;
 	char name[32];
 
 	sprintf(name, "DATA\\%d.PBN", level);
 	motel_camera_data = (unsigned char *)mallocptr;
 	file_size = Loadfile(name, mallocptr);
-	data = (unsigned int *)motel_camera_data;
+	data = (int *)motel_camera_data;
 	mallocptr += file_size;
 	i = 0;
 	frames_out = motel_cam_frames;

@@ -6,13 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* Extra types needed only by this file (proposed for a shared PSX type header;
-   layouts from psx/types/game.h and the IDB). */
-
-
-/* NOTE: only primptr/ot are touched here. */
-
-
 /* Data at 0xED530 and 0xED8B0. */
 FE_TEXT_PARAMS feTextParams = { 0, 0, 0, 0, 0, { 255, 255, 255, 255 } };
 FE_FONTDEF feFonts[4];

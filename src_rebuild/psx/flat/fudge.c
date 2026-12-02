@@ -5,15 +5,6 @@
 
 #include "../dr_types.h"
 
-/* Minimal LIBGPU primitive structs used by this file (proposed for a shared
-   libgpu header; NOTE: layouts are the standard PsyQ ones, sizes 20/32). */
-
-
-/* NOTE: only the first two DB fields are touched here. */
-
-
-
-
 // [0x1CA408] [D]
 // NOTE: `mirror` is present in the IDB signature but unused by the body.
 // LIBGPU: setSprt(primptr), setSemiTrans(primptr, 1), addPrimOT(db->ot, 1, primptr),
@@ -33,7 +24,7 @@ void MyDrawIcon(short x, short y, TEXTURE_DETAILS *texture,
 	primptr->b0 = blue;
 	primptr->x0 = x;
 	primptr->y0 = y;
-	primptr->code = 102;
+	setSemiTrans(primptr, 1);
 	primptr->u0 = texture->coords.u0;
 	primptr->v0 = texture->coords.v0;
 	primptr->w = texture->coords.u1 - texture->coords.u0 + 1;
@@ -51,7 +42,7 @@ void MyDrawIcon(short x, short y, TEXTURE_DETAILS *texture,
 	primptr2->y1 = -1;
 	primptr2->x2 = -1;
 	primptr2->y2 = -1;
-	primptr2->code |= 2u;
+	setSemiTrans(primptr2, 1);
 	if ( blend == 3 )
 		primptr2->tpage = GetTPage(0, 0, 576, 0);
 	else

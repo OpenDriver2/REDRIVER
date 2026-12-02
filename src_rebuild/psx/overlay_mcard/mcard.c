@@ -6,11 +6,6 @@
 #include "../dr_types.h"
 
 
-/* NOTE: only primptr/ot/id are used here. */
-
-
-/* Strings owned by CARD.C (0xE6608..0xE66DF). */
-
 /* Data at 0xED784..0xEFC04, in address order. */
 char CardScreenTitle[64];
 int CardIconFrame = 0;
@@ -136,17 +131,22 @@ checksum_done:
 				{
 					if ( cmds == 1 )
 					{
-						if ( rslt != 0 )
+						/* rslt 0: card present, 3: new card; anything else clears the slot */
+						if ( rslt == 3 )
 						{
-							if ( rslt != 3 )
-								ClearCardSlot(card);
+							CardSlots[card].message = "CHECKING\nMEMORY CARD";
 						}
-						else
+						else if ( rslt == 0 )
 						{
 							slot = &CardSlots[card];
 							if ( slot->dirty == 0 )
 								goto frame_done;
 							slot->message = "CHECKING\nMEMORY CARD";
+						}
+						else
+						{
+							ClearCardSlot(card);
+							goto frame_done;
 						}
 						MemCardAccept(chan);
 						cmdPending = 1;
@@ -158,11 +158,11 @@ checksum_done:
 							cmdPending = 1;
 							ReadCardDirectory(card);
 						}
-						else if ( rslt < 4 )
+						else if ( rslt != 4 )
 						{
 							ClearCardSlot(card);
 						}
-						else if ( rslt == 4 )
+						else
 						{
 							if ( retries != 0 )
 							{

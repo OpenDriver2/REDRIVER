@@ -5,10 +5,6 @@
 
 #include "../dr_types.h"
 
-
-
-
-
 /* Strings at 0xE6C0C, 0xE6C18 and 0xE6C20. */
 
 /* Data at 0xEFC08 (zero-initialised bss, so no initializer). */
@@ -102,9 +98,17 @@ void FindTextureDetail(char *name, TEXTURE_DETAILS *info)
 	page = feTPages;
 	for ( ;; )
 	{
+		/* pages without textures are skipped */
 		num_textures = page->num_textures;
-		if ( num_textures > 0 )
-			break;
+		for ( texture_index = 0; texture_index < num_textures; ++texture_index )
+		{
+			sprintf(buffer, "%s.TIM", name);
+			length = strlen(buffer);
+			cmp = strncmp(buffer, page->textures[texture_index].name, length);
+			found_page = page;
+			if ( cmp == 0 )
+				goto found;
+		}
 		++page;
 		++page_index;
 		if ( page >= &feTPages[32] )
@@ -113,29 +117,7 @@ void FindTextureDetail(char *name, TEXTURE_DETAILS *info)
 			return;
 		}
 	}
-	texture_index = 0;
-	for ( ;; )
-	{
-		sprintf(buffer, "%s.TIM", name);
-		length = strlen(buffer);
-		cmp = strncmp(buffer, page->textures[texture_index].name, length);
-		found_page = page;
-		if ( cmp == 0 )
-			break;
-		++texture_index;
-		if ( texture_index >= num_textures )
-		{
-			++page;
-			++page_index;
-			if ( page >= &feTPages[32] )
-			{
-				printf("(details) couldn't find texture %s", name);
-				return;
-			}
-			num_textures = page->num_textures;
-			texture_index = 0;
-		}
-	}
+found:
 	texture = &found_page->textures[texture_index];
 	info->tpageid = found_page->tpageid;
 	info->texture_number = texture_index;

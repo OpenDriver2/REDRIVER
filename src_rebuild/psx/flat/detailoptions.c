@@ -6,8 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* Data owned by other files. */
-
 /* Forward declarations for the menu callbacks below (referenced by the
    FE_BUTTON / slider tables in this file). */
 static void moteldetail__shadows_selfunc(int flag);
@@ -44,7 +42,8 @@ static void moteldetail__viewdistance_selfunc(int flag);
 static void moteldetail__viewdistance_unselfunc(int flag);
 static int moteldetail__viewdistance_choosefunc(void);
 
-/* 0x1cf468..0x1cf6C0: verified unused Detail menu records and state. */
+/* 0x1CF468..0x1CF700: Detail menu records and state (the menu loop is not in the game).
+   0x1CF6B8 and 0x1CF700..0x1CF70C are zero padding. */
 static FE_TEXT moteldetail_textitems[22] =
 {
 	{ 40, 40, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },

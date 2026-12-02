@@ -5,10 +5,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copies of IDA types. Propose shared HISCORE_ENTRY,
-   HISCORE_TABLE, HISCORE_TABLE_LAP, SAVE_DATA and DB types in dr_types.h. */
-
-
 /* Forward declarations for the menu callbacks in this file. */
 static void highscores__prev_selfunc(int flag);
 static void highscores__prev_unselfunc(int flag);
@@ -39,7 +35,7 @@ static char asc_1C07F0[] = "1.";
 static FE_POLY highscore_polyitems[2] =
 {
 	{  16, 195, highscore_empty_text, 0, 295, 180, { 16, 16, 16, 0 }, 8 },
-	{   0,   0, highscore_empty_text, 4,   0,   0, {  0,  0,  0, 1 }, 0 },
+	{   0,   0, highscore_empty_text, 4,   0,   0, {  0,  0,  0, 0 }, 1 },
 };
 
 /* 0x1CEA88: NOTE: IDA types one FE_TEXT, but SetOptionsHighScore writes up
@@ -87,8 +83,8 @@ int highscore_selection;
 int highscore_index;
 static char *highscore_table_names[4] = { "TRAILBLAZER", "CHECKPOINT", "SURVIVAL", "DIRT TRACK" };
 
-/* 0x1CEC80: five 9-byte time slots plus a best-lap slot; IDA's initial bytes
-   put "1".."5" at offset 1 of each slot. */
+/* 0x1CEC80: five 9-byte time slots plus a best-lap slot; the initial bytes
+   put "1".."5" at the start of each slot. */
 static char highscore_times[56] =
 {
 	'1', 0, 0, 0, 0, 0, 0, 0, 0,

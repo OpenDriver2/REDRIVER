@@ -5,16 +5,7 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copy of the IDA DB type, trimmed to the field used here.
-   Propose a shared DB type in dr_types.h. */
-
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-
-
-/* Forward declaration for the memory-card loader defined below. */
-
-/* Menu strings (0x1C0930..0x1C09C3), in address order. IDA's jump table at
-   0x1C0990 is compiler-generated and is not rebuilt. */
+/* NOTE: IDA's jump table at 0x1C0990 is compiler-generated and is not rebuilt. */
 
 /* Forward declarations for the menu callbacks in this file. */
 static void replay__chase_selfunc(int flag);
@@ -89,9 +80,13 @@ static void replay__chase_unselfunc(int flag)
 
 // [0x1C8E20] [D]
 // NOTE: frontend menu handler; see above for the name. The four identical chase
-// cases 1..4 are merged; each sets mission number = selection and GameType 7.
+// cases 1..4 are merged; each sets mission number = selection and GameType 7,
+// and after the game reselects that item with the case constant (not a reread
+// of replay_selection).
 static int replay__chase_choosefunc(void)
 {
+	int chase;
+
 	FEOpenCloseScreen(0, replay_textitems, 0);
 	switch ( replay_selection )
 	{
@@ -102,10 +97,11 @@ static int replay__chase_choosefunc(void)
 		case 2:
 		case 3:
 		case 4:
-			gCurrentMissionNumber = replay_selection;
+			chase = replay_selection;
+			gCurrentMissionNumber = chase;
 			GameType = GT_DEMO;
 			GameStart();
-			FESetMenu(replay_menufunc, 5, replay_selection);
+			FESetMenu(replay_menufunc, 5, chase);
 			break;
 		default:
 			return 1;

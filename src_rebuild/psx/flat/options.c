@@ -6,15 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* NOTE: file-local copy of the pad-state layout from psx/types/pad.h (IDB
-   0xA8014, one pad). Propose moving PAD_PSX to dr_types.h as a shared type. */
-
-/* Data owned by other files. */
-
-/* Functions owned by other files. */
-
-/* Defined below; used by the menu callbacks above and by flat/flat.c. */
-
 /* Forward declarations for the menu callbacks below (referenced by the
    FE_BUTTON tables in this file). */
 static void motelsetup__options_selfunc(int flag);
@@ -56,9 +47,7 @@ static int moteloptions__musicvolume_choosefunc(void);
 /* Strings at 0x1C0A80..0x1C0AE3 (FRONTEND segment), in address order. */
 static char moteloptions_empty_text[] = "";	/* 0x1C0AB8: one-byte NUL placeholder for the live volume values */
 
-/* NOTE: 0x1cf208..0x1cf364 is the areyousure menu / motel geometry data of
-   FLAT\FLAT.C and FLAT\EXIT.C - not owned by this file. */
-/* 0x1cf198..0x1cf1E8: verified unused Setup menu records and button table. */
+/* 0x1CF198..0x1CF208: Setup menu records and button table (the menu loop is not in the game). */
 static FE_TEXT motelsetup_textitems[5] =
 {
 	{ 40, 40, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
@@ -74,7 +63,7 @@ static FE_BUTTON motelsetup_buttons[2] =
 	{ motelsetup__controls_selfunc, motelsetup__controls_unselfunc, motelsetup__controls_choosefunc, 2, 2, 0, 0 },
 };
 
-/* 0x1cf368..0x1cf464: Controls menu records, buttons and state. */
+/* 0x1CF368..0x1CF464: Controls menu records, buttons and state. */
 static FE_TEXT motelcontrols_textitems[9] =
 {
 	{ 40, 40, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
@@ -104,9 +93,7 @@ static int motelcontrols_itemmap[4] = { 1, 4, 5, 6 };
 static int motelcontrols_flash_value = 0;
 static int motelcontrols_flash_direction = 0;
 
-/* 0x1cf468..0x1cf6C0 is FLAT\DETAILOPTIONS.C - not owned by this file. */
-
-/* 0x1cf710..0x1cf880: Options menu records, buttons and state. */
+/* 0x1CF710..0x1CF884: Options menu records, buttons and state. */
 static FE_TEXT moteloptions_textitems[11] =
 {
 	{ 40, 40, 0, 0, 0, 0, "Options:", { 255, 255, 255, 255 } },
@@ -137,6 +124,9 @@ static FE_BUTTON moteloptions_buttons[9] =
 };
 
 static int moteloptions_selected = 0;
+/* 0x1CF854 / 0x1CF858 are never read. */
+static int moteloptions_unused_1CF854 = 0;
+static int moteloptions_unused_1CF858 = 0;
 static char *moteloptions_on_text = "On";
 static char *moteloptions_off_text = "Off";
 static int moteloptions_itemmap[5] = { 1, 3, 5, 7, 9 };
@@ -144,9 +134,7 @@ static int moteloptions_accepted = 0;
 static int moteloptions_flash_value = 0;
 static int moteloptions_flash_direction = 0;
 
-/* 0x1cf888..0x1CFECC is main.bgpolys - owned by FRONTEND\MAIN.C. */
-
-/* 0x1d32f0..0x1d3304: formatted values and saved settings. */
+/* 0x1D32F0..0x1D3308: formatted values and saved settings. */
 static char moteloptions_sfx_volume_text[4];
 static char moteloptions_music_volume_text[4];
 static int moteloptions_saved_master_volume = 0;

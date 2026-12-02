@@ -21,7 +21,7 @@ static FE_TEXT textitems[3] =
 	{ -1,  -1,  0, 0, 0, 0, NULL,        { 255, 255, 255, 255 } },
 };
 
-/* 0x1CDB4: main menu item titles ("", High Scores, Undercover, Car Chases,
+/* 0x1CDCB4: main menu item titles ("", High Scores, Undercover, Car Chases,
    Training, Driving Games, Cheats, Take A Ride, Options). */
 static char *itemnames[9] =
 {

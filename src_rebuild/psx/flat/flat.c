@@ -1,34 +1,13 @@
 #include "driver.h"
 /* Driver 1 PSX - motel ("flat") main loop, model drawing and camera selection.
-   IDA folder: FLAT/FLAT.C, addresses 0x244B0 and 0x1C9048-0x1CD108.
+   IDA folder: FLAT/FLAT.C, addresses 0x1C9048-0x1CCD58 (the folder also lists
+   nullsub_12 at 0x244B0, which lives in game/main.c).
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* Extra types needed only by this file (proposed for a shared PSX type header). */
-
-
-
-
-
-
-
-
-
-/* NOTE: only primptr/ot/id are read by this file. */
-
-
-
-/* GTE/LIBGPU macros: declared here until the shared PsyQ headers are available.
-   NOTE: the original source used the PsyQ GTE/LIBGPU macros listed on each function. */
-
-/* Other-file symbols. */
-
-/* Strings at 0x1C09C8, 0x1C09D4 and 0x1C09F4.
-   NOTE: the two jump tables at 0x1C09E0/0x1C0A00 are compiler data and are not rebuilt. */
-
-/* Local functions (forward declarations). */
+/* NOTE: the two jump tables at 0x1C09E0 / 0x1C0A00 are compiler data and are not rebuilt. */
 
 /* Data at 0x1CEF30..0x1CF364, in address order. */
 FE_TEXT motel_textitems[2] =
@@ -40,8 +19,8 @@ FE_TEXT motel_textitems[2] =
 int motel_unknown_flag = 0;
 int motel_saved_music_volume = 0;
 MLADDER_ROOM_PSX *motel_room = 0;
-int motel_last_vsync = 0;
 int motel_restore_music = 0;
+int motel_last_vsync = 0;
 unsigned char motel_cam_pairs[10][2] =
 {
 	{ 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 0 },
@@ -74,10 +53,11 @@ MOTEL_POLYFUNC motel_polyfuncs[4] =
 };
 unsigned char motel_polyidx_init[4] = { 0, 1, 2, 3 };
 unsigned char motel_edgeidx_init[12] = { 0, 3, 2, 1, 0, 2, 0, 1, 2, 0, 0, 0 };
+/* only entries 0..15 (four sub-quads) are read by AddMotelQuad */
 signed char motel_subquadidx_init[28] =
 {
 	0, -2, -1, -5, -5, -1, -4, 3, -2, 1, -3, -1, -1, -3,
-	2, -4, 0, -3, -1, -3, -2, 1, -3, -1, -2, 2, 2, -2,
+	2, -4, 0, -3, -1, -3, -2, 1, -3, -1, -2, -1, -2, 2,
 };
 
 /* Second data block, 0x1D30F0..0x1D329C. */
@@ -191,9 +171,11 @@ void FadeInOptionName(void)
 			label = gLangBuffer[162];
 			break;
 		default:
-			return;
+			label = NULL;	/* the original keeps the old text but still fades */
+			break;
 	}
-	motel_textitems[0].text = label;
+	if ( label != NULL )
+		motel_textitems[0].text = label;
 	SetFade(255, 255, 255, 64);
 }
 

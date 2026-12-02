@@ -5,16 +5,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copy of the IDA DB type, trimmed to the two fields used here
-   (primptr at 0, ot at 4). Propose a shared DB type in dr_types.h. */
-
-/* NOTE: file-local copy of the IDA SAVE_DATA type, trimmed to the field used
-   here. Propose a shared SAVE_DATA type in dr_types.h. */
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-
-
-/* Menu strings (0x1C06F0..0x1C0727), in address order. */
-
 /* Forward declarations for the menu callbacks in this file. */
 static void newgame__newgame_selfunc(int flag);
 static void newgame__newgame_unselfunc(int flag);

@@ -39,15 +39,6 @@ struct PAD
 DR_SIZE(PAD, 72);
 /* ---- end of IDB types ---- */
 
-/* NOTE: file-local copies of PSX SDK/shared types (psx/types). They are
-   duplicated here only until a common PSX header is added to this tree;
-   shared-type proposals are listed in psx/agents_fe1/report.md. */
-
-
-/* Strings (0x1C0260..0x1C02FF), in address order.
-   NOTE: aCenterScreen is also an options_textitems label at 0x1C0260; the
-   separate copy here keeps SelectCenterScreen's literal at its own address. */
-
 /* 0x1CDFAC: NOTE: four min/max screen offsets per video mode, used by
    SelectCenterScreen (PSX-only screen adjustment). */
 static short centre_screen_limits[10] = { -16, -11, 16, 21, -12, 5, 19, 37, 0, 0 };

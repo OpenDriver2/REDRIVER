@@ -6,8 +6,6 @@
 
 #include "frontend.h"
 
-/* Other-file symbols (name-entry state is defined in NAME.C). */
-
 /* [A]
    NOTE: added helper - Hex-Rays repeats the same "glyph has a width and is not
    excluded punctuation" test five times in GetASCIIInput. Factoring it out
@@ -136,8 +134,9 @@ int GetASCIIInput(void)
 		{
 			if (name_entry_char == name_keyboard_layout[i * 2 + 1])
 			{
-				/* 'o'..'t' wrap to the space marker, the rest to the end marker. */
-				if (name_entry_char - 111 >= 6)
+				/* 'o'..'t' go to the space marker, 'l'..'n' to the row above,
+				   'u'..'z' to the end marker (unsigned range test, sltiu). */
+				if ((unsigned int)(name_entry_char - 111) >= 6)
 					name_entry_char = name_entry_char < 112 ? name_keyboard_layout[i * 2] : 129;
 				else
 					name_entry_char = 128;

@@ -5,14 +5,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copies of IDA primitive types. Propose shared DB and
-   POLY_F4 types in dr_types.h. */
-
-
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-
-
-
 /* Forward declarations for the menu callbacks in this file. */
 static void scores__checkpoint_selfunc(int flag);
 static void scores__checkpoint_unselfunc(int flag);

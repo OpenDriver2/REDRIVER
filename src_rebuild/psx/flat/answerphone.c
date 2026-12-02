@@ -19,24 +19,16 @@ struct ANSWERPHONE_MESSAGE
 DR_SIZE(ANSWERPHONE_MESSAGE, 16);
 /* ---- end of IDB types ---- */
 
-/* Extra types needed only by this file (proposed for a shared PSX type header). */
-/* NOTE: layout from psx/types/game.h (IDA ANSWERPHONE_MESSAGE / MLADDER_MESSAGE_PSX /
-   TEXTURE_DETAILS). */
-
-
-/* Other-file symbols (owners not translated yet or in other folders). */
-
-
-/* Strings at 0x1C0A5C..0x1C0A7E, in address order. */
-
-/* Data at 0x1CF098..0x1CF0FC, in address order. */
+/* Data at 0x1CF098..0x1CF110, in address order. */
 int answerphone_initialized = 0;
 int answerphone_highlighted_icon = 0;
 int answerphone_current_message = 0;
 int answerphone_unplayed_messages = 0;
 int answerphone_flash_value = 50;
 int answerphone_flash_direction = 20;
-/* 0x1CF0B0: one unnamed word in this chunk is left out (no namer/xref). */
+/* NOTE: 0x1CF0B0 / 0x1CF0B4 are never read; they look like a second flash value/direction pair. */
+static int answerphone_unused_1CF0B0 = 50;
+static int answerphone_unused_1CF0B4 = 30;
 FE_TEXT answerphone_textitems[2] =
 {
 	{ 50, 200, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
@@ -61,8 +53,6 @@ static TEXTURE_DETAILS answerphone_accept_texture;
 static TEXTURE_DETAILS answerphone_ffwd_texture;
 static TEXTURE_DETAILS answerphone_return_texture;
 static ANSWERPHONE_MESSAGE answerphone_messages[4];
-
-/* Local functions of this file (forward declarations). */
 
 // [0x1CA600] [D]
 // NOTE: the two `_break` calls in the Hex-Rays output are MSVC division guards

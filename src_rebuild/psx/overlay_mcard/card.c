@@ -28,14 +28,7 @@ struct MCARD_ICON_TIM
 DR_SIZE(MCARD_ICON_TIM, 192);
 /* ---- end of IDB types ---- */
 
-
-
-
-
-
-
-/* kernel.h defines struct DIRENTRY; use its layout. */
-
+/* the 512 byte header at the start of a memory-card file */
 typedef struct CARD_HEADER
 {
 	char Magic[2], Type, BlockEntry;
@@ -43,14 +36,7 @@ typedef struct CARD_HEADER
 	char Icon[3][128];
 } CARD_HEADER;
 
-
-
-
-/* Other-file globals. */
-
-/* Strings at 0xE6608..0xE68FC, in address order (shared by the overlay files). */
-
-/* Data at 0xED540..0xED780 (icons), in address order. */
+/* 0xED540..0xED780: save icons */
 static MCARD_ICON_TIM ReplayIconTim =
 {
 	0x10, 0x8, 0x2C, 0, 0, 16, 1,
@@ -76,37 +62,37 @@ static MCARD_ICON_TIM GameIconTim =
 	  0x7BFF, 0x56D5, 0x318C, 0x739C, 0x18E7, 0x39CE, 0xA36, 0x442 },
 	0x8C, 0, 0, 4, 16,
 	{
-		0xBB, 0xBB, 0xBB, 0xBB, 0x04, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1,
-		0x04, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1,
-		0x04, 0x54, 0x54, 0xB1, 0x34, 0x54, 0x54, 0xB1, 0x04, 0x54, 0x54, 0xB1, 0xBB, 0xBB, 0xBB, 0xBB,
-		0x14, 0x44, 0x44, 0x51, 0x14, 0x44, 0x44, 0x51, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
-		0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51,
-		0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51,
-		0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51,
-		0x04, 0x44, 0x44, 0x51, 0x04, 0x44, 0x44, 0x51, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
+		0x27, 0x00, 0xFC, 0x00, 0x00, 0x00, 0x00, 0x72, 0xF7, 0x40, 0x38, 0xA4, 0xAA, 0xAA, 0x0C, 0x75,
+		0xF7, 0xB0, 0x88, 0x88, 0x88, 0x43, 0xFD, 0x75, 0xF7, 0xBC, 0x88, 0x88, 0x88, 0x93, 0x04, 0x7F,
+		0x07, 0xBD, 0x99, 0xB3, 0x93, 0xAD, 0x0C, 0x70, 0x57, 0x49, 0xF0, 0xC5, 0x0C, 0x00, 0x5F, 0x75,
+		0xC7, 0x9B, 0x05, 0xD0, 0x0A, 0x00, 0x50, 0x7C, 0x17, 0x83, 0x9B, 0xB3, 0xA9, 0xA4, 0xCD, 0x76,
+		0x77, 0x89, 0x8B, 0x88, 0xA9, 0x33, 0xC4, 0x7E, 0x77, 0x84, 0xB8, 0x8B, 0xC9, 0xDA, 0x2C, 0x77,
+		0x77, 0xB6, 0x88, 0xDB, 0xF5, 0x5C, 0xE0, 0x77, 0x77, 0x3E, 0x88, 0x98, 0x5A, 0x05, 0x7C, 0x77,
+		0x77, 0x41, 0x99, 0xAA, 0x0C, 0x00, 0x75, 0x77, 0x26, 0xD0, 0x4C, 0xCA, 0x05, 0x05, 0xF0, 0x77,
+		0x0F, 0x4F, 0xCD, 0x98, 0xFA, 0x0F, 0xF5, 0x7F, 0x00, 0x40, 0xA3, 0xAC, 0x0A, 0x00, 0x00, 0x20,
 	}
 };
 
 static MCARD_ICON_TIM ScoresIconTim =
 {
 	0x10, 0x8, 0x2C, 0, 0, 16, 1,
-	{ 0xC9, 0x69A, 0x7FFF, 0x12FD, 0x1B2, 0x3325, 0x216, 0x170,
-	  0x6DE, 0x173F, 0x12C, 0x259, 0x1F4, 0x16CB, 0x2756, 0x22F4 },
+	{ 0xC9, 0x69A, 0x7FFF, 0x12FD, 0x1B2, 0x331D, 0x216, 0x170,
+	  0x6DE, 0x173F, 0x12C, 0x259, 0x1F4, 0x16BB, 0x273E, 0x22FC },
 	0x8C, 0, 0, 4, 16,
 	{
-		0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0x22, 0x42, 0xCC, 0x66, 0xBB, 0x8B, 0x2D, 0x22, 0x72, 0x77,
-		0xC7, 0xB6, 0x1B, 0x91, 0xFF, 0x2F, 0x27, 0x72, 0xC4, 0xB6, 0x8B, 0x99, 0x2E, 0xE2, 0x27, 0x72,
-		0xC4, 0xBC, 0x31, 0xE3, 0x25, 0xE2, 0xA7, 0xAA, 0xC4, 0xB6, 0xD1, 0xEF, 0xE5, 0xF5, 0x22, 0xA2,
-		0x77, 0xBC, 0xD1, 0xEF, 0x25, 0x22, 0x22, 0x02, 0x47, 0xBC, 0xDB, 0x5F, 0x22, 0x22, 0x22, 0x02,
-		0x7A, 0xBC, 0xD1, 0xEF, 0x25, 0x22, 0x22, 0x22, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
-		0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
-		0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
-		0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB, 0xBB,
+		0x22, 0x42, 0xCC, 0x66, 0xBB, 0x8B, 0x2D, 0x22, 0x72, 0x77, 0xC7, 0xB6, 0x1B, 0x91, 0xFF, 0x2F,
+		0x27, 0x72, 0xC4, 0xB6, 0x8B, 0x99, 0x2E, 0xE2, 0x27, 0x72, 0xC4, 0xBC, 0x31, 0xE3, 0x25, 0xE2,
+		0xA7, 0xAA, 0xC4, 0xB6, 0xD1, 0xEF, 0xE5, 0xF5, 0x22, 0xA2, 0x77, 0xBC, 0xD1, 0xEF, 0x25, 0x22,
+		0x22, 0x02, 0x47, 0xBC, 0xDB, 0x5F, 0x25, 0x22, 0x22, 0x02, 0x7A, 0xBC, 0xD1, 0x5F, 0x25, 0x22,
+		0x22, 0x00, 0x7A, 0x64, 0xDB, 0x5F, 0x5E, 0x22, 0x22, 0x02, 0xAA, 0x67, 0xD1, 0x5F, 0x25, 0x22,
+		0x22, 0x22, 0xA0, 0x64, 0xF1, 0x5E, 0x22, 0x22, 0x22, 0x22, 0xA2, 0xC7, 0xF1, 0x25, 0x22, 0x22,
+		0x22, 0x22, 0x22, 0x67, 0xF1, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0xC2, 0x24, 0x22, 0x22, 0x22,
+		0x22, 0x22, 0x22, 0x64, 0xF1, 0x22, 0x22, 0x22, 0x22, 0x22, 0x72, 0x64, 0xD1, 0x2F, 0x22, 0x22,
 	}
 };
 
-int CardFrameCount = 0;
-int gMemCardBootCheck = 0;
+int CardFrameCount = 0;	/* 0xED780 */
+int gMemCardBootCheck = 0;	/* 0xED7D0 */
 /* NOTE: {SJIS base, ASCII base} for 0-9, A-Z, a-z. */
 static unsigned short SjisRangeTable[3][2] =
 {
@@ -126,7 +112,7 @@ static unsigned short SjisPunctTable[33][2] =
 unsigned int *CardDataPtr = (unsigned int *)0x10C600;
 int gMemCardDirResult = 0;
 
-/* Data at 0xEF8D0..0xEF9A8, in address order. */
+/* 0xEF8D0..0xEF9A0; CardHeader at 0xEFA00 */
 POLY_FT4 MemCardPolyA[2];
 POLY_FT4 MemCardPolyB[2];
 POLY_F4 MemCardBox1;
@@ -174,69 +160,72 @@ void ReadCardDirectory(int card)
 	slot->status = 2;
 	slot->freeBlocks = 15;
 	slot->message = "READING\nMEMORY CARD";
-	if ( files <= 0 )
+	file_index = 0;
+	if ( files > 0 )
 	{
-		if ( CardMode - 3 >= 4 )
-			slot->message = 0;
-		else if ( slot->freeBlocks != 0 )
+		for ( ;; )
 		{
-			if ( slot->freeBlocks >= CardBlocksNeeded )
-				slot->message = 0;
+			if ( CardWasRemoved(card, 1) != 0 )
+				return;	/* the slot was cleared, no status message */
+			numBlocks = dir[file_index].size / 0x2000 + ((dir[file_index].size & 0x1FFF) != 0);
+			strcpy(slot->blocks[block].filename, dir[file_index].name);
+			size = dir[file_index].size;
+			slot->blocks[block].first = block;
+			slot->blocks[block].numBlocks = numBlocks;
+			slot->blocks[block].size = size;
+			if ( strncmp(dir[file_index].name, "BASLUS-00842", 12) != 0 )
+				slot->blocks[block].flags = 1;
 			else
-				slot->message = " Insufficient \n Free \n Blocks";
-		}
-		else
-		{
-			slot->message = "MEMORY CARD\nis full";
-		}
-		return;
-	}
-	while ( CardWasRemoved(card, 1) == 0 )
-	{
-		numBlocks = dir[file_index].size / 0x2000 + ((dir[file_index].size & 0x1FFF) != 0);
-		strcpy(slot->blocks[block].filename, dir[file_index].name);
-		size = dir[file_index].size;
-		slot->blocks[block].first = block;
-		slot->blocks[block].numBlocks = numBlocks;
-		slot->blocks[block].size = size;
-		if ( strncmp(dir[file_index].name, "BASLUS-00842", 12) != 0 )
-			slot->blocks[block].flags = 1;
-		else
-			slot->blocks[block].flags = 3;
-		if ( ReadCardFile(card, dir[file_index].name, &CardHeader, 512) == 0 )
-		{
-			ClearCardSlot(card);
-			CardSlots[card].status = 8;
-			CardSlots[card].message = "MEMORY CARD\ninvalid";
-			return;
-		}
-		slot->blocks[block].iconFrames = CardHeader.Type & 3;
-		SjisToAscii((unsigned char *)CardHeader.Title, slot->blocks[block].title);
-		LoadCardIcon((u_long *)CardHeader.Icon, (u_long *)CardHeader.Clut, card, block);
-		if ( numBlocks > 1 )
-		{
-			int j = 1;
-			int next = block + 1;
-			while ( j < numBlocks )
+				slot->blocks[block].flags = 3;
+			if ( ReadCardFile(card, dir[file_index].name, &CardHeader, 512) == 0 )
 			{
-				slot->blocks[next] = slot->blocks[block];
-				LoadCardIcon((u_long *)CardHeader.Icon, (u_long *)CardHeader.Clut, card, next);
-				++j;
-				++next;
+				ClearCardSlot(card);
+				CardSlots[card].status = 8;
+				CardSlots[card].message = "MEMORY CARD\ninvalid";
+				return;
 			}
+			slot->blocks[block].iconFrames = CardHeader.Type & 3;
+			SjisToAscii((unsigned char *)CardHeader.Title, slot->blocks[block].title);
+			LoadCardIcon((u_long *)CardHeader.Icon, (u_long *)CardHeader.Clut, card, block);
+			if ( numBlocks > 1 )
+			{
+				int j = 1;
+				int next = block + 1;
+				while ( j < numBlocks )
+				{
+					slot->blocks[next] = slot->blocks[block];
+					LoadCardIcon((u_long *)CardHeader.Icon, (u_long *)CardHeader.Clut, card, next);
+					++j;
+					++next;
+				}
+			}
+			block += numBlocks;
+			slot->freeBlocks -= numBlocks;
+			for ( timeout = 0; timeout < 2; ++timeout )
+			{
+				UpdateCardHighlight();
+				DrawCardScreen();
+				CardFlipBuffers();
+			}
+			++i;
+			++file_index;
+			if ( i >= files )
+				break;
 		}
-		block += numBlocks;
-		slot->freeBlocks -= numBlocks;
-		for ( timeout = 0; timeout < 2; ++timeout )
-		{
-			UpdateCardHighlight();
-			DrawCardScreen();
-			CardFlipBuffers();
-		}
-		++i;
-		++file_index;
-		if ( i >= files )
-			break;
+	}
+	/* the save modes (3..6) report a full card or too few free blocks */
+	if ( (unsigned int)(CardMode - 3) >= 4 )
+		slot->message = 0;
+	else if ( slot->freeBlocks != 0 )
+	{
+		if ( slot->freeBlocks >= CardBlocksNeeded )
+			slot->message = 0;
+		else
+			slot->message = " Insufficient \n Free \n Blocks";
+	}
+	else
+	{
+		slot->message = "MEMORY CARD\nis full";
 	}
 }
 
@@ -363,15 +352,16 @@ int WriteCardFile(int card, char *filename, unsigned char *title, unsigned char 
 		int n = 16 * card;
 		if ( CardMode == 4 )
 		{
-			CardDataPtr[0] = GameLevel;
-			CardDataPtr[0] |= GameType << 8;
-			CardDataPtr[0] |= gCurrentMissionNumber << 16;
+			/* bytes 0..2 of gReplaySettings (sb): level, game type, mission */
+			gReplaySettings = (gReplaySettings & 0xFF000000)
+				| (unsigned char)GameLevel
+				| ((unsigned char)GameType << 8)
+				| ((unsigned char)gCurrentMissionNumber << 16);
 			gReplayCheats = (gReplayCheats & 0xFFFFFFF0)
 				| (gCheatFlags.RearWheelSteer & 1)
 				| ((2 * (gCheatFlags.MiniCars & 1)) & 3)
 				| ((4 * (gCheatFlags.Stilts & 1)) & 0xF7)
 				| (8 * (gCheatFlags.Australia & 1));
-			CardDataPtr[1] = gReplayCheats;
 			gReplaySettings = (gReplaySettings & 0xFFFFFF)
 				| ((gDoInterview & 1) << 24)
 				| ((gDoTraining & 1) << 25)
@@ -380,10 +370,12 @@ int WriteCardFile(int card, char *filename, unsigned char *title, unsigned char 
 				| ((gInvincibleCar & 1) << 30)
 				| (gPlayerImmune << 31);
 			CardDataPtr[0] = gReplaySettings;
+			CardDataPtr[1] = gReplayCheats;
 			{
-				unsigned int *out = CardDataPtr + 2;
+				/* the replay follows byte by byte (lbu/sb); data is restored afterwards */
+				unsigned char *out = (unsigned char *)(CardDataPtr + 2);
 				for ( i = 0; i < 13380; ++i )
-					*out++ = *data++;
+					out[i] = data[i];
 			}
 		}
 	}
@@ -442,14 +434,13 @@ verify_failed:
 		/* the read-back file: 0x200 bytes of header, the replay settings, 4 bytes, the data */
 		if ( (*(unsigned int *)(CardVerifyReplayBuffer + 0x200) & 0x3FFFFFF) == (gReplaySettings & 0x3FFFFFF) )
 		{
-			/* NOTE: the original loop also accepts a difference in the last byte (it tests the
-			   count before the result), so the last byte is not compared. */
-			for ( i = 0; i < 13379; ++i )
+			/* all 13380 bytes are compared */
+			for ( i = 0; i < 13380; ++i )
 			{
 				if ( (unsigned char)CardVerifyReplayBuffer[0x208 + i] != data[i] )
 					break;
 			}
-			if ( i == 13379 )
+			if ( i == 13380 )
 				goto verified;
 		}
 		msg = "Save Failed \n Press X To Continue";
@@ -510,7 +501,7 @@ save_failed:
 	ShowCardMessage("Save Failed \n Press X To Continue", 2);
 	return 0;
 card_removed:
-	ShowCardMessage("Error:\n MEMORY CARD was removed", 2);
+	ShowCardMessage("Error:\n MEMORY CARD was removed. \nFile may be corrupt!", 2);
 	return 0;
 }
 
@@ -642,9 +633,10 @@ void SjisToAscii(unsigned char *sjis, char *ascii)
 		if ( code == 130 )
 		{
 			second = *sjis++;
-			if ( (second - 79) >= 0xA && (second - 96) >= 0x1A )
+			/* unsigned range tests (sltiu) */
+			if ( (unsigned int)(second - 79) >= 0xA && (unsigned int)(second - 96) >= 0x1A )
 			{
-				if ( (second + 127) < 0x1A )
+				if ( (unsigned int)(second + 127) < 0x1A )
 					c = second - 32;
 			}
 			else
@@ -693,31 +685,33 @@ void AsciiToSjis(unsigned char *ascii, char *sjis)
 		c = *ascii++;
 		if ( c == 0 )
 			break;
-		if ( (c - 32) < 0x10 )
+		punct = 0;	/* reset per character; range keeps its last value */
+		/* unsigned range tests (sltiu) */
+		if ( (unsigned int)(c - 32) < 0x10 )
 		{
 			punct = 1;
 		}
-		else if ( (c - 48) < 0xA )
+		else if ( (unsigned int)(c - 48) < 0xA )
 		{
 			range = 0;
 		}
-		else if ( (c - 58) < 7 )
+		else if ( (unsigned int)(c - 58) < 7 )
 		{
 			punct = 11;
 		}
-		else if ( (c - 65) < 0x1A )
+		else if ( (unsigned int)(c - 65) < 0x1A )
 		{
 			range = 1;
 		}
-		else if ( (c - 91) < 6 )
+		else if ( (unsigned int)(c - 91) < 6 )
 		{
 			punct = 37;
 		}
-		else if ( (c - 97) < 0x1A )
+		else if ( (unsigned int)(c - 97) < 0x1A )
 		{
 			range = 2;
 		}
-		else if ( (c - 123) < 4 )
+		else if ( (unsigned int)(c - 123) < 4 )
 		{
 			punct = 63;
 		}

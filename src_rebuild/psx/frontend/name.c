@@ -7,24 +7,21 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* Other-file symbols. */
-
-/* Strings (0x1C0908..0x1C091D), in address order. */
-
 /* 0x1CEE00: NOTE: IDA types this as one FE_TEXT (16 bytes) and calls the
-   pointer at +0x18 "unk_1CEE18". It is in fact name_textitems[1].text; the
-   second (zeroed) item terminates the DrawMenu loop below. */
-static FE_TEXT name_textitems[2] =
+   pointer at +0x18 "unk_1CEE18". It is in fact name_textitems[1].text, the
+   "Name: %s" line SetupEnterPlayerName fills in; [2] is the terminator. */
+static FE_TEXT name_textitems[3] =
 {
 	{ 40, 150, 0, 0, 0, 0, "Enter Name:", { 255, 255, 255, 255 } },
-	{  0,   0, 0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
+	{ 40, 380, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
+	{ -1,  -1, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
 };
 
 /* 0x1CEE30..0x1CEE61 and 0x1D30D8..0x1D30EB: the name-entry state is
    shared with GVARS.C's GetASCIIInput; it is defined here because the data
    block starts with name_textitems (PC name.c owns it). */
 int name_length = 0;
-char name_invalid_chars[3] = { '"', '`', '\'' };
+char name_invalid_chars[3] = { '"', '\'', '`' };
 unsigned char name_cursor_blink = 0;
 char name_keyboard_layout[31] = "!o(p)q+r,s-t.u/v0w1x2y3z4l5m6n";
 unsigned char name_navigation_pairs[5][2] =

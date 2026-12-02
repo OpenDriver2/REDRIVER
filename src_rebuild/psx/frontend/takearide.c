@@ -5,10 +5,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copies of IDA types used by the city pictures. Propose
-   shared POLY_FT4 / TEXTURE_DETAILS / UV / DB types in dr_types.h. */
-
-
 /* Forward declarations for the menu callbacks and helpers below. */
 static void cityselect__miami_selfunc(int flag);
 static void cityselect__miami_unselfunc(int flag);
@@ -141,7 +137,7 @@ int SelectCity(void)
 // NOTE: frontend menu handler, name in the PC scheme; item not in Driver PC or shared by several items.
 static void cityselect__miami_selfunc(int flag)
 {
-	cityselect_polyitems[0].text = "Miami";
+	cityselect_polyitems[0].text = "MIAMI";	/* 0x1C03AC, the picture name, not "Miami" */
 	cityselect_polyitems[0].x = 327;
 	cityselect_polyitems[0].y = 182;
 	cityselect_textitems[1].font = 1;

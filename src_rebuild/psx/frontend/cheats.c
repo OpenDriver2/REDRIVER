@@ -9,15 +9,6 @@
 #include "frontend.h"
 #include "../dr_types.h"
 
-/* NOTE: gCheatFlags is a 24-byte struct of six ints (psx/names/data.tsv);
-   propose adding CHEATS to a shared header if another file needs it. */
-
-/* Other-file symbols. NOTE: gFrontendScreen (0x1CDE5C) belongs to main.c;
-   CheatCodes (0x8671C, int[8][14]), NumCheats (0x967D8) and the game settings
-   belong to the game modules. */
-
-
-
 /* Menu strings (0x1C0748..0x1C07C0), in address order. */
 
 #define CHEAT_DISABLED		6	/* CheatCodes entry 6 ({3, -1}): SelectCheats closes it */
@@ -34,9 +25,8 @@ static int cheats_selection = 0;
 static int cheats_num_open = 0;
 
 /* [0x1C70F0] [D]
-   NOTE: frontend (pc): runs the Cheats menu. Hex-Rays wrote the loop exit as a
-   break followed by a goto back into the loop; the disassembly shows a simple
-   "if (paddp & 0x10) return -1" after each frame. */
+   NOTE: frontend (pc): runs the Cheats menu. The back button counts only in a frame
+   without the cross button (the disassembly branches on 0x40 first). */
 int SelectCheats(void)
 {
 	char found = 0;
@@ -45,7 +35,6 @@ int SelectCheats(void)
 	int start;
 	int next;
 	int j;
-	int back_button;
 
 	cheats_num_open = 0;
 	cheats_selection = 0;
@@ -101,10 +90,15 @@ int SelectCheats(void)
 					cheats_selection = 7;
 			}
 		}
-		/* NOTE: the binary tests paddp & 0x10 in the switch's delay slot,
-		   before any cheat callback can change the pad state. */
-		back_button = paddp & 0x10;
-		if ((paddp & 0x40) != 0 && cheats_num_open > 0)
+		if ((paddp & 0x40) == 0)
+		{
+			if ((paddp & 0x10) != 0)
+			{
+				gFrontendScreen = 1;
+				return -1;
+			}
+		}
+		else if (cheats_num_open > 0)
 		{
 			switch (cheats_selection)
 			{
@@ -162,11 +156,6 @@ int SelectCheats(void)
 				break;
 			}
 		}
-		if (back_button != 0)
-		{
-			gFrontendScreen = 1;
-			return -1;
-		}
 		DrawFrontend();
 		EndFrame();
 		SetupCheats();
@@ -180,7 +169,7 @@ int SelectCheats(void)
    loop hides which row is printed. */
 void SetupCheats(void)
 {
-	CHEATS *flag = &gCheatFlags;
+	int *flag = &gCheatFlags.RearWheelSteer;	/* rows 3.. walk the CHEATS fields */
 	int i = 0;
 	short y = 150;
 	char **name = cheats_names;
@@ -215,7 +204,7 @@ void SetupCheats(void)
 			else if (i != 0)
 			{
 				FESetTextParams(380, y, 0, 0, 0);
-				str = flag->RearWheelSteer == 1 ? "ON" : "OFF";
+				str = *flag == 1 ? "ON" : "OFF";
 				FEPrintString(str);
 			}
 			y += 36;

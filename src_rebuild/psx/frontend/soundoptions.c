@@ -9,10 +9,6 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* NOTE: the pause-menu text row (psx/types/game.h PAUSE_TEXT, 16 bytes).
-   Define it here until a shared header owns it. */
-
-
 /* Menu strings (0x1C0698..0x1C06F0), in address order.
    NOTE: unk_1C0698 is four zero bytes (empty string). */
 static char sound_empty_text[4] = "";		/* 0x1C0698 */

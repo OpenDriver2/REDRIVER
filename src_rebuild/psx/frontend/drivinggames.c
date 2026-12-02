@@ -5,9 +5,6 @@
 
 #include "frontend.h"
 
-/* Externs owned by other files (IDA has no @file marks on the PSX database). */
-
-
 /* Menu strings (0x1C03C0..0x1C0426), in address order. */
 
 /* Forward declarations for the menu callbacks in this file. */

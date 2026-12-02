@@ -6,9 +6,6 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 
-/* Extra types needed only by this file (proposed for a shared PSX type header). */
-
-
 /* Data at 0x1CEF64..0x1CEF6C and 0x1CF290..0x1CF2F8. */
 int motel_arrow_flash_value = 50;
 int motel_arrow_flash_direction = 20;
@@ -24,8 +21,7 @@ VECTOR motel_start_positions[4] =
 
 int motel_geom_screen = 255;
 
-/* NOTE: guessed role - scale matrix conditionally multiplied into inv_camera_matrix.
-   Owned by flat/flat.c (IDA data at 0x1CF2D8); declared extern here. */
+/* 0x1CF2D8 motel_base_matrix is defined in flat/flat.c. */
 
 /* Textures at 0x1D30F0..0x1D310C, filled in flat/flat.c. */
 
@@ -56,7 +52,8 @@ void DrawMotelArrows(void)
 }
 
 // [0x1CB18C] [D]
-// NOTE: a four-byte alignment jump thunk; the IDB's "InitFlat_stub" name was wrong.
+// NOTE: not a real function - a four-byte alignment NOP that falls through into
+// InitFlat (IDA keeps it as a function entry); nothing calls it.
 void motel_alignment_nop(void)
 {
 	InitFlat();

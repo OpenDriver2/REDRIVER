@@ -8,10 +8,6 @@
 #include <stddef.h>
 #include "frontend.h"
 
-/* Other-file symbols. NOTE: on_slider (0x1CDECC) is owned by FEMAIN.C;
-   gSmokeDetail (0x96ABC), gDoLeaves (0x96AC0) and shinyCarsOption (0x96A88)
-   are game settings owned by the main game modules. */
-
 /* Menu strings (0x1C0558..0x1C0624), in address order.
    NOTE: unk_1C0558 / 0x1C0624 are four zero bytes (empty strings); the
    "BUTTPSX" / "SLIDEPSX" strings just after them are separate literals. */
@@ -119,11 +115,10 @@ static FE_BUTTON detail_menufunc[15] =
 	{ (void (*)(int))ViewDistanceUp, 0, 0, 0, 0, 0, 0 },
 };
 
-/* 0x1CE784 / 0x1CE788: IDA note - the On pointer comes second, so indexing
-   this pair with an On/Off option value gives Off first. 0x1CE794/0x1CE798:
-   the Full/Flat pair. */
+/* 0x1CE784 / 0x1CE788: indexed with an On/Off option value, Off first. */
 static char *detail_onoff_texts[2] = { "Off", "On" };
-static char *detail_fullflat_texts[2] = { "Full", "Flat" };
+/* 0x1CE78C..0x1CE798: Off / Flat / Full and a NULL end; only "Full" (0x1CE794) is read. */
+static char *detail_fullflat_texts[4] = { "Off", "Flat", "Full", NULL };
 
 /* 0x1CE79C / 0x1CE7A0: slider values, 0..116. */
 static int detail_pedestrian_slider = 0;
@@ -407,7 +402,7 @@ int SetOptionsDetail(void)
 	detail_textitems[4].text = detail_onoff_texts[gSmokeDetail];
 	text = detail_onoff_texts[gDoLeaves];
 	detail_textitems[8].text = detail_onoff_texts[1];
-	detail_textitems[10].text = detail_fullflat_texts[0];
+	detail_textitems[10].text = detail_fullflat_texts[2];
 	detail_textitems[6].text = text;
 	text = detail_onoff_texts[shinyCarsOption];
 	detail_textitems[16].text = detail_onoff_texts[1];

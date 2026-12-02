@@ -13,14 +13,6 @@
 #endif
 #include "frontend.h"
 
-/* NOTE: file-local copies of SDK/shared types (psx/types). Duplicated here
-   only until a common PSX header exists; see psx/agents_fe1/report.md. */
-
-
-/* NOTE: partial view of the shared MISSION_PSX (owned by GAME/MISSION.C).
-   The padding reproduces the IDA offsets of the five fields read here. */
-
-
 /* Other named string/page tables were inlined at their use sites. */
 
 /* 0x1CDC80..0x1CDCEC: frontend-wide state (invented names in IDA). */
@@ -62,13 +54,11 @@ int InitFrontend(void)
 	SetDispMask(0);
 	StopPadVibration();
 	FreeXM();
-#ifdef PSX
 	/* NOTE: the IDA argument is shown as the string "Undercover" because
 	   0x1C0000 is also the first frontend string; the disassembly passes
 	   the raw address 0x1C0000 as the load destination. */
 	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-#endif
 	SetFEDrawMode();
 	DrawSync(0);
 	EnableDisplay();
@@ -1056,7 +1046,7 @@ int ReloadFrontendScreens(void)
 	{
 		sprintf(buffer, "FRNT\\FRNT.B%d", bank + 1);
 		LoadfileSeg(buffer, _primTab1, 4, 0x8000);
-		offset = _primTab1[0];
+		offset = (unsigned char)_primTab1[0];	/* lbu */
 		page = 0;
 		if (banks[idx] - 1 > 0)
 		{

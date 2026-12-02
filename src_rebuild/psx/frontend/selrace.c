@@ -6,11 +6,6 @@
 
 #include "frontend.h"
 
-/* NOTE: file-local copies of IDA types used by the score tables. Propose
-   shared HISCORE_ENTRY / HISCORE_TABLE / HISCORE_TABLE_LAP / SAVE_DATA types
-   in dr_types.h. */
-
-
 /* NOTE: IDA places these in FRONTEND/SELRACE.C; dirttrack.c uses them extern.
    prev_selection = -1 is required by timetrial__mode_unselfunc's != -1 guard. */
 int timetrial_prev_selection = -1;
@@ -270,8 +265,9 @@ static int selectrace__city_choosefunc(void)
 	int enabled;
 
 	/* NOTE: IDA reads selectrace_typeenabled[drivinggames_selection] beyond its
-	   4 entries for the survival (4) and dirt track (5) items - the following
-	   words in the original layout are -1 and 320, both non-zero. */
+	   4 entries for the dirt track item (5): that word is the x/y of
+	   timetrial_textitems[0] (320, 200), non-zero. Survival (4) never comes
+	   here (it uses SelectCity); [4] would be timetrial_prev_selection. */
 	if ( drivinggames_selection < 4 )
 		enabled = selectrace_typeenabled[drivinggames_selection];
 	else
