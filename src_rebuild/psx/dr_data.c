@@ -55,6 +55,7 @@ char LeftLight;                                              /* 0x97458 DATA */
 char *LevelFiles[8] = { "LEVELS\\MIAMI.LEV", "LEVELS\\FRISCO.LEV", "LEVELS\\IVIEW.LEV", "LEVELS\\LA.LEV", "LEVELS\\FLAT.LEV", "LEVELS\\NEWYORK.LEV", "LEVELS\\TRAIN.LEV", "LEVELS\\CREDITS.LEV" };	/* 0x86EC0 TEXT */
 int LightIndex;                                              /* 0x97464 DATA */
 int LightSortCorrect;                                        /* 0x97480 DATA */
+int LightningTimer = 10;	/* 0x96AAC TEXT */
 int LoadedArea;                                              /* 0x972C0 DATA */
 unsigned char LoadedLevel = 255;	/* 0x967BD TEXT */
 int LoadingArea;                                             /* 0x969E8 TEXT */
@@ -460,6 +461,8 @@ unsigned short smoke_alloc[80];                              /* 0xBB530 DATA */
 int smoke_count[4];                                          /* 0xA294C DATA */
 TEXTURE_DETAILS smoke_texture;                               /* 0xB91B0 DATA */
 VECTOR sparkVelocity = { 0, 50 };	/* 0x10034 TEXT */
+int splashColour = 1644825;	/* 0x96C40 TEXT */
+int splashRandomSeed = 9990948;	/* 0x96C44 TEXT */
 POLY_F3 *spolys;                                             /* 0x9717C DATA */
 int spool_regioncounter;                                     /* 0x9727C DATA */
 SPL_REGIONINFO_D1 spool_regioninfo[8];                       /* 0xA7EA4 DATA */

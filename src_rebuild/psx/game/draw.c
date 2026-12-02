@@ -4,7 +4,9 @@
    sorting of the visible cell objects to the building, tile, sprite and motel draws.
    Decompiled from IDA; functions carry [0xADDR] [D] marks.
    NOTE: only the functions checked against the IDB are here; the rest of the folder
-   (the car, sprite shadow and polygon draws) come from stubs.c until they are translated.
+   (DrawShinyObjects, DrawLevel5FixedMesh) come from stubs.c until they are translated.
+   SetupDrawMap, DrawEventModel, DrawShinyObjects and DrawLevel5FixedMesh were tagged MAP.C in
+   the IDB, but lie inside this object; their IDB folder is now DRAW.C.
    NOTE: the MSVC division guards (_break 6/7) of the IDA output are omitted. */
 
 #include <stdio.h>
@@ -457,6 +459,16 @@ void DrawMapPSX(void)
 
 	if (shiny_found != 0)
 		DrawShinyObjects(shiny_found);
+}
+
+// [0x2D79C] [D]
+void SetupDrawMap(void)
+{
+	int cellx;
+	int cellz;
+	int ambient;
+
+	SetupDrawMapPSX(&cellx, &cellz, &ambient);
 }
 
 // [0x2D7C4] [D]
@@ -1632,11 +1644,163 @@ void DrawAllTheCars(void)
 	}
 }
 
-/* The rest of the folder, not translated yet: these come from stubs.c. The marks keep their
-   IDB prototypes in draw.h. */
-// [0x2BDB0] addSubdivSpriteShadow
-// [0x2C29C] addSpriteShadow
-// [0x2C688] Spr_StoreSXYLoadVerts
+/* Sprite shadows: the sprite quad laid flat on the ground (x = vz - vy, z = vx), drawn black
+   and additive-semitransparent behind the near part of the OT. */
+#define SPRITE_SHADOW_OT		256		/* the OT index offset (0x400 bytes) */
+
+// [A] a sprite vertex flattened onto the ground
+static void Spr_ShadowVertex(SVECTOR *out, SVECTOR *v)
+{
+	out->vx = v->vz - v->vy;
+	out->vy = 0;
+	out->vz = v->vx;
+}
+
+// [A] a shadow POLY_FT4 without its screen positions; OT and primptr are left to the caller
+static void Spr_ShadowPoly(POLY_FT4 *p, unsigned short uv0, unsigned short uv1, unsigned short uv2,
+	unsigned short uv3, unsigned short clut, unsigned short tpage)
+{
+	setPolyFT4(p);
+	setSemiTrans(p, 1);
+	setRGB0(p, 0, 0, 0);
+	*(unsigned short *)&p->u0 = uv0;
+	p->clut = clut;
+	*(unsigned short *)&p->u1 = uv1;
+	p->tpage = tpage;
+	*(unsigned short *)&p->u2 = uv2;
+	p->pad1 = 0;
+	*(unsigned short *)&p->u3 = uv3;
+	p->pad2 = 0;
+}
+
+/* addSubdivSpriteShadow: the two halves of the quad, by the screen points
+   A B C D, mid(A, B), mid(C, D) */
+static const int spr_shadow_quads[2][4] =	/* 0x890DC */
+{
+	{ 0, 3, 4, 5 },
+	{ 4, 5, 1, 2 }
+};
+
+// [0x2BDB0] [D]
+// A near sprite's shadow, split in two quads across the middle (less affine warping). Draws to
+// current; returns 0.
+// NOTE: the original computes the midpoints' vz ((A.vz + B.vz) / 2, (C.vz + D.vz) / 2), then
+// overwrites them with 0, so the midpoints are (avg vx, 0, 0); kept (for a sprite symmetric in
+// x the averages are 0 anyway).
+// NOTE: the clut index is the halfword texture_id | spare << 8, as the original's lhu.
+BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
+{
+	SVECTOR v[6];
+	unsigned int xy[6];
+	int z[6];
+	unsigned short uv[6];
+	unsigned char *uvb;
+	unsigned char *src;
+	unsigned short clut, tpage;
+	const int *idx;
+	POLY_FT4 *p;
+	int i, otz;
+
+	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
+	tpage = texture_pages[poly->texture_set];
+
+	Spr_ShadowVertex(&v[0], &verts[poly->v0]);
+	Spr_ShadowVertex(&v[1], &verts[poly->v1]);
+	Spr_ShadowVertex(&v[2], &verts[poly->v2]);
+	Spr_ShadowVertex(&v[3], &verts[poly->v3]);
+
+	gte_ldv3(&v[0], &v[1], &v[2]);
+	gte_rtpt();
+
+	v[4].vx = (v[0].vx + v[1].vx) >> 1;
+	v[4].vy = 0;
+	v[4].vz = 0;
+	v[5].vx = (v[2].vx + v[3].vx) >> 1;
+	v[5].vy = 0;
+	v[5].vz = 0;
+
+	gte_stsxy3(&xy[0], &xy[1], &xy[2]);
+	gte_stsz3(&z[0], &z[1], &z[2]);
+
+	gte_ldv3(&v[3], &v[4], &v[5]);
+	gte_rtpt();
+
+	/* the uvs, and the per-byte averages of uv0/uv1 and uv2/uv3 */
+	src = (unsigned char *)&poly->uv0;
+	uvb = (unsigned char *)uv;
+
+	for (i = 0; i < 8; i++)
+		uvb[i] = src[i];
+
+	uvb[8] = (uvb[0] + uvb[2]) >> 1;
+	uvb[9] = (uvb[1] + uvb[3]) >> 1;
+	uvb[10] = (uvb[4] + uvb[6]) >> 1;
+	uvb[11] = (uvb[5] + uvb[7]) >> 1;
+
+	gte_stsxy3(&xy[3], &xy[4], &xy[5]);
+	gte_stsz3(&z[3], &z[4], &z[5]);
+
+	for (i = 0; i < 2; i++)
+	{
+		idx = spr_shadow_quads[i];
+		p = (POLY_FT4 *)current->primptr;
+
+		Spr_ShadowPoly(p, uv[idx[0]], uv[idx[1]], uv[idx[2]], uv[idx[3]], clut, tpage);
+		*(unsigned int *)&p->x0 = xy[idx[0]];
+		*(unsigned int *)&p->x1 = xy[idx[1]];
+		*(unsigned int *)&p->x2 = xy[idx[2]];
+		*(unsigned int *)&p->x3 = xy[idx[3]];
+
+		otz = (z[idx[0]] + z[idx[1]] + z[idx[2]] + z[idx[3]]) >> 5;
+		addPrim(current->ot + otz + SPRITE_SHADOW_OT, p);
+		current->primptr += sizeof(POLY_FT4);
+	}
+
+	return 0;
+}
+
+// [0x2C29C] [D]
+// A far sprite's shadow, one quad. Draws to current; returns the prim's x1 field.
+// NOTE: the screen points are A -> x3, C D B -> x0 x1 x2; the OT index from B's depth; the clut
+// index is the halfword texture_id | spare << 8, as the original's lhu.
+// NOTE: the returned pointer is what the original leaves in $v0 (the caller ignores it).
+char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
+{
+	SVECTOR a, b, c, d;
+	POLY_FT4 *p;
+	unsigned short clut, tpage;
+	int z;
+
+	Spr_ShadowVertex(&a, &verts[poly->v0]);
+	Spr_ShadowVertex(&b, &verts[poly->v1]);
+	Spr_ShadowVertex(&c, &verts[poly->v2]);
+	Spr_ShadowVertex(&d, &verts[poly->v3]);
+
+	gte_ldv0(&a);
+	gte_rtps();
+
+	p = (POLY_FT4 *)current->primptr;
+	gte_stsxy(&p->x3);
+
+	gte_ldv3(&c, &d, &b);
+	gte_rtpt();
+
+	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
+	tpage = texture_pages[poly->texture_set];
+	Spr_ShadowPoly(p, *(unsigned short *)&poly->uv2, *(unsigned short *)&poly->uv3,
+		*(unsigned short *)&poly->uv1, *(unsigned short *)&poly->uv0, clut, tpage);
+
+	gte_stsz(&z);
+	addPrim(current->ot + (z >> 3) + SPRITE_SHADOW_OT, p);
+	current->primptr += sizeof(POLY_FT4);
+
+	gte_stsxy3(&p->x0, &p->x1, &p->x2);
+
+	return (char *)&p->x1;
+}
+
+// [0x2C688] [D]
+// NOTE: asm fragment of Asm_PlotSprite: SXY0-SXY2 stored to 3 words at $v0; inline there.
 
 // [0x2C694] [D]
 // NOTE: asm fragment of Asm_PlotSprite: V0-V2 from the 3 vertices at $v1; inline there.
@@ -1894,6 +2058,113 @@ void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias)
 	}
 
 	transparent = 0;
+}
+
+/* DrawEventModel: the average depth from which an event model is not drawn, and from which its
+   depths are pulled in to stay inside the OT */
+#define EVENT_MODEL_MAX_DEPTH	4825
+#define EVENT_MODEL_FAR_DEPTH	3525
+
+// [0x2E6B8] [D]
+// Draws an event model (the bridges, the rotor) at pos with matrix (relative to the camera), like
+// RenderModel without zBias: the vertices are transformed into scratchpad.model.verts/depth,
+// then each polygon goes to its PolygonDrawFunction handler; gTempCarUVPtr steps once per
+// polygon. Not drawn (returns 0) when the average depth is EVENT_MODEL_MAX_DEPTH or more; from
+// EVENT_MODEL_FAR_DEPTH on, all depths are moved so that the average is EVENT_MODEL_FAR_DEPTH - 1.
+// Returns 1 when drawn.
+// NOTE: as in RenderModel, the original writes each triple's depths one loop pass late from the
+// stack; with fewer than three vertices it also writes (and sums) three stale shorts just before
+// scratchpad.model.depth; that is left out here. A single leftover vertex is not added to the
+// depth sum, as in the original (the sum is still divided by all the vertices).
+// NOTE: the original passes 1 to the handlers in $a0; they take no arguments.
+int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos)
+{
+	SVECTOR *vertices;
+	DVECTOR *verts;
+	short *depth;
+	unsigned char *poly_block;
+	MATRIX combined;
+	int i, n;
+	int z0, z1, z2;
+	int sum;
+
+	verts = scratchpad.model.verts;
+	depth = scratchpad.model.depth;
+	sum = 0;
+
+	gte_ldtr(pos->vx, pos->vy, pos->vz);
+	MulMatrix0(&inv_camera_matrix, matrix, &combined);
+	SetRotMatrix(&combined);
+
+	vertices = (SVECTOR *)model->vertices;
+	n = model->num_vertices;
+
+	/* three vertices at a time */
+	for (i = 0; i + 3 <= n; i += 3)
+	{
+		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
+		gte_rtpt();
+		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
+		gte_stsz3(&z0, &z1, &z2);
+		depth[i] = z0 >> 3;
+		depth[i + 1] = z1 >> 3;
+		depth[i + 2] = z2 >> 3;
+		sum += depth[i] + depth[i + 1] + depth[i + 2];
+	}
+
+	/* the last one or two */
+	if (n - i == 1)
+	{
+		gte_ldv0(&vertices[i]);
+		gte_rtps();
+		gte_stsxy(&verts[i]);
+		gte_stsz(&z0);
+		depth[i] = z0 >> 3;
+	}
+	else if (n - i == 2)
+	{
+		gte_ldv0(&vertices[i]);
+		gte_rtps();
+		gte_stsxy(&verts[i]);
+		gte_stsz(&z0);
+		depth[i] = z0 >> 3;
+		sum += depth[i];
+
+		gte_ldv0(&vertices[i + 1]);
+		gte_rtps();
+		gte_stsxy(&verts[i + 1]);
+		gte_stsz(&z0);
+		depth[i + 1] = z0 >> 3;
+		sum += depth[i + 1];
+	}
+
+	sum /= model->num_vertices;
+
+	if (sum >= EVENT_MODEL_MAX_DEPTH)
+		return 0;
+
+	if (sum >= EVENT_MODEL_FAR_DEPTH)
+	{
+		for (i = 0; i < model->num_vertices; i++)
+			depth[i] += EVENT_MODEL_FAR_DEPTH - 1 - sum;
+	}
+
+	poly_block = (unsigned char *)model->poly_block;
+	scratchpad.model.model = model;
+	scratchpad.model.depth_ptr = scratchpad.model.depth;
+
+	for (i = 0; i < model->num_polys; i++)
+	{
+		scratchpad.model.poly = poly_block;
+
+		if (PolygonDrawFunction[*poly_block] != NULL)
+			PolygonDrawFunction[*poly_block]();
+
+		gTempCarUVPtr++;
+		poly_block += PolySizes[*poly_block];
+	}
+
+	return 1;
 }
 
 /* The model polygon handlers. They take no arguments: the polygon is scratchpad.model.poly,

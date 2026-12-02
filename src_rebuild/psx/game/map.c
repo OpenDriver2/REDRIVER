@@ -1,25 +1,15 @@
 #include "driver.h"
-/* IDA folder: GAME\MAP.C, addresses 0x2D79C-0x3A338.
+/* IDA folder: GAME\MAP.C, addresses 0x2DFEC-0x3A338.
    Driver 1 PSX - map lumps, the cell regions around the player and the PVS.
    Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: DrawEventModel, DrawShinyObjects and DrawLevel5FixedMesh (GTE draws) are not
-   translated yet; they come from stubs.c until then.
+   NOTE: ProcessMapLump and CheckRegionAhead lie inside the DRAW.C address range but stay here
+   (map.c in PC and REDRIVER2 too).
    NOTE: the MSVC division guards (_break 6/7) of the IDA output are omitted. */
 
 #include <stdio.h>
 #include <string.h>
 
 #include "../dr_types.h"
-
-// [0x2D79C] [D]
-void SetupDrawMap(void)
-{
-	int cellx;
-	int cellz;
-	int ambient;
-
-	SetupDrawMapPSX(&cellx, &cellz, &ambient);
-}
 
 // [0x2DFEC] [D]
 void ProcessMapLump(char *lump_ptr)

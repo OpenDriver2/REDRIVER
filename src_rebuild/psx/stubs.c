@@ -7,9 +7,6 @@
 /* functions of the excluded files */
 void ControlCrate(void) { UNIMPLEMENTED(); }
 void CreditsDCTOutCallback(void) { UNIMPLEMENTED(); }
-char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords) { UNIMPLEMENTED(); return 0; }
-void DisplaySplashes(void) { UNIMPLEMENTED(); }
-void DoLightning(void) { UNIMPLEMENTED(); }
 void DrawBorderBox(short x, short y) { UNIMPLEMENTED(); }
 void DrawCrate(void) { UNIMPLEMENTED(); }
 int DrawCredits(void) { UNIMPLEMENTED(); return 0; }
@@ -20,18 +17,14 @@ void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fa
 int DrawCreditsText(char *text, int y_pos, int pen) { UNIMPLEMENTED(); return 0; }
 int DrawCreditsTextWithTexture(int texture_slot, int y_pos) { UNIMPLEMENTED(); return 0; }
 BOOL DrawExplosion(int angle) { UNIMPLEMENTED(); return 0; }
-void DrawRainDrops(void) { UNIMPLEMENTED(); }
-void DrawSnow(void) { UNIMPLEMENTED(); }
 int GetCreditsTexture(int photo_index, int texture_slot) { UNIMPLEMENTED(); return 0; }
 void InitCrate(void) { UNIMPLEMENTED(); }
 void InitCredits(void) { UNIMPLEMENTED(); }
 void ScrollCredits(void) { UNIMPLEMENTED(); }
 void SetCreditsScreenWidth(void) { UNIMPLEMENTED(); }
-void SetupRain(void) { UNIMPLEMENTED(); }
 BOOL initExplosion(void) { UNIMPLEMENTED(); return 0; }
 
 /* functions no source defines (untranslated files) */
-int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos) { UNIMPLEMENTED(); return 0; }
 DB *DrawLevel5FixedMesh(void) { UNIMPLEMENTED(); return 0; }
 void DrawShinyObjects(int count) { UNIMPLEMENTED(); }
 void FlashMotelControlsItem(void) { UNIMPLEMENTED(); }
@@ -52,5 +45,3 @@ void SetupMotelControls(void) { UNIMPLEMENTED(); }
 void SetupMotelOptions(void) { UNIMPLEMENTED(); }
 void Spr_GetTPageClut(void) { UNIMPLEMENTED(); }
 void SsSetSerialVol(char p0, short p1, short p2) { UNIMPLEMENTED(); }
-char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }
-BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts) { UNIMPLEMENTED(); return 0; }

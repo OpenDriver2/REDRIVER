@@ -4,4 +4,3 @@
 # file compiles and is checked against the IDB.
 cred/credits.c
 game/job_fx.c
-game/effects.c

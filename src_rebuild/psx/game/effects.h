@@ -2,10 +2,6 @@
 #ifndef DR_GAME_EFFECTS_H
 #define DR_GAME_EFFECTS_H
 
-extern int gNextRainDrop;                                                       /* 0x97428 */
-extern short gRainAlloc[180];                                                   /* 0xB8028 */
-extern RAIN_TYPE gRain[180];                                                    /* 0xB81C8 */
-
 void SetupRain(void);                                                           /* 0x49538 */
 void DrawRainDrops(void);                                                       /* 0x49590 */
 void DrawSnow(void);                                                            /* 0x49914 */

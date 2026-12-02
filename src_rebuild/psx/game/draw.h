@@ -12,6 +12,7 @@ void Spr_LoadVerts(void);                                                       
 void Spr_GetTPageClut(void);                                                    /* 0x2C6B0 */
 char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang);     /* 0x2C6DC */
 void DrawMapPSX(void);                                                          /* 0x2C8FC */
+void SetupDrawMap(void);                                                        /* 0x2D79C */
 void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient);                     /* 0x2D7C4 */
 void InitFrustrumMatrix(void);                                                  /* 0x2DADC */
 void SetFrustrumMatrix(void);                                                   /* 0x2DBB4 */
@@ -19,6 +20,7 @@ void Set_Inv_CameraMatrix(void);                                                
 void CalcObjectRotationMatrices(void);                                          /* 0x2DC24 */
 void PlotMDL_less_than_128(MODEL *model);                                       /* 0x2DCAC */
 void RenderModel(MODEL *model, MATRIX *matrix, VECTOR *pos, int zBias);         /* 0x2E230 */
+int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);                  /* 0x2E6B8 */
 void TilePolyF3(void);                                                          /* 0x30380 */
 void TilePolyF4(void);                                                          /* 0x303E8 */
 void TilePolyFT3_Sub1(void);                                                    /* 0x30464 */

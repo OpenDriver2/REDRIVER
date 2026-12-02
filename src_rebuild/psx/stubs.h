@@ -4,7 +4,6 @@
 
 #include "reversing.h"
 
-int DrawEventModel(MODEL *model, MATRIX *matrix, VECTOR *pos);
 DB *DrawLevel5FixedMesh(void);
 void DrawShinyObjects(int count);
 void FlashMotelControlsItem(void);
@@ -25,7 +24,5 @@ void SetupMotelControls(void);
 void SetupMotelOptions(void);
 void Spr_GetTPageClut(void);
 void SsSetSerialVol(char, short, short);
-char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
-BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts);
 
 #endif

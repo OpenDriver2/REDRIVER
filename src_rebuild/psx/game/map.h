@@ -2,7 +2,6 @@
 #ifndef DR_GAME_MAP_H
 #define DR_GAME_MAP_H
 
-void SetupDrawMap(void);                                                        /* 0x2D79C */
 void ProcessMapLump(char *lump_ptr);                                            /* 0x2DFEC */
 int CheckRegionAhead(void);                                                     /* 0x30198 */
 int UnpackRegion(int region_to_unpack, int target_barrel_region);               /* 0x34638 */
