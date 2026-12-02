@@ -7,28 +7,10 @@
 
 #include "../dr_types.h"
 
-/* NOTE: no shared game-struct header may be edited here; these are file-local
-   layouts with the verified IDA sizes/offsets (CAR_DATA 0x18C, CAR_COSMETICS
-   100, CIV_STATE 0x50, TEXTURE_DETAILS 14). See psx/agents_game1/report.md. */
-
-
-
-
-
-
-
-
-
 /* Data in address order. */
-
-/* Other globals used here. */
-
-/* Called externals. */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int gPlayerCarLights;	/* 0x96AA4 */
-int gSmokeDetail = 1;	/* 0x96ABC */
-int gcar_num;	/* 0x9740C */
+int gPlayerCarLights;					/* 0x96AA4 */
+int gSmokeDetail = 1;					/* 0x96ABC */
+int gcar_num;							/* 0x9740C */
 
 // [0x4388c] [D]
 void AddReverseLight(int id)
@@ -89,7 +71,7 @@ void AddIndicatorLight(int id, int type)
 		*indicatorLife += 8;
 
 	cp = &car_data[id];
-	if (cp->model == 1 && civilian_ai_data[id - 1].ctrlState == 4)
+	if (cp->model == 1 && civilian_ai_data[id - 1].ctrlState == CIVSTATE_PURSUIT)
 		return;
 
 	cosmetics = (id != 0) ? &car_cosmetics[cp->model] : &car_cosmetics[0];
@@ -245,9 +227,8 @@ int AddNightLights(int id)
 	life2 = &car_data[id].life2;
 	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
 	result = 0;
-	/* NOTE: Hex-Rays tentatively called this byte felonyData.reoccurrenceDelay...
-	   the address is actually civilian_ai_data[id - 1] + 0x24 (a CIV_STATE byte). */
-	if (id != 0 && ((unsigned char *)&civilian_ai_data[id - 1])[0x24] == 1)
+	/* parked cars have no lights (Hex-Rays shows the byte as felonyData.reoccurrenceDelay[20 * id + 3]) */
+	if (id != 0 && civilian_ai_data[id - 1].ctrlState == CIVSTATE_PARKED)
 		return 1;
 
 	position = carCos->headLight;
@@ -386,6 +367,7 @@ void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 	svec.vy = carCos->policeLight.vy;
 	svec.vz = exhaustVZ - (cp->damage[3] >> 6);
 	svec.pad = carCos->policeLight.pad;
+	/* NOTE: svec with the damage offset is never used: the original turns the plain offset */
 	svecCopy = carCos->policeLight;
 	gte_ldtr(exhaust.vx, exhaust.vy, exhaust.vz);
 	gte_ldv0(&svecCopy);

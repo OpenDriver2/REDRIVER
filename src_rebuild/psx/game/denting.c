@@ -33,18 +33,23 @@ DENT_ZONE_POLYS *DentingPlayerZonePolys[8];		/* 0x8a6fc */
 DENT_ZONE_POLYS *DentingCarZonePolys[8];		/* 0x8a71c */
 #endif
 
-int gHubcapTime;						/* 0x973dc */
-VECTOR ShadowPos;						/* 0xb6e84 */
-HUBCAP gHubcap;							/* 0xb700c */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-DENT_ZONE_POLYS *gCarDamageZonePolys;	/* 0x973D0 */
-DENT_ZONE_POLYS *gPlayerCarDamageZonePolys;	/* 0x973D4 */
-DENT_ZONE_VERTS *gCarDamageZoneVerts;	/* 0x973E0 */
-DENT_ZONE_VERTS *gPlayerCarDamageZoneVerts;	/* 0x973E4 */
-MATRIX drawCarMat[25];	/* 0xAF6A0 */
-DENTUVS gTempPlayerCarUVDump[260];	/* 0xB08B8 */
-SVECTOR gTempCarVertDump[25][128];	/* 0xB09BC */
+/* the spin of a lost hubcap; LoseHubcap copies 16 bytes, the words after it are not used */
+static SVECTOR hubcapSpinAngles = { 0, 0, 10, 0 };	/* 0x96A8C */
+static int hubcap_unused_96A94 = 0x0C000000;		/* 0x96A94 */
+static int hubcap_unused_96A98;						/* 0x96A98 */
+static CVECTOR hubcapShadowColour = { 72, 72, 72, 0 };	/* 0x96A9C */
+/* NOTE: 0x96AA0 is never read; placed after hubcapShadowColour (guess). */
+static int denting_unused_96AA0 = 4096;				/* 0x96AA0 */
+DENT_ZONE_POLYS *gCarDamageZonePolys;				/* 0x973D0 */
+DENT_ZONE_POLYS *gPlayerCarDamageZonePolys;			/* 0x973D4 */
+int gHubcapTime;									/* 0x973DC */
+DENT_ZONE_VERTS *gCarDamageZoneVerts;				/* 0x973E0 */
+DENT_ZONE_VERTS *gPlayerCarDamageZoneVerts;			/* 0x973E4 */
+MATRIX drawCarMat[25];								/* 0xAF6A0 */
+DENTUVS gTempPlayerCarUVDump[260];					/* 0xB08B8 */
+SVECTOR gTempCarVertDump[25][128];					/* 0xB09BC */
+VECTOR ShadowPos;									/* 0xB6E84 */
+HUBCAP gHubcap;										/* 0xB700C */
 
 // [0x3E540] [D] [A]
 // NOTE: D1 has the zone tables in the denting overlay (DentingCarZoneVerts ... per level) and
@@ -331,12 +336,11 @@ HUBCAP *ResetHubcaps(void)
 // drawCarMat[0]. The spin is a local orientation matrix (D2: a Rotation angle).
 void LoseHubcap(int Hubcap)
 {
-	// NOTE: the original copies the angle from hubcapSpinAngles (0x96A8C, 16 bytes of which the
-	// first SVECTOR is used).
-	SVECTOR InitialLocalAngle = { 0, 0, 10 };
+	SVECTOR InitialLocalAngle;
 	VECTOR *offset;
 	CAR_DATA *cp;
 
+	InitialLocalAngle = hubcapSpinAngles;
 	cp = &car_data[0];
 
 	// check speed and if hubcap lost
@@ -389,9 +393,9 @@ void MoveHubcap(void)
 	int VelocityMagnitude;
 	VECTOR Position;
 	MATRIX Orientation;
-	// NOTE: the original copies the colour from hubcapShadowColour (0x96A9C).
-	CVECTOR col = { 72, 72, 72 };
+	CVECTOR col;
 
+	col = hubcapShadowColour;
 	if (pauseflag == 0 && gHubcapTime > 0)
 		gHubcapTime--;
 

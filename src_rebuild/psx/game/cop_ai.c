@@ -65,37 +65,65 @@
 #define OCTAGONAL_SHIFT				6
 #define OCTAGONAL_SCALE				128
 
+/* Data in address order. */
+short initialOccurrenceDelay[12] = { 24, 0, 0, 0, 0, 0, 0, 0, 24, 0, 24 };	/* 0x8BB6C */
+short initialReccurrenceDelay[12] = { 128, 0, 128, 64, 64, 32, 32, 0, 128, 256, 64 };	/* 0x8BB84 */
+/* 0x8BB9C */
+FELONY_VALUE initialFelonyValue[11] =
+{
+	{ 659 },
+	{ 659, 75 },
+	{ 659 },
+	{ 659 },
+	{ 659, 659 },
+	{ 1318, 659 },
+	{ 659, 659 },
+	{ 659, 25 },
+	{ 659 },
+	{ 659 },
+	{ 659 },
+};
+/* slu (0x8BBC8) is in felony.c; speed1/speed2 (0x8BBD8, 0x8BBE4) are statics of CopState_PURSUIT. */
 /* 128 * sqrt(1 + (i / 64)^2), i = 0..64; the last 3 bytes are padding. */
-unsigned char octagonalDistanceTable[68] = {
+unsigned char octagonalDistanceTable[68] = {	/* 0x8BBF0 */
 	128, 128, 128, 128, 128, 128, 128, 128, 128, 129, 129, 129, 130, 130, 131, 131,
 	131, 132, 132, 133, 134, 134, 135, 136, 136, 137, 138, 138, 139, 140, 141, 142,
 	143, 144, 144, 145, 146, 147, 148, 149, 150, 152, 153, 154, 155, 156, 157, 158,
 	160, 161, 162, 163, 164, 166, 167, 168, 170, 171, 172, 174, 175, 176, 178, 179,
 	181
 };
-
-int CopsAllowed;
-int player_next_junction;
-int gCopsPowerScale;
-int CopsCanSeePlayer;
-int player_position_known;
-int pathStraight;
-int gMinimumCops;
-int valid_target_position;
-int last_known_x;
-int last_known_z;
-int gCopsSpeedScale;
-int OutOfSightCount;
-int last_carx;
-int last_carz;
-COP_SIGHT_DATA copSightData;
-int max_active_cops;
-int num_active_cops;
-
-VECTOR CarTail;
-COP_DATA gCopData;
-char CopWorkMem[400];
-COP cop_data[MAX_COPS];
+char OverlayOccupancyGrid[4];			/* 0x96E5C */
+int gPuppyDogCop;						/* 0x96E60 */
+int gCopRespawnTime = 60;				/* 0x96E64 */
+int gBatterPlayer;						/* 0x96E68 */
+int cop_respawn_timer;					/* 0x96FC8 */
+int CopsAllowed;						/* 0x976F8 */
+int player_next_junction;				/* 0x976FC */
+int gCopsPowerScale;					/* 0x97700 */
+int CopsCanSeePlayer;					/* 0x97704 */
+int player_position_known;				/* 0x9770C */
+int pathStraight;						/* 0x97710 */
+int gMinimumCops;						/* 0x97714 */
+static int cop_ai_unused_97718;			/* 0x97718 */
+static int cop_ai_unused_9771C;			/* 0x9771C */
+static int cop_ai_unused_97720;			/* 0x97720 */
+int valid_target_position;				/* 0x97724 */
+int LastHeading;						/* 0x97728 */
+/* NOTE: 0x9772C is never read; placed after LastHeading (guess, it may belong to felony.c). */
+static int cop_ai_unused_9772C;			/* 0x9772C */
+int last_known_x;						/* 0x97738 */
+int last_known_z;						/* 0x9773C */
+int gCopsSpeedScale;					/* 0x97740 */
+int OutOfSightCount;					/* 0x97744 */
+int last_carx;							/* 0x97748 */
+int last_carz;							/* 0x9774C */
+COP_SIGHT_DATA copSightData;			/* 0x97758 */
+int max_active_cops;					/* 0x97760 */
+int num_active_cops;					/* 0x97764 */
+VECTOR CarTail;							/* 0xC4C6C */
+COP_DATA gCopData;						/* 0xC4C7C */
+char CopWorkMem[400];					/* 0xC4CA8 */
+COP cop_data[MAX_COPS];					/* 0xC4E38 */
 
 // [A]
 // The octagonal distance approximation the original writes inline: max + min / 2.
@@ -144,31 +172,6 @@ static int WithinQuarterTurn(unsigned int angleDiff)
 
 	return angleDiff - ANGLE_CIRCLE / 2 < ANGLE_CIRCLE / 4;
 }
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-short initialOccurrenceDelay[12] = { 24, 0, 0, 0, 0, 0, 0, 0, 24, 0, 24 };	/* 0x8BB6C */
-short initialReccurrenceDelay[12] = { 128, 0, 128, 64, 64, 32, 32, 0, 128, 256, 64 };	/* 0x8BB84 */
-/* 0x8BB9C */
-FELONY_VALUE initialFelonyValue[11] =
-{
-	{ 659 },
-	{ 659, 75 },
-	{ 659 },
-	{ 659 },
-	{ 659, 659 },
-	{ 1318, 659 },
-	{ 659, 659 },
-	{ 659, 25 },
-	{ 659 },
-	{ 659 },
-	{ 659 },
-};
-char OverlayOccupancyGrid[4];	/* 0x96E5C */
-int gPuppyDogCop;	/* 0x96E60 */
-int gCopRespawnTime = 60;	/* 0x96E64 */
-int gBatterPlayer;	/* 0x96E68 */
-int cop_respawn_timer;	/* 0x96FC8 */
-int LastHeading;	/* 0x97728 */
 
 // [0x635B0] [D]
 // The quarter of the compass a direction points to.
