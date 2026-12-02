@@ -247,7 +247,6 @@ int InitPedestrians(void)
 		while (seat->rotation != SEAT_LIST_END)
 		{
 			seat->index = 0;
-			seat->pad = 0;
 			seat++;
 			seated_count++;
 		}
