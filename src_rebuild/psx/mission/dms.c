@@ -16,83 +16,83 @@ extern void _break(unsigned int code, unsigned int info);
 
 
 /* The mission variables a script can set (by index), with their defaults; set by
-   InitMissionVariables. Type 1 entries are text: data is set to default_str. */
+   InitMissionVariables. DMSVAR_TEXT entries are text: data is set to default_str. */
 
-DMSVariable DmsVars[73] =
+DMSVariable DmsVars[NUM_DMS_VARS] =
 {
-	{ 1, NULL, NULL, 0 },
-	{ 3, &FelonyRating, NULL, 5 },
-	{ 3, NULL, NULL, 0 },
-	{ 3, &mission.objective, NULL, 0 },
-	{ 3, NULL, NULL, 0 },
-	{ 1, NULL, NULL, 0 },
-	{ 3, &max_active_cops, NULL, 0 },
-	{ 1, NULL, NULL, 0 },
-	{ 3, &gUseBadGuyModel, NULL, 0 },
-	{ 3, &gUseCopModel, NULL, 1 },
-	{ 3, &MaxPlayerDamage, NULL, 22000 },
-	{ 3, &mission.id, NULL, 0 },
-	{ 3, &player_damage_factor, NULL, 4096 },
-	{ 3, &gNeedToLoseTail, NULL, 0 },
-	{ 3, NULL, NULL, 0 },
-	{ 3, &gCopRespawnTime, NULL, 300 },
-	{ 3, &scare_target, NULL, 0 },
-	{ 1, NULL, NULL, 0 },
-	{ 3, NULL, NULL, 0 },
-	{ 3, &gNeedToLoseTail, NULL, 0 },
-	{ 1, NULL, "Lose the tail!", 0 },
-	{ 1, NULL, "You`ve wrecked your car!", 0 },
-	{ 1, NULL, "You lost your target!", 0 },
-	{ 1, NULL, "Man, he got away.", 0 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, NULL, NULL, -1 },
-	{ 3, &gChaseHQMode, NULL, 0 },
-	{ 3, &gChaseModeHitsRequired, NULL, 100 },
-	{ 3, &mission.maxSpeedEnable, NULL, 0 },
-	{ 3, &mission.max_speed, NULL, 0 },
-	{ 3, &mission.field_2C8, NULL, 0 },
-	{ 3, &mission.show_all_targets, NULL, 0 },
-	{ 1, NULL, "Slow down", 0 },
-	{ 3, &EventTrigger, NULL, 0 },
-	{ 3, &mission.target_timeout, NULL, 0 },
-	{ 3, &gDoInterview, NULL, 0 },
-	{ 3, &gDoTraining, NULL, 0 },
-	{ 3, &mission.target_mode, NULL, 0 },
-	{ 3, &gCopsSpeedScale, NULL, 4096 },
-	{ 3, &gCopsPowerScale, NULL, 4096 },
-	{ 3, &gBatterPlayer, NULL, 0 },
-	{ 3, &mission.multiple_commands, NULL, 1 },
-	{ 3, &gMinimumCops, NULL, 0 },
-	{ 3, &gCopData.autoMaxPowerScaleLimit, NULL, 819 },
-	{ 3, &gCopData.autoDesiredSpeedScaleLimit, NULL, 819 },
-	{ 3, &gCopData.autoRespawnScaleLimit, NULL, 2048 },
-	{ 3, &Roadblock.copRespawnTime, NULL, 0 },
-	{ 3, &gCopData.autoBatterPlayerTrigger, NULL, 3072 },
-	{ 3, &showMissionTarget, NULL, 1 },
-	{ 3, &gCopData.immortal, NULL, 0 },
-	{ 3, &felonyData.pursuitFelonyScale, NULL, 2048 },
-	{ 3, &mission.total, NULL, 0 },
-	{ 3, &DamageBar.active, NULL, 0 },
-	{ 3, &gCopData.roadblockTrigger, NULL, 1638 },
-	{ 3, &mission.count, NULL, 0 },
-	{ 3, &mission.speech_flags, NULL, 0 },
-	{ 3, &mission.speech_delay, NULL, 120 },
-	{ 3, &mission.speech_delay_range, NULL, 150 },
-	{ 3, &mission.num_laps, NULL, 0 },
-	{ 3, &mission.lap_count, NULL, 0 },
-	{ 1, NULL, NULL, 0 },
-	{ 1, NULL, NULL, 0 },
-	{ 3, &FelonyBar.active, NULL, 1 },
-	{ 3, &gPuppyDogCop, NULL, 0 },
-	{ 3, &gCopData.cutOffPowerScale, NULL, 512 },
-	{ 3, &gMissionSfxOn, NULL, 0 },
-	{ 3, &gMissionSfxPitch, NULL, 6000 },
-	{ 3, &mission.field_108, NULL, 0 },
-	{ 3, &mission.targetCarId, NULL, 23 }
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &FelonyRating, NULL, 5 },
+	{ DMSVAR_INT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &mission.objective, NULL, 0 },
+	{ DMSVAR_INT, NULL, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &max_active_cops, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &gUseBadGuyModel, NULL, 0 },
+	{ DMSVAR_INT, &gUseCopModel, NULL, 1 },
+	{ DMSVAR_INT, &MaxPlayerDamage, NULL, 22000 },
+	{ DMSVAR_INT, &mission.id, NULL, 0 },
+	{ DMSVAR_INT, &player_damage_factor, NULL, 4096 },
+	{ DMSVAR_INT, &gNeedToLoseTail, NULL, 0 },
+	{ DMSVAR_INT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &gCopRespawnTime, NULL, 300 },
+	{ DMSVAR_INT, &scare_target, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_INT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &gNeedToLoseTail, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, "Lose the tail!", 0 },
+	{ DMSVAR_TEXT, NULL, "You`ve wrecked your car!", 0 },
+	{ DMSVAR_TEXT, NULL, "You lost your target!", 0 },
+	{ DMSVAR_TEXT, NULL, "Man, he got away.", 0 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, NULL, NULL, -1 },
+	{ DMSVAR_INT, &gChaseHQMode, NULL, 0 },
+	{ DMSVAR_INT, &gChaseModeHitsRequired, NULL, 100 },
+	{ DMSVAR_INT, &mission.maxSpeedEnable, NULL, 0 },
+	{ DMSVAR_INT, &mission.max_speed, NULL, 0 },
+	{ DMSVAR_INT, &mission.field_2C8, NULL, 0 },
+	{ DMSVAR_INT, &mission.show_all_targets, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, "Slow down", 0 },
+	{ DMSVAR_INT, &EventTrigger, NULL, 0 },
+	{ DMSVAR_INT, &mission.target_timeout, NULL, 0 },
+	{ DMSVAR_INT, &gDoInterview, NULL, 0 },
+	{ DMSVAR_INT, &gDoTraining, NULL, 0 },
+	{ DMSVAR_INT, &mission.target_mode, NULL, 0 },
+	{ DMSVAR_INT, &gCopsSpeedScale, NULL, 4096 },
+	{ DMSVAR_INT, &gCopsPowerScale, NULL, 4096 },
+	{ DMSVAR_INT, &gBatterPlayer, NULL, 0 },
+	{ DMSVAR_INT, &mission.multiple_commands, NULL, 1 },
+	{ DMSVAR_INT, &gMinimumCops, NULL, 0 },
+	{ DMSVAR_INT, &gCopData.autoMaxPowerScaleLimit, NULL, 819 },
+	{ DMSVAR_INT, &gCopData.autoDesiredSpeedScaleLimit, NULL, 819 },
+	{ DMSVAR_INT, &gCopData.autoRespawnScaleLimit, NULL, 2048 },
+	{ DMSVAR_INT, &Roadblock.copRespawnTime, NULL, 0 },
+	{ DMSVAR_INT, &gCopData.autoBatterPlayerTrigger, NULL, 3072 },
+	{ DMSVAR_INT, &showMissionTarget, NULL, 1 },
+	{ DMSVAR_INT, &gCopData.immortal, NULL, 0 },
+	{ DMSVAR_INT, &felonyData.pursuitFelonyScale, NULL, 2048 },
+	{ DMSVAR_INT, &mission.total, NULL, 0 },
+	{ DMSVAR_INT, &DamageBar.active, NULL, 0 },
+	{ DMSVAR_INT, &gCopData.roadblockTrigger, NULL, 1638 },
+	{ DMSVAR_INT, &mission.count, NULL, 0 },
+	{ DMSVAR_INT, &mission.speech_flags, NULL, 0 },
+	{ DMSVAR_INT, &mission.speech_delay, NULL, 120 },
+	{ DMSVAR_INT, &mission.speech_delay_range, NULL, 150 },
+	{ DMSVAR_INT, &mission.num_laps, NULL, 0 },
+	{ DMSVAR_INT, &mission.lap_count, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_TEXT, NULL, NULL, 0 },
+	{ DMSVAR_INT, &FelonyBar.active, NULL, 1 },
+	{ DMSVAR_INT, &gPuppyDogCop, NULL, 0 },
+	{ DMSVAR_INT, &gCopData.cutOffPowerScale, NULL, 512 },
+	{ DMSVAR_INT, &gMissionSfxOn, NULL, 0 },
+	{ DMSVAR_INT, &gMissionSfxPitch, NULL, 6000 },
+	{ DMSVAR_INT, &mission.field_108, NULL, 0 },
+	{ DMSVAR_INT, &mission.targetCarId, NULL, 23 }
 };
 
 static const signed char DmsCommandSize[115] =
@@ -125,6 +125,17 @@ MISSION_LOOKUP MissionLookup[12] =
 #define DMS_FRAMES_PER_SECOND	30		/* DMS_COM_WAIT and the chase replay timer */
 #define DMS_TARGET_SWITCH_DIST	400		/* mission_target moves when the next target is more than this further */
 #define DMS_NO_DISTANCE			0x7FFFFFFF	/* HandleMissionTarget: an inactive or reached target */
+#define DMS_SCRIPT_SIZE			3072	/* SetupMissionMalloc: the bytes kept for the loaded script */
+#define DMS_LIST_END			0x7FFFFFFF	/* ends the DMS_COM_LOADTRAIL list */
+#define DMS_WEATHER_COUNT		128		/* gRainCount / gSnowCount for DMS_COM_RAINING / DMS_COM_SNOWING */
+#define DMS_MUSIC_OFFSET		3		/* gMusicType = (missionnum + DMS_MUSIC_OFFSET) & DMS_MUSIC_MASK */
+#define DMS_MUSIC_MASK			7
+#define DMS_NO_FLYBY_MISSION	18		/* DMS_COM_FLYBY: this mission starts without the fly-by */
+#define DMS_OBJ_DONE			0x8000	/* MissionHandler: an objective with this bit is complete */
+
+/* DMS_COM_97: the target position */
+#define DMS_POS_TARGET_CAR		-2		/* mission->targetCar */
+#define DMS_POS_EVENT			-1		/* EventTargetPosition */
 
 /* MISSION_SOUND_PSX.flags */
 #define MSOUND_ON				0x01	/* plays once delay runs out, then clears */
@@ -308,17 +319,17 @@ void RestoreCarState(CAR_DATA *cp, SAVED_PLAYER_POS_PSX *data)
 	mission.timer = mission.start_data.timer;
 }
 
-/* [0x68360] [D] */
-// NOTE: invented name - MissionMallocPtr = mallocptr; mallocptr += 3072.
+// [0x68360] [D]
+// NOTE: invented name. Keeps DMS_SCRIPT_SIZE bytes at mallocptr for the mission script.
 void SetupMissionMalloc(void)
 {
 	MissionMallocPtr = mallocptr;
-	mallocptr += 3072;
+	mallocptr += DMS_SCRIPT_SIZE;
 }
 
-/* [0x68384] [D] */
-/* Clears the mission state, keeping end_data, start_data, saved_car and the record
-   times; resets the targets and every mission variable to its default. */
+// [0x68384] [D]
+// Clears the mission state, keeping end_data, start_data, saved_car and the record
+// times; resets the targets and every mission variable to its default.
 void InitialiseMissionDefaults(MISSION_PSX *mission)
 {
 	SAVED_PLAYER_POS_PSX start_data;
@@ -360,13 +371,13 @@ void InitialiseMissionDefaults(MISSION_PSX *mission)
 	InitTaxiSounds((short *)taxiScareFlags);
 	FreakBar.active = 0;
 
-	mission->last_lap = 0x7FFFFFFF;
-	mission->best_lap = 0x7FFFFFFF;
+	mission->last_lap = MISSION_NO_LIMIT;
+	mission->best_lap = MISSION_NO_LIMIT;
 	mission->active = 1;
-	mission->flags |= 4;
+	mission->flags |= MISSION_FLAG_PLAYER_DAMAGE;
 }
 
-/* [0x686BC] [D] */
+// [0x686BC] [D]
 // NOTE: D2/PC name. Loads mission from MISSIONS\MISSION.BLK and pre-scans it.
 void LoadMission(int missionnum)
 {
@@ -378,7 +389,7 @@ void LoadMission(int missionnum)
 	mission.script = (int *)MissionMallocPtr;
 	while (lookup->last < missionnum)
 	{
-		if (lookup->last == (short)0x7FFF)
+		if (lookup->last == MISSION_LOOKUP_END)
 			break;
 		++lookup;
 	}
@@ -390,10 +401,10 @@ void LoadMission(int missionnum)
 	if (NoPlayerControl == 0)
 		gHaveStoredData = 0;
 	CompileMissionCommand((int *)MissionMallocPtr, end);
-	gMusicType = (missionnum + 3) & 7;
+	gMusicType = (missionnum + DMS_MUSIC_OFFSET) & DMS_MUSIC_MASK;
 }
 
-/* [0x687D4] [D] */
+// [0x687D4] [D]
 // NOTE: name invented - returns the next mission script command. DmsCommandSize and the
 // variable sizes are in bytes.
 int *GetNextMissionCommand(int *cmd)
@@ -406,31 +417,37 @@ int *GetNextMissionCommand(int *cmd)
 
 	switch (type)
 	{
-	case 2:
-		if (DmsVars[cmd[1]].type != 1)
-			return (int *)((char *)cmd + 12);
-		return (int *)((char *)cmd + cmd[2] + 12);
-	case 20:
-		return (int *)((char *)cmd + 12 * cmd[1] + 8);
-	case 22:
-		return (int *)((char *)cmd + cmd[2] + 12);
-	case 70:
-		return (int *)((char *)cmd + cmd[3] + 16);
-	case 86:
+	case DMS_COM_SET:
+		/* variable, value; a text variable: length, text */
+		if (DmsVars[cmd[1]].type != DMSVAR_TEXT)
+			return cmd + 3;
+		return (int *)((char *)(cmd + 3) + cmd[2]);
+	case DMS_COM_SPAWNCOPS:
+		/* count, then (direction, x, z) per cop */
+		return cmd + 2 + 3 * cmd[1];
+	case DMS_COM_INFORMPLAYER:
+		/* frames, length, text */
+		return (int *)((char *)(cmd + 3) + cmd[2]);
+	case DMS_COM_70:
+		/* target, field_14, length, data */
+		return (int *)((char *)(cmd + 4) + cmd[3]);
+	case DMS_COM_LOADTRAIL:
 		cmd++;
-		while (*cmd++ != 0x7FFFFFFF)
+		while (*cmd++ != DMS_LIST_END)
 			;
 		return cmd;
-	case 94:
-		return (int *)((char *)cmd + cmd[1] + 8);
-	case 104:
-		return (int *)((char *)cmd + 4 * cmd[1] + 8);
+	case DMS_COM_94:
+		/* length, text */
+		return (int *)((char *)(cmd + 2) + cmd[1]);
+	case DMS_COM_104:
+		/* count, then the samples */
+		return cmd + 2 + cmd[1];
 	default:
 		return cmd;
 	}
 }
 
-/* [0x68928] [D] */
+// [0x68928] [D]
 // NOTE: pre-scans the loaded script once (start position, weather, map, car
 // model, labels, restore from end_data).
 void CompileMissionCommand(int *script, int *end)
@@ -447,7 +464,7 @@ void CompileMissionCommand(int *script, int *end)
 			mission.player_position[2] = i[2];
 			break;
 		case DMS_COM_RAINING:
-			gRainCount = 128;
+			gRainCount = DMS_WEATHER_COUNT;
 			break;
 		case DMS_COM_NIGHT:
 			gNight = 1;
@@ -475,7 +492,7 @@ void CompileMissionCommand(int *script, int *end)
 			gPlayerCarModelType = i[1];
 			break;
 		case DMS_COM_SNOWING:
-			gSnowCount = 0x80;
+			gSnowCount = DMS_WEATHER_COUNT;
 			break;
 		case DMS_COM_SETLEADCARMODEL:
 			_ChaseCarType = *((unsigned char *)i + 4);
@@ -485,11 +502,7 @@ void CompileMissionCommand(int *script, int *end)
 			break;
 		case DMS_COM_RESTOREPLAYER:
 			if (NoPlayerControl == 0)
-			{
-				int j;
-				for (j = 0; j < 11; j++)
-					((int *)&mission.start_data)[j] = ((int *)&mission.end_data)[j];
-			}
+				mission.start_data = mission.end_data;
 			mission.use_start_position = 1;
 			mission.restore_player = 1;
 			mission.player_position[0] = mission.start_data.vx;
@@ -517,7 +530,7 @@ void CompileMissionCommand(int *script, int *end)
 	}
 }
 
-/* [0x68B88] [D] [A] */
+// [0x68B88] [D] [A]
 /* Sets every mission variable to its default: text variables point at their default
    string, the others get default_val; the damage bar maxima follow their variables.
    NOTE: gChaseModeHitsRequired (DmsVars[31]) is __int16 in the IDB, so it is a short
@@ -527,22 +540,22 @@ void InitMissionVariables(void)
 {
 	DMSVariable *var;
 
-	for ( var = DmsVars; var < DmsVars + 73; var++ )
+	for ( var = DmsVars; var < DmsVars + NUM_DMS_VARS; var++ )
 	{
-		if ( var->type == 1 )
+		if ( var->type == DMSVAR_TEXT )
 		{
 			var->data = var->default_str;
 		}
 		else if ( var->data != NULL )
 		{
-			if ( var == &DmsVars[31] )
+			if ( var == &DmsVars[DMSV_CHASE_HITS] )
 				*(short *)var->data = var->default_val;
 			else
 				*(int *)var->data = var->default_val;
 
-			if ( var == &DmsVars[31] )
+			if ( var == &DmsVars[DMSV_CHASE_HITS] )
 				DamageBar.max = var->default_val;
-			else if ( var == &DmsVars[10] )
+			else if ( var == &DmsVars[DMSV_MAX_PLAYER_DAMAGE] )
 				PlayerDamageBar.max = var->default_val;
 		}
 	}
@@ -589,7 +602,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 			case DMS_COM_SET:
 				var = &DmsVars[p[0]];
 
-				if (var->type == 1)
+				if (var->type == DMSVAR_TEXT)
 				{
 					var->data = p + 2;
 				}
@@ -683,7 +696,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 				for (i = 0; i < n; i++, p += 3)
 				{
-					EnsureFreeCarSlot(0);
+					EnsureFreeCarSlot(CARSLOT_ANY);
 					cp = InstantCopCar(p[0], p[1], p[2]);
 
 					if (cp == NULL)
@@ -723,7 +736,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				target = &mission->targets[0];
 				target->radius = p[0];
 
-				if (target->outer_radius < p[0])
+				if ((unsigned int)target->outer_radius < (unsigned int)p[0])
 					target->outer_radius = p[0];
 
 				target->position = &mission->target_positions[0];
@@ -790,7 +803,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 			case DMS_COM_ADDCIVCAR:
 				/* p[0] unused, then model, palette, direction, x, z */
-				EnsureFreeCarSlot(2);
+				EnsureFreeCarSlot(CARSLOT_CIVILIAN);
 				mission->targetCar = InstantCivilianCar(p[1], p[2], p[3], p[4], p[5]);
 				break;
 
@@ -817,10 +830,10 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 			case DMS_COM_PLAYERCARDAMAGE:
 				cp = &car_data[PlayerCar];
 
-				for (i = 0; i < 6; i++)
+				for (i = 0; i < NUM_DAMAGE_ZONES; i++)
 					cp->damage[i] = p[0];
 
-				cp->totalDamage = 6 * p[0];
+				cp->totalDamage = NUM_DAMAGE_ZONES * p[0];
 				cp->needsDenting = 1;
 				break;
 
@@ -928,7 +941,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				mission->end_data.direction = car_data[0].direction;
 				mission->end_data.totaldamage = car_data[0].totalDamage;
 
-				for (i = 0; i < 6; i++)
+				for (i = 0; i < NUM_DAMAGE_ZONES; i++)
 					mission->end_data.damage[i] = car_data[0].damage[i];
 
 				mission->end_data.dawn_count = DawnCount;
@@ -969,14 +982,14 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_97:
-				/* target, then a car_data index, -2 the target car or -1 the event target */
+				/* target, then a car_data index, DMS_POS_TARGET_CAR or DMS_POS_EVENT */
 				target = &mission->targets[p[0]];
 
 				if (p[1] >= 0)
 					target->position = &car_data[p[1]].location;
-				else if (p[1] == -2)
+				else if (p[1] == DMS_POS_TARGET_CAR)
 					target->position = &mission->targetCar->location;
-				else if (p[1] == -1)
+				else if (p[1] == DMS_POS_EVENT)
 					target->position = &EventTargetPosition;
 				break;
 
@@ -1096,10 +1109,10 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				break;
 
 			case DMS_COM_FLYBY:
-				/* CurrentGameMode 1 is the fly-by, 5 the game; mission 18 has none */
+				/* CurrentGameMode 1 starts the fly-by, 5 is the game; it waits until the game runs */
 				if (NoPlayerControl == 0 && CurrentGameMode == 1)
 				{
-					if (gCurrentMissionNumber == 18)
+					if (gCurrentMissionNumber == DMS_NO_FLYBY_MISSION)
 						CurrentGameMode = 5;
 					else
 						InitialiseFlyBy(gCurrentMissionNumber);
@@ -1130,24 +1143,24 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 				saved->vz = cp->location.vz;
 				saved->direction = cp->direction;
 
-				for (i = 0; i < 6; i++)
+				for (i = 0; i < NUM_DAMAGE_ZONES; i++)
 					saved->damage[i] = cp->damage[i];
 
 				saved->totaldamage = cp->totalDamage;
-				civ = &civilian_ai_data[cp->id - 1];
+				civ = CivState(cp->id);
 				saved->model = civ->model;
 				saved->palette = civ->palette;
 				break;
 
 			case DMS_COM_RECREATECAR:
 				saved = &(&mission->saved_car)[p[0]];
-				EnsureFreeCarSlot(2);
-				EnsureFreeCarSlot(2);
+				EnsureFreeCarSlot(CARSLOT_CIVILIAN);
+				EnsureFreeCarSlot(CARSLOT_CIVILIAN);
 				cp = InstantCivilianCar(saved->model, saved->palette, saved->direction, saved->vx, saved->vz);
 
 				if (cp != NULL)
 				{
-					for (i = 0; i < 6; i++)
+					for (i = 0; i < NUM_DAMAGE_ZONES; i++)
 						cp->damage[i] = saved->damage[i];
 
 					cp->needsDenting = 1;
@@ -1411,9 +1424,9 @@ void HandleMissionObjective(MISSION_PSX *mission)
 			if (cp == NULL)
 				break;
 
-			civ = &civilian_ai_data[cp->id - 1];
+			civ = CivState(cp->id);
 
-			if (civ->ctrlState != 0)
+			if (civ->ctrlState != CIVSTATE_EMPTY)
 			{
 				if (cp->totalDamage >= gChaseModeHitsRequired)
 				{
@@ -1644,7 +1657,7 @@ void MissionHandler(MISSION_PSX *mission)
 
 	HandleMissionObjective(mission);
 
-	if (mission->objective & 0x8000)
+	if (mission->objective & DMS_OBJ_DONE)
 	{
 		CopsAllowed = 0;
 		mission->objective = MISSION_OBJ_COMPLETE;

@@ -11,6 +11,7 @@
 #define MAX_CIV_CARS			22	/* traffic AI cars, ids 1-22; the num_civilian_ai_cars cap */
 #define MAX_CIV_CARS_MISSION	24	/* the traffic cap while a mission is recorded or replayed */
 #define MAX_CIV_AI_DATA		25	/* civilian_ai_data[25]: one CIV_STATE per car id 1-25 (InitialiseAI clears 0x98950..0x99120) */
+#define NUM_DAMAGE_ZONES		6	/* CAR_DATA.damage[6], SAVED_*_POS_PSX.damage[6] */
 #define MAX_COPS				4	/* cop_data[4] */
 #define MAX_ROADBLOCK_CARS		13	/* ROADBLOCK.AI_Slot[13] */
 #define MAX_PING_POINTS			120	/* road_ping_points / path_ping_points / cutout_offsets */

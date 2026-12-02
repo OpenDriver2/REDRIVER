@@ -106,6 +106,11 @@ int SetLastHitCar(int carId);                                                   
 
 #define STATEFLAGS_LIGHTS_ON	0x40	/* CIV_STATE.stateFlags: the headlights are on (set from gLightsOn in DrawCar) */
 
+/* EnsureFreeCarSlot types */
+#define CARSLOT_ANY				0
+#define CARSLOT_COPS			1
+#define CARSLOT_CIVILIAN		2	/* any car but a cop car */
+
 /* ---- end of hand-written ---- */
 
 #endif

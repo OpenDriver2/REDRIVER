@@ -49,6 +49,13 @@ int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count);                       
 #define DMSV_SLOW_DOWN_MESSAGE			36		/* "Slow down" */
 #define DMSV_CHASE_HIT_DELAYED_MESSAGE	64
 #define DMSV_CHASE_HIT_MESSAGE			65
+
+/* DMSVariable.type */
+#define DMSVAR_TEXT						1		/* data points at the text (default_str or the script) */
+#define DMSVAR_INT						3		/* data points at the variable */
+
+#define NUM_DMS_VARS					73		/* DmsVars[73] */
+#define MISSION_LOOKUP_END				0x7FFF	/* MISSION_LOOKUP.last of the last entry */
 /* ---- end of hand-written ---- */
 
 #endif
