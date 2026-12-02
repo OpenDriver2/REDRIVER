@@ -34,9 +34,9 @@ Consequences for the PC loop:
 - **Fast Forward:** the original draws no game (`SetupDrawMap` only, no `HandleDebris`). The `[A]`
   of `psx-port` (`skipFrame`, a drawn frame every `FAST_FORWARD_FRAMES`) calls `RenderGame` and
   so `rand` on other frames than the PSX: a replay in Fast Forward goes apart from the console.
-  The new branch follows the original; for the step check `psx-port` needs the same.
-  Decided: the `[A]` is fixed in `psx-port` too, so the reference build calls `rand` on the same
-  frames as the console.
+  Decided: `psx-port` keeps its `[A]`. `psx-pc` takes the `#ifdef PSX` code of `GameLoop` and
+  `RenderGame` (no drawing in Fast Forward, no sky `[A]`), so it calls `rand` on the console's
+  frames. The step check against `psx-port` runs replays without Fast Forward.
 
 ## 2. The step boundary
 
@@ -242,7 +242,8 @@ PC data with no PSX use: `.dss` banks, `Audio\`, `FMVData\*.mpg`, `Music\` (CD t
 
 ## 10. Decisions
 
-1. Fast Forward: the `[A]` is fixed in `psx-port` too (section 1).
+1. Fast Forward: `psx-port` keeps its `[A]`; `psx-pc` takes the `#ifdef PSX` code; the step
+   check runs without Fast Forward (section 1).
 2. `IVECTOR` for the PSX `VECTOR`, `IMATRIX` for `MATRIX` (section 6).
 3. `Random` / `RandomInit`: game code, deterministic; the PSX ones stay (section 5).
 4. Texts: `LANG.ENG` for the motel as it is; new `GAME.ENG` and `MISSION.ENG` (section 8).
