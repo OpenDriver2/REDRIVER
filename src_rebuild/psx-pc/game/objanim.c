@@ -479,11 +479,49 @@ void animate_garage_door(void)
 	}
 }
 
-// [0x5347C] [D]
+// [0x5347C] [D] [A]
+// NOTE: [A] psx-pc: SetRotMatrix + MatrixRotate and MulMatrix0 are FxMatrixRotate /
+// FxMulMatrix0 (no step GTE state), the model's matrix and translation the PD projection that
+// PlotMDL_less_than_128 (draw.c) projects with.
 void draw_garage_door(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR pos, offset;
+	SVECTOR angles;
+	IMATRIX m;
+
+	if (CurrentGarage.cop == NULL || PositionVisible((IVECTOR *)&CurrentGarage.pos) != 1)
+		return;
+
+	angles.vx = 0;
+	angles.vz = 0;
+	offset.vx = 0;
+	offset.vy = 0;
+
+	pos.vx = CurrentGarage.pos.vx - camera_position.vx;
+	pos.vy = CurrentGarage.pos.vy - camera_position.vy;
+	pos.vz = CurrentGarage.pos.vz - camera_position.vz;
+
+	// the door hinge: move back by a quarter of the rotation along the door direction
+	angles.vy = CurrentGarage.yang;
+	offset.vz = -(CurrentGarage.rotation >> 2);
+
+	Calc_Object_MatrixYZX(&m, &angles);
+	FxMatrixRotate(&m, &offset);
+
+	pos.vx += offset.vx;
+	pos.vz += offset.vz;
+
+	angles.vx = CurrentGarage.rotation;
+	Calc_Object_MatrixYZX(&m, &angles);
+
+	FxMatrixRotate(&inv_camera_matrix, &pos);
+	FxMulMatrix0(&inv_camera_matrix, &m, &m);
+
+	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
+	PD_SetRotMatrix(&m);
+
+	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
+#if 0 // the PSX primitives
 	IVECTOR pos, offset;
 	SVECTOR angles;
 	IMATRIX m;
@@ -539,12 +577,37 @@ void setup_guitar(CELL_OBJECT *cop)
 	cop->pos.vx = OBJECT_SMASHED_MARK;
 }
 
-// [0x53644] [D]
+// [0x53644] [D] [A]
 // The guitar model spinning at GuitarPos (Miami).
+// NOTE: [A] psx-pc: as draw_garage_door (FxMatrixRotate, FxMulMatrix0, the PD projection).
 void draw_guitar(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR pos;
+	SVECTOR angles;
+	IMATRIX m2;
+
+	if (GuitarModel == 0 || PositionVisible(&GuitarPos) != 1)
+		return;
+
+	angles.vx = 0;
+	angles.vz = 0;
+
+	pos.vx = GuitarPos.vx - camera_position.vx;
+	pos.vy = GuitarPos.vy - camera_position.vy;
+	pos.vz = GuitarPos.vz - camera_position.vz;
+
+	angles.vy = (CameraCnt * 4) & (ANGLE_CIRCLE - 1);
+
+	FxMatrixRotate(&inv_camera_matrix, &pos);
+
+	Calc_Object_MatrixYZX(&m2, &angles);
+	FxMulMatrix0(&inv_camera_matrix, &m2, &m2);
+
+	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
+	PD_SetRotMatrix(&m2);
+
+	PlotMDL_less_than_128(modelpointers[GuitarModel]);
+#if 0 // the PSX primitives
 	IVECTOR pos;
 	SVECTOR angles;
 	IMATRIX m2;

@@ -31,6 +31,7 @@
 #define CMD_SPRITE			3		// sprite: the texture page and its mode are the current ones
 #define CMD_DRAWMODE		4		// DR_TPAGE / DR_MODE: sets the current texture page
 #define CMD_CALLBACK		5		// a function of the caller, drawn at this place of the order
+#define CMD_DRAWAREA		6		// DR_AREA: the clip rectangle of the primitives drawn after it
 
 typedef struct PD_CMD
 {
@@ -42,6 +43,7 @@ typedef struct PD_CMD
 	int count;
 	void (*func)(void *data);
 	void *data;
+	short area[4];				// CMD_DRAWAREA: x, y, w, h
 } PD_CMD;
 
 static int pd_active;
@@ -352,6 +354,15 @@ void PD_Flush(void)
 			if (cmd->type == CMD_DRAWMODE)
 			{
 				pd_tpage = cmd->tpage;
+				continue;
+			}
+
+			if (cmd->type == CMD_DRAWAREA)
+			{
+				psxgl_Draw(batch_primitive, batch_subtract, pd_stream, count);
+				count = 0;
+
+				psxgl_SetDrawArea(cmd->area[0], cmd->area[1], cmd->area[2], cmd->area[3]);
 				continue;
 			}
 
@@ -743,4 +754,144 @@ int PD_RotTransPers3(const SVECTOR *v0, const SVECTOR *v1, const SVECTOR *v2,
 	PD_RotTransPers(v1, sxy1, sz1);
 
 	return PD_RotTransPers(v2, sxy2, sz2);
+}
+
+//------------------------------------------------------------------------------------------
+// Helpers for the PSX drawing code that keeps its primitives as packed words (psx-pc stage 4)
+
+// [A]
+// gte_rtps + gte_stsxy: v projected, the screen xy packed as the GTE SXY register (x in the low
+// halfword, y in the high one); sz (may be NULL) the screen z.
+unsigned int PD_RotTransPersXY(const SVECTOR *v, int *sz)
+{
+	DVECTOR s;
+
+	PD_RotTransPers(v, &s, sz);
+
+	return (unsigned short)s.vx | ((unsigned int)(unsigned short)s.vy << 16);
+}
+
+// [A]
+// A PD_VERT from the packed words of a primitive: xy (x low), uv (u low byte, v the next) and
+// rgb (0x00BBGGRR; the code byte above it is ignored).
+void PD_SetVert(PD_VERT *p, unsigned int xy, unsigned int uv, unsigned int rgb)
+{
+	p->x = (short)xy;
+	p->y = (short)(xy >> 16);
+	p->u = (unsigned char)uv;
+	p->v = (unsigned char)(uv >> 8);
+	p->r = (unsigned char)rgb;
+	p->g = (unsigned char)(rgb >> 8);
+	p->b = (unsigned char)(rgb >> 16);
+	p->pad = 0;
+}
+
+// [A]
+// The PD flags of a GPU command word (the code in bits 24-31, as the PSX colour word rgb0 | code
+// << 24): 0x04 textured, 0x10 gouraud, 0x02 semi-transparent, 0x01 raw texture (setShadeTex).
+int PD_CodeFlags(unsigned int word)
+{
+	unsigned int code = word >> 24;
+	int flags = 0;
+
+	if (code & 0x04)
+		flags |= PD_TEXTURED;
+
+	if (code & 0x10)
+		flags |= PD_GOURAUD;
+
+	if (code & 0x02)
+		flags |= PD_SEMITRANS;
+
+	if (code & 0x01)
+		flags |= PD_SHADETEX;
+
+	return flags;
+}
+
+// [A]
+// PsyQ NormalClip / gte_nclip: the doubled signed area of the screen triangle (packed xy words);
+// > 0 for the PSX front face.
+int PD_NormalClip(unsigned int xy0, unsigned int xy1, unsigned int xy2)
+{
+	int x0 = (short)xy0;
+	int y0 = (short)(xy0 >> 16);
+	int x1 = (short)xy1;
+	int y1 = (short)(xy1 >> 16);
+	int x2 = (short)xy2;
+	int y2 = (short)(xy2 >> 16);
+
+	return x0 * y1 + x1 * y2 + x2 * y0 - x0 * y2 - x1 * y0 - x2 * y1;
+}
+
+// [A]
+// The pixels of a rect of the draw area as PSX 15-bit colours, w * h shorts, rows first: what the
+// frame holds when the drawing reaches the PD_AddCallback this is called from (psx_gl.c). Without
+// a display out is left as it is.
+void PD_ReadPixels(int x, int y, int w, int h, unsigned short *out)
+{
+	if (!PD_IsActive())
+		return;
+
+	psxgl_ReadPixels(x, y, w, h, out);
+}
+
+//------------------------------------------------------------------------------------------
+// [A] psx-pc HUD: draw areas and DrawPrim
+
+// [A]
+// DR_AREA (SetDrawArea): the primitives drawn after it in the order are clipped to the rectangle
+// x, y, w, h of the PSX screen (the buffer offset of the VRAM rect dropped). Each flush (and each
+// callback) starts with the whole screen, as PutDrawEnv of SwapDrawBuffers does on the PSX.
+void PD_AddDrawArea(int ot, int x, int y, int w, int h)
+{
+	PD_CMD *cmd;
+
+	cmd = AddCommand(ot, CMD_DRAWAREA, 0, 0, 0);
+
+	if (cmd == NULL)
+		return;
+
+	cmd->area[0] = (short)x;
+	cmd->area[1] = (short)y;
+	cmd->area[2] = (short)w;
+	cmd->area[3] = (short)h;
+}
+
+// [A]
+// The PSX DrawPrim: the primitive is drawn at once into the frame being shown, over what the
+// ordering table drew there. Call right after the PD_Add* (or PD_AddCallback) of the primitive at
+// OT index 0: the command moves from the head of the list of index 0 to its end, so it is drawn
+// after everything of the frame, in the order of the DrawPrim calls.
+// NOTE: the PSX draws it over the previous frame's OT picture (one frame of delay); here it is
+// over the picture of the same frame.
+void PD_MakeImmediate(void)
+{
+	int c;
+	int last;
+
+	c = pd_ot[0];
+
+	// the command just added is the head of index 0, else it was not added (overflow)
+	if (c == -1 || c != pd_num_commands - 1)
+		return;
+
+	if (pd_commands[c].next == -1)
+		return;
+
+	pd_ot[0] = pd_commands[c].next;
+
+	for (last = pd_ot[0]; pd_commands[last].next != -1; last = pd_commands[last].next)
+		;
+
+	pd_commands[last].next = c;
+	pd_commands[c].next = -1;
+}
+
+// [A]
+// For a PD_AddCallback that loads a texture page (LoadTPageImage): the layer of tpage is made
+// again from the store before the primitives after the callback are drawn.
+void PD_UseTPage(unsigned short tpage)
+{
+	psxgl_UseLayer(TPageLayer(tpage));
 }

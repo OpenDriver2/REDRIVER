@@ -6,6 +6,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(0) in DrawGame */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 /* NOTE: the PSX tree has no shared header for game structs yet. These are minimal
@@ -655,10 +656,24 @@ void RenderGame(void)
 
 // [0x25c04] [D] [A]
 // NOTE: [A] with gFastLoadingScreens the fade step is 128 instead of 8 (REDRIVER2 FadeScreen).
+// NOTE: [A] psx-pc: VSync(0) waits for the next VBlankCount; DrawSync(0) left out (the PC drawing has
+// no queue). Used by the pause menu loop (ShowPauseMenu).
 int DrawGame(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int vbl;
+
+	SwapDrawBuffers();
+	ReadInput();
+	RenderGame();
+	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
+
+	/* VSync(0) */
+	vbl = VBlankCount();
+	while ( VBlankCount() == vbl )
+		;
+
+	return ++FrameCnt;
+#if 0 // the PSX code
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
@@ -667,7 +682,6 @@ int DrawGame(void)
 	DrawSync(0);
 	return ++FrameCnt;
 #endif
-	return 0;
 }
 
 // [0x26040] [D]

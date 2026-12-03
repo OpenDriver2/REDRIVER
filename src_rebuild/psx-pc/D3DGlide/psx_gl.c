@@ -532,3 +532,115 @@ void psxgl_End(void)
 	glBlendEquation(GL_FUNC_ADD);
 	gl_EndExternalDraw();
 }
+
+// [A]
+// The pixels of a rect of the PSX draw area (512 x 240) as PSX 15-bit colours (r in the low bits),
+// read from the frame being drawn: the PSX code that copies screen pixels (the DR_MOVE and
+// StoreImage of the lens flare). Each PSX pixel is the frame pixel at its centre. Called between
+// psxgl_End and psxgl_Begin (a PD_AddCallback function).
+void psxgl_ReadPixels(int x, int y, int w, int h, unsigned short *out)
+{
+	int width;
+	int height;
+	int x0, y0, x1, y1;
+	int rw, rh;
+	int i, j;
+	int px, py;
+	GLint drawFramebuffer;
+	GLint readFramebuffer;
+	unsigned char *rgba;
+	unsigned char *c;
+
+	if (!psxgl_Active() || w <= 0 || h <= 0)
+		return;
+
+	gl_GetBufferSize(&width, &height);
+
+	x0 = x * width / 512;
+	y0 = y * height / 240;
+	x1 = ((x + w) * width + 511) / 512;
+	y1 = ((y + h) * height + 239) / 240;
+
+	if (x0 < 0) x0 = 0;
+	if (y0 < 0) y0 = 0;
+	if (x1 > width) x1 = width;
+	if (y1 > height) y1 = height;
+
+	rw = x1 - x0;
+	rh = y1 - y0;
+
+	if (rw <= 0 || rh <= 0)
+		return;
+
+	rgba = (unsigned char *)malloc(rw * rh * 4);
+
+	if (rgba == NULL)
+		return;
+
+	// the frame buffer object being drawn to (rows top first, see glide_gl.c)
+	glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFramebuffer);
+	glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, drawFramebuffer);
+	glPixelStorei(GL_PACK_ALIGNMENT, 4);
+	glReadPixels(x0, y0, rw, rh, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+	glBindFramebuffer(GL_READ_FRAMEBUFFER, readFramebuffer);
+
+	for (j = 0; j < h; j++)
+	{
+		py = ((2 * (y + j) + 1) * height) / 480 - y0;
+
+		if (py < 0) py = 0;
+		if (py >= rh) py = rh - 1;
+
+		for (i = 0; i < w; i++)
+		{
+			px = ((2 * (x + i) + 1) * width) / 1024 - x0;
+
+			if (px < 0) px = 0;
+			if (px >= rw) px = rw - 1;
+
+			c = &rgba[(py * rw + px) * 4];
+			out[j * w + i] = (unsigned short)((c[0] >> 3) | ((c[1] >> 3) << 5) | ((c[2] >> 3) << 10));
+		}
+	}
+
+	free(rgba);
+}
+
+// [A]
+// DR_AREA: the primitives drawn next are clipped to x, y, w, h of the PSX screen (512 x 240).
+// The frame buffer rows are top first (glide_gl.c), so y is not flipped.
+void psxgl_SetDrawArea(int x, int y, int w, int h)
+{
+	int width;
+	int height;
+	int x0;
+	int y0;
+	int x1;
+	int y1;
+
+	if (!psxgl_Active())
+		return;
+
+	gl_GetBufferSize(&width, &height);
+
+	x0 = x * width / 512;
+	y0 = y * height / 240;
+	x1 = (x + w) * width / 512;
+	y1 = (y + h) * height / 240;
+
+	if (x0 < 0)
+		x0 = 0;
+	if (y0 < 0)
+		y0 = 0;
+	if (x1 > width)
+		x1 = width;
+	if (y1 > height)
+		y1 = height;
+	if (x1 < x0)
+		x1 = x0;
+	if (y1 < y0)
+		y1 = y0;
+
+	glScissor(x0, y0, x1 - x0, y1 - y0);
+}

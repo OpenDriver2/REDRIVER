@@ -100,10 +100,47 @@ void SetupScreenFade(int start, int end, int speed)
 // it when the scene is presented) is covered at the end value and presented, then the frame
 // buffers in VRAM are cleared (as LaunchGame does at its end). Without it that frame showed
 // unfaded under CloseShutters of the next GameLoop; on the PlayStation the display is black then.
+// NOTE: [A] psx-pc: the two DrawPrims (fade_tpage_poly, fade_poly) are a PD_AddDrawMode and a PD_AddPoly
+// made immediate (PD_MakeImmediate), over the frame SwapDrawBuffers shows next; fade_poly and
+// fade_tpage_poly themselves (PSX types) are not kept. The host build's present / ClearImage at the end
+// of a fade out (PsyCross) is left out.
 void FadeGameScreen(int flag, int speed)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int doFade;
+	int value;
+	int i;
+	PD_VERT v[4];
+
+	doFade = flag ? screen_fade_end < screen_fade_value : screen_fade_value < screen_fade_end;
+	if ( doFade )
+	{
+		/* fade_tpage_poly: the off-screen POLY_GT4 that sets semi-transparency mode 2 (B - F) */
+		PD_AddDrawMode(0, GetTPage(0, 2, 0, 0));
+		PD_MakeImmediate();
+
+		/* fade_poly: a semi-transparent POLY_G4 over the screen, screen_fade_value subtracted */
+		for ( i = 0; i < 4; i++ )
+		{
+			v[i].x = (short)((i & 1) ? 512 : 0);
+			v[i].y = (short)((i & 2) ? 256 : 0);
+			v[i].u = 0;
+			v[i].v = 0;
+			v[i].r = (unsigned char)screen_fade_value;
+			v[i].g = (unsigned char)screen_fade_value;
+			v[i].b = (unsigned char)screen_fade_value;
+			v[i].pad = 0;
+		}
+
+		value = flag ? screen_fade_value - speed : screen_fade_value + speed;
+		screen_fade_value = value;
+		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+		PD_MakeImmediate();
+	}
+	else
+	{
+		FadingScreen = 0;
+	}
+#if 0 // the PSX code
 	int doFade;
 	int value;
 #ifndef PSX

@@ -43,11 +43,48 @@ unsigned char HorizonTextures[48] =
 unsigned int sky_dome_textures[4][4] = { { 1, 0, 2, 3 }, { 2, 3, 1 }, { 1, 0, 2, 3 }, { 1, 0, 2, 3 } };	/* 0x8AABC */
 MODEL *modelpointers[804];	/* 0xA0E20 */
 
-// [0x473f0] [D]
+// [0x473f0] [D] [A]
+// NOTE: [A] psx-pc: the null POLY_FT3 (tpage 0) is a PD_AddDrawMode, the sun and its flare
+// PD_AddPoly calls at the same OT indices, in the same order (Engine/psxdraw.c).
 void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_VERT p[4];
+	int dx, dy;
+	int sn, cs;
+
+	PD_AddDrawMode(4217, 0);
+
+	p[0].r = 0x80; p[0].g = 0x80; p[0].b = 0x80;
+	p[0].x = pos->vx - 12; p[0].y = pos->vy - 10;
+	p[1].x = pos->vx + 12; p[1].y = pos->vy - 10;
+	p[2].x = pos->vx - 12; p[2].y = pos->vy + 10;
+	p[3].x = pos->vx + 12; p[3].y = pos->vy + 10;
+	p[0].u = sun_texture.coords.u0; p[0].v = sun_texture.coords.v0;
+	p[1].u = sun_texture.coords.u1; p[1].v = sun_texture.coords.v1;
+	p[2].u = sun_texture.coords.u2; p[2].v = sun_texture.coords.v2 - 1;
+	p[3].u = sun_texture.coords.u3; p[3].v = sun_texture.coords.v3 - 1;
+	PD_AddPoly(4217, 4, PD_TEXTURED, sun_texture.tpageid | 0x20, sun_texture.clutid, p);
+
+	p[0].r = flare_col >> 1;
+	p[0].g = flare_col >> 1;
+	p[0].b = flare_col >> 2;
+
+	/* rcossin_tbl[camera_angle.vy & 0x1ffe] and the next entry */
+	sn = RSIN(camera_angle.vy >> 1);
+	cs = RCOS(camera_angle.vy >> 1);
+	dx = (-35 * (cs - sn)) >> 12;
+	dy = (-35 * (cs + sn)) >> 12;
+	p[0].x = pos->vx + ((3 * dx) >> 1); p[0].y = pos->vy + dy;
+	p[1].x = pos->vx - ((3 * dy) >> 1); p[1].y = pos->vy + dx;
+	p[2].x = pos->vx + ((3 * dy) >> 1); p[2].y = pos->vy - dx;
+	p[3].x = pos->vx - ((3 * dx) >> 1); p[3].y = pos->vy - dy;
+	p[0].u = flare_texture.coords.u0; p[0].v = flare_texture.coords.v0;
+	p[1].u = flare_texture.coords.u1; p[1].v = flare_texture.coords.v1;
+	p[2].u = flare_texture.coords.u2; p[2].v = flare_texture.coords.v2 - 1;
+	p[3].u = flare_texture.coords.u3; p[3].v = flare_texture.coords.v3 - 1;
+	PD_AddPoly(4216, 4, PD_TEXTURED | PD_SEMITRANS, flare_texture.tpageid | 0x20, flare_texture.clutid, p);
+	(void)col; (void)size;
+#if 0 // the PSX primitives
 	POLY_FT3 *poly;
 	POLY_FT4 *sun;
 	POLY_FT4 *flare;

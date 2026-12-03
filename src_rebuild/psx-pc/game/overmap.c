@@ -54,12 +54,162 @@ int carTpages[8][8] =
 };
 unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C */
 
-// [0x539C8] [D]
+// [A]
+// The RotTrans of the map drawing: m * v >> 12 + m->t, the GTE MAC1-3 result (sf 1) that RotTrans
+// stores. Integer as the GTE, but on a matrix of its own: the drawing does not load the step's
+// GTE (docs/psx_render.md).
+static void MapRotTrans(IMATRIX *m, SVECTOR *v, IVECTOR *out)
+{
+	long long mac[3];
+	int i;
+
+	for (i = 0; i < 3; i++)
+		mac[i] = ((long long)m->t[i] << 12) + (long long)m->m[i][0] * v->vx + (long long)m->m[i][1] * v->vy + (long long)m->m[i][2] * v->vz;
+
+	out->vx = (int)(mac[0] >> 12);
+	out->vy = (int)(mac[1] >> 12);
+	out->vz = (int)(mac[2] >> 12);
+}
+
+// [A]
+// A PD_VERT at x, y with a colour and u, v.
+static void MapVert(PD_VERT *v, int x, int y, int r, int g, int b, int u, int tv)
+{
+	v->x = (short)x;
+	v->y = (short)y;
+	v->u = (unsigned char)u;
+	v->v = (unsigned char)tv;
+	v->r = (unsigned char)r;
+	v->g = (unsigned char)g;
+	v->b = (unsigned char)b;
+	v->pad = 0;
+}
+
+// [A]
+// The 4 corners of light_texture (a blip) on the rectangle x0, y0 .. x1, y1.
+static void MapBlipQuad(PD_VERT *v, int x0, int y0, int x1, int y1, char *colour)
+{
+	MapVert(&v[0], x0, y0, (unsigned char)colour[0], (unsigned char)colour[1], (unsigned char)colour[2], light_texture.coords.u0, light_texture.coords.v0);
+	MapVert(&v[1], x1, y0, 0, 0, 0, light_texture.coords.u1, light_texture.coords.v1);
+	MapVert(&v[2], x0, y1, 0, 0, 0, light_texture.coords.u2, light_texture.coords.v2);
+	MapVert(&v[3], x1, y1, 0, 0, 0, light_texture.coords.u3, light_texture.coords.v3);
+}
+
+/* [A] map tile loads in the drawing order (QueueMapTileLoad) */
+#define MAP_TILE_LOADS		256		/* more than the tiles of the biggest full screen map (14 x 11) and one */
+
+typedef struct MAP_TILE_LOAD
+{
+	RECT16 rect;
+	unsigned short data[8 * 32];
+} MAP_TILE_LOAD;
+
+static MAP_TILE_LOAD map_tile_loads[MAP_TILE_LOADS];
+static int map_tile_load_next;
+
+// [A]
+static void MapTileLoadCallback(void *data)
+{
+	MAP_TILE_LOAD *load;
+
+	load = (MAP_TILE_LOAD *)data;
+	LoadTPageImage(&load->rect, load->data);
+	PD_UseTPage(texture_pages[icon_tpage]);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the PSX full screen map loads every tile into map tile 0 and draws it at once
+// (DrawPrim). The PC drawing comes at the end of the frame, so the load is put into the drawing
+// order too: the pixels of map tile 'tile' as the texture store has them now are loaded again by
+// a callback made immediate (PD_MakeImmediate), right before the primitives drawn after it.
+void QueueMapTileLoad(int tile)
+{
+	MAP_TILE_LOAD *load;
+	unsigned short *area;
+	int x;
+	int y;
+	int px;
+	int py;
+
+	load = &map_tile_loads[map_tile_load_next];
+	map_tile_load_next = (map_tile_load_next + 1) % MAP_TILE_LOADS;
+
+	load->rect.x = MapRect.x + MapSegmentPos[tile].x;
+	load->rect.y = MapRect.y + MapSegmentPos[tile].y;
+	load->rect.w = 8;
+	load->rect.h = 32;
+
+	for (y = 0; y < 32; y++)
+	{
+		for (x = 0; x < 8; x++)
+		{
+			px = (load->rect.x + x) & 1023;
+			py = (load->rect.y + y) & 511;
+			area = GetTPageArea(px / PSX_TPAGE_WIDTH + (py / PSX_TPAGE_HEIGHT) * 16);
+			load->data[y * 8 + x] = area[(py % PSX_TPAGE_HEIGHT) * PSX_TPAGE_WIDTH + (px % PSX_TPAGE_WIDTH)];
+		}
+	}
+
+	PD_AddCallback(0, MapTileLoadCallback, load);
+	PD_MakeImmediate();
+}
+
+// [0x539C8] [D] [A]
+// NOTE: [A] psx-pc: gte_SetRotMatrix / gte_SetTransMatrix and RotTrans are MapRotTrans on the
+// matrix, the same integer result without loading the step's GTE.
 void WorldToOverheadMapPositions(IVECTOR *pGlobalPosition, IVECTOR *pOverheadMapPosition,
 	int count, char inputRelative, int outputRelative)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int scale, cs, sn;
+	IMATRIX tempMatrix;
+	SVECTOR tempVector;
+
+	cs = rcossin_tbl[(car_data[PlayerCar].direction & 0xFFF) * 2 + 1];
+	sn = rcossin_tbl[(car_data[PlayerCar].direction & 0xFFF) * 2];
+
+	tempMatrix.m[0][0] = (cs << 9) / 320;
+	tempMatrix.m[0][1] = 0;
+	tempMatrix.m[0][2] = (sn << 9) / 320;
+	tempMatrix.m[1][0] = 0;
+	tempMatrix.m[1][1] = 4096;
+	tempMatrix.m[1][2] = 0;
+	tempMatrix.m[2][0] = -sn;
+	tempMatrix.m[2][1] = 0;
+	tempMatrix.m[2][2] = cs;
+	tempMatrix.t[1] = 0;
+
+	if (outputRelative)
+	{
+		tempMatrix.t[0] = 0;
+		tempMatrix.t[2] = 0;
+	}
+	else
+	{
+		tempMatrix.t[0] = 448;
+		tempMatrix.t[2] = 190;
+	}
+
+	scale = overlaidmaps[GameLevel].scale;
+
+	while (count-- != 0)
+	{
+		tempVector.vy = 0;
+
+		if (inputRelative)
+		{
+			tempVector.vx = pGlobalPosition->vx / scale;
+			tempVector.vz = -pGlobalPosition->vz / scale;
+		}
+		else
+		{
+			tempVector.vx = (pGlobalPosition->vx - car_data[0].location.vx) / scale;
+			tempVector.vz = (car_data[0].location.vz - pGlobalPosition->vz) / scale;
+		}
+
+		MapRotTrans(&tempMatrix, &tempVector, pOverheadMapPosition++);
+		pGlobalPosition++;
+	}
+#if 0 // the PSX code
 	int scale, cs, sn;
 	IMATRIX tempMatrix;
 	SVECTOR tempVector;
@@ -116,11 +266,17 @@ void WorldToOverheadMapPositions(IVECTOR *pGlobalPosition, IVECTOR *pOverheadMap
 #endif
 }
 
-// [0x54140] [D]
+// [0x54140] [D] [A]
+// NOTE: [A] psx-pc: the CLUT goes to the texture store (LoadClutImage) instead of LoadImage.
 void ProcessOverlayLump(char *lump_ptr, int lump_size)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	MapBitMaps = mallocptr;
+	memcpy(mallocptr, lump_ptr, lump_size);
+	mallocptr += lump_size;
+
+	LoadClutImage(&mapclutpos, MapBitMaps + 0x148);
+	MapClut = GetClut(mapclutpos.x, mapclutpos.y);
+#if 0 // the PSX code
 	MapBitMaps = mallocptr;
 	memcpy(mallocptr, lump_ptr, lump_size);
 	mallocptr += lump_size;
@@ -157,11 +313,271 @@ void InitOverheadMap(void)
 	old_y_mod = y_map & 0x1F;
 }
 
-// [0x5474C] [D]
+// [0x5474C] [D] [A]
+// NOTE: [A] psx-pc: the POLY_FT4s are PD_AddPoly, the POLY_F4 a PD_AddTile of the same rectangle, the
+// off-screen POLY_FT3 a PD_AddDrawMode and the DR_AREAs PD_AddDrawArea (the screen rectangle, without
+// the VRAM buffer offset), all at OT index 0. RotMatrixXYZ (only z is not 0) is the matrix of the
+// rotation about z built here, gte_SetRotMatrix / gte_ldtr / RotTrans are MapRotTrans: the same
+// integers without the step's GTE.
 void DrawOverheadMap(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int i, j;
+	int x_mod, y_mod;
+	int MeshWidth, MeshHeight;
+	int tw, th;
+	int intens;
+	int tile;
+	u_int colour;
+	COP *cop;
+	CIV_STATE *civ;
+	IVECTOR translate;
+	SVECTOR MapMesh[5][5];
+	IVECTOR MapMeshO[5][5];
+	MAPTEX MapTex[4];
+	IMATRIX matrix;
+	int angle;
+	PD_VERT v[4];
+
+	translate = map_translate;
+
+	SetMapPos();
+
+	x_mod = x_map & 0x1F;
+	y_mod = y_map & 0x1F;
+
+	draw_box();
+
+	if (player_position_known > 0 && FelonyRating >= 659)
+	{
+		FlashOverheadMap(ptab[CameraCnt & 0xF], 0, ptab[(CameraCnt + 8) & 0xF]);
+
+		if (player_position_known == 1)
+			alarmShakeCounter = 12;
+	}
+	else
+	{
+		if (player_position_known == -1 && flashtimer == 0 && FelonyRating >= 659)
+			flashtimer = 48;
+
+		if (flashtimer != 0)
+		{
+			flashtimer--;
+			i = 47 - flashtimer;
+
+			intens = (ptab2[i / 4] + ptab2[(i + 1) / 4] + ptab2[(i + 2) / 4] + ptab2[(i + 3) / 4]) / 4;
+
+			FlashOverheadMap(intens, intens, intens);
+		}
+	}
+
+	/* DR_AREA: the whole screen (0, 0 or 256 of the VRAM buffer, 512 x 240) */
+	PD_AddDrawArea(0, 0, 0, 512, 240);
+
+	map_dot_flash++;
+
+	// cop blips; a cop chasing the player flashes
+	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
+	{
+		if (cop->active == 0)
+			continue;
+
+		// NOTE: IDA shows this as felonyData.reoccurrenceDelay[20 * id + 3]; the address is civilian_ai_data[id - 1].
+		civ = &civilian_ai_data[cop->pCarData->id - 1];
+		colour = 0xFFFFFF;
+
+		if (civ->ctrlState == 4 && ((map_dot_flash + 3 * civ->IsCopCar) & 4) == 0)
+			colour = 0;
+
+		DrawMapDot((IVECTOR *)cop->pCarData->where.t, colour);
+	}
+
+	DrawMapDot((IVECTOR *)car_data[0].where.t, 0xFFFFFF);
+	DrawTargetBlip((IVECTOR *)car_data[0].where.t, 1, (char *)map_blip_grey, 2, 0, 0x40);
+
+	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
+	{
+		if (cop->active != 0 && cop->dying == 0)
+			DrawSightCone(&copSightData, (IVECTOR *)cop->pCarData->where.t, cop->pCarData->direction);
+	}
+
+	DrawCompass();
+
+	if (mission_target_set != 0 && mission.target_mode != 2)
+	{
+		if (showMissionTarget == 1)
+			DrawOverheadTarget(&mission_target_pos);
+
+		DrawOverheadTargets(&mission);
+	}
+
+	// stream the 4x4 tile window
+	if (x_mod < 16 && old_x_mod > 16)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			tile = maptile[0][i];
+			maptile[0][i] = maptile[1][i];
+			maptile[1][i] = maptile[2][i];
+			maptile[2][i] = maptile[3][i];
+			maptile[3][i] = tile;
+
+			LoadMapTile(tile, (x_map >> 5) + 3, (y_map >> 5) + i);
+		}
+	}
+
+	if (x_mod > 16 && old_x_mod < 16)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			tile = maptile[3][i];
+			maptile[3][i] = maptile[2][i];
+			maptile[2][i] = maptile[1][i];
+			maptile[1][i] = maptile[0][i];
+			maptile[0][i] = tile;
+
+			LoadMapTile(tile, x_map >> 5, (y_map >> 5) + i);
+		}
+	}
+
+	if (y_mod < 16 && old_y_mod > 16)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			tile = maptile[i][0];
+			maptile[i][0] = maptile[i][1];
+			maptile[i][1] = maptile[i][2];
+			maptile[i][2] = maptile[i][3];
+			maptile[i][3] = tile;
+
+			LoadMapTile(tile, (x_map >> 5) + i, (y_map >> 5) + 3);
+		}
+	}
+
+	if (y_mod > 16 && old_y_mod < 16)
+	{
+		for (i = 0; i < 4; i++)
+		{
+			tile = maptile[i][3];
+			maptile[i][3] = maptile[i][2];
+			maptile[i][2] = maptile[i][1];
+			maptile[i][1] = maptile[i][0];
+			maptile[i][0] = tile;
+
+			LoadMapTile(tile, (x_map >> 5) + i, y_map >> 5);
+		}
+	}
+
+	old_x_mod = x_mod;
+	old_y_mod = y_mod;
+
+	MeshWidth = x_mod ? 4 : 3;
+	MeshHeight = y_mod ? 4 : 3;
+
+	for (i = 0; i < 5; i++)
+	{
+		MapMesh[0][i].vx = -48;
+		MapMesh[1][i].vx = -x_mod - 16;
+		MapMesh[2][i].vx = 16 - x_mod;
+		MapMesh[3][i].vx = 48 - x_mod;
+		MapMesh[4][i].vx = 48;
+
+		MapMesh[i][0].vy = -48;
+		MapMesh[i][1].vy = -y_mod - 16;
+		MapMesh[i][2].vy = 16 - y_mod;
+		MapMesh[i][3].vy = 48 - y_mod;
+		MapMesh[i][4].vy = 48;
+	}
+
+	/* NOTE: [A] vz is not set by the PSX (the stack as it is); its result (vz) is not used, it is 0 here */
+	for (i = 0; i < 5; i++)
+		for (j = 0; j < 5; j++)
+			MapMesh[i][j].vz = 0;
+
+	MapTex[0].u = x_mod;
+	MapTex[0].w = tile_size - x_mod;
+	MapTex[0].v = y_mod;
+	MapTex[0].h = tile_size - y_mod;
+
+	MapTex[1].u = 0;
+	MapTex[1].w = tile_size;
+	MapTex[1].v = 0;
+	MapTex[1].h = tile_size;
+
+	MapTex[2].u = 0;
+	MapTex[2].w = tile_size;
+	MapTex[2].v = 0;
+	MapTex[2].h = tile_size;
+
+	MapTex[3].u = 0;
+	MapTex[3].w = x_mod;
+	MapTex[3].v = 0;
+	MapTex[3].h = y_mod;
+
+	/* RotMatrixXYZ of the rotation (0, 0, (3072 - direction) & 0xFFF): the rotation about z */
+	angle = (3072 - car_data[PlayerCar].direction) & 0xFFF;
+	matrix.m[0][0] = rcossin_tbl[angle * 2 + 1];
+	matrix.m[0][1] = -rcossin_tbl[angle * 2];
+	matrix.m[0][2] = 0;
+	matrix.m[1][0] = rcossin_tbl[angle * 2];
+	matrix.m[1][1] = rcossin_tbl[angle * 2 + 1];
+	matrix.m[1][2] = 0;
+	matrix.m[2][0] = 0;
+	matrix.m[2][1] = 0;
+	matrix.m[2][2] = 4096;
+
+	matrix.m[0][0] = (matrix.m[0][0] * 3) >> 1;
+	matrix.m[0][1] = (matrix.m[0][1] * 3) >> 1;
+	matrix.m[0][2] = (matrix.m[0][2] * 3) >> 1;
+
+	/* gte_SetRotMatrix(&matrix), gte_ldtr(translate) */
+	matrix.t[0] = translate.vx;
+	matrix.t[1] = translate.vy;
+	matrix.t[2] = translate.vz;
+
+	for (i = 0; i <= MeshWidth; i++)
+	{
+		for (j = 0; j <= MeshHeight; j++)
+			MapRotTrans(&matrix, &MapMesh[i][j], &MapMeshO[i][j]);
+	}
+
+	for (i = 0; i < MeshHeight; i++)
+	{
+		for (j = 0; j < MeshWidth; j++)
+		{
+			tile = maptile[j][i];
+
+			if (MapSegmentPos[tile].x == 56)
+				tw = MapTex[j].w - 1;
+			else
+				tw = MapTex[j].w;
+
+			if (MapSegmentPos[tile].y == 96)
+				th = MapTex[i].h - 1;
+			else
+				th = MapTex[i].h;
+
+			intens = gNight ? 50 : 100;
+
+			MapVert(&v[0], MapMeshO[j][i].vx, MapMeshO[j][i].vy, intens, intens, intens,
+				MapTex[j].u + MapSegmentPos[tile].x * 4, MapTex[i].v + MapSegmentPos[tile].y);
+			MapVert(&v[1], MapMeshO[j + 1][i].vx, MapMeshO[j + 1][i].vy, intens, intens, intens,
+				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y);
+			MapVert(&v[2], MapMeshO[j][i + 1].vx, MapMeshO[j][i + 1].vy, intens, intens, intens,
+				MapTex[j].u + MapSegmentPos[tile].x * 4, MapTex[i].v + MapSegmentPos[tile].y + th);
+			MapVert(&v[3], MapMeshO[j + 1][i + 1].vx, MapMeshO[j + 1][i + 1].vy, intens, intens, intens,
+				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y + th);
+
+			PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
+		}
+	}
+
+	PD_AddTile(0, PD_SEMITRANS, 400, 160, 96, 60, PD_RGB(60, 60, 60));	/* the POLY_F4 400,160 .. 496,220 */
+
+	PD_AddDrawMode(0, 0);	/* the off-screen POLY_FT3, tpage 0 */
+
+	/* DR_AREA: the map box (400, 160 or 416 of the VRAM buffer, 96 x 60) */
+	PD_AddDrawArea(0, 400, 160, 96, 60);
+#if 0 // the PSX code
 	int i, j;
 	int x_mod, y_mod;
 	int MeshWidth, MeshHeight;
@@ -510,11 +926,64 @@ void DrawCopIndicators(void)
 	}
 }
 
-// [0x55A20] [D]
+// [0x55A20] [D] [A]
+// NOTE: [A] psx-pc: the POLY_G3s are PD_AddPoly, the DR_TPAGE a PD_AddDrawMode, at OT index 0.
 void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direction)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int angle;
+	int dir;
+	int temp;
+	int frontViewAngle;
+	int frontViewDistance;
+	int surroundViewDistance;
+	IVECTOR *pVertex;
+	IVECTOR *pNextVertex;
+	IVECTOR vertex[9];
+	PD_VERT v[3];
+
+	frontViewAngle = pCopSightData->frontViewAngle;
+	frontViewDistance = pCopSightData->frontViewDistance;
+	surroundViewDistance = pCopSightData->surroundViewDistance;
+
+	vertex[0].vx = pPosition->vx;
+	vertex[0].vz = pPosition->vz;
+
+	pVertex = vertex + 1;
+	angle = 0;
+
+	do
+	{
+		if (angle <= frontViewAngle || angle >= 4096 - frontViewAngle)
+			temp = frontViewDistance;
+		else
+			temp = surroundViewDistance;
+
+		dir = (angle + direction) & 0xFFF;
+
+		pVertex->vx = vertex[0].vx + ((rcossin_tbl[dir * 2] * temp + 2048) >> 12);
+		pVertex->vz = vertex[0].vz + ((rcossin_tbl[dir * 2 + 1] * temp + 2048) >> 12);
+		pVertex++;
+
+		angle += 512;
+	} while (angle < 4096);
+
+	WorldToOverheadMapPositions(vertex, vertex, 9, 0, 0);
+
+	for (pVertex = vertex + 1; pVertex < &vertex[9]; pVertex++)
+	{
+		pNextVertex = pVertex + 1;
+
+		if (pNextVertex > &vertex[8])
+			pNextVertex = vertex + 1;
+
+		MapVert(&v[0], vertex[0].vx, vertex[0].vz, 96, 96, 96, 0, 0);
+		MapVert(&v[1], pVertex->vx, pVertex->vz, 0, 0, 0, 0, 0);
+		MapVert(&v[2], pNextVertex->vx, pNextVertex->vz, 0, 0, 0, 0, 0);
+		PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+	}
+
+	PD_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+#if 0 // the PSX code
 	int angle;
 	int dir;
 	int temp;
@@ -598,11 +1067,36 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 #endif
 }
 
-// [0x56278] [D]
+// [0x56278] [D] [A]
+// NOTE: [A] psx-pc: the tile goes to the texture store (LoadTPageImage) instead of LoadImage; DrawSync
+// left out.
 void LoadMapTile(int tpage, int x, int y)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int idx, i;
+	RECT16 rect;
+
+	rect.x = MapRect.x + MapSegmentPos[tpage].x;
+	rect.y = MapRect.y + MapSegmentPos[tpage].y;
+	rect.w = 8;
+	rect.h = 32;
+
+	idx = x + y * tilehnum;
+
+	/* NOTE: [A] without an overlay lump (MapBitMaps NULL) the PSX unpacks from low RAM; the PC
+	   takes the dummy tile instead of crashing */
+	if (MapBitMaps != NULL && idx < overlaidmaps[GameLevel].toptile && idx >= 0 &&
+		(GameLevel == 3 || x * 32 < overlaidmaps[GameLevel].width) && x * 32 >= 0)
+	{
+		mapTileSize = UnpackRNC(MapBitMaps + ((short *)MapBitMaps)[idx], MapBuffer);
+	}
+	else
+	{
+		for (i = 0; i < 512; i++)
+			MapBuffer[i] = overlaidmaps[GameLevel].dummy;
+	}
+
+	LoadTPageImage(&rect, MapBuffer);
+#if 0 // the PSX code
 	int idx, i;
 	RECT16 rect;
 
@@ -640,11 +1134,25 @@ void SetMapPos(void)
 	y_map = map->y_offset + car_data[PlayerCar].location.vx / map->scale;
 }
 
-// [0x564A4] [D]
+// [0x564A4] [D] [A]
+// NOTE: [A] psx-pc: the LINE_F4 and LINE_F2 are PD_AddLine at OT index 1.
 void draw_box(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_VERT v[4];
+
+	MapVert(&v[0], 399, 159, 0, 0, 128, 0, 0);
+	MapVert(&v[1], 496, 159, 0, 0, 128, 0, 0);
+	MapVert(&v[2], 496, 220, 0, 0, 128, 0, 0);
+	MapVert(&v[3], 399, 220, 0, 0, 128, 0, 0);
+
+	/* the LINE_F4, its segments added last first so they are drawn in its order */
+	PD_AddLine(1, 0, &v[2], &v[3]);
+	PD_AddLine(1, 0, &v[1], &v[2]);
+	PD_AddLine(1, 0, &v[0], &v[1]);
+
+	/* the LINE_F2 399,159 .. 399,220 */
+	PD_AddLine(1, 0, &v[0], &v[3]);
+#if 0 // the PSX code
 	LINE_F4 *linef4;
 	LINE_F2 *linef2;
 
@@ -720,11 +1228,31 @@ void load_civ_palettes(RECT16 *clutRect)
 {
 }
 
-// [0x5717C] [D]
+// [0x5717C] [D] [A]
+// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly at OT index 0.
 void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int xsize, ysize;
+	PD_VERT v[4];
+
+	while (count-- != 0)
+	{
+		if ((u_int)(position->vx - 388) < 121 && position->vz >= 152 && position->vz < 229)
+		{
+			if (flash)
+				ysize = (OverlayFlashValue * size) >> 3;
+			else
+				ysize = size;
+
+			xsize = (ysize << 9) / 320;
+
+			MapBlipQuad(v, position->vx - xsize, position->vz - ysize, position->vx + xsize, position->vz + ysize, colour);
+			PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
+		}
+
+		position++;
+	}
+#if 0 // the PSX code
 	int xsize, ysize;
 	POLY_FT4 *poly;
 
@@ -788,11 +1316,19 @@ void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char s
 	DrawBlip(pOverheadMapPosition, count, colour, size, flash, tpageFlags);
 }
 
-// [0x5813C] [D]
+// [0x5813C] [D] [A]
+// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly made immediate (DrawPrim: PD_MakeImmediate).
 void DrawFullscreenBlip(char *colour, IVECTOR *position)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int size;
+	PD_VERT v[4];
+
+	size = (rcossin_tbl[((FrameCnt << 8) & 0xF00) * 2] + 5000) >> 11;
+
+	MapBlipQuad(v, position->vx - size, position->vy - size, position->vx + size, position->vy + size, colour);
+	PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | 0x20, light_texture.clutid, v);
+	PD_MakeImmediate();		/* DrawPrim */
+#if 0 // the PSX code
 	int size;
 	POLY_FT4 *poly;
 
@@ -858,11 +1394,28 @@ void WorldToFullscreenMap(IVECTOR *position)
 	}
 }
 
-// [0x5847C] [D]
+// [0x5847C] [D] [A]
+// NOTE: [A] psx-pc: the null POLY_FT3 is a PD_AddDrawMode, the POLY_G3 a PD_AddPoly, both made
+// immediate (DrawPrim: PD_MakeImmediate).
 void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int dx, dy;
+	PD_VERT v[3];
+
+	dy = player->vy - target->vy;
+	dx = player->vx - target->vx;
+
+	ratan2(dy, dx);
+
+	PD_AddDrawMode(0, 64);	/* the off-screen POLY_FT3, tpage 64 */
+	PD_MakeImmediate();
+
+	MapVert(&v[0], player->vx + ((dy * 3) >> 4), player->vy - (dx >> 3), 0, 0, 0, 0, 0);
+	MapVert(&v[1], player->vx - ((dy * 3) >> 4), player->vy + (dx >> 3), 0, 0, 0, 0, 0);
+	MapVert(&v[2], target->vx, target->vy, 64, 64, 64, 0, 0);
+	PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+	PD_MakeImmediate();
+#if 0 // the PSX code
 	int dx, dy;
 	POLY_FT3 *null;
 	POLY_G3 *poly;
@@ -911,11 +1464,46 @@ void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 #endif
 }
 
-// [0x585D8] [D]
+// [0x585D8] [D] [A]
+// NOTE: [A] psx-pc: the LINE_G2s are PD_AddLine made immediate (DrawPrim: PD_MakeImmediate).
 BOOL DrawBigCompass(IVECTOR *root)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int i;
+	int ang, sn, cs;
+	int tipX, tipY;
+	IVECTOR position;
+	IVECTOR vertex[3];
+	PD_VERT v[2];
+
+	ang = fullscreen_map_angles[GameLevel];
+
+	vertex[0].vx = root->vx;
+	vertex[0].vy = root->vy;
+
+	sn = rcossin_tbl[(ang & 0xFFF) * 2];
+	cs = rcossin_tbl[(ang & 0xFFF) * 2 + 1];
+
+	tipX = vertex[0].vx + ((sn * 25) >> 12);
+	tipY = vertex[0].vy + ((cs * 25) >> 12);
+
+	position.vx = vertex[0].vx + ((sn * 15) >> 11);
+	position.vz = vertex[0].vy + ((cs * 15) >> 11);
+
+	vertex[1].vx = vertex[0].vx + ((rcossin_tbl[((ang - 200) & 0xFFF) * 2] * 5) >> 10);
+	vertex[1].vy = vertex[0].vy + ((rcossin_tbl[((ang - 200) & 0xFFF) * 2 + 1] * 5) >> 10);
+	vertex[2].vx = vertex[0].vx + ((rcossin_tbl[((ang + 200) & 0xFFF) * 2] * 5) >> 10);
+	vertex[2].vy = vertex[0].vy + ((rcossin_tbl[((ang + 200) & 0xFFF) * 2 + 1] * 5) >> 10);
+
+	for (i = 0; i < 3; i++)
+	{
+		MapVert(&v[0], tipX, tipY, 255, 255, 255, 0, 0);
+		MapVert(&v[1], vertex[i].vx, vertex[i].vy, 64, 64, 64, 0, 0);
+		PD_AddLine(0, PD_GOURAUD | PD_SEMITRANS, &v[0], &v[1]);
+		PD_MakeImmediate();		/* DrawPrim */
+	}
+
+	return DrawN(&position, 1);
+#if 0 // the PSX code
 	int i;
 	int ang, sn, cs;
 	int tipX, tipY;
@@ -967,7 +1555,6 @@ BOOL DrawBigCompass(IVECTOR *root)
 
 	return DrawN(&position, 1);
 #endif
-	return 0;
 }
 
 // [0x67EE0] [D]

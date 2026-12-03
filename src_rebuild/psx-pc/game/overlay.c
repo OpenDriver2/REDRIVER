@@ -53,11 +53,50 @@ unsigned short MapClut;			/* 0x975FC */
 /* Data owned by this file: the IDB types and initial values, in address order. */
 PERCENTAGE_BAR DamageBar;	/* 0xBE9C4 */
 
-// [0x53C88] [D]
+// [A]
+// A PD_VERT at x, y with a colour (the untextured primitives of the overlays).
+static void OverlayVert(PD_VERT *v, int x, int y, int r, int g, int b)
+{
+	v->x = (short)x;
+	v->y = (short)y;
+	v->u = 0;
+	v->v = 0;
+	v->r = (unsigned char)r;
+	v->g = (unsigned char)g;
+	v->b = (unsigned char)b;
+	v->pad = 0;
+}
+
+// [0x53C88] [D] [A]
+// NOTE: [A] psx-pc: each LINE_F2 is a PD_AddLine at OT index 0; DrawPrim (drawImmediate) is
+// PD_MakeImmediate.
 int DrawN(IVECTOR *position, int drawImmediate)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int *offsets;
+	int x;
+	int z;
+	int i;
+	int grey;
+	PD_VERT v[2];
+
+	/* the "N" is three lines through drawNBase and the three drawNOffsets points */
+	offsets = drawNOffsets;
+	x = drawNBaseU + position->vx;
+	z = drawNBaseV + position->vz;
+	for ( i = 0; i < 3; ++i )
+	{
+		grey = gNight == 0 ? 96 : 75;
+		OverlayVert(&v[0], x, z, grey, grey, grey);
+		x = offsets[0] + position->vx;
+		z = offsets[1] + position->vz;
+		OverlayVert(&v[1], x, z, grey, grey, grey);
+		PD_AddLine(0, PD_SEMITRANS, &v[0], &v[1]);
+		if ( drawImmediate != 0 )
+			PD_MakeImmediate();		/* DrawPrim */
+		offsets += 2;
+	}
+	return i < 3;
+#if 0 // the PSX code
 	int *offsets;
 	int x;
 	int z;
@@ -96,14 +135,47 @@ int DrawN(IVECTOR *position, int drawImmediate)
 	}
 	return i < 3;
 #endif
-	return 0;
 }
 
-// [0x53E54] [D]
+// [0x53E54] [D] [A]
+// NOTE: [A] psx-pc: the LINE_G2s are PD_AddLine, the DR_TPAGE a PD_AddDrawMode, at OT index 0.
 void DrawCompass(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int *offset;
+	int scale;
+	/* one array on the stack: [0] the N, [1] the centre, [2] the north tip,
+	   [3] and [4] the two other arms (relative to the centre) */
+	IVECTOR v[5];
+	int i;
+	PD_VERT line[2];
+
+	offset = &compassOffsets[2 * GameLevel];
+	scale = overlaidmaps[GameLevel].scale;
+	v[1].vx = offset[0] * scale;
+	v[1].vz = offset[1] * scale;
+	v[0].vx = (20 * v[1].vx + 8) >> 4;
+	v[0].vz = (20 * v[1].vz + 8) >> 4;
+	v[2].vx = (v[1].vx + 2) >> 2;
+	v[2].vz = (v[1].vz + 2) >> 2;
+	v[3].vx = (171 * (v[1].vz - v[1].vx)) >> 10;
+	v[3].vz = (171 * (-v[1].vz - v[1].vx)) >> 10;
+	v[4].vx = v[3].vz;
+	v[4].vz = -v[3].vx;
+	WorldToOverheadMapPositions(&v[0], &v[0], 3, 1, 0);
+	WorldToOverheadMapPositions(&v[3], &v[3], 2, 1, 1);
+	v[3].vx += v[1].vx;
+	v[4].vx += v[1].vx;
+	v[3].vz += v[1].vz;
+	v[4].vz += v[1].vz;
+	for ( i = 0; i < 3; ++i )
+	{
+		OverlayVert(&line[0], v[1].vx, v[1].vz, 96, 96, 96);
+		OverlayVert(&line[1], v[2 + i].vx, v[2 + i].vz, 0, 0, 0);
+		PD_AddLine(0, PD_SEMITRANS | PD_GOURAUD, &line[0], &line[1]);
+	}
+	DrawN(&v[0], 0);
+	PD_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+#if 0 // the PSX code
 	int *offset;
 	int scale;
 	/* one array on the stack: [0] the N, [1] the centre, [2] the north tip,
@@ -239,11 +311,15 @@ void DisplayOverlays(void)
 	}
 }
 
-// [0x54618] [D]
+// [0x54618] [D] [A]
+// NOTE: [A] psx-pc: the TILE is a PD_AddTile, the off-screen POLY_FT3 a PD_AddDrawMode, at OT index 0.
 void FlashOverheadMap(int r, int g, int b)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_AddTile(0, PD_SEMITRANS, 400, 160, 96, 60, PD_RGB(r, g, b));
+
+	/* an off-screen POLY_FT3 that only resets the texture page (0x20) */
+	PD_AddDrawMode(0, 0x20);
+#if 0 // the PSX code
 	TILE *tile;
 	POLY_FT3 *null;
 	DB *db;
@@ -275,11 +351,16 @@ void FlashOverheadMap(int r, int g, int b)
 #endif
 }
 
-// [0x55530] [D]
+// [0x55530] [D] [A]
+// NOTE: [A] psx-pc: the TILE_1 is a PD_AddTile at OT index 0.
 void DrawMapDot(IVECTOR *pos, unsigned int colour)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR mapPos;
+
+	WorldToOverheadMapPositions(pos, &mapPos, 1, 0, 0);
+	/* the colour word, then the code 0x68 (TILE_1, opaque) over its top byte */
+	PD_AddTile(0, 0, mapPos.vx, mapPos.vz, 1, 1, colour & 0xFFFFFF);
+#if 0 // the PSX code
 	TILE_1 *prim;
 	IVECTOR mapPos;
 	DB *db;
@@ -297,11 +378,32 @@ void DrawMapDot(IVECTOR *pos, unsigned int colour)
 #endif
 }
 
-// [0x555F4] [D]
+// [0x555F4] [D] [A]
+// NOTE: [A] psx-pc: the POLY_F3s are PD_AddPoly, the DR_TPAGEs PD_AddDrawMode, at OT index 1. The
+// result (the primitive pointer, unused by the caller) is NULL.
 char *CopIndicator(short xpos, int strength)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int small;
+	PD_VERT v[3];
+
+	/* two semi-transparent triangles, each added before its draw-mode packet; addPrim
+	   prepends, so each packet is drawn first: the first triangle in semi-transparency
+	   mode 1 (additive), the second in mode 2 (subtractive) */
+	if ( strength >= 256 )
+		strength = 255;
+	small = (strength * (strength + 256)) >> 9;
+
+	OverlayVert(&v[0], xpos - 20, 240, strength, strength / 4, strength / 4);
+	OverlayVert(&v[1], xpos, 210, 0, 0, 0);
+	OverlayVert(&v[2], xpos + 20, 240, 0, 0, 0);
+	PD_AddPoly(1, 3, PD_SEMITRANS, 0, 0, v);
+	PD_AddDrawMode(1, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+
+	OverlayVert(&v[0], xpos - 20, 240, small, small, small);
+	PD_AddPoly(1, 3, PD_SEMITRANS, 0, 0, v);
+	PD_AddDrawMode(1, 0x40);	/* setDrawTPage(tpage, 1, 1, 0x40) */
+	return NULL;
+#if 0 // the PSX code
 	OTTYPE *ot;
 	POLY_F3 *poly;
 	DR_TPAGE *tpage;
@@ -348,7 +450,6 @@ char *CopIndicator(short xpos, int strength)
 	current->primptr += sizeof(DR_TPAGE);
 	return current->primptr;
 #endif
-	return 0;
 }
 
 // [0x56B5C] [D]
@@ -366,11 +467,100 @@ void InitPercentageBar(PERCENTAGE_BAR *bar, short size, COLOUR_BAND *pColourBand
 	bar->tag = tag;
 }
 
-// [0x56BDC] [D]
+// [0x56BDC] [D] [A]
+// NOTE: [A] psx-pc: the POLY_G4s are PD_AddPoly, the LINE_F4 / LINE_F2 PD_AddLine, the DR_TPAGE a
+// PD_AddDrawMode, all at OT index 1.
 void DrawPercentageBar(PERCENTAGE_BAR *bar)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int maxValue;
+	int x0, x1;
+	short ypos, height;
+	int y1;
+	CVECTOR colour;
+	char *text;
+	int textX, textY;
+	int barX, barRight;
+	int fill;
+	COLOUR_BAND *band;
+	PD_VERT v[4];
+
+	if ( bar->active == 0 )
+		return;
+	if ( bar->max < bar->position )
+		bar->position = bar->max;
+	maxValue = bar->max;
+	if ( maxValue != 0 )
+	{
+		fill = bar->width * bar->position;
+		if ( (bar->flags & 1) != 0 )
+		{
+			x1 = bar->xpos + bar->width;
+			x0 = x1 - fill / maxValue;
+		}
+		else
+		{
+			x0 = bar->xpos;
+			x1 = x0 + fill / maxValue;
+		}
+	}
+	else
+	{
+		x0 = x1 = bar->xpos;
+	}
+	ypos = bar->ypos;
+	height = bar->height;
+	y1 = ypos + height;
+	band = (COLOUR_BAND *)bar->pColourBand;
+	/* NOTE: [A] the PSX divides by maxValue also when it is 0 (a MIPS div by zero, no trap
+	   without the break check); the PC takes 0 there instead of crashing */
+	SetColourByValue(band, maxValue != 0 ? (bar->position << 12) / maxValue : 0, &colour);
+
+	/* the bar: full colour at the top, a quarter of it at the bottom */
+	OverlayVert(&v[0], x0, ypos, colour.r, colour.g, colour.b);
+	OverlayVert(&v[1], x1, ypos, colour.r, colour.g, colour.b);
+	colour.r >>= 2;
+	colour.g >>= 2;
+	colour.b >>= 2;
+	OverlayVert(&v[2], x0, y1, colour.r, colour.g, colour.b);
+	OverlayVert(&v[3], x1, y1, colour.r, colour.g, colour.b);
+	PD_AddPoly(1, 4, PD_GOURAUD, 0, 0, v);
+
+	/* the semi-transparent background over the whole width */
+	barX = bar->xpos;
+	barRight = barX + bar->width;
+	OverlayVert(&v[0], barX, ypos, 0, 0, 0);
+	OverlayVert(&v[1], barRight, ypos, 0, 0, 0);
+	OverlayVert(&v[2], barX, y1, 100, 100, 100);
+	OverlayVert(&v[3], barRight, y1, 100, 100, 100);
+	PD_AddPoly(1, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+
+	/* the frame: a LINE_F4 round the top, right and bottom, a LINE_F2 on the left; the segments
+	   of the LINE_F4 are added last first, so they are drawn in its order */
+	--barX;
+	--ypos;
+	OverlayVert(&v[0], barX, ypos, 80, 80, 80);
+	OverlayVert(&v[1], barRight, ypos, 80, 80, 80);
+	OverlayVert(&v[2], barRight, y1, 80, 80, 80);
+	OverlayVert(&v[3], barX, y1, 80, 80, 80);
+	PD_AddLine(1, 0, &v[2], &v[3]);
+	PD_AddLine(1, 0, &v[1], &v[2]);
+	PD_AddLine(1, 0, &v[0], &v[1]);
+	OverlayVert(&v[1], barX, y1, 80, 80, 80);
+	PD_AddLine(1, 0, &v[0], &v[1]);
+
+	PD_AddDrawMode(1, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+	text = bar->tag;
+	if ( text != 0 )
+	{
+		textX = bar->xpos;
+		textY = bar->ypos - 11;
+		SetTextColour(255, 255, 64);
+		if ( (bar->flags & 1) != 0 )
+			PrintStringRightAligned(text, textX + bar->width - 8, textY);
+		else
+			PrintString(text, textX + 8, textY);
+	}
+#if 0 // the PSX code
 	int maxValue;
 	int x0, x1;
 	short ypos, height;
@@ -491,11 +681,171 @@ void DrawPercentageBar(PERCENTAGE_BAR *bar)
 #endif
 }
 
-// [0x57AE4] [D]
+// [0x57AE4] [D] [A]
+// NOTE: [A] psx-pc: every DrawPrim is a PD_Add* at OT index 0 made immediate (PD_MakeImmediate), the
+// off-screen POLY_FT3 a PD_AddDrawMode. The PSX loads each map tile into the same place (map tile 0)
+// right before the DrawPrim that draws it; the PC drawing is deferred to the end of the frame, so
+// QueueMapTileLoad (overmap.c) puts each tile's load into the drawing order before its polygon, and
+// once more after InitOverheadMap for the tile the small map has there.
 void DrawFullscreenMap(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	OVERMAP *map;
+	int width, height;
+	int offsetX, offsetY;
+	int swap;
+	int x, y;
+	int tx, ty;
+	short x0, x1, y0, y1;
+	char colour[3];
+	IVECTOR player;
+	IVECTOR target;
+	PD_VERT v[4];
+	int i;
+
+	FastForward = 1;
+
+	/* clear the screen */
+	PD_AddTile(0, 0, 0, 0, 512, 240, PD_RGB(0, 0, 0));
+	PD_MakeImmediate();
+
+	map = &overlaidmaps[GameLevel];
+	width = map->width;
+	height = map->height;
+
+	/* WorldToFullscreenMap takes the world x in vx and the world z in vy */
+	player.vx = car_data[0].location.vx;
+	player.vy = car_data[0].location.vz;
+	offsetX = (512 - width) >> 1;
+	offsetY = (240 - height) >> 1;
+	WorldToFullscreenMap(&player);
+
+	if ( GameLevel == 1 )
+	{
+		if ( player.vy < 121 )
+			offsetX = 0;
+		else if ( player.vy >= 260 )
+			offsetX = -140;
+		else
+			offsetX = 120 - player.vy;
+		offsetY = (512 - height) >> 1;
+	}
+	else if ( GameLevel == 3 )
+	{
+		offsetX = (240 - width) >> 1;
+		offsetY = (512 - height) >> 1;
+	}
+
+	/* 32x32 map tiles; every city but Miami (0) and its night version (5) is rotated or mirrored */
+	tx = 0;
+	for ( x = 0; x < width >> 5; x++ )
+	{
+		ty = 0;
+		for ( y = 0; y < height >> 5; y++ )
+		{
+			if ( GameLevel == 0 || GameLevel == 5 )
+			{
+				x0 = tx + offsetX;
+				x1 = x0 + 32;
+				y0 = ty + offsetY;
+				y1 = y0 + 32;
+			}
+			else if ( GameLevel == 1 )
+			{
+				x0 = width - ty + offsetY;
+				x1 = x0 + 32;
+				y0 = tx + offsetX;
+				y1 = y0 + 32;
+			}
+			else
+			{
+				x0 = ty + offsetY;
+				x1 = x0 + 32;
+				y0 = width - (tx + offsetX);
+				y1 = y0 + 32;
+			}
+
+			/* the background under the tile, from the shiny texture page */
+			OverlayVert(&v[0], x0, y0, 14, 14, 14);
+			OverlayVert(&v[1], x1, y0, 15, 15, 15);
+			OverlayVert(&v[2], x0, y1, 13, 13, 13);
+			OverlayVert(&v[3], x1, y1, 14, 14, 14);
+			v[0].u = x0 & 0x40;
+			v[0].v = y0 & 0x40;
+			v[1].u = (x0 & 0x40) + 63;
+			v[1].v = y0 & 0x40;
+			v[2].u = x0 & 0x40;
+			v[2].v = (y0 & 0x40) + 63;
+			v[3].u = (x0 & 0x40) + 63;
+			v[3].v = (y0 & 0x40) + 63;
+			PD_AddPoly(0, 4, PD_TEXTURED | PD_GOURAUD, texture_pages[ShinyTexturePage] | 0x20, texture_cluts[ShinyTexturePage][0], v);
+			PD_MakeImmediate();
+
+			/* the map tile, loaded to (128, 0) of the icon page */
+			LoadMapTile(0, x, y);
+			QueueMapTileLoad(0);
+			for ( i = 0; i < 4; i++ )
+				OverlayVert(&v[i], (i & 1) ? x1 : x0, (i & 2) ? y1 : y0, 128, 128, 128);
+
+			if ( GameLevel == 0 || GameLevel == 5 )
+			{
+				v[0].u = 128; v[0].v = 0; v[1].u = 159; v[1].v = 0;
+				v[2].u = 128; v[2].v = 31; v[3].u = 159; v[3].v = 31;
+			}
+			else if ( GameLevel == 1 )
+			{
+				v[0].u = 128; v[0].v = 31; v[1].u = 128; v[1].v = 0;
+				v[2].u = 159; v[2].v = 31; v[3].u = 159; v[3].v = 0;
+			}
+			else
+			{
+				v[0].u = 159; v[0].v = 0; v[1].u = 159; v[1].v = 31;
+				v[2].u = 128; v[2].v = 0; v[3].u = 128; v[3].v = 31;
+			}
+			PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
+			PD_MakeImmediate();
+
+			ty += 32;
+		}
+		tx += 32;
+	}
+
+	colour[0] = 128;
+	colour[1] = 128;
+	colour[2] = 128;
+	if ( GameLevel == 1 )
+	{
+		swap = offsetX;
+		offsetX = offsetY;
+		offsetY = swap;
+	}
+	player.vx += offsetX;
+	player.vy += offsetY;
+	DrawFullscreenBlip(colour, &player);
+	DrawBigCompass(&player);
+
+	if ( showMissionTarget != 0 && mission_target_set != 0 )
+	{
+		colour[0] = 255;
+		colour[1] = 0;
+		colour[2] = 0;
+		target.vx = mission_target_pos.vx;
+		target.vy = mission_target_pos.vz;
+		WorldToFullscreenMap(&target);
+		target.vx += offsetX;
+		target.vy += offsetY;
+		DrawFullscreenBlip(colour, &target);
+		DrawFullscreenPlayerArrow(&player, &target);
+	}
+
+	InitOverheadMap();
+	QueueMapTileLoad(0);	/* [A] map tile 0 back as InitOverheadMap loaded it */
+
+	/* an off-screen POLY_FT3 that sets the font texture page */
+	PD_AddDrawMode(0, fonttpage);
+	PD_MakeImmediate();
+
+	PrintStringCentred("Press Any Button To Return To The Pause Menu", 210);
+#if 0 // the PSX code
 	TILE *polys;
 	POLY_GT4 *back;
 	POLY_FT4 *poly;

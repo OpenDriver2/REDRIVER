@@ -46,5 +46,7 @@ void psxgl_UseLayer(int layer);
 void psxgl_Begin(void);
 void psxgl_Draw(int primitive, int subtract, const PSXGLVERTEX *v, int count);
 void psxgl_End(void);
+void psxgl_ReadPixels(int x, int y, int w, int h, unsigned short *out);
+void psxgl_SetDrawArea(int x, int y, int w, int h);	// [A] DR_AREA
 
 #endif // PSX_GL_H

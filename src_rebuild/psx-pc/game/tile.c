@@ -56,7 +56,44 @@ static unsigned int *tiles_grid_next;		/* $v0: where the next grid screen xy go 
 static unsigned int tiles_w[4];			/* $t2..$t5: the poly words of Tiles_LoadPolyTPage */
 static unsigned short tiles_tpage;		/* $t9 >> 16 after Tiles_GetTPageClut */
 static unsigned short tiles_clut;			/* $t8 >> 16 after Tiles_GetTPageClut */
-static OTTYPE *tiles_ot[4];				/* scratch 0..0xC: the OT entries of the tile */
+static int tiles_ot[4];					/* scratch 0..0xC: the OT entries of the tile (psx-pc: indices) */
+
+/* [A] psx-pc: the GTE registers the Tiles fragments share: V0-V2 and the SXY0-2 results of the
+   last rtpt (the drawing's own GTE, rule 5; the projection is PD_RotTransPersXY). */
+static SVECTOR tiles_gte_v[3];
+static unsigned int tiles_gte_sxy[3];
+
+// [A]
+// NOTE: [A] psx-pc: gte_ldv3 into tiles_gte_v.
+static void Tiles_GteLoad(const SVECTOR *v)
+{
+	tiles_gte_v[0] = v[0];
+	tiles_gte_v[1] = v[1];
+	tiles_gte_v[2] = v[2];
+}
+
+// [A]
+// NOTE: [A] psx-pc: gte_rtpt of tiles_gte_v into tiles_gte_sxy.
+static void Tiles_GteRtpt(void)
+{
+	tiles_gte_sxy[0] = PD_RotTransPersXY(&tiles_gte_v[0], NULL);
+	tiles_gte_sxy[1] = PD_RotTransPersXY(&tiles_gte_v[1], NULL);
+	tiles_gte_sxy[2] = PD_RotTransPersXY(&tiles_gte_v[2], NULL);
+}
+
+// [A]
+// NOTE: [A] psx-pc: gte_stsxy3 of tiles_gte_sxy.
+static void Tiles_GteStore(unsigned int *out)
+{
+	out[0] = tiles_gte_sxy[0];
+	out[1] = tiles_gte_sxy[1];
+	out[2] = tiles_gte_sxy[2];
+}
+
+/* NOTE: [A] psx-pc: prim_link of DrawMeshFT4 / DrawMeshF4 / DrawClippedMeshPoly carries the OT
+   index (the IDB type is kept; the OT is not in memory). */
+#define MESH_LINK(index)	((unsigned int *)(size_t)(index))
+#define MESH_LINK_OT(link)	((int)(size_t)(link))
 
 #define tiles_sxy		((unsigned int *)scratchpad.mesh.screen)		/* scratch 0x5C */
 #define tiles_grid	((unsigned int *)(scratchpad.raw + 0xE0))		/* scratch 0xE0: 3x3 grid xy */
@@ -100,15 +137,16 @@ typedef struct
 static MVERTEX mesh_vertices[25];			/* 0xA1B00 */
 static MESH_CLIP_VERT mesh_clipped_verts[6];	/* 0xA1BC8 */
 static int mesh_clip_count;					/* 0x97158 */
-static unsigned int *mesh_prim_link;		/* 0x97154 */
+static unsigned int *mesh_prim_link;		/* 0x97154 (psx-pc: MESH_LINK of an OT index) */
 static unsigned int mesh_tpage;				/* 0x97134: tpage << 16 */
 static unsigned int mesh_clut;				/* 0x97130: clut << 16 */
 
 // [0x26878] [D] [A]
 // NOTE: [A] asm fragment: the next 3 subdivision vertices into V0-V2 (the caller starts rtpt).
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_LoadVerts(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	Tiles_GteLoad(tiles_sub_verts);
 #if 0
 	gte_ldv3(&tiles_sub_verts[0], &tiles_sub_verts[1], &tiles_sub_verts[2]);
 #endif
@@ -116,9 +154,11 @@ void Tiles_LoadVerts(void)
 
 // [0x2686C] [D] [A]
 // NOTE: [A] asm fragment: SXY0-2 to the grid, then Tiles_LoadVerts.
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_StoreSXYLoadVerts(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	Tiles_GteStore(tiles_grid_next);
+	Tiles_LoadVerts();
 #if 0
 	gte_stsxy3(&tiles_grid_next[0], &tiles_grid_next[1], &tiles_grid_next[2]);
 	Tiles_LoadVerts();
@@ -127,9 +167,12 @@ void Tiles_StoreSXYLoadVerts(void)
 
 // [0x268D8] [D] [A]
 // NOTE: [A] asm fragment: the next 3 model vertices through rtpt.
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_LoadVertsNext(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	Tiles_GteLoad(tiles_verts);
+	tiles_verts += 3;
+	Tiles_GteRtpt();
 #if 0
 	gte_ldv3(&tiles_verts[0], &tiles_verts[1], &tiles_verts[2]);
 	tiles_verts += 3;
@@ -140,9 +183,14 @@ void Tiles_LoadVertsNext(void)
 // [0x26894] [D] [A]
 // NOTE: [A] asm fragment: stores the last rtpt of model vertices, tiles_verts_left 0 when done.
 // The callers call it (and Tiles_StoreSXYNext) only while tiles_verts_left >= 0.
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_StoreSXYLast(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	tiles_verts_left -= 3;
+	Tiles_GteStore(tiles_sxy_next);
+	tiles_sxy_next += 3;
+	if (tiles_verts_left <= 0)
+		tiles_verts_left = 0;
 #if 0
 	tiles_verts_left -= 3;
 	gte_stsxy3(&tiles_sxy_next[0], &tiles_sxy_next[1], &tiles_sxy_next[2]);
@@ -155,9 +203,16 @@ void Tiles_StoreSXYLast(void)
 // [0x268B8] [D] [A]
 // NOTE: [A] asm fragment: stores the last rtpt of model vertices and starts the next one,
 // tiles_verts_left -1 when done.
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_StoreSXYNext(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	tiles_verts_left -= 3;
+	Tiles_GteStore(tiles_sxy_next);
+	tiles_sxy_next += 3;
+	if (tiles_verts_left > 0)
+		Tiles_LoadVertsNext();
+	else
+		tiles_verts_left = -1;
 #if 0
 	tiles_verts_left -= 3;
 	gte_stsxy3(&tiles_sxy_next[0], &tiles_sxy_next[1], &tiles_sxy_next[2]);
@@ -215,11 +270,18 @@ void Tiles_LoadPolyTPage(void)
 
 // NOTE: [A] helper (Tiles_WritePolyFT4 with the OT link of its callers): xy and uv words of the
 // 4 corners in prim order; uv0 carries the clut, uv1 the tpage.
-static void Tiles_WriteFT4(OTTYPE *entry, unsigned int colour,
+// NOTE: [A] psx-pc: a PD_AddPoly at the OT index entry; the tpage / clut from the uv1 / uv0 words.
+static void Tiles_WriteFT4(int entry, unsigned int colour,
 						 unsigned int xy0, unsigned int uv0, unsigned int xy1, unsigned int uv1,
 						 unsigned int xy2, unsigned int uv2, unsigned int xy3, unsigned int uv3)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	PD_VERT v[4];
+
+	PD_SetVert(&v[0], xy0, uv0, colour);
+	PD_SetVert(&v[1], xy1, uv1, colour);
+	PD_SetVert(&v[2], xy2, uv2, colour);
+	PD_SetVert(&v[3], xy3, uv3, colour);
+	PD_AddPoly(entry, 4, PD_CodeFlags(colour | 0x2C000000), (unsigned short)(uv1 >> 16), (unsigned short)(uv0 >> 16), v);
 #if 0
 	POLY_FT4 *prim = (POLY_FT4 *)tiles_prim;
 
@@ -253,9 +315,22 @@ static unsigned short *Tiles_SubdivSetup(unsigned int w)
 
 // NOTE: [A] helper: the 3x3 grid through rtpt into tiles_grid, interleaved with the model
 // vertices as the original (tiles_sub_verts set by Tiles_SubdivSetup).
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 static void Tiles_SubdivGrid(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	Tiles_LoadVerts();
+	tiles_sub_verts += 3;
+	Tiles_GteRtpt();
+	tiles_grid_next = tiles_grid;
+	Tiles_StoreSXYLoadVerts();
+	tiles_sub_verts += 3;
+	tiles_grid_next += 3;
+	Tiles_GteRtpt();
+	Tiles_StoreSXYLoadVerts();
+	tiles_sub_verts += 3;
+	tiles_grid_next += 3;
+	Tiles_GteRtpt();
+	Tiles_GteStore(tiles_grid_next);
 #if 0
 	Tiles_LoadVerts();
 	tiles_sub_verts += 3;
@@ -323,9 +398,30 @@ char *TilesPolyMode5(void)
 // [0x26DD0] [D] [A]
 // NOTE: [A] asm fragment: a POLY_F4 (3-word poly: word 0 byte 1 bit 0 picks colours[1] or [2],
 // word 1 the vertex indices, drawn 0, 1, 3, 2), linked to tiles_ot[2].
+// NOTE: [A] psx-pc: the POLY_F4 is a PD_AddPoly at the same OT index.
 char *TilesPolyMode2(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned int w1;
+	unsigned int colour;
+	unsigned int xy0, xy1, xy2, xy3;
+	PD_VERT v[4];
+
+	Tiles_StoreSXYNextIf();
+	w1 = tiles_poly[1];
+	colour = scratchpad.plot.colours[1 + (((unsigned char *)tiles_poly)[1] & 1)];
+	xy0 = tiles_sxy[w1 & 0xFF];
+	xy1 = tiles_sxy[(w1 >> 8) & 0xFF];
+	xy3 = tiles_sxy[(w1 >> 16) & 0xFF];
+	Tiles_StoreSXYNextIf();
+	xy2 = tiles_sxy[w1 >> 24];
+
+	PD_SetVert(&v[0], xy0, 0, colour);
+	PD_SetVert(&v[1], xy1, 0, colour);
+	PD_SetVert(&v[2], xy2, 0, colour);
+	PD_SetVert(&v[3], xy3, 0, colour);
+	PD_AddPoly(tiles_ot[2], 4, 0, 0, 0, v);
+	tiles_poly += 3;
+	return tiles_prim;
 #if 0
 	POLY_F4 *prim = (POLY_F4 *)tiles_prim;
 	unsigned int w1;
@@ -352,16 +448,36 @@ char *TilesPolyMode2(void)
 	tiles_poly += 3;
 	return tiles_prim;
 #endif
-	return 0;
 }
 
 // [0x26E54] [D] [A]
 // NOTE: [A] asm fragment: a back-face culled POLY_FT4 (nclip of vertices 0, 1, 2), linked to
 // tiles_ot[3]. It does not go on with the model vertices pipeline, and it overwrites the GTE
 // SXY registers of the pending rtpt (as the original).
+// NOTE: [A] psx-pc: nclip is PD_NormalClip of the SXY registers (tiles_gte_sxy), which it overwrites.
 char *TilesPolyMode4(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned int w0 = tiles_poly[0];
+	unsigned int w1 = tiles_poly[1];
+	unsigned int w2 = tiles_poly[2];
+	unsigned int w3 = tiles_poly[3];
+
+	tiles_gte_sxy[0] = tiles_sxy[w1 & 0xFF];
+	tiles_gte_sxy[1] = tiles_sxy[(w1 >> 8) & 0xFF];
+	tiles_gte_sxy[2] = tiles_sxy[(w1 >> 16) & 0xFF];
+	if (PD_NormalClip(tiles_gte_sxy[0], tiles_gte_sxy[1], tiles_gte_sxy[2]) >= 0)
+	{
+		tiles_w[0] = w0;
+		Tiles_GetTPageClut();
+		Tiles_WriteFT4(tiles_ot[3], scratchpad.plot.colours[0],
+					 tiles_gte_sxy[0], (tiles_clut << 16) | (w2 & 0xFFFF),
+					 tiles_sxy[w1 >> 24], (tiles_tpage << 16) | (w3 >> 16),
+					 tiles_gte_sxy[1], w2 >> 16,
+					 tiles_gte_sxy[2], w3);
+	}
+
+	tiles_poly += 5;
+	return tiles_prim;
 #if 0
 	unsigned int w0 = tiles_poly[0];
 	unsigned int w1 = tiles_poly[1];
@@ -386,12 +502,11 @@ char *TilesPolyMode4(void)
 	tiles_poly += 5;
 	return tiles_prim;
 #endif
-	return 0;
 }
 
 // NOTE: [A] helper (loc_26F54): TilesPolyMode0/1/3, a POLY_FT4 (word 0 tpage/clut, 1 the vertex
 // indices drawn 0, 1, 3, 2, 2 uv0 uv2, 3 uv3 uv1) to the given OT entry.
-static char *Tiles_PolyFT4(OTTYPE *entry)
+static char *Tiles_PolyFT4(int entry)
 {
 	unsigned int xy0, xy1, xy2, xy3;
 
@@ -478,9 +593,35 @@ char *TileNxN(MODEL *model, char *prim)
 // NOTE: [A] asm: a flat model of one quad as the 3x3 grid of its first subdivision word into 4
 // POLY_FT4s, linked to the OT entry at scratch_offset (DrawTILES passes 0: tiles_ot[0]). The
 // original links the prims unmasked (the PSX ignores the top byte); addPrim here.
+// NOTE: [A] psx-pc: the OT entry is an index; the prims PD_AddPoly (Tiles_WriteFT4).
 char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int entry = tiles_ot[scratch_offset >> 2];
+	unsigned short *uv;
+	int q;
+
+	tiles_prim = prim;
+	uv = Tiles_SubdivSetup(((unsigned int *)(model + 1))[2]);
+	Tiles_SubdivGrid();
+	tiles_w[0] = *(unsigned int *)model->poly_block;
+	Tiles_GetTPageClut();
+
+	for (q = 0; q < 4; q++)
+	{
+		unsigned int k = tiles_quad_indices[q];
+		int k0 = (k & 0x1E) >> 1;
+		int k1 = ((k >> 8) & 0x1E) >> 1;
+		int k2 = ((k >> 16) & 0x1E) >> 1;
+		int k3 = (k >> 24) >> 1;
+
+		Tiles_WriteFT4(entry, scratchpad.plot.colours[0],
+					 tiles_grid[k0], uv[k0] | (tiles_clut << 16),
+					 tiles_grid[k1], uv[k1] | (tiles_tpage << 16),
+					 tiles_grid[k2], uv[k2],
+					 tiles_grid[k3], uv[k3]);
+	}
+
+	return tiles_prim;
 #if 0
 	OTTYPE *entry = tiles_ot[scratch_offset >> 2];
 	unsigned short *uv;
@@ -509,16 +650,37 @@ char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
 
 	return tiles_prim;
 #endif
-	return 0;
 }
 
 // [0x268FC] [D] [A]
 // NOTE: [A] asm: a flat model of one textured quad (vertices 0-3, drawn 0, 3, 1, 2) as one
 // POLY_FT4 linked to tiles_ot[0]; the caller adds the prim size. The original takes the OT
 // list offset in $a3 (0 from DrawTILES), not in the IDB prototype.
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
 void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned int *w = (unsigned int *)poly;
+	unsigned int xy0, xy1, xy2;
+
+	Tiles_GteLoad(verts);
+	Tiles_GteRtpt();
+	tiles_w[0] = w[0];
+	Tiles_GetTPageClut();
+	xy0 = tiles_gte_sxy[0];
+	xy1 = tiles_gte_sxy[1];
+	xy2 = tiles_gte_sxy[2];
+
+	/* rtps: the SXY FIFO moves on, SXY2 is vertex 3 */
+	tiles_gte_sxy[0] = tiles_gte_sxy[1];
+	tiles_gte_sxy[1] = tiles_gte_sxy[2];
+	tiles_gte_sxy[2] = PD_RotTransPersXY(&verts[3], NULL);
+
+	tiles_prim = prim;
+	Tiles_WriteFT4(tiles_ot[0], scratchpad.plot.colours[0],
+				 xy0, (tiles_clut << 16) | (w[2] & 0xFFFF),
+				 tiles_gte_sxy[2], (tiles_tpage << 16) | (w[3] >> 16),
+				 xy1, w[2] >> 16,
+				 xy2, w[3]);
 #if 0
 	unsigned int *w = (unsigned int *)poly;
 	unsigned int xy0, xy1, xy2;
@@ -542,11 +704,131 @@ void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
 #endif
 }
 
-// [0x270D4] [D]
+// [0x270D4] [D] [A]
 // NOTE: the OT entries are linked directly (see the section comment).
+// NOTE: [A] psx-pc: the OT entries are indices (tiles_ot); there is no prim buffer (current->primptr),
+// the draws get NULL. Apply_* set the drawing's translation and rotation (asmmath.c).
 void DrawTILES(int count)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	CELL_OBJECT *cop;
+	MODEL *model;
+	int prev_yang;
+	int i;
+	int z;
+	int d;
+	int type;
+	int ot0, ot1, ot2;
+	unsigned int na;
+
+	prev_yang = -1;
+
+	if (gRainCount != 0 || gNight != 0)
+	{
+		na = NightAmbient;
+		scratchpad.plot.colours[0] = (na << 16) | (na << 8) | na | 0x2C000000;
+		scratchpad.plot.colours[1] = ((((na * ((LowDetailColour >> 16) & 0xFF)) >> 7) & 0xFF) << 16)
+								   | ((2 * na * ((LowDetailColour >> 8) & 0xFF)) & 0xFF00)
+								   | (((na * (LowDetailColour & 0xFF)) >> 7) & 0xFF)
+								   | 0x28000000;
+		scratchpad.plot.colours[2] = ((((na * ((LowDetailColour2 >> 16) & 0xFF)) >> 7) & 0xFF) << 16)
+								   | ((2 * na * ((LowDetailColour2 >> 8) & 0xFF)) & 0xFF00)
+								   | (((na * (LowDetailColour2 & 0xFF)) >> 7) & 0xFF)
+								   | 0x28000000;
+	}
+	else
+	{
+		scratchpad.plot.colours[0] = 0x2C808080;
+		scratchpad.plot.colours[1] = LowDetailColour | 0x28000000;
+		scratchpad.plot.colours[2] = LowDetailColour2 | 0x28000000;
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		cop = i < 128 ? scratchpad.plot.tiles[i] : tile_overflow_buffer[i - 128];
+
+		if (cop->yang == prev_yang)
+		{
+			z = Apply_InvCameraMatrixSetTrans((IVECTOR *)&cop->pos);
+		}
+		else
+		{
+			prev_yang = cop->yang;
+			z = Apply_InvCameraMatrixAndSetMatrix((IVECTOR *)&cop->pos, (IMATRIX *)&CompoundMatrix[cop->yang]);
+		}
+
+		type = cop->type;
+		model = modelpointers[type];
+
+		if (!((model->shape_flags & SHAPE_FLAG_WATER) || (model->flags2 & MODEL_FLAG_GRASS)) ||
+			(model->shape_flags & SHAPE_FLAG_TILE))
+		{
+			if (z < 8)
+				z = 8;
+			d = z >> 3;
+
+			if (model->shape_flags & SHAPE_FLAG_ROAD)
+			{
+				ot0 = d + 640;
+				ot1 = d + 384;
+			}
+			else
+			{
+				ot0 = d + 384;
+				ot1 = d + 192;
+			}
+			ot2 = d + 50;
+
+			if (ot0 >= 4096)
+			{
+				ot0 = 4095;
+				if (ot1 >= 4096)
+				{
+					ot1 = 4095;
+					if (ot2 >= 4096)
+						ot2 = 4095;
+				}
+			}
+		}
+		else
+		{
+			ot0 = (model->shape_flags & SHAPE_FLAG_WATER) ? 4219 : 4217;
+			ot1 = 4223;
+			ot2 = 4222;
+		}
+
+		/* the list heads (getaddr of the entries), written back after the model: the entries */
+		tiles_ot[0] = ot0 - 3;
+		tiles_ot[1] = ot0 - 4;
+		tiles_ot[2] = ot1;
+		tiles_ot[3] = ot2;
+
+		if (z > building_near_dist)
+		{
+			if (z > building_far_dist && Low2LowerDetailTable[type] != 0xFFFF)
+				type = Low2LowerDetailTable[type];
+
+			model = modelpointers[type];
+
+			if (model->shape_flags & 0x20)
+				Tiles_DrawFlatModelFT4((SVECTOR *)model->vertices, (unsigned char *)model->poly_block, NULL);
+			else
+				Tile1x1(model, NULL);
+		}
+		else
+		{
+			if (Low2HighDetailTable[type] != 0xFFFF)
+				type = Low2HighDetailTable[type];
+
+			model = modelpointers[type];
+
+			if (z < 2000)
+				PlotBuildingModel(model, z);
+			else if (model->shape_flags & 0x20)
+				Tiles_DrawFlatModel(model, NULL, 0);
+			else
+				TileNxN(model, NULL);
+		}
+	}
 #if 0
 	CELL_OBJECT *cop;
 	MODEL *model;
@@ -678,9 +960,18 @@ void DrawTILES(int count)
 // xy, and their screen z into the mesh depths when depth is set. The original interleaves this
 // with making the mesh; the vertices it transforms are always made already, so the result is
 // the same.
+// NOTE: [A] psx-pc: rtpt is PD_RotTransPersXY.
 static void Mesh_Transform(int count, int depth)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int i;
+	int z;
+
+	for (i = 0; i < count; i++)
+	{
+		*(unsigned int *)&scratchpad.mesh.screen[i] = PD_RotTransPersXY((SVECTOR *)&mesh_vertices[i], &z);
+		if (depth)
+			scratchpad.mesh.depth[i] = z;
+	}
 #if 0
 	int i;
 
@@ -701,9 +992,14 @@ static void Mesh_Transform(int count, int depth)
 }
 
 // NOTE: [A] helper: the last mesh vertex through rtps (xy, and z when depth is set).
+// NOTE: [A] psx-pc: rtps is PD_RotTransPersXY.
 static void Mesh_TransformLast(int i, int depth)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int z;
+
+	*(unsigned int *)&scratchpad.mesh.screen[i] = PD_RotTransPersXY((SVECTOR *)&mesh_vertices[i], &z);
+	if (depth)
+		scratchpad.mesh.depth[i] = z;
 #if 0
 	gte_ldv0((SVECTOR *)&mesh_vertices[i]);
 	gte_rtps();
@@ -893,13 +1189,69 @@ static void Mesh_ClipCorner(int n, int k)
 	scratchpad.mesh.clip_uv[n][1] = scratchpad.mesh.uv[k][1];
 }
 
-// [0x27E08] [D]
+// [0x27E08] [D] [A]
 // the 16 (4x4) or 4 (4x1) quads of the mesh as POLY_FT4s; skipped when all 4 depths are 0 or
 // the quad is off screen, clipped (DrawClippedMeshPoly) when it crosses x -128 or 640.
 // NOTE: colour is not read; the prims take scratchpad colours[0]. prim_link is an OT entry.
+// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly at the OT index of prim_link (MESH_LINK).
 void DrawMeshFT4(unsigned int texture_id, unsigned int colour, int num_quads, unsigned int *prim_link)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	const unsigned int *quad_indices = num_quads == 16 ? mesh_quad_indices_x4 : mesh_quad_indices_x1;
+	int set = (texture_id >> 8) & 0x7F;
+	DVECTOR *cq = scratchpad.mesh.clip_quad;
+	short *depth = scratchpad.mesh.depth;
+	unsigned int c0 = scratchpad.plot.colours[0];
+	unsigned int k;
+	int i0, i1, i2, i3;
+	int q;
+	PD_VERT v[4];
+
+	mesh_clut = texture_cluts[0][set * 32 + ((texture_id >> 16) & 0x7F)] << 16;
+	mesh_tpage = texture_pages[set] << 16;
+
+	for (q = 0; q < num_quads; q++)
+	{
+		k = quad_indices[q];
+		i0 = k & 0x1F;
+		i1 = (k >> 8) & 0x1F;
+		i2 = (k >> 16) & 0x1F;
+		i3 = (k >> 24) & 0x1F;
+
+		if (depth[i0] == 0 && depth[i1] == 0 && depth[i2] == 0 && depth[i3] == 0)
+			continue;
+
+		cq[0] = scratchpad.mesh.screen[i0];
+		cq[1] = scratchpad.mesh.screen[i1];
+		cq[3] = scratchpad.mesh.screen[i2];
+		cq[2] = scratchpad.mesh.screen[i3];
+
+		if ((*(unsigned int *)&cq[0] & *(unsigned int *)&cq[1] & 0x80008000 &
+			 *(unsigned int *)&cq[2] & *(unsigned int *)&cq[3]) != 0)
+			continue;
+		if (cq[0].vx >= 512 && cq[1].vx >= 512 && cq[2].vx >= 512 && cq[3].vx >= 512)
+			continue;
+		if (cq[0].vy >= 256 && cq[1].vy >= 256 && cq[2].vy >= 256 && cq[3].vy >= 256)
+			continue;
+
+		Mesh_ClipCorner(0, i0);
+		Mesh_ClipCorner(1, i1);
+		Mesh_ClipCorner(3, i2);
+		Mesh_ClipCorner(2, i3);
+
+		if (cq[0].vx < -128 || cq[1].vx < -128 || cq[2].vx < -128 || cq[3].vx < -128 ||
+			cq[0].vx >= 641 || cq[1].vx >= 641 || cq[2].vx >= 641 || cq[3].vx >= 641)
+		{
+			DrawClippedMeshPoly(prim_link);
+			continue;
+		}
+
+		PD_SetVert(&v[0], *(unsigned int *)&cq[0], *(unsigned short *)scratchpad.mesh.clip_uv[0], c0);
+		PD_SetVert(&v[1], *(unsigned int *)&cq[1], *(unsigned short *)scratchpad.mesh.clip_uv[1], c0);
+		PD_SetVert(&v[2], *(unsigned int *)&cq[3], *(unsigned short *)scratchpad.mesh.clip_uv[3], c0);
+		PD_SetVert(&v[3], *(unsigned int *)&cq[2], *(unsigned short *)scratchpad.mesh.clip_uv[2], c0);
+		PD_AddPoly(MESH_LINK_OT(prim_link), 4, PD_CodeFlags(c0 | 0x2C000000), (unsigned short)(mesh_tpage >> 16),
+			(unsigned short)(mesh_clut >> 16), v);
+	}
 #if 0
 	const unsigned int *quad_indices = num_quads == 16 ? mesh_quad_indices_x4 : mesh_quad_indices_x1;
 	int set = (texture_id >> 8) & 0x7F;
@@ -975,13 +1327,55 @@ static void Mesh_ClampX(DVECTOR *p)
 		p->vx = 762;
 }
 
-// [0x28340] [D]
+// [0x28340] [D] [A]
 // the 4 quads of the 4x1 mesh as POLY_F4s, when a depth is not 0 and a corner is on screen.
 // NOTE: x of corners 1-3 (not 0) and y of all 4 are clamped in the mesh screen xy (as the
 // original). prim_link is an OT entry.
+// NOTE: [A] psx-pc: the POLY_F4 is a PD_AddPoly at the OT index of prim_link (MESH_LINK).
 void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	DVECTOR *s = scratchpad.mesh.screen;
+	short *depth = scratchpad.mesh.depth;
+	unsigned int k;
+	int i0, i1, i2, i3;
+	int q;
+	PD_VERT v[4];
+
+	for (q = 0; q < num_quads; q++)
+	{
+		k = mesh_quad_indices_x1[q];
+		i0 = k & 0x1F;
+		i1 = (k >> 8) & 0x1F;
+		i2 = (k >> 16) & 0x1F;
+		i3 = (k >> 24) & 0x1F;
+
+		if (depth[i0] == 0 && depth[i1] == 0 && depth[i2] == 0 && depth[i3] == 0)
+			continue;
+		if (s[i0].vx < 0 && s[i1].vx < 0 && s[i2].vx < 0 && s[i3].vx < 0)
+			continue;
+		if (s[i0].vx >= 513 && s[i1].vx >= 513 && s[i2].vx >= 513 && s[i3].vx >= 513)
+			continue;
+		if (s[i0].vy >= 241 && s[i1].vy >= 241 && s[i2].vy >= 241 && s[i3].vy >= 241)
+			continue;
+
+		Mesh_ClampX(&s[i1]);
+		Mesh_ClampX(&s[i2]);
+		Mesh_ClampX(&s[i3]);
+		if (s[i0].vy >= 507)
+			s[i0].vy = 506;
+		if (s[i1].vy >= 507)
+			s[i1].vy = 506;
+		if (s[i2].vy >= 507)
+			s[i2].vy = 506;
+		if (s[i3].vy >= 507)
+			s[i3].vy = 506;
+
+		PD_SetVert(&v[0], *(unsigned int *)&s[i0], 0, colour);
+		PD_SetVert(&v[1], *(unsigned int *)&s[i1], 0, colour);
+		PD_SetVert(&v[2], *(unsigned int *)&s[i2], 0, colour);
+		PD_SetVert(&v[3], *(unsigned int *)&s[i3], 0, colour);
+		PD_AddPoly(MESH_LINK_OT(prim_link), 4, PD_CodeFlags(colour) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v);
+	}
 #if 0
 	DVECTOR *s = scratchpad.mesh.screen;
 	short *depth = scratchpad.mesh.depth;
@@ -1032,15 +1426,98 @@ void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link)
 #endif
 }
 
-// [0x287A4] [D]
+// [0x287A4] [D] [A]
 // near tiles: each poly as a subdivided mesh by its 3-bit mode (word 0x24 >> 2, the first poly
 // mode 0): 0 FT4 4x4 (4x4Quad for shape_flags 0x42) to tiles_ot[0] for water/grass else [1],
 // 1 FT4 4x4, 2 F4 4x1, 3 FT4 4x1, 4 back-face culled FT4 4x1, all to tiles_ot[2].
 // NOTE: distance is not read. Poly words: 0 texture (mode 2: byte 1 bit 0 the colour), 1 the
 // vertex indices, 2 uv01, 3 uv23 (kept from the previous poly for mode 2).
+// NOTE: [A] psx-pc: nclip is PD_NormalClip; the OT entries go as MESH_LINK indices.
 void PlotBuildingModel(MODEL *model, int distance)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned char *poly = (unsigned char *)model->poly_block;
+	SVECTOR *verts = (SVECTOR *)model->vertices;
+	unsigned int modes = ((unsigned int *)(model + 1))[0] >> 2;
+	unsigned int uva = 0;
+	unsigned int uvb = 0;
+	unsigned int colour;
+	unsigned int vi;
+	unsigned int *w;
+	DVECTOR *s;
+	int mode = 0;
+	int visible;
+	int nclip;
+	int i;
+
+	for (i = 0; i < model->num_polys; i++)
+	{
+		w = (unsigned int *)poly;
+
+		if (mode == 2)
+		{
+			colour = scratchpad.plot.colours[1 + (poly[1] & 1)];
+		}
+		else
+		{
+			uva = w[2];
+			uvb = w[3];
+			colour = scratchpad.plot.colours[0];
+		}
+		vi = w[1];
+
+		switch (mode)
+		{
+		case 0:
+			if (model->shape_flags & 0x42)
+				MakeMeshFT4x4Quad(vi, uva, uvb, verts);
+			else
+				MakeMeshFT4x4(vi, uva, uvb, verts);
+
+			if ((model->shape_flags & SHAPE_FLAG_WATER) || (model->flags2 & MODEL_FLAG_GRASS))
+				DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[0]));
+			else
+				DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[1]));
+			break;
+		case 1:
+			MakeMeshFT4x4(vi, uva, uvb, verts);
+			DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[2]));
+			break;
+		case 2:
+			MakeMeshF4x1(vi, verts);
+			DrawMeshF4(colour, 4, MESH_LINK(tiles_ot[2]));
+			break;
+		case 3:
+			MakeMeshFT4x1(vi, uva, uvb, verts);
+			DrawMeshFT4(w[0], colour, 4, MESH_LINK(tiles_ot[2]));
+			break;
+		case 4:
+			MakeMeshFT4x1(vi, uva, uvb, verts);
+			s = scratchpad.mesh.screen;
+			visible = (unsigned int)(s[0].vx + 255) < 0x3FF;
+			if ((unsigned int)(s[1].vx + 255) < 0x3FF)
+				visible++;
+			if ((unsigned int)(s[2].vx + 255) < 0x3FF)
+				visible++;
+
+			/* NOTE: when fewer than 2 of the first corners are near the screen, the facing is
+			   taken from points 7, 9, 8 of the other row */
+			if (visible < 2)
+				nclip = PD_NormalClip(*(unsigned int *)&s[7], *(unsigned int *)&s[9], *(unsigned int *)&s[8]);
+			else
+				nclip = PD_NormalClip(*(unsigned int *)&s[0], *(unsigned int *)&s[1], *(unsigned int *)&s[2]);
+
+			if (nclip >= 0)
+				DrawMeshFT4(w[0], colour, 4, MESH_LINK(tiles_ot[2]));
+			break;
+		default:
+			printf("error!! = %d\n", mode);
+			break;
+		}
+
+		mode = modes & 7;
+		modes >>= 3;
+		poly += PolySizes[poly[0]];
+	}
 #if 0
 	unsigned char *poly = (unsigned char *)model->poly_block;
 	SVECTOR *verts = (SVECTOR *)model->vertices;
@@ -1220,9 +1697,17 @@ void ClipMeshEdge(int index_a, int index_b)
 #define MESH_CV_UV(n)	(*(unsigned short *)&mesh_clipped_verts[n].u)
 
 // NOTE: [A] helper: a POLY_FT3 of clipped points.
+// NOTE: [A] psx-pc: a PD_AddPoly at the OT index of mesh_prim_link.
 static void Mesh_AddClippedFT3(int i0, int i1, int i2)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned int colour = (scratchpad.plot.colours[0] & 0xFFFFFF) | 0x24000000;
+	PD_VERT v[3];
+
+	PD_SetVert(&v[0], MESH_CV_XY(i0), MESH_CV_UV(i0), colour);
+	PD_SetVert(&v[1], MESH_CV_XY(i1), MESH_CV_UV(i1), colour);
+	PD_SetVert(&v[2], MESH_CV_XY(i2), MESH_CV_UV(i2), colour);
+	PD_AddPoly(MESH_LINK_OT(mesh_prim_link), 3, PD_CodeFlags(colour), (unsigned short)(mesh_tpage >> 16),
+		(unsigned short)(mesh_clut >> 16), v);
 #if 0
 	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
 
@@ -1240,9 +1725,18 @@ static void Mesh_AddClippedFT3(int i0, int i1, int i2)
 }
 
 // NOTE: [A] helper: a POLY_FT4 of clipped points in prim order.
+// NOTE: [A] psx-pc: a PD_AddPoly at the OT index of mesh_prim_link.
 static void Mesh_AddClippedFT4(int i0, int i1, int i2, int i3)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	unsigned int colour = scratchpad.plot.colours[0];
+	PD_VERT v[4];
+
+	PD_SetVert(&v[0], MESH_CV_XY(i0), MESH_CV_UV(i0), colour);
+	PD_SetVert(&v[1], MESH_CV_XY(i1), MESH_CV_UV(i1), colour);
+	PD_SetVert(&v[2], MESH_CV_XY(i2), MESH_CV_UV(i2), colour);
+	PD_SetVert(&v[3], MESH_CV_XY(i3), MESH_CV_UV(i3), colour);
+	PD_AddPoly(MESH_LINK_OT(mesh_prim_link), 4, PD_CodeFlags(colour | 0x2C000000), (unsigned short)(mesh_tpage >> 16),
+		(unsigned short)(mesh_clut >> 16), v);
 #if 0
 	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
 

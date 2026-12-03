@@ -12,6 +12,73 @@ int gPlayerCarLights;					/* 0x96AA4 */
 int gSmokeDetail = 1;					/* 0x96ABC */
 int gcar_num;							/* 0x9740C */
 
+/* ---- [A] psx-pc: the GTE steps of the smoke positions (rule 5) ----
+   The PSX loads drawCarMat[id] into the GTE (ISetRotMatrix) and turns the offsets with gte_rt /
+   _MatrixRotate. Here the same integer math works on the matrix given, so the step's GTE state
+   (asmmath.c gteRot / gteTrans) is not changed by the drawing. */
+
+// [A]
+// gte_ldtr(t) + gte_ldv0(v) + gte_rt + gte_stlvnl(out): out = (t << 12 + m * v) >> 12
+static void Cos_RotTrans(IMATRIX *m, SVECTOR *v, int tx, int ty, int tz, IVECTOR *out)
+{
+	int t[3];
+	int r[3];
+	int i;
+
+	t[0] = tx;
+	t[1] = ty;
+	t[2] = tz;
+
+	for (i = 0; i < 3; i++)
+		r[i] = (int)((((long long)t[i] << 12) + (long long)m->m[i][0] * v->vx + (long long)m->m[i][1] * v->vy +
+			(long long)m->m[i][2] * v->vz) >> 12);
+
+	out->vx = r[0];
+	out->vy = r[1];
+	out->vz = r[2];
+}
+
+// [A]
+// the PsyQ split of a long component for ApplyRotMatrixLV (as asmmath.c ISplitLV)
+static void Cos_SplitLV(int v, int *hi, int *lo)
+{
+	if (v < 0)
+	{
+		*lo = (short)-(-v >> 15);
+		*hi = (short)-(-v & 0x7FFF);
+	}
+	else
+	{
+		*lo = (short)(v >> 15);
+		*hi = (short)(v & 0x7FFF);
+	}
+}
+
+// [A]
+// _MatrixRotate (IMatrixRotate: ApplyRotMatrixLV) with m as the rotation; the pad is not touched.
+static void Cos_MatrixRotate(IMATRIX *m, IVECTOR *pos)
+{
+	int hi[3], lo[3];
+	int r[3];
+	int i;
+	long long rl, rh;
+
+	Cos_SplitLV(pos->vx, &hi[0], &lo[0]);
+	Cos_SplitLV(pos->vy, &hi[1], &lo[1]);
+	Cos_SplitLV(pos->vz, &hi[2], &lo[2]);
+
+	for (i = 0; i < 3; i++)
+	{
+		rl = (long long)m->m[i][0] * lo[0] + (long long)m->m[i][1] * lo[1] + (long long)m->m[i][2] * lo[2];
+		rh = ((long long)m->m[i][0] * hi[0] + (long long)m->m[i][1] * hi[1] + (long long)m->m[i][2] * hi[2]) >> 12;
+		r[i] = (int)rh + (int)rl * 8;
+	}
+
+	pos->vx = r[0];
+	pos->vy = r[1];
+	pos->vz = r[2];
+}
+
 // [0x4388c] [D]
 void AddReverseLight(int id)
 {
@@ -331,11 +398,64 @@ int AddNightLights(int id)
 	return result;
 }
 
-// [0x467dc] [D]
+// [0x467dc] [D] [A]
+// NOTE: [A] psx-pc: ISetRotMatrix + gte_rt and _MatrixRotate are Cos_RotTrans / Cos_MatrixRotate
+// on drawCarMat[id] (the same integer results, the step's GTE is not loaded).
 void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	char damagedCopy;
+	CAR_COSMETICS *carCos;
+	CAR_DATA *cp;
+	IMATRIX *carMatrix;
+	int exhaustVZ;
+	int finalWidth;
+	int smokeType;
+	IVECTOR exhaust;
+	SVECTOR svec;
+	IVECTOR drift;
+	SVECTOR svecCopy;
+
+	damagedCopy = damaged;
+	if ((CameraCnt & 3) != (id & 3))
+		return;
+
+	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
+	if (gSmokeDetail == 0 || pauseflag != 0)
+		return;
+
+	cp = &car_data[id];
+	exhaust.vx = cp->location.vx;
+	exhaust.vy = -cp->location.vy;
+	exhaust.vz = cp->location.vz;
+	exhaust.pad = cp->location.pad;
+	carMatrix = &drawCarMat[id];
+
+	exhaustVZ = carCos->policeLight.vz;
+	svec.vx = carCos->policeLight.vx;
+	svec.vy = carCos->policeLight.vy;
+	svec.vz = exhaustVZ - (cp->damage[3] >> 6);
+	svec.pad = carCos->policeLight.pad;
+	/* NOTE: svec with the damage offset is never used: the original turns the plain offset */
+	svecCopy = carCos->policeLight;
+	Cos_RotTrans(carMatrix, &svecCopy, exhaust.vx, exhaust.vy, exhaust.vz, &exhaust);
+
+	drift.vy = -1;
+	drift.vx = 0;
+	drift.vz = 2;
+	drift.pad = 0;
+	Cos_MatrixRotate(carMatrix, &drift);
+	if (damagedCopy != 0)
+	{
+		finalWidth = 200;
+		smokeType = 1;
+	}
+	else
+	{
+		finalWidth = 100;
+		smokeType = 2;
+	}
+	Setup_Smoke(&exhaust, 20, finalWidth, smokeType, WheelSpeed, &drift, 1);
+#if 0 // the PSX code
 	char damagedCopy;
 	CAR_COSMETICS *carCos;
 	CAR_DATA *cp;
@@ -395,11 +515,60 @@ void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 #endif
 }
 
-// [0x46a1c] [D]
+// [0x46a1c] [D] [A]
+// NOTE: [A] psx-pc: ISetRotMatrix + gte_rt are Cos_RotTrans on drawCarMat[id]; the rand() call
+// stays (rule 6).
 void AddSmokingEngine(int id, int blackSmoke, int WheelSpeed)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	CAR_COSMETICS *carCos;
+	int smokeVZ;
+	CAR_DATA *cp;
+	IMATRIX *carMatrix;
+	int finalWidth;
+	int smokeType;
+	IVECTOR smokePos;
+	IVECTOR drift;
+	SVECTOR svec;
+	SVECTOR svecCopy;
+
+	if ((CameraCnt & 3) != (id & 3))
+		return;
+
+	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
+	if (gSmokeDetail == 0 || pauseflag != 0)
+		return;
+
+	smokeVZ = carCos->smoke.vz;
+	svec.vx = carCos->smoke.vx;
+	svec.vy = carCos->smoke.vy;
+	svec.vz = smokeVZ;
+	svec.pad = carCos->smoke.pad;
+	svec.vx = (rand() & 0x7F) - 64;
+	cp = &car_data[id];
+	smokePos.vx = cp->location.vx;
+	smokePos.vy = -cp->location.vy;
+	smokePos.vz = cp->location.vz;
+	smokePos.pad = cp->location.pad;
+	if (blackSmoke != 0)
+		smokePos.vy = -cp->location.vy - 50;
+
+	carMatrix = &drawCarMat[id];
+	svecCopy = svec;
+	Cos_RotTrans(carMatrix, &svecCopy, smokePos.vx, smokePos.vy, smokePos.vz, &smokePos);
+
+	GetSmokeDrift(&drift);
+	if (blackSmoke != 0)
+	{
+		finalWidth = 500;
+		smokeType = 1;
+	}
+	else
+	{
+		finalWidth = 400;
+		smokeType = 2;
+	}
+	Setup_Smoke(&smokePos, 100, finalWidth, smokeType, WheelSpeed, &drift, 0);
+#if 0 // the PSX code
 	CAR_COSMETICS *carCos;
 	int smokeVZ;
 	CAR_DATA *cp;
@@ -455,11 +624,44 @@ void AddSmokingEngine(int id, int blackSmoke, int WheelSpeed)
 #endif
 }
 
-// [0x46c58] [D]
+// [0x46c58] [D] [A]
+// NOTE: [A] psx-pc: ISetRotMatrix + gte_rt are Cos_RotTrans on drawCarMat[id]; the two rand()
+// calls stay (rule 6).
 void AddFlamingEngine(int id)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	CAR_COSMETICS *carCos;
+	int fireVZ;
+	CAR_DATA *cp;
+	IVECTOR smokePos;
+	SVECTOR svec;
+	IVECTOR drift;
+	SVECTOR svecCopy;
+
+	if ((CameraCnt & 1) != (id & 1))
+		return;
+
+	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
+	if (gSmokeDetail == 0 || pauseflag != 0)
+		return;
+
+	fireVZ = carCos->fire.vz;
+	svec.vx = carCos->fire.vx;
+	svec.vy = carCos->fire.vy;
+	svec.vz = fireVZ;
+	svec.pad = carCos->fire.pad;
+	svec.vx += rand() & 0x3F;
+	svec.vz += rand() & 0x3F;
+	cp = &car_data[id];
+	smokePos.vx = cp->location.vx;
+	smokePos.vy = -cp->location.vy;
+	smokePos.vz = cp->location.vz;
+	smokePos.pad = cp->location.pad;
+	svecCopy = svec;
+	Cos_RotTrans(&drawCarMat[id], &svecCopy, smokePos.vx, smokePos.vy, smokePos.vz, &smokePos);
+
+	memset(&drift, 0, sizeof(drift));
+	Setup_Smoke(&smokePos, 50, 100, 4, 0, &drift, 0);
+#if 0 // the PSX code
 	CAR_COSMETICS *carCos;
 	int fireVZ;
 	CAR_DATA *cp;

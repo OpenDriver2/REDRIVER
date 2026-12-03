@@ -260,10 +260,21 @@ int CheckCameraChange(int frameCount)
 
 // [A]
 // A black LINE_F2 of the camera bar.
+// NOTE: [A] psx-pc: the LINE_F2 is a PD_AddLine at OT index 0.
 static void CameraBarLine(int x, int y0, int y1)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_VERT v[2];
+
+	v[0].x = (short)x;
+	v[0].y = (short)y0;
+	v[1].x = (short)x;
+	v[1].y = (short)y1;
+	v[0].u = v[0].v = v[1].u = v[1].v = 0;
+	v[0].r = v[0].g = v[0].b = 0;
+	v[1].r = v[1].g = v[1].b = 0;
+	v[0].pad = v[1].pad = 0;
+	PD_AddLine(0, 0, &v[0], &v[1]);
+#if 0 // the PSX code
 	LINE_F2 *bar;
 
 	bar = (LINE_F2 *)current->primptr;
@@ -275,13 +286,124 @@ static void CameraBarLine(int x, int y0, int y1)
 #endif
 }
 
-// [0x58FCC] [D]
+// [0x58FCC] [D] [A]
+// NOTE: [A] psx-pc: the POLY_G4s are PD_AddPoly at OT index 0, the lines CameraBarLine.
 // The camera bar: a coloured box for each camera change, the frame ticks and the start and
 // end marks, scrolling past the current frame.
 unsigned int CameraBar(int cameraCnt)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PLAYBACKCAMERA *cam;
+	PD_VERT v[4];
+	int c;
+	int red, green, blue;
+	int first, last;
+	int min_x, max_x, bar_x;
+	int frame;
+	int idx;
+	int x;
+
+	red = 0;
+	green = 0;
+	blue = 0;
+	first = 1;
+	last = 1;
+	idx = 0;
+
+	CameraBarLine(CAMERA_BAR_CENTRE, 12, 22);
+	if (PlaybackCamera->FrameCnt == CAMERA_FREE)
+		return CAMERA_FREE;
+
+	do
+	{
+		cam = &PlaybackCamera[idx];
+		if (cam->next < MAX_REPLAY_CAMERAS)
+			frame = PlaybackCamera[cam->next].FrameCnt;
+		else
+			frame = CAMERA_BAR_NO_END;
+		if (*ReplayParameterPtr + 1 < frame)
+		{
+			last = 2;
+			frame = *ReplayParameterPtr + 1;
+		}
+
+		min_x = cam->FrameCnt + CAMERA_BAR_CENTRE - cameraCnt;
+		bar_x = cam->FrameCnt + CAMERA_BAR_CENTRE - (cam->FrameCnt & (CAMERA_BAR_TICK - 1)) - cameraCnt;
+		max_x = frame + CAMERA_BAR_CENTRE - cameraCnt;
+
+		if (first && min_x >= CAMERA_BAR_LEFT && min_x < CAMERA_BAR_MAX_X)
+			CameraBarLine(min_x, 15, 19);
+
+		for (x = 0; x < last; x++)
+		{
+			if ((unsigned)(max_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
+				CameraBarLine(max_x + x, 15, 19);
+		}
+
+		for (; bar_x < max_x; bar_x += CAMERA_BAR_TICK)
+		{
+			if ((unsigned)(bar_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
+				CameraBarLine(bar_x, 17, 19);
+		}
+
+		switch (cam->cameraview & 7)
+		{
+			case CAMERA_VIEW_TRIPOD:
+				red = 0;
+				green = 255;
+				blue = 0;
+				break;
+			case CAMERA_VIEW_CHASE:
+				red = 255;
+				green = 0;
+				blue = 0;
+				break;
+			case CAMERA_VIEW_IN_CAR:
+				red = 70;
+				green = (cam->angle.pad != 0) ? 255 : 70;
+				blue = 255;
+				break;
+			case CAMERA_VIEW_ZOOM:
+				red = 255;
+				green = 255;
+				blue = 0;
+				break;
+		}
+
+		for (c = 0; c < 4; c++)
+		{
+			int shift = c == 0 ? 0 : (c == 1 ? 1 : 2);
+
+			v[c].u = 0;
+			v[c].v = 0;
+			v[c].r = (unsigned char)(red >> shift);
+			v[c].g = (unsigned char)(green >> shift);
+			v[c].b = (unsigned char)(blue >> shift);
+			v[c].pad = 0;
+		}
+
+		idx = cam->next;
+
+		if (min_x > CAMERA_BAR_MAX_X)
+			return max_x <= CAMERA_BAR_MAX_X;
+		if (max_x > CAMERA_BAR_MAX_X)
+			max_x = CAMERA_BAR_MAX_X;
+		if (max_x >= CAMERA_BAR_MIN_X)
+		{
+			if (min_x < CAMERA_BAR_MIN_X)
+				min_x = CAMERA_BAR_MIN_X;
+			v[0].x = (short)min_x; v[0].y = 15;
+			v[1].x = (short)max_x; v[1].y = 15;
+			v[2].x = (short)min_x; v[2].y = 20;
+			v[3].x = (short)max_x; v[3].y = 20;
+			PD_AddPoly(0, 4, PD_GOURAUD, 0, 0, v);
+			first = 0;
+		}
+	}
+	while (idx < MAX_REPLAY_CAMERAS && PlaybackCamera[idx].FrameCnt != CAMERA_FREE);
+
+	// NOTE: the original returns its last compare; no caller uses it.
+	return idx < MAX_REPLAY_CAMERAS;
+#if 0 // the PSX code
 	PLAYBACKCAMERA *cam;
 	POLY_G4 *camera;
 	int red, green, blue;
@@ -386,7 +508,6 @@ unsigned int CameraBar(int cameraCnt)
 	// NOTE: the original returns its last compare; no caller uses it.
 	return idx < MAX_REPLAY_CAMERAS;
 #endif
-	return 0;
 }
 
 // [0x59658] [D]
@@ -423,12 +544,101 @@ int DeleteAllCameras(void)
 	return 255;
 }
 
-// [0x5972C] [D]
+// [0x5972C] [D] [A]
+// NOTE: [A] psx-pc: each SPRT is a PD_AddSprite, the off-screen POLY_FT3 a PD_AddDrawMode, at OT index 0.
 // Draws an icon row; greys the icons that cannot be used now.
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	static int FlashCnt = 0;			/* IDB FlashCnt$42 */
+	REPLAY_ICON *icon;
+	TEXTURE_DETAILS *Icon_texture;
+	int flags;
+	unsigned int rgb;
+	int count;
+	int ramp;
+
+	count = 0;
+	if (CameraCnt < *ReplayParameterPtr)
+	{
+		GreyIcons[8] = 0;
+		GreyIcons[5] = 0;
+		GreyIcons[3] = 0;
+		GreyIcons[2] = 0;
+		GreyIcons[1] = 0;
+		GreyIcons[4] = NoMoreCamerasErrorMessage() != 0;
+	}
+	else
+	{
+		if (time_taken == 0)
+			time_taken = vblcounter;
+		SetFastForward = 0;
+		FastForward = 0;
+		GreyIcons[8] = 1;
+		GreyIcons[5] = 1;
+		GreyIcons[4] = 1;
+		GreyIcons[3] = 1;
+		GreyIcons[2] = 1;
+		GreyIcons[1] = 1;
+	}
+	GreyIcons[7] = gNoReplaySaveAllowed != 0;
+	GreyIcons[18] = tracking_car == 0 || OK_To_Zoom() == 0;
+	GreyIcons[21] = FirstCamera() != 0;
+	GreyIcons[6] = GreyIcons[21];
+
+	for (; *menu != 255; menu++, count++)
+	{
+		icon = &replay_icons[*menu];
+		Icon_texture = icon->texture;
+		if (selected == count)
+		{
+			SetTextColour(255, 255, 64);
+			PrintString(icon->TextPtr, icon->tx + x_offset + 1, icon->ty);
+		}
+
+		flags = 0;
+		if (GreyIcons[*menu] != 0)
+		{
+			flags = PD_SEMITRANS;
+			rgb = PD_RGB(32, 32, 32);
+		}
+		else if (selected == count)
+		{
+			ramp = FlashCnt & 0xF;
+			if (ramp < 8)
+				ramp = 7 - ramp;
+			else
+				ramp -= 7;
+			if (EditMode != 0)
+			{
+				rgb = PD_RGB(ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
+				FlashCnt++;
+			}
+			else
+			{
+				rgb = PD_RGB(255, 255, 255);
+				FlashCnt = 0;
+			}
+		}
+		else
+		{
+			rgb = PD_RGB(100, 100, 100);
+		}
+		PD_AddSprite(0, flags, icon->x + x_offset + 1, icon->y + 16,
+			Icon_texture->coords.u1 - Icon_texture->coords.u0 + 1,
+			Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1,
+			Icon_texture->coords.u0, Icon_texture->coords.v0, Icon_texture->clutid, rgb);
+
+		/* the off-screen POLY_FT3 that sets the icon tpage */
+		PD_AddDrawMode(0, Icon_texture->tpageid);
+	}
+
+	if (SetFastForward != 0)
+	{
+		SetFastForward--;
+		if (SetFastForward == 0)
+			FastForward = 1;
+	}
+#if 0 // the PSX code
 	static int FlashCnt = 0;			/* IDB FlashCnt$42 */
 	REPLAY_ICON *icon;
 	TEXTURE_DETAILS *Icon_texture;

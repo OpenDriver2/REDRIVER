@@ -175,12 +175,335 @@ int NewLamp[21];	/* 0xBBDD0 */
 TEXTURE_DETAILS bird_texture1;	/* 0xBBE24 */
 TEXTURE_DETAILS bird_texture2;	/* 0xBBE34 */
 
-// [0x40BAC] [D]
+/* [A] psx-pc: the integer GTE operations of the PSX drawing code, with the matrix given. They give
+   the PSX results without loading the step's GTE state (ISetRotMatrix, asmmath.c), so the drawing
+   does not change the step (docs/psx_render.md). The projection itself is PD_RotTransPers. */
+
+/* the GTE MVMVA sum of one row: (tr << 12) + row * v, 64-bit, then >> 12 when sf is set */
+static int FxMac(int tr, const short *row, int vx, int vy, int vz, int sf)
+{
+	long long mac;
+
+	mac = ((long long)tr << 12) + (long long)row[0] * vx + (long long)row[1] * vy + (long long)row[2] * vz;
+	return (int)(sf ? mac >> 12 : mac);
+}
+
+/* the GTE IR limit (lm = 0) */
+static int FxLimit(int v)
+{
+	if (v > 0x7FFF)
+		return 0x7FFF;
+	if (v < -0x8000)
+		return -0x8000;
+	return v;
+}
+
+/* the PsyQ split of a long component, as ApplyRotMatrixLV (asmmath.c) */
+static void FxSplitLV(int v, int *hi, int *lo)
+{
+	if (v < 0)
+	{
+		*lo = (short)-(-v >> 15);
+		*hi = (short)-(-v & 0x7FFF);
+	}
+	else
+	{
+		*lo = (short)(v >> 15);
+		*hi = (short)(v & 0x7FFF);
+	}
+}
+
+// [A]
+// SetRotMatrix(m) + MatrixRotate(pos) of a drawing function: pos = m * pos (ApplyRotMatrixLV).
+void FxMatrixRotate(const IMATRIX *m, IVECTOR *pos)
+{
+	int hi[3], lo[3];
+	int r[3];
+	int i;
+
+	FxSplitLV(pos->vx, &hi[0], &lo[0]);
+	FxSplitLV(pos->vy, &hi[1], &lo[1]);
+	FxSplitLV(pos->vz, &hi[2], &lo[2]);
+
+	for (i = 0; i < 3; i++)
+		r[i] = FxMac(0, m->m[i], hi[0], hi[1], hi[2], 1) + FxMac(0, m->m[i], lo[0], lo[1], lo[2], 0) * 8;
+
+	pos->vx = r[0];
+	pos->vy = r[1];
+	pos->vz = r[2];
+}
+
+// [A]
+// Apply_Inv_CameraMatrix (asmmath.c, 0x2C564) of a drawing function: gte_ldlvl (16 bits of each
+// component), gte_lcir with inv_camera_matrix in the colour matrix (Set_Inv_CameraMatrix) and
+// gte_stlvl (the IR registers, limited to a short).
+void FxApplyInvCamera(IVECTOR *v)
+{
+	int x, y, z;
+
+	x = (short)v->vx;
+	y = (short)v->vy;
+	z = (short)v->vz;
+
+	v->vx = FxLimit(FxMac(0, inv_camera_matrix.m[0], x, y, z, 1));
+	v->vy = FxLimit(FxMac(0, inv_camera_matrix.m[1], x, y, z, 1));
+	v->vz = FxLimit(FxMac(0, inv_camera_matrix.m[2], x, y, z, 1));
+}
+
+// [A]
+// gte_SetRotMatrix(m) + gte_ldtr(tx, ty, tz) + gte_ldv0(v) + gte_rt of a drawing function: the
+// MAC registers (gte_stlvnl) to out, the IR registers (gte_stsv) to sout; either may be NULL.
+void FxRotTrans(const IMATRIX *m, int tx, int ty, int tz, const SVECTOR *v, IVECTOR *out, SVECTOR *sout)
+{
+	int r[3];
+
+	r[0] = FxMac(tx, m->m[0], v->vx, v->vy, v->vz, 1);
+	r[1] = FxMac(ty, m->m[1], v->vx, v->vy, v->vz, 1);
+	r[2] = FxMac(tz, m->m[2], v->vx, v->vy, v->vz, 1);
+
+	if (out)
+	{
+		out->vx = r[0];
+		out->vy = r[1];
+		out->vz = r[2];
+	}
+
+	if (sout)
+	{
+		sout->vx = (short)FxLimit(r[0]);
+		sout->vy = (short)FxLimit(r[1]);
+		sout->vz = (short)FxLimit(r[2]);
+	}
+}
+
+// [A]
+// MulMatrix0 of a drawing function: m2 = m0 * m1 (each element limited to a short), without
+// making m0 the step's current rotation. m2 may be m1.
+void FxMulMatrix0(const IMATRIX *m0, const IMATRIX *m1, IMATRIX *m2)
+{
+	short r[3][3];
+	int i, j;
+
+	for (j = 0; j < 3; j++)
+		for (i = 0; i < 3; i++)
+			r[i][j] = (short)FxLimit(FxMac(0, m0->m[i], m1->m[0][j], m1->m[1][j], m1->m[2][j], 1));
+
+	memcpy(m2->m, r, sizeof(r));
+}
+
+// [A]
+// gte_ldv0(v) + gte_rtps + gte_stsxy into a PD vertex with the projection the drawing set
+// (PD_SetRotMatrix, PD_SetTransVector); returns the screen z (gte_stsz).
+int FxRtps(const SVECTOR *v, PD_VERT *out)
+{
+	DVECTOR sxy;
+	int sz;
+
+	PD_RotTransPers(v, &sxy, &sz);
+	out->x = sxy.vx;
+	out->y = sxy.vy;
+	return sz;
+}
+
+// [A]
+// The texture coordinates of a TEXTURE_DETAILS into the 4 vertices of a quad.
+void FxSetQuadUV(PD_VERT *p, const TEXTURE_DETAILS *tex)
+{
+	p[0].u = tex->coords.u0;
+	p[0].v = tex->coords.v0;
+	p[1].u = tex->coords.u1;
+	p[1].v = tex->coords.v1;
+	p[2].u = tex->coords.u2;
+	p[2].v = tex->coords.v2;
+	p[3].u = tex->coords.u3;
+	p[3].v = tex->coords.v3;
+}
+
+// [0x40BAC] [D] [A]
 // NOTE: the rear pool colour is stored as (r, b, g) >> 1, as in the original.
+// NOTE: [A] psx-pc: the GTE work is FxMatrixRotate / FxRotTrans / FxRtps with PD_SetRotMatrix,
+// the POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c); spolys and primptr (the
+// primitive buffer) are not kept.
 int PlacePoolForCar(int id, CVECTOR *col, int front)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int inCar;
+	int poolMode;
+	int numPoints;
+	CAR_DATA *cp;
+	int pointCount;
+	IVECTOR *point;
+	SVECTOR *outPoint;
+	int midHeight;
+	int groundHeight;
+	int i;
+	int quad;
+	unsigned char *indices;
+	short lightLevel;
+	SVECTOR points[27];
+	SVECTOR sout[27];
+	IVECTOR s1[12];
+	IVECTOR averagepos;
+	IVECTOR mid_position;
+	IVECTOR toss;
+	PD_VERT p[4];
+	int z;
+
+	inCar = 0;
+	poolMode = 0;
+	cp = &car_data[id];
+
+	if (cameraview == 2)
+		inCar = (id == CameraCar);
+
+	if (front != 0)
+	{
+		s1[0].vx = 200;
+		s1[1].vx = -600;
+		s1[2].vx = -30;
+		s1[3].vx = -210;
+		s1[4].vx = 600;
+		s1[5].vx = -200;
+		s1[6].vx = 210;
+		s1[7].vx = 30;
+		s1[8].vx = -120;
+		s1[9].vx = -120;
+		s1[10].vx = 120;
+		s1[11].vx = 120;
+
+		s1[2].vz = -550;
+		s1[3].vz = -550;
+		s1[6].vz = -550;
+		s1[7].vz = -550;
+
+		if (inCar)
+		{
+			s1[0].vz = -1650;
+			s1[1].vz = -1650;
+			s1[4].vz = -1650;
+			s1[5].vz = -1650;
+			s1[8].vz = -2650;
+			s1[10].vz = -2650;
+			s1[9].vz = -540;
+			s1[11].vz = -540;
+			LightSortCorrect = -800;
+		}
+		else
+		{
+			s1[0].vz = -2150;
+			s1[1].vz = -2150;
+			s1[4].vz = -2150;
+			s1[5].vz = -2150;
+			s1[8].vz = -2250;
+			s1[10].vz = -2250;
+			s1[9].vz = -550;
+			s1[11].vz = -550;
+			LightSortCorrect = -90;
+		}
+
+		poolMode = 3;
+	}
+	else
+	{
+		s1[0].vx = -300;
+		s1[0].vz = 750;
+		s1[1].vx = 300;
+		s1[1].vz = 750;
+		s1[2].vx = -300;
+		s1[2].vz = 450;
+		s1[3].vx = 300;
+		s1[3].vz = 450;
+	}
+
+	averagepos.vx = 0;
+	averagepos.vz = 0;
+
+	mid_position.vx = 0;
+	mid_position.vy = 0;
+	mid_position.vz = -500;
+	FxMatrixRotate(&drawCarMat[id], &mid_position);
+	mid_position.vx += cp->location.vx;
+	mid_position.vz += cp->location.vz;
+	midHeight = -MapHeight(&mid_position);
+
+	/* the ground points; one far above or below the pool centre gets the centre height */
+	numPoints = (poolMode == 3) ? POOL_FRONT_POINTS : POOL_REAR_POINTS;
+	point = s1;
+	outPoint = points;
+
+	for (pointCount = 0; pointCount < numPoints; pointCount++, point++, outPoint++)
+	{
+		point->vy = 0;
+		FxMatrixRotate(&drawCarMat[id], point);
+
+		toss.vx = point->vx + cp->location.vx;
+		toss.vz = point->vz + cp->location.vz;
+
+		outPoint->vx = toss.vx - camera_position.vx;
+		outPoint->vz = toss.vz - camera_position.vz;
+
+		averagepos.vx += outPoint->vx;
+		averagepos.vz += outPoint->vz;
+
+		groundHeight = -MapHeight(&toss);
+
+		if (groundHeight - midHeight > POOL_MAX_STEP || midHeight - groundHeight > POOL_MAX_STEP)
+			groundHeight = midHeight;
+
+		outPoint->vy = groundHeight - camera_position.vy;
+	}
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	if (poolMode != 0)
+	{
+		for (i = 0; i < POOL_FRONT_POINTS; i++)
+			FxRotTrans(&inv_camera_matrix, dummy.vx, dummy.vy, dummy.vz, &points[i], NULL, &sout[i]);
+
+		indices = (unsigned char *)PoolPrimData;
+
+		for (quad = 0; quad < POOL_FRONT_QUADS; quad++, indices += 4)
+		{
+			PD_SetRotMatrix(&fixedMeshMatrix);
+			PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+			lightLevel = (quad & 2) ? LeftLight : RightLight;
+			light_col = (lightLevel * 4 + lightLevel) * 16;
+
+			if (light_col == 0)
+				continue;
+
+			if (quad & 1)
+				sQuad(&sout[indices[0]], &sout[indices[2]], &sout[indices[3]], &sout[indices[1]]);
+			else
+				sQuad(&sout[indices[1]], &sout[indices[3]], &sout[indices[2]], &sout[indices[0]]);
+		}
+	}
+	else
+	{
+		FxRtps(&points[0], &p[0]);
+		FxRtps(&points[1], &p[1]);
+		z = FxRtps(&points[2], &p[2]);
+
+		FxSetQuadUV(p, &light_pool_texture);
+
+		p[0].r = col->r >> 1;
+		p[0].g = col->b >> 1;
+		p[0].b = col->g >> 1;
+
+		if (z > 40)
+			z -= 40;
+
+		if (z >= 50)
+		{
+			FxRtps(&points[3], &p[3]);
+			PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p);
+		}
+	}
+
+	LightSortCorrect = LIGHT_SORT_DEFAULT;
+	return LIGHT_SORT_DEFAULT;
+#if 0 // the PSX primitives
 	int inCar;
 	int poolMode;
 	int numPoints;
@@ -498,11 +821,97 @@ int CreateBirds(IVECTOR *position, int count)
 	return (count != 0) ? -1 : 0;
 }
 
-// [0x41690] [D]
+// [0x41690] [D] [A]
+// NOTE: [A] psx-pc: the GTE work is FxApplyInvCamera / FxRtps with the PD projection, the
+// POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c).
 void DisplayBirds(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	BIRD *bird;
+	int i;
+	short w;
+	short h;
+	TEXTURE_DETAILS *tex;
+	IVECTOR v;
+	SVECTOR verts[4];
+	PD_VERT p[4];
+	int z;
+
+	if (birds[0].life == 0)
+		return;
+
+	bird = birds;
+	for (i = numBirds - 1; i != -1; i--, bird++)
+	{
+		if (bird->life <= 0)
+			continue;
+
+		v.vx = bird->position.vx - camera_position.vx;
+		v.vy = bird->position.vy - camera_position.vy;
+		v.vz = bird->position.vz - camera_position.vz;
+		FxApplyInvCamera(&v);
+
+		PD_SetTransVector(v.vx, v.vy, v.vz);
+		PD_SetRotMatrix(&norot);
+
+		/* out of the 225..13499 depth range: all the birds go */
+		if ((unsigned int)(v.vz - 225) >= 13275)
+		{
+			bird->life = 0;
+			return;
+		}
+
+		if (bird->step < 4)
+		{
+			w = 40;
+			h = 19;
+		}
+		else
+		{
+			w = 64;
+			h = 24;
+		}
+
+		verts[0].vx = -w;
+		verts[0].vy = -h;
+		verts[0].vz = 0;
+		verts[1].vx = w;
+		verts[1].vy = -h;
+		verts[1].vz = 0;
+		verts[2].vx = -w;
+		verts[2].vy = h;
+		verts[2].vz = 0;
+		verts[3].vx = w;
+		verts[3].vy = h;
+		verts[3].vz = 0;
+
+		FxRtps(&verts[0], &p[0]);
+		FxRtps(&verts[1], &p[1]);
+		z = FxRtps(&verts[2], &p[2]);
+
+		tex = (bird->step < 4) ? &bird_texture2 : &bird_texture1;
+		FxSetQuadUV(p, tex);
+
+		p[0].r = 128;
+		p[0].g = 128;
+		p[0].b = 128;
+
+		if (z < BIRD_MIN_Z)
+			return;
+
+		FxRtps(&verts[3], &p[3]);
+		PD_AddPoly(z >> 3, 4, PD_TEXTURED, tex->tpageid, tex->clutid, p);
+
+		bird->position.vx += bird->direction.vx;
+		bird->position.vy += bird->direction.vy;
+		bird->position.vz += bird->direction.vz;
+
+		bird->step--;
+		if (bird->step == -1)
+			bird->step = BIRD_FRAMES;
+
+		bird->life--;
+	}
+#if 0 // the PSX primitives
 	BIRD *bird;
 	int i;
 	short w;
@@ -1299,12 +1708,64 @@ void FindCarLightFade(int id)
 	CarLightFadeFront = 900 - (carLightAngleAbs + carLightPitchAbs);
 }
 
-// [0x43FDC] [D]
-// NOTE: reflectionPos is left unset when wetness < 10, as in the original.
+// [0x43FDC] [D] [A]
+// NOTE: reflectionPos is left unset when wetness < 10, as in the original (DisplayLightReflections
+// does not read it then); [A] psx-pc: zeroed here so the host compiler sees it set.
+// NOTE: [A] psx-pc: the gte_rt with the car matrix is FxRotTrans (no step GTE state).
 void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_DETAILS *texture, int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int CarLightFade;
+	unsigned char lightFlag;
+	CAR_DATA *cp;
+	IVECTOR reflectionPos;
+	IVECTOR position;
+	SVECTOR localPosition;
+
+	memset(&reflectionPos, 0, sizeof(reflectionPos));
+	lightFlag = flag;
+
+	if (flag == 255)
+	{
+		CarLightFade = 255;
+		lightFlag = 0;
+	}
+	else
+	{
+		CarLightFade = (flag & 1) ? CarLightFadeFront : CarLightFadeBack;
+
+		if (CarLightFade < 0)
+			return;
+	}
+
+	colour->r = (colour->r * CarLightFade) >> 10;
+	colour->b = (colour->b * CarLightFade) >> 10;
+	colour->g = (colour->g * CarLightFade) >> 10;
+
+	cp = &car_data[carId];
+
+	memset(&position, 0, 12);
+	position.vx = cp->location.vx - camera_position.vx;
+	position.vy = -cp->location.vy - camera_position.vy;
+	position.vz = cp->location.vz - camera_position.vz;
+
+	localPosition = *v1;
+
+	FxRotTrans(&drawCarMat[carId], position.vx, position.vy, position.vz, &localPosition, &position, NULL);
+
+	if (wetness >= WETNESS_REFLECT)
+	{
+		reflectionPos.vx = position.vx;
+		reflectionPos.vz = position.vz;
+		reflectionPos.pad = position.pad;
+		reflectionPos.vy = -MapHeight(&car_data[carId].location) - camera_position.vy;
+	}
+
+	colour->cd = lightFlag;
+
+	ShowLight(&position, colour, size, texture);
+	ShowFlare(&position, colour, size * 3, ((v1->vx + v1->vz) >> 2) + ((carLightPitch + carLightAngle) & 0xFFF) * 2);
+	DisplayLightReflections(&reflectionPos, colour, size, &lightref_texture.coords.u0);
+#if 0 // the PSX primitives
 	int CarLightFade;
 	unsigned char lightFlag;
 	CAR_DATA *cp;
@@ -1363,13 +1824,52 @@ void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_D
 #endif
 }
 
-// [0x4428C] [D]
+// [0x4428C] [D] [A]
 // NOTE: uses the GTE translation and rotation left by the previous ShowLight call;
 // v1 is not read. The return value is a leftover register (callers ignore it).
+// NOTE: [A] psx-pc: the projection left by ShowLight (PD_SetRotMatrix / PD_SetTransVector), the
+// POLY_FT4 a PD_AddPoly at the same OT index; returns NULL (the original: primptr).
 char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	PD_VERT p[4];
+	int z;
+
+	vert[0].vx = (-3 * size) >> 1;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = (3 * size) >> 1;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = (-3 * size) >> 1;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = (3 * size) >> 1;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	FxRtps(&vert[0], &p[0]);
+	FxRtps(&vert[1], &p[1]);
+	z = FxRtps(&vert[2], &p[2]);
+
+	FxSetQuadUV(p, texture);
+
+	p[0].r = colour->r;
+	p[0].g = colour->g;
+	p[0].b = colour->b;
+
+	if (z < LIGHT_MIN_Z)
+		return NULL;
+
+	FxRtps(&vert[3], &p[3]);
+
+	z = (z >> 3) + LightSortCorrect;
+	if (z < 0)
+		z = 0;
+
+	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, texture->tpageid | 0x20, texture->clutid, p);
+	return NULL;
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	int z;
@@ -1444,10 +1944,87 @@ static void SetPackedXY(short *xy, int packed)
 // [A] the light streak behind a moving lamp or car light: a POLY_G4 from the light's
 // current screen centre back to where it was two frames ago, then a null POLY_FT3 that
 // resets the texture page. Part of ShowLight in the original.
-static void AddLightStreak(POLY_FT4 *light, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
+// NOTE: psx-pc: light is the light's PD vertices; the POLY_G4 is a PD_AddPoly and the null
+// POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order.
+static void AddLightStreak(PD_VERT *light, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_VERT t[4];
+	int oldX;
+	int oldY;
+	int centreX;
+	int centreY;
+	int width;
+	int dist;
+	int angle;
+	int dx;
+	int dy;
+	int absX;
+	int absY;
+	int i;
+
+	oldX = trails[(FrameCnt - 3) & 3].x;
+	oldY = trails[(FrameCnt - 3) & 3].y;
+
+	centreX = (light[0].x + light[3].x) >> 1;
+	centreY = (light[0].y + light[3].y) >> 1;
+
+	*clock = FrameCnt;
+	trails[FrameCnt & 3].x = centreX;
+	trails[FrameCnt & 3].y = centreY;
+
+	width = light[0].x - light[3].x;
+	if (width < 0)
+		width = -width;
+
+	absX = oldX - centreX;
+	if (absX < 0)
+		absX = -absX;
+	absY = oldY - centreY;
+	if (absY < 0)
+		absY = -absY;
+	dist = absX + absY;
+
+	/* no streak for a tiny light or one that hardly moved */
+	if (size < 2 || dist < 2)
+		return;
+
+	angle = -ratan2(oldX - centreX, oldY - centreY) & 0xFFF;
+
+	dx = (3 * rcossin_tbl[angle * 2 + 1] * width) >> shift;
+	dy = (3 * rcossin_tbl[angle * 2] * width) >> shift;
+
+	/* the original writes each x/y pair as one word: a negative x borrows from y */
+	SetPackedXY(&t[0].x, ((centreY + dy) << 16) + centreX + dx);
+	SetPackedXY(&t[1].x, ((centreY - dy) << 16) + centreX - dx);
+	SetPackedXY(&t[2].x, ((oldY - tail) << 16) + oldX);
+	SetPackedXY(&t[3].x, ((oldY + tail) << 16) + oldX);
+
+	for (i = 0; i < 2; i++)
+	{
+		if (halve)
+		{
+			t[i].r = colour->r >> 1;
+			t[i].g = colour->g >> 1;
+			t[i].b = colour->b >> 1;
+		}
+		else
+		{
+			t[i].r = colour->r;
+			t[i].g = colour->g;
+			t[i].b = colour->b;
+		}
+	}
+
+	t[2].r = 0;
+	t[2].g = 0;
+	t[2].b = 0;
+	t[3].r = 0;
+	t[3].g = 0;
+	t[3].b = 0;
+
+	PD_AddPoly(otz, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, t);
+	PD_AddDrawMode(otz, 0x20);
+#if 0 // the PSX primitives
 	POLY_G4 *trail;
 	POLY_FT3 *null;
 	int oldX;
@@ -1549,28 +2126,108 @@ static void AddLightStreak(POLY_FT4 *light, CVECTOR *colour, short size, SXYPAIR
 }
 
 // [A] a light that did not move on screen last frame: all its trail points to the centre.
-static void ResetLightTrails(POLY_FT4 *light, SXYPAIR *trails, short *clock)
+// NOTE: psx-pc: light is the light's PD vertices (x0/x3: light[0], light[3]).
+static void ResetLightTrails(PD_VERT *light, SXYPAIR *trails, short *clock)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int i;
 
 	for (i = 0; i < 4; i++)
 	{
-		trails[i].x = (light->x0 + light->x3) >> 1;
-		trails[i].y = (light->y0 + light->y3) >> 1;
+		trails[i].x = (light[0].x + light[3].x) >> 1;
+		trails[i].y = (light[0].y + light[3].y) >> 1;
 	}
 
 	*clock = FrameCnt;
-#endif
 }
 
-// [0x4449C] [D]
+// [0x4449C] [D] [A]
 // NOTE: returns 0; the original returns a leftover register (callers ignore it).
+// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
+// the PD projection (left for ShowLight1), the POLY_FT4 a PD_AddPoly at the same OT index.
 int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	PD_VERT p[4];
+	int z;
+	int tail;
+	int index;
+	LAMP_STREAK *lamp;
+	CAR_DATA *cp;
+
+	FxApplyInvCamera(v1);
+	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
+	PD_SetRotMatrix(&norot);
+
+	vert[0].vx = (-3 * size) >> 1;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = (3 * size) >> 1;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = (-3 * size) >> 1;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = (3 * size) >> 1;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	FxRtps(&vert[0], &p[0]);
+	FxRtps(&vert[1], &p[1]);
+	z = FxRtps(&vert[2], &p[2]);
+
+	FxSetQuadUV(p, texture);
+
+	p[0].r = colour->r;
+	p[0].g = colour->g;
+	p[0].b = colour->b;
+
+	if (z < LIGHT_MIN_Z)
+		return 0;
+
+	FxRtps(&vert[3], &p[3]);
+
+	z = (z >> 3) + LightSortCorrect;
+	if (z < 0)
+		z = 0;
+
+	tail = (z >= LIGHT_FAR_Z) ? 0 : (LIGHT_FAR_Z - z) >> 13;
+
+	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, texture->tpageid | 0x20, texture->clutid, p);
+
+	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
+	{
+		/* a street or traffic lamp */
+		lamp = &Known_Lamps[LightIndex];
+
+		if (CameraChanged == 0 && lamp->clock == FrameCnt - 1)
+			AddLightStreak(p, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
+		else
+			ResetLightTrails(p, lamp->light_trails, &lamp->clock);
+
+		return 0;
+	}
+
+	/* a car light */
+	if (colour->cd & LIGHT_CD_TRAIL0)
+		index = 0;
+	else if (colour->cd & LIGHT_CD_TRAIL1)
+		index = 1;
+	else if (colour->cd & LIGHT_CD_TRAIL2)
+		index = 2;
+	else if (colour->cd & LIGHT_CD_TRAIL3)
+		index = 3;
+	else
+		return 0;
+
+	cp = &car_data[gcar_num];
+
+	if (CameraChanged == 0 && cp->old_clock[index] == FrameCnt - 1)
+		AddLightStreak(p, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
+	else
+		ResetLightTrails(p, cp->light_trails[index], &cp->old_clock[index]);
+
+	return 0;
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	int z;
@@ -1676,12 +2333,51 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	return 0;
 }
 
-// [0x451A8] [D]
+// [0x451A8] [D] [A]
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
+// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
 char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	PD_VERT p[4];
+	int z;
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	vert[0].vx = v1->vx - size;
+	vert[0].vy = v1->vy;
+	vert[0].vz = v1->vz + size;
+	vert[1].vx = v1->vx + size;
+	vert[1].vy = v1->vy;
+	vert[1].vz = v1->vz + size;
+	vert[2].vx = v1->vx - size;
+	vert[2].vy = v1->vy;
+	vert[2].vz = v1->vz - size;
+	vert[3].vx = v1->vx + size;
+	vert[3].vy = v1->vy;
+	vert[3].vz = v1->vz - size;
+
+	FxRtps(&vert[0], &p[0]);
+	FxRtps(&vert[1], &p[1]);
+	z = FxRtps(&vert[2], &p[2]);
+
+	/* the light texture's u/v with the lens flare's page and CLUT, as in the original */
+	FxSetQuadUV(p, &light_texture);
+
+	p[0].r = colour->r;
+	p[0].g = colour->g;
+	p[0].b = colour->b;
+
+	/* only 150..10000 deep */
+	if ((unsigned int)(z - 150) < 9851)
+	{
+		FxRtps(&vert[3], &p[3]);
+		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p);
+	}
+
+	return NULL;
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	int z;
@@ -1746,11 +2442,47 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	return 0;
 }
 
-// [0x45460] [D]
+// [0x45460] [D] [A]
+// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
 void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	PD_VERT p[4];
+	int z;
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	vert[0].vx = v1->vx - size;
+	vert[0].vy = v1->vy;
+	vert[0].vz = v1->vz + size;
+	vert[1].vx = v1->vx + size;
+	vert[1].vy = v1->vy;
+	vert[1].vz = v1->vz + size;
+	vert[2].vx = v1->vx - size;
+	vert[2].vy = v1->vy;
+	vert[2].vz = v1->vz - size;
+	vert[3].vx = v1->vx + size;
+	vert[3].vy = v1->vy;
+	vert[3].vz = v1->vz - size;
+
+	FxRtps(&vert[0], &p[0]);
+	FxRtps(&vert[1], &p[1]);
+	z = FxRtps(&vert[2], &p[2]);
+
+	/* the lens flare's u/v with the light's page (subtractive) and CLUT, as in the original */
+	FxSetQuadUV(p, &lensflare_texture);
+
+	p[0].r = colour->r;
+	p[0].g = colour->g;
+	p[0].b = colour->b;
+
+	if ((unsigned int)(z - 150) < 9851)
+	{
+		FxRtps(&vert[3], &p[3]);
+		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | 0x40, light_texture.clutid, p);
+	}
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	int z;
@@ -1811,12 +2543,70 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 #endif
 }
 
-// [0x45718] [D]
+// [0x45718] [D] [A]
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
+// NOTE: [A] psx-pc: the matrix and translation go to the PD projection, the POLY_FT4 is a
+// PD_AddPoly at the same OT index.
 char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	SVECTOR direction;
+	IMATRIX temp_matrix;
+	PD_VERT p[4];
+	int z;
+
+	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
+
+	direction.vx = 0;
+	direction.vy = 0;
+	direction.vz = rotation;
+	RotMatrixXYZ(&temp_matrix, &direction);
+
+	/* the flare is 1.5 times wider than high */
+	temp_matrix.m[0][0] = (3 * temp_matrix.m[0][0]) >> 1;
+	temp_matrix.m[0][1] = (3 * temp_matrix.m[0][1]) >> 1;
+	temp_matrix.m[0][2] = (3 * temp_matrix.m[0][2]) >> 1;
+	PD_SetRotMatrix(&temp_matrix);
+
+	vert[0].vx = -size;
+	vert[0].vy = -size;
+	vert[0].vz = 0;
+	vert[1].vx = size;
+	vert[1].vy = -size;
+	vert[1].vz = 0;
+	vert[2].vx = -size;
+	vert[2].vy = size;
+	vert[2].vz = 0;
+	vert[3].vx = size;
+	vert[3].vy = size;
+	vert[3].vz = 0;
+
+	FxRtps(&vert[0], &p[0]);
+	FxRtps(&vert[1], &p[1]);
+	z = FxRtps(&vert[2], &p[2]);
+
+	FxSetQuadUV(p, &flare_texture);
+	p[2].v = flare_texture.coords.v2 - 1;
+	p[3].v = flare_texture.coords.v3 - 1;
+
+	p[0].r = colour->r >> 1;
+	p[0].g = colour->g >> 1;
+	p[0].b = colour->b >> 1;
+
+	z >>= 3;
+
+	if (z < LIGHT_MIN_Z)
+		return NULL;
+
+	z += LightSortCorrect;
+	if (z <= 0)
+		z = 1;
+
+	FxRtps(&vert[3], &p[3]);
+	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, flare_texture.tpageid | 0x20, flare_texture.clutid, p);
+
+	return NULL;
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	SVECTOR direction;
@@ -1898,12 +2688,52 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 	return 0;
 }
 
-// [0x45A04] [D]
+// [0x45A04] [D] [A]
 // NOTE: the splash is drawn at height 50 (just below the road), not at smoke->position.vy.
+// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
 void DisplayWater(SMOKE *smoke)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR vert[4];
+	PD_VERT p[4];
+	int size;
+	int z;
+	int z1;
+	int z2;
+	int z3;
+	int z4;
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	size = smoke->start_w;
+
+	vert[0].vx = smoke->position.vx - size - camera_position.vx;
+	vert[0].vy = 50 - camera_position.vy;
+	vert[0].vz = smoke->position.vz + size - camera_position.vz;
+	vert[1].vx = smoke->position.vx + size - camera_position.vx;
+	vert[1].vy = 50 - camera_position.vy;
+	vert[1].vz = smoke->position.vz + size - camera_position.vz;
+	vert[2].vx = smoke->position.vx - size - camera_position.vx;
+	vert[2].vy = 50 - camera_position.vy;
+	vert[2].vz = smoke->position.vz - size - camera_position.vz;
+	vert[3].vx = smoke->position.vx + size - camera_position.vx;
+	vert[3].vy = 50 - camera_position.vy;
+	vert[3].vz = smoke->position.vz - size - camera_position.vz;
+
+	z1 = FxRtps(&vert[0], &p[0]);
+	z2 = FxRtps(&vert[1], &p[1]);
+	z3 = FxRtps(&vert[2], &p[2]);
+	z4 = FxRtps(&vert[3], &p[3]);
+
+	p[0].r = NightAmbient;
+	p[0].g = NightAmbient;
+	p[0].b = NightAmbient;
+	FxSetQuadUV(p, &sea_texture);
+
+	z = (z1 + z2 + z3 + z4) >> 5;
+
+	PD_AddPoly(z, 4, PD_TEXTURED, sea_texture.tpageid, sea_texture.clutid, p);
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
 	int size;
@@ -1970,11 +2800,88 @@ void DisplayWater(SMOKE *smoke)
 #endif
 }
 
-// [0x45CEC] [D]
+// [0x45CEC] [D] [A]
+// NOTE: [A] psx-pc: the PD projection, the POLY_G3 a PD_AddPoly at the same OT index.
 void DisplaySpark(SMOKE *spark)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	SVECTOR v[3];
+	PD_VERT p[3];
+	int z;
+	int i;
+	unsigned char trans;
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	v[0].vx = spark->position.vx - camera_position.vx;
+	v[0].vy = spark->position.vy - camera_position.vy;
+	v[0].vz = spark->position.vz - camera_position.vz;
+
+	v[1].vx = v[0].vx + 5;
+	v[1].vy = v[0].vy;
+	v[1].vz = v[0].vz + 5;
+
+	v[2].vx = spark->final_tail_pos.vx - camera_position.vx;
+	v[2].vy = spark->final_tail_pos.vy - camera_position.vy;
+	v[2].vz = spark->final_tail_pos.vz - camera_position.vz;
+
+	FxRtps(&v[0], &p[0]);
+	FxRtps(&v[1], &p[1]);
+	z = FxRtps(&v[2], &p[2]);
+
+	trans = spark->transparency;
+
+	if (spark->start_w == 2)
+	{
+		/* a green glass shard spark (red-brown in the level 6 desert) */
+		if (GameLevel == 6)
+		{
+			for (i = 0; i < 3; i++)
+			{
+				p[i].r = 160;
+				p[i].g = 60;
+				p[i].b = 50;
+			}
+		}
+		else
+		{
+			p[0].r = 0;
+			p[0].g = trans >> 2;
+			p[0].b = 0;
+			p[1].r = 0;
+			p[1].g = trans >> 2;
+			p[1].b = 0;
+
+			if (gNight != 0)
+			{
+				p[2].r = 20;
+				p[2].g = 10;
+				p[2].b = 0;
+			}
+			else
+			{
+				p[2].r = (128 - trans) >> 2;
+				p[2].g = 32;
+				p[2].b = 0;
+			}
+		}
+	}
+	else
+	{
+		p[0].r = trans;
+		p[0].g = trans;
+		p[0].b = trans >> 1;
+		p[1].r = trans;
+		p[1].g = trans;
+		p[1].b = trans >> 1;
+		p[2].r = trans;
+		p[2].g = 0;
+		p[2].b = 0;
+	}
+
+	if (z > 50)
+		PD_AddPoly(z >> 3, 3, PD_GOURAUD, 0, 0, p);
+#if 0 // the PSX primitives
 	POLY_G3 *poly;
 	SVECTOR v[3];
 	int z;
@@ -2088,13 +2995,151 @@ void GetSmokeDrift(IVECTOR *Wind)
 	Wind->vz = (-WindMagnitude * SinX) >> 12;
 }
 
+// [A] psx-pc: the DR_MOVE of DrawLensFlare: when the drawing reaches its OT index, the 16x10
+// pixels around the sun are read from the frame into lensflare_buffer (in place of the copy to
+// lensflare_source in VRAM and the StoreImage of it in the next frame).
+static RECT16 lensflare_grab;
+
+static void LensFlareGrab(void *data)
+{
+	RECT16 *rect = (RECT16 *)data;
+
+	PD_ReadPixels(rect->x, rect->y, rect->w, rect->h, (unsigned short *)lensflare_buffer);
+}
+
 // [0x46E44] [D] [A]
 // NOTE: [A] on the host the pixel count stops at the end of lensflare_buffer[160]; the
 // original reads 12 rows of 14 (168) shorts, 8 past the end.
+// NOTE: [A] psx-pc: the projection is the PD one, the POLY_FT4s PD_AddPoly at the same OT index;
+// the DR_MOVE that grabs the pixels around the sun is a PD_AddCallback (LensFlareGrab) at its OT
+// index that reads them from the frame into lensflare_buffer, so StoreImage is gone; the y offset
+// of the draw buffer (disp.y) is not added (one frame on the PC).
 void DrawLensFlare(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	static char last_attempt_failed;
+
+	int flare_col;
+	int i;
+	int j;
+	short *pbuffer;
+	int dx;
+	int dy;
+	int distance;
+	int intensity;
+	int gap;
+	int fsize;
+	int x;
+	int y;
+	FLAREREC *pFlareInfo;
+	PD_VERT p[4];
+	RECT16 rect;
+	CVECTOR col;
+	DVECTOR pos;
+	int flarez;
+
+	rect = lensflare_source;
+
+	col.r = col.g = col.b = (gNight != 0) ? 96 : 255;
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+
+	if (gNight != 0)
+		PD_RotTransPers(&moon_position, &pos, &flarez);
+	else
+		PD_RotTransPers(&sun_position, &pos, &flarez);
+
+	/* how much of the sun was visible: white pixels around it, grabbed last frame */
+	flare_col = 0;
+
+	if (last_attempt_failed == 0)
+	{
+		pbuffer = lensflare_buffer;
+
+		for (i = 2; i < 14; i++)
+		{
+			for (j = 9; j >= 0; j--)
+			{
+				if (pbuffer >= lensflare_buffer + 160)
+					break;
+
+				if (*pbuffer == -1 || *pbuffer == 0x7FFF)
+					flare_col++;
+
+				pbuffer++;
+			}
+
+			pbuffer += 4;
+		}
+	}
+
+	dx = pos.vx - FLARE_SCREEN_CX;
+	dy = pos.vy - FLARE_SCREEN_CY;
+	distance = ISquareRoot0(dx * dx + dy * dy);
+
+	if (flarez > 0 && distance < 500)
+	{
+		if (gNight == 0 && gRainCount == 0 && GameLevel != 3)
+		{
+			DisplaySun(&pos, &col, 11, flare_col);
+			add_haze(((60 - (distance >> 1)) * flare_col) >> 5, ((60 - (distance >> 1)) * flare_col) >> 6, 7);
+		}
+
+		intensity = flare_col / 3 - 80 * distance / 500;
+
+		if (gNight != 0)
+			intensity >>= 1;
+
+		if (intensity >= 0 && flare_col != 0)
+		{
+			pFlareInfo = flare_info;
+
+			for (i = 0; i < NUM_FLARES; i++, pFlareInfo++)
+			{
+				gap = 2 * (128 - pFlareInfo->gapmod);
+				fsize = pFlareInfo->size;
+
+				y = dy * gap / 256 + FLARE_SCREEN_CY - (fsize >> 1);
+				x = dx * gap / 256 + FLARE_SCREEN_CX - ((fsize * 3) >> 2);
+
+				p[0].x = x;
+				p[0].y = y;
+				p[1].x = x + ((fsize * 3) >> 1);
+				p[1].y = y;
+				p[2].x = x;
+				p[2].y = y + fsize;
+				p[3].x = x + ((fsize * 3) >> 1);
+				p[3].y = y + fsize;
+
+				p[0].r = (pFlareInfo->transparency.r * intensity) >> 6;
+				p[0].g = (pFlareInfo->transparency.g * intensity) >> 6;
+				p[0].b = (pFlareInfo->transparency.b * intensity) >> 6;
+
+				FxSetQuadUV(p, &lensflare_texture);
+				p[2].v = lensflare_texture.coords.v2 - 4;
+				p[3].v = lensflare_texture.coords.v3 - 4;
+
+				PD_AddPoly(FLARE_OT, 4, PD_TEXTURED | PD_SEMITRANS, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p);
+			}
+		}
+	}
+
+	/* grab the pixels around the sun for the next frame */
+	rect.x = pos.vx - 8;
+	rect.y = pos.vy - 4;
+
+	if (rect.x >= 0 && rect.y >= 0 && rect.x + 16 < 513 && rect.y + 10 < 241)
+	{
+		last_attempt_failed = 0;
+
+		lensflare_grab = rect;
+		PD_AddCallback(FLARE_MOVE_OT, LensFlareGrab, &lensflare_grab);
+	}
+	else
+	{
+		last_attempt_failed = 1;
+	}
+#if 0 // the PSX primitives
 	static char last_attempt_failed;
 
 	int flare_col;
@@ -2558,13 +3603,102 @@ void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType
 	}
 }
 
-// [0x481C8] [D]
+// [0x481C8] [D] [A]
 // NOTE: leaves are passed as DEBRIS (LEAF starts with the same fields); type 1 (leaf) and
 // 2 (litter) are drawn as gouraud quads, the rest as triangles.
+// NOTE: [A] psx-pc: the projection HandleDebris set (PD), the POLY_FT3 / POLY_GT4 PD_AddPoly at
+// the same OT index.
 void DisplayDebris(DEBRIS *debris, char type)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int pos;
+	int z;
+	unsigned int rgb;
+	unsigned int rgb1;
+	unsigned int rgb3;
+	TRI_POINT *tv;
+	IVECTOR debrisvec;
+	SVECTOR v[4];
+	PD_VERT p[4];
+
+	pos = debris->pos;
+
+	debrisvec.vx = debris->position.vx - camera_position.vx;
+	debrisvec.vy = debris->position.vy - camera_position.vy;
+	debrisvec.vz = debris->position.vz - camera_position.vz;
+
+	if (debrisvec.vx < -DEBRIS_VIEW_DIST || debrisvec.vz < -DEBRIS_VIEW_DIST || debrisvec.vx > DEBRIS_VIEW_DIST || debrisvec.vz > DEBRIS_VIEW_DIST)
+	{
+		debris->life = 1;
+		return;
+	}
+
+	tv = &debris_rot_table[debris->type][(pos >> 3) & (DEBRIS_ROT_STEPS - 1)];
+
+	v[0].vx = tv->v0.vx + debrisvec.vx;
+	v[0].vy = tv->v0.vy + debrisvec.vy;
+	v[0].vz = tv->v0.vz + debrisvec.vz;
+	v[1].vx = tv->v1.vx + debrisvec.vx;
+	v[1].vy = tv->v1.vy + debrisvec.vy;
+	v[1].vz = tv->v1.vz + debrisvec.vz;
+	v[2].vx = tv->v2.vx + debrisvec.vx;
+	v[2].vy = tv->v2.vy + debrisvec.vy;
+	v[2].vz = tv->v2.vz + debrisvec.vz;
+
+	FxRtps(&v[0], &p[0]);
+	FxRtps(&v[1], &p[1]);
+	z = FxRtps(&v[2], &p[2]);
+
+	if ((unsigned char)(type - 1) >= 2)
+	{
+		p[0].u = debris_texture.coords.u0;
+		p[0].v = debris_texture.coords.v0;
+		p[1].u = debris_texture.coords.u1;
+		p[1].v = debris_texture.coords.v1;
+		p[2].u = debris_texture.coords.u2;
+		p[2].v = debris_texture.coords.v2;
+
+		p[0].r = debris->rgb.r;
+		p[0].g = debris->rgb.g;
+		p[0].b = debris->rgb.b;
+
+		if (z >= DEBRIS_MIN_Z)
+			PD_AddPoly(z >> 3, 3, PD_TEXTURED, debris_texture.tpageid, debris_texture.clutid, p);
+	}
+	else
+	{
+		/* the fourth corner mirrors the first through the centre */
+		v[3].vx = debrisvec.vx - tv->v0.vx;
+		v[3].vy = debrisvec.vy - tv->v0.vy;
+		v[3].vz = debrisvec.vz - tv->v0.vz;
+
+		FxSetQuadUV(p, &litter_texture);
+
+		if (z >= DEBRIS_MIN_Z)
+		{
+			FxRtps(&v[3], &p[3]);
+
+			/* the original adds to the packed colour word: a channel overflow carries */
+			rgb = (debris->rgb.b << 16) | (debris->rgb.g << 8) | debris->rgb.r;
+			rgb1 = rgb + 0x202020;
+			rgb3 = rgb + 0x606060;
+
+			p[0].r = rgb;
+			p[0].g = rgb >> 8;
+			p[0].b = rgb >> 16;
+			p[2].r = rgb;
+			p[2].g = rgb >> 8;
+			p[2].b = rgb >> 16;
+			p[1].r = rgb1;
+			p[1].g = rgb1 >> 8;
+			p[1].b = rgb1 >> 16;
+			p[3].r = rgb3;
+			p[3].g = rgb3 >> 8;
+			p[3].b = rgb3 >> 16;
+
+			PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_GOURAUD, litter_texture.tpageid, litter_texture.clutid, p);
+		}
+	}
+#if 0 // the PSX primitives
 	int pos;
 	int z;
 	unsigned int rgb;
@@ -2689,11 +3823,256 @@ void DisplayDebris(DEBRIS *debris, char type)
 #endif
 }
 
-// [0x48660] [D]
+// [0x48660] [D] [A]
+// NOTE: [A] psx-pc: the GTE matrix and translation of the debris and leaves go to the PD
+// projection (PD_SetRotMatrix / PD_SetTransVector); all the moves and table writes are kept.
 void HandleDebris(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int count;
+	int i;
+	int sinA;
+	int cosA;
+	int ground;
+	int onRoad;
+	DEBRIS *db;
+	LEAF *lf;
+	SMOKE *sm;
+	IVECTOR zero;
+	IVECTOR Wind;
+	ROUTE_DATA routeData;
+
+	memset(&zero, 0, sizeof(zero));
+	sinA = 0;
+
+	GetSmokeDrift(&Wind);
+	MoveHubcap();
+	DisplayBirds();
+
+	PD_SetRotMatrix(&inv_camera_matrix);
+	PD_SetTransVector(zero.vx, zero.vy, zero.vz);
+
+	/* debris: fall and spin until it hits the ground */
+	count = next_debris;
+
+	if (count != 0)
+	{
+		db = debris;
+
+		do {
+			if (db->flags & DEBRIS_FLAG_ACTIVE)
+			{
+				DisplayDebris(db, 0);
+
+				if (pauseflag == 0)
+				{
+					if (--db->life != 0 && db->position.vy <= 0)
+					{
+						db->position.vx += db->direction.vx;
+						db->position.vy += db->direction.vy;
+						db->position.vz += db->direction.vz;
+						db->pos += db->step;
+
+						if (db->type == 3)
+							db->direction.vy += 1;
+						else
+							db->direction.vy += 6;
+					}
+					else
+					{
+						db->flags = 0;
+						debris_alloc[--next_debris] = db->num;
+					}
+				}
+
+				count--;
+			}
+
+			db++;
+		} while (count != 0);
+	}
+
+	/* leaves: sway down, blown by the wind */
+	count = next_leaf;
+
+	if (count != 0)
+	{
+		lf = leaf;
+
+		do {
+			if (lf->flags & DEBRIS_FLAG_ACTIVE)
+			{
+				if (pauseflag == 0)
+				{
+					if (lf->life == 1)
+					{
+						lf->flags = 0;
+						leaf_alloc[--next_leaf] = lf->num;
+					}
+					else
+					{
+						lf->sin_index1 = (lf->sin_index1 + lf->sin_addition1) & 0xFFF;
+						lf->sin_index2 = (lf->sin_index2 + lf->sin_addition2) & 0xFFF;
+
+						sinA = rcossin_tbl[lf->sin_index1 * 2] + rcossin_tbl[lf->sin_index2 * 2];
+						cosA = rcossin_tbl[lf->sin_index1 * 2 + 1] + rcossin_tbl[lf->sin_index2 * 2 + 1];
+
+						lf->direction.vx = (sinA * 5) >> 11;
+						lf->direction.vz = (cosA * 5) >> 11;
+
+						GetSmokeDrift(&Wind);
+
+						ground = (gDoInterview != 0) ? 0 : -50;
+
+						if (lf->position.vy < ground)
+						{
+							lf->position.vx += lf->direction.vx + Wind.vx;
+							lf->position.vy += lf->direction.vy + Wind.vy;
+							lf->position.vz += lf->direction.vz + Wind.vz;
+							lf->pos += lf->step;
+						}
+						else
+						{
+							lf->position.vy = ground;
+						}
+
+						lf->direction.vy = (sinA >> 11) + 4;
+					}
+				}
+
+				count--;
+				DisplayDebris((DEBRIS *)lf, lf->type);
+			}
+
+			lf++;
+		} while (count != 0);
+	}
+
+	/* the identity rotation the sprites are drawn with */
+	norot.m[0][0] = ONE;
+	norot.m[0][1] = 0;
+	norot.m[0][2] = 0;
+	norot.m[1][0] = 0;
+	norot.m[1][1] = ONE;
+	norot.m[1][2] = 0;
+	norot.m[2][0] = 0;
+	norot.m[2][1] = 0;
+	norot.m[2][2] = ONE;
+
+	sm = smoke;
+
+	for (i = 0; i < MAX_SMOKE; i++, sm++)
+	{
+		if ((sm->flags & SMOKE_FLAG_ACTIVE) == 0)
+			continue;
+
+		if (sm->flags & SMOKE_FLAG_SMOKE)
+		{
+			if (sm->flags & SMOKE_FLAG_WATER)
+				DisplayWater(sm);
+			else
+				DisplaySmoke(sm);
+
+			if (pauseflag == 0)
+			{
+				if (sm->flags & SMOKE_FLAG_WATER)
+				{
+					/* water spreads while both corners are on the road */
+					ROADS_GetRouteData(sm->position.vx - sm->start_w, sm->position.vz - sm->start_w, &routeData);
+					onRoad = modelpointers[routeData.type]->shape_flags & 0x80;
+
+					ROADS_GetRouteData(sm->position.vx + sm->start_w, sm->position.vz + sm->start_w, &routeData);
+					onRoad &= modelpointers[routeData.type]->shape_flags & 0x80;
+
+					if (sm->start_w < SMOKE_MAX_W && onRoad != 0)
+						sm->start_w += sm->step;
+					else
+						sm->start_w -= sm->step;
+				}
+				else
+				{
+					if (sm->start_w < SMOKE_MAX_W)
+						sm->start_w += sm->step;
+
+					sm->position.vx += sm->drift.vx;
+					sm->position.vy += sm->drift.vy;
+					sm->position.vz += sm->drift.vz;
+
+					if ((unsigned char)sm->halflife < (unsigned char)sm->life)
+					{
+						sm->drift.vx -= sm->drift_change.vx;
+						sm->drift.vy -= sm->drift_change.vy;
+						sm->drift.vz -= sm->drift_change.vz;
+					}
+				}
+			}
+		}
+		else if (sm->flags & SMOKE_FLAG_SPARK)
+		{
+			DisplaySpark(sm);
+
+			if (pauseflag == 0)
+			{
+				/* drift holds the last position, final_tail_pos the one before */
+				sm->final_tail_pos = sm->drift;
+				sm->drift = sm->position;
+
+				sm->position.vx += sm->drift_change.vx;
+				sm->position.vy += sm->drift_change.vy;
+				sm->position.vz += sm->drift_change.vz;
+
+				sm->drift_change.vy += 6;
+
+				if (sm->position.vy > 0)
+				{
+					sm->flags = 0;
+					smoke_alloc[--next_smoke] = sm->num;
+				}
+			}
+		}
+
+		if ((sm->flags & SMOKE_FLAG_FADES) && pauseflag == 0)
+		{
+			sm->transparency -= sm->t_step;
+
+			if (sm->transparency <= 0)
+			{
+				sm->transparency = 0;
+				sm->life = 1;
+			}
+
+			if (--sm->life == 0)
+			{
+				sm->flags = 0;
+				smoke_alloc[--next_smoke] = sm->num;
+			}
+		}
+	}
+
+	main_cop_light_pos = (main_cop_light_pos + 1) & 7;
+
+	if (variable_weather != 0)
+	{
+		weather_level = rcossin_tbl[(CameraCnt & 0xFFF) * 2] + rcossin_tbl[(CameraCnt & 0x3FFC) >> 1];
+
+		if (weather_level > 0)
+		{
+			gRainCount = weather_level >> 8;
+			gSnowCount = 0;
+
+			if (gRainCount > MAX_RAIN_DROPS)
+				gRainCount = MAX_RAIN_DROPS;
+		}
+		else
+		{
+			gSnowCount = -weather_level >> 8;
+
+			if (gSnowCount > MAX_RAIN_DROPS)
+				gSnowCount = MAX_RAIN_DROPS;
+
+			gRainCount = 0;
+		}
+	}
+#if 0 // the PSX primitives
 	int count;
 	int i;
 	int sinA;
@@ -2944,10 +4323,159 @@ void HandleDebris(void)
 // [0x48E88] [D] [A]
 // NOTE: [A] on the host the OT index is clamped at 0; near smoke ((SZ >> 3) below the
 // sort offset) links before the OT in the original.
+// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
+// the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
 void DisplaySmoke(SMOKE *smoke)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR v;
+	SVECTOR smokemesh[4];
+	PD_VERT p[4];
+	int size;
+	int tmode;
+	int otSub;
+	int z;
+	int cx;
+	int cy;
+	unsigned char trans;
+	unsigned char b;
+
+	otSub = 0;
+	size = smoke->start_w;
+
+	v.vx = smoke->position.vx - camera_position.vx;
+	v.vy = smoke->position.vy - camera_position.vy;
+	v.vz = smoke->position.vz - camera_position.vz;
+	FxApplyInvCamera(&v);
+
+	PD_SetTransVector(v.vx, v.vy, v.vz);
+	PD_SetRotMatrix(&norot);
+
+	smokemesh[0].vx = -((size * 3) >> 1);
+	smokemesh[0].vy = -size;
+	smokemesh[0].vz = 0;
+	smokemesh[1].vx = (size * 3) >> 1;
+	smokemesh[1].vy = -size;
+	smokemesh[1].vz = 0;
+	smokemesh[2].vx = -((size * 3) >> 1);
+	smokemesh[2].vy = size;
+	smokemesh[2].vz = 0;
+	smokemesh[3].vx = (size * 3) >> 1;
+	smokemesh[3].vy = size;
+	smokemesh[3].vz = 0;
+
+	FxRtps(&smokemesh[0], &p[0]);
+	FxRtps(&smokemesh[1], &p[1]);
+	z = FxRtps(&smokemesh[2], &p[2]);
+
+	tmode = 0x20;
+	trans = smoke->transparency;
+
+	if (smoke->flags & SMOKE_FLAG_EXHAUST)
+	{
+		p[0].r = trans;
+		p[0].g = trans;
+		p[0].b = trans;
+	}
+	else if (smoke->flags & SMOKE_FLAG_BLACK)
+	{
+		if (gNight != 0)
+		{
+			p[0].r = smoke->transparency >> 1;
+			p[0].g = smoke->transparency >> 1;
+			p[0].b = smoke->transparency >> 1;
+		}
+		else
+		{
+			p[0].r = smoke->transparency >> 2;
+			p[0].g = smoke->transparency >> 2;
+			p[0].b = smoke->transparency >> 2;
+		}
+
+		tmode = 0x40;
+		otSub = 17;
+	}
+	else if (smoke->flags & SMOKE_FLAG_FLAME)
+	{
+		b = smoke->transparency >> 3;
+		otSub = 18;
+
+		p[0].r = trans;
+		p[0].g = ((unsigned char)(b + 50) < 60) ? (unsigned char)(smoke->transparency >> 2) : (unsigned char)(b + 50);
+		p[0].b = b;
+	}
+	else if (smoke->flags & SMOKE_FLAG_DUST)
+	{
+		if (GameLevel == 6)
+		{
+			p[0].r = trans;
+			p[0].g = trans + 10;
+		}
+		else
+		{
+			p[0].r = smoke->transparency >> 1;
+			p[0].g = trans;
+		}
+
+		p[0].b = trans + 10;
+		tmode = 0x40;
+	}
+	else if (smoke->flags & SMOKE_FLAG_OBJECT)
+	{
+		if (gNight != 0)
+		{
+			p[0].r = smoke->transparency >> 3;
+			p[0].g = smoke->transparency >> 3;
+			p[0].b = (smoke->transparency + 10) >> 3;
+		}
+		else
+		{
+			p[0].r = smoke->transparency >> 2;
+			p[0].g = smoke->transparency >> 2;
+			p[0].b = smoke->transparency >> 2;
+		}
+	}
+	else
+	{
+		if (gNight != 0)
+		{
+			p[0].r = smoke->transparency >> 1;
+			p[0].g = smoke->transparency >> 1;
+			p[0].b = (smoke->transparency + 10) >> 1;
+		}
+		else
+		{
+			p[0].r = trans;
+			p[0].g = trans;
+			p[0].b = trans + 10;
+		}
+
+		otSub = 25;
+	}
+
+	FxRtps(&smokemesh[3], &p[3]);
+
+	FxSetQuadUV(p, &smoke_texture);
+	p[2].v = smoke_texture.coords.v2 - 4;
+	p[3].v = smoke_texture.coords.v3 - 4;
+
+	z = (z >> 3) - otSub;
+	if (z < 0)
+		z = 0;
+
+	/* a sprite wider than 200 pixels is shrunk to 100x100 around its centre */
+	if ((p[1].x - p[0].x) >> 1 > 100)
+	{
+		cx = (p[0].x + p[3].x) >> 1;
+		cy = (p[0].y + p[3].y) >> 1;
+
+		SetPackedXY(&p[0].x, ((cy - 50) << 16) + cx - 50);
+		SetPackedXY(&p[1].x, ((cy - 50) << 16) + cx + 50);
+		SetPackedXY(&p[2].x, ((cy + 50) << 16) + cx - 50);
+		SetPackedXY(&p[3].x, ((cy + 50) << 16) + cx + 50);
+	}
+
+	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p);
+#if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	IVECTOR v;
 	SVECTOR smokemesh[4];
@@ -3120,12 +4648,20 @@ void DisplaySmoke(SMOKE *smoke)
 #endif
 }
 
-// [0x493CC] [D]
+// [0x493CC] [D] [A]
 // NOTE: bot_col is not used.
+// NOTE: [A] psx-pc: the TILE is a PD_AddTile and the null POLY_FT3 a PD_AddDrawMode at the same
+// OT index, in the same order.
 void add_haze(int top_col, int bot_col, short ot_pos)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	if (top_col < 10 || FastForward != 0)
+		return;
+
+	PD_AddTile(ot_pos, PD_SEMITRANS, 0, 0, 512, 240, PD_RGB(top_col, top_col, top_col));
+
+	/* a null triangle sets the additive texture page for the tile */
+	PD_AddDrawMode(ot_pos, 0x20);
+#if 0 // the PSX primitives
 	TILE *polys;
 	POLY_FT3 *null;
 
@@ -3165,11 +4701,88 @@ void add_haze(int top_col, int bot_col, short ot_pos)
 #endif
 }
 
-// [0x49DB8] [D]
+// [0x49DB8] [D] [A]
+// NOTE: [A] psx-pc: the gte_rt with camera_matrix and camera_position is FxRotTrans (no step GTE
+// state); the drop positions, wetness and the allocation are written as in the original.
 void DoWeather(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int first;
+	int count;
+	int RainIndex;
+	int rand1;
+	int rand2;
+	int mult;
+	RAIN_TYPE *RainPtr;
+	SVECTOR pos;
+	IVECTOR dropPos;
+	ROUTE_DATA routeData;
+
+	first = 1;
+
+	if (pauseflag != 0)
+		return;
+
+	NoRainIndoors = 0;
+
+	count = (gRainCount != 0) ? gRainCount : gSnowCount;
+
+	wetness += 5;
+	if (wetness > WETNESS_MAX)
+		wetness = WETNESS_MAX;
+
+	for (count--; count != -1; count--)
+	{
+		if (gNextRainDrop >= MAX_RAIN_DROPS)
+			RainIndex = -1;
+		else
+			RainIndex = gRainAlloc[gNextRainDrop++];
+
+		if (RainIndex < 0)
+			break;
+
+		/* a drop at a random spot in front of the camera, spread wider further away */
+		rand1 = 1664525 * rain_rand + 1013904223;
+		rand2 = 1664525 * rand1 + 1013904223;
+		rain_rand = 1664525 * rand2 + 1013904223;
+
+		pos.vz = ((rand1 >> 20) & 0x1FF) + 200;
+		pos.vy = -((rand2 >> 20) & 0x1FF);
+		pos.vx = ((rain_rand >> 20) & 0x1FF) - 256;
+
+		if (pos.vz >= 256)
+		{
+			mult = (pos.vz >> 8) + 1;
+			pos.vy *= mult;
+			pos.vx *= mult;
+		}
+
+		RainPtr = &gRain[RainIndex];
+
+		RainPtr->oldposition.vx = 0;
+		RainPtr->oldposition.vy = 0;
+		RainPtr->oldposition.pad = RainIndex;
+
+		FxRotTrans(&camera_matrix, camera_position.vx, camera_position.vy, camera_position.vz, &pos, &dropPos, NULL);
+		RainPtr->position.vx = dropPos.vx;
+		RainPtr->position.vy = dropPos.vy;
+		RainPtr->position.vz = dropPos.vz;
+
+		/* no rain inside: the first drop decides */
+		if (first != 0)
+		{
+			ROADS_GetRouteData(RainPtr->position.vx, RainPtr->position.vz, &routeData);
+
+			if (modelpointers[routeData.type]->flags2 & 0x100)
+			{
+				NoRainIndoors = 1;
+				gRainAlloc[--gNextRainDrop] = RainIndex;
+				return;
+			}
+		}
+
+		first = 0;
+	}
+#if 0 // the PSX primitives
 	int first;
 	int count;
 	int RainIndex;

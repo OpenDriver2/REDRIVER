@@ -67,6 +67,13 @@ extern void PD_AddTile(int ot, int flags, int x, int y, int w, int h, unsigned i
 extern void PD_AddSprite(int ot, int flags, int x, int y, int w, int h, int u, int v, unsigned short clut, unsigned int rgb);
 extern void PD_AddDrawMode(int ot, unsigned short tpage);
 extern void PD_AddCallback(int ot, void (*func)(void *data), void *data);
+extern void PD_AddDrawArea(int ot, int x, int y, int w, int h);	// [A] DR_AREA
+extern void PD_MakeImmediate(void);								// [A] DrawPrim: the last command at index 0 moved to the end
+extern void PD_UseTPage(unsigned short tpage);					// [A] in a callback that loaded a page
+
+// reading the frame back (for a PSX DR_MOVE / StoreImage of screen pixels): call it from a
+// PD_AddCallback function, so it sees what was drawn up to that place of the order
+extern void PD_ReadPixels(int x, int y, int w, int h, unsigned short *out);
 
 // projection for the drawing code (float, docs/psx_platform_update.md rule 5): the PSX GTE
 // rtps / rtpt results with the limits the PSX culling tests rely on
@@ -80,5 +87,11 @@ extern int PD_RotTransPers3(const SVECTOR *v0, const SVECTOR *v1, const SVECTOR 
 
 // colours as the PSX packs them: r in the low byte (setRGB0, CVECTOR, 0x00BBGGRR)
 #define PD_RGB(r, g, b)		((unsigned int)(unsigned char)(r) | ((unsigned int)(unsigned char)(g) << 8) | ((unsigned int)(unsigned char)(b) << 16))
+
+// packed-word helpers of the PSX drawing code (psx-pc stage 4, appended)
+extern unsigned int PD_RotTransPersXY(const SVECTOR *v, int *sz);
+extern void PD_SetVert(PD_VERT *p, unsigned int xy, unsigned int uv, unsigned int rgb);
+extern int PD_CodeFlags(unsigned int word);
+extern int PD_NormalClip(unsigned int xy0, unsigned int xy1, unsigned int xy2);
 
 #endif // PSXDRAW_H

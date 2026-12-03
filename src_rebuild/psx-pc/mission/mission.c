@@ -119,13 +119,97 @@ COLOUR_BAND flagsColour[5] =
 int overheadMapScale = 15;	/* 0x96D58 */
 int CurrentGameMode = 5;	/* 0x96F80 */
 
-// [0x55CA0] [D]
+// [0x55CA0] [D] [A]
 // The overhead map arrow from the player to a target: a triangle, or a quad cut at the map
 // edge when the target is off the map.
+// NOTE: [A] psx-pc: the POLY_G3 / POLY_G4 is a PD_AddPoly, the DR_TPAGE a PD_AddDrawMode, at OT index 0.
+// The result (the primitive pointer, unused by the callers) is NULL.
 char *DrawOverheadTarget(IVECTOR *target)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	// [0], [1]: the arrow base across the player, [2]: the tip, [3]: the second tip of the quad
+	IVECTOR pts[4];
+	OVERMAP *map;
+	unsigned char colour;
+	int dist, scaled;
+	PD_VERT v[4];
+	int i;
+
+	// the base half-width: a quarter of the target offset turned by 90 degrees
+	pts[2].vx = target->vx - car_data[0].location.vx;
+	pts[2].vz = target->vz - car_data[0].location.vz;
+
+	pts[0].vz = (2 - pts[2].vx) >> 2;
+	pts[0].vx = (pts[2].vz + 2) >> 2;
+
+	map = &overlaidmaps[GameLevel];
+
+	scaled = Long2DDistance(&dummy, &pts[0]) / map->scale;
+
+	if (scaled > overheadMapScale)
+	{
+		pts[0].vx = pts[0].vx * overheadMapScale / scaled;
+		pts[0].vz = pts[0].vz * overheadMapScale / scaled;
+	}
+
+	pts[1].vx = -pts[0].vx;
+	pts[1].vz = -pts[0].vz;
+
+	colour = gNight ? 75 : 180;
+
+	dist = Long2DDistance(&dummy, &pts[2]);
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].u = 0;
+		v[i].v = 0;
+		v[i].pad = 0;
+	}
+
+	if ((unsigned int)dist <= TARGET_ARROW_LENGTH * (unsigned int)map->scale)
+	{
+		WorldToOverheadMapPositions(pts, pts, 3, 1, 0);
+
+		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
+		v[1].x = pts[2].vx; v[1].y = pts[2].vz;
+		v[2].x = pts[1].vx; v[2].y = pts[1].vz;
+
+		v[0].r = v[0].g = v[0].b = 0;
+		v[1].r = v[1].g = v[1].b = colour;
+		v[2].r = v[2].g = v[2].b = 0;
+
+		PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+	}
+	else
+	{
+		// cut the arrow TARGET_ARROW_LENGTH map units from the player
+		dist = (unsigned int)dist / (unsigned int)map->scale;	/* divu */
+
+		pts[3].vx = pts[1].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[1].vx) / dist;
+		pts[3].vz = pts[1].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[1].vz) / dist;
+
+		pts[2].vx = pts[0].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[0].vx) / dist;
+		pts[2].vz = pts[0].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[0].vz) / dist;
+
+		WorldToOverheadMapPositions(pts, pts, 4, 1, 0);
+
+		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
+		v[1].x = pts[2].vx; v[1].y = pts[2].vz;
+		v[2].x = pts[1].vx; v[2].y = pts[1].vz;
+		v[3].x = pts[3].vx; v[3].y = pts[3].vz;
+
+		v[0].r = v[0].g = v[0].b = 0;
+		v[1].r = v[1].g = v[1].b = colour;
+		v[2].r = v[2].g = v[2].b = 0;
+		v[3].r = v[3].g = v[3].b = colour;
+
+		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+	}
+
+	// subtractive semi-transparency for the arrow (drawn before it)
+	PD_AddDrawMode(0, 0x40);	/* setDrawTPage(tp, 1, 1, 0x40) */
+
+	return NULL;
+#if 0 // the PSX code
 	// [0], [1]: the arrow base across the player, [2]: the tip, [3]: the second tip of the quad
 	IVECTOR pts[4];
 	OVERMAP *map;
@@ -232,7 +316,6 @@ char *DrawOverheadTarget(IVECTOR *target)
 
 	return current->primptr;
 #endif
-	return 0;
 }
 
 // [0x56A18] [D]

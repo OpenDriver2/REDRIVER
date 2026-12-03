@@ -232,15 +232,69 @@ void ControlCrate(void)
 		Setup_Smoke(&x, 100, 500, 1, car_data[0].speed, &Drift, 0);
 }
 
-// [0x669B8] [D]
+// [0x669B8] [D] [A]
 // The crate: its position in the boot, through the car matrix, is kept in x (its centre). Before
 // it explodes it is drawn (the box model, else the hubcap) scaled by crateScale, unless in
 // the in-car view of the player car; after it, the fireball between x and ex_centre for
 // EXPLOSION_FRAMES frames, with a white haze at first.
+// NOTE: [A] psx-pc: SetRotMatrix + MatrixRotate and MulMatrix0 are FxMatrixRotate /
+// FxMulMatrix0 (no step GTE state), the model's matrix and translation the PD projection that
+// PlotMDL_less_than_128 (draw.c) projects with.
+// NOTE: psx-pc: the original moves the OT pointer by modelOtOffset (14) around
+// PlotMDL_less_than_128 so the crate sorts behind the car; the PD drawing has no OT pointer, so
+// the shift is lost until draw.c's model drawing takes an OT offset (open).
 void DrawCrate(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR pos;
+	IMATRIX m2;
+	int i;
+
+	pos.vx = (littleBoxWidth - crateWidth) / 2 - crateLocation.vx;
+	pos.vy = crateOffsetY;
+	pos.vz = crateOffsetZ + crateLocation.vz;
+	FxMatrixRotate(&drawCarMat[0], &pos);
+	pos.vx += car_data[0].location.vx;
+	pos.vy -= car_data[0].location.vy;
+	pos.vz += car_data[0].location.vz;
+
+	x.vx = pos.vx;
+	x.vz = pos.vz;
+	x.pad = pos.pad;
+	x.vy = pos.vy - crateWidth / 2;
+
+	if (ExBoxDamage >= CRATE_EXPLODE_DAMAGE)
+	{
+		if (ex_time < EXPLOSION_FRAMES)
+		{
+			if (ex_time == 0)
+				ex_centre = x;
+
+			DrawExplosion((ex_time << 7) & 0xFFF);
+
+			if (ex_time < EXPLOSION_HAZE_FRAMES)
+				add_haze(EXPLOSION_HAZE_STEP * (9 - ex_time), EXPLOSION_HAZE_STEP * (9 - ex_time), EXPLOSION_HAZE_OT);
+		}
+	}
+	else if (cameraview != 2 || CameraCar != 0)
+	{
+		pos.vx -= camera_position.vx;
+		pos.vy -= camera_position.vy;
+		pos.vz -= camera_position.vz;
+		FxMatrixRotate(&inv_camera_matrix, &pos);
+
+		FxMulMatrix0(&inv_camera_matrix, &drawCarMat[0], &m2);
+
+		/* scaled by crateScale (the original walks the 9 shorts back from m[2][2]) */
+		for (i = 8; i >= 0; i--)
+			(&m2.m[0][0])[i] = FIXED_ROUND(crateScale * (&m2.m[0][0])[i]);
+
+		PD_SetRotMatrix(&m2);
+		PD_SetTransVector(pos.vx, pos.vy, pos.vz);
+
+		if (gBoxModelPtr != NULL || (gBoxModelPtr = gHubcapModelPtr) != NULL)
+			PlotMDL_less_than_128(gBoxModelPtr);
+	}
+#if 0 // the PSX primitives
 	IVECTOR pos;
 	IMATRIX m2;
 	int i;
@@ -345,12 +399,74 @@ BOOL initExplosion(void)
 
 // [A] one layer of the fireball: the explosionMatrix (size, turned by rot about y, y scaled by
 // 1/yscale) and quads of the first count * 2 band segments, two POLY_FT4 per step
+// NOTE: psx-pc: MulMatrix0 is FxMulMatrix0 (no step GTE state), the rotation the PD projection;
+// each POLY_FT4 pair two PD_AddPoly calls at the same OT index, in the same order.
+static void FxExplosionVert(PD_VERT *p, unsigned int colour, unsigned short uv)
+{
+	p->r = colour;
+	p->g = colour >> 8;
+	p->b = colour >> 16;
+	p->u = uv;
+	p->v = uv >> 8;
+}
+
 static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned int colour,
 	unsigned short uv0, unsigned short clut, unsigned short uv1, unsigned short tpage,
 	unsigned short uv2, unsigned short uv3)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IMATRIX m;
+	SVECTOR *v;
+	PD_VERT a[4], b[4];
+	int i, z;
+
+	explosionMatrix.m[1][1] = size / ydiv;
+	explosionMatrix.m[0][0] = explosionMatrix.m[2][2] = FIXED_ROUND(size * RCOS(rot));
+	explosionMatrix.m[2][0] = FIXED_ROUND(size * RSIN(rot));
+	explosionMatrix.m[0][2] = -explosionMatrix.m[2][0];
+
+	FxMulMatrix0(&inv_camera_matrix, &explosionMatrix, &m);
+	PD_SetRotMatrix(&m);
+
+	v = explosion_verts;
+
+	for (i = 0; i < count; i++)
+	{
+		/* points 0-2 -> a x0-x2, b x0 */
+		FxRtps(&v[0], &a[0]);
+		FxRtps(&v[1], &a[1]);
+		z = FxRtps(&v[2], &a[2]);
+		b[0].x = a[2].x;
+		b[0].y = a[2].y;
+
+		/* points 3-5 -> a x3, b x1-x3 */
+		FxRtps(&v[3], &b[1]);
+		FxRtps(&v[4], &b[2]);
+		FxRtps(&v[5], &b[3]);
+		a[3].x = b[1].x;
+		a[3].y = b[1].y;
+
+		v += 4;
+
+		/* the last step of a band: the next band */
+		if ((i & 3) == 3)
+			v += 2;
+
+		if (z < EXPLOSION_MIN_Z)
+			continue;
+
+		FxExplosionVert(&a[0], colour, uv0);
+		FxExplosionVert(&a[1], colour, uv1);
+		FxExplosionVert(&a[2], colour, uv2);
+		FxExplosionVert(&a[3], colour, uv3);
+		FxExplosionVert(&b[0], colour, uv0);
+		FxExplosionVert(&b[1], colour, uv1);
+		FxExplosionVert(&b[2], colour, uv2);
+		FxExplosionVert(&b[3], colour, uv3);
+
+		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, tpage, clut, a);
+		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, tpage, clut, b);
+	}
+#if 0 // the PSX primitives
 	IMATRIX m;
 	SVECTOR *v;
 	POLY_FT4 *a, *b;
@@ -420,7 +536,7 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 #endif
 }
 
-// [0x66FF0] [D]
+// [0x66FF0] [D] [A]
 // The fireball at angle (0..4095 over its life) between x and ex_centre: an outer layer of the
 // three bands growing to ((angle * (14240 - angle)) >> 12) + 12, and an inner flatter one (y / 16)
 // of the first two bands growing faster; each drawn twice, turning with CameraCnt in opposite
@@ -428,10 +544,66 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 // Returns 0 (what the original leaves in $v0).
 // NOTE: the colour words keep the semitransparent FT4 code (0x2E) in their top byte, as the
 // original; the pads of the uv words get the low half only (the original stores whole words).
+// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the translation the PD one.
 BOOL DrawExplosion(int angle)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IVECTOR v;
+	unsigned short uv0, uv1, uv2, uv3;
+	unsigned short clut, tpage;
+	unsigned int colour;
+	int age, fade, size;
+	int pass, rot;
+
+	uv0 = *(unsigned short *)&smoke_texture.coords.u0;
+	uv1 = *(unsigned short *)&smoke_texture.coords.u1;
+	uv2 = *(unsigned short *)&smoke_texture.coords.u2 - 0x800;
+	uv3 = *(unsigned short *)&smoke_texture.coords.u3 - 0x800;
+
+	if (explosionInitialised == 0)
+	{
+		initExplosion();
+		explosionInitialised = 1;
+	}
+
+	uv0 += 0x200;
+	uv1 += 0x200;
+	clut = smoke_texture.clutid;
+	tpage = smoke_texture.tpageid | TPAGE_SEMITRANS_ADD;
+
+	age = angle >> 4;
+	fade = 255 - age;
+
+	v.vx = (x.vx + ex_centre.vx) / 2 - camera_position.vx;
+	v.vy = (x.vy + ex_centre.vy) / 2 - camera_position.vy;
+	v.vz = (x.vz + ex_centre.vz) / 2 - camera_position.vz;
+
+	/* the outer layer */
+	colour = 0x2E000000 | ((fade * fade) >> 10) << 16 |
+		((age * (fade >> 2) + fade * (fade >> 1)) >> 8) << 8 | (fade >> 1);
+
+	FxApplyInvCamera(&v);
+	PD_SetTransVector(v.vx, v.vy, v.vz);
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		rot = CameraCnt * (64 - pass * 90);
+		size = FIXED_ROUND(angle * (14240 - angle)) + 12;
+		DrawExplosionLayer(size, 1, rot, 12, colour, uv0, clut, uv1, tpage, uv2, uv3);
+	}
+
+	/* the inner layer: halfway to white */
+	colour = 0x2E000000 | (((fade >> 1) + ((fade * fade) >> 10)) >> 1) << 16 |
+		(((fade >> 1) + ((age * (fade >> 2) + fade * (fade >> 1)) >> 8)) >> 1) << 8 | (fade >> 1);
+
+	for (pass = 0; pass < 2; pass++)
+	{
+		rot = CameraCnt * (64 - pass * 90);
+		size = FIXED_ROUND(angle * (26240 - angle)) + 12;
+		DrawExplosionLayer(size, 16, rot, 8, colour, uv0, clut, uv1, tpage, uv2, uv3);
+	}
+
+	return 0;
+#if 0 // the PSX primitives
 	IVECTOR v;
 	unsigned short uv0, uv1, uv2, uv3;
 	unsigned short clut, tpage;

@@ -49,14 +49,46 @@ IMATRIX *Calc_Object_MatrixXYZ(IMATRIX *matrix, SVECTOR *angles)
 	return IRotMatrixZ(angles->vz, matrix);
 }
 
-// [0x4EA98] [D]
+// [0x4EA98] [D] [A]
+// NOTE: [A] psx-pc: the PsyQ LIBGTE RotMatrix it wraps, in integers here (no GTE state):
+// m = Rx * Ry * Rz of the angles, with the PsyQ sums of products. Its users draw (InitDebris'
+// debris spin tables, ShowFlare, the overhead map).
 IMATRIX *RotMatrixXYZ(IMATRIX *matrix, SVECTOR *rotation)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int c0, c1, c2;
+	int s0, s1, s2;
+	int s2p0, s2m0, c2p0, c2m0;
+	int s2c0, s2s0, c2c0, c2s0;
+
+	c0 = rcos(rotation->vx);
+	c1 = rcos(rotation->vy);
+	c2 = rcos(rotation->vz);
+	s0 = rsin(rotation->vx);
+	s1 = rsin(rotation->vy);
+	s2 = rsin(rotation->vz);
+	s2p0 = rsin(rotation->vz + rotation->vx);
+	s2m0 = rsin(rotation->vz - rotation->vx);
+	c2p0 = rcos(rotation->vz + rotation->vx);
+	c2m0 = rcos(rotation->vz - rotation->vx);
+	s2c0 = (s2p0 + s2m0) / 2;
+	c2s0 = (s2p0 - s2m0) / 2;
+	s2s0 = (c2m0 - c2p0) / 2;
+	c2c0 = (c2m0 + c2p0) / 2;
+
+	matrix->m[0][0] = (c2 * c1) >> 12;
+	matrix->m[1][0] = s2c0 + ((c2s0 * s1) >> 12);
+	matrix->m[2][0] = s2s0 - ((c2c0 * s1) >> 12);
+	matrix->m[0][1] = -((s2 * c1) >> 12);
+	matrix->m[1][1] = c2c0 - ((s2s0 * s1) >> 12);
+	matrix->m[2][1] = c2s0 + ((s2c0 * s1) >> 12);
+	matrix->m[0][2] = s1;
+	matrix->m[1][2] = -((c1 * s0) >> 12);
+	matrix->m[2][2] = (c1 * c0) >> 12;
+
+	return matrix;
+#if 0 // the PSX call
 	return RotMatrix(rotation, matrix);
 #endif
-	return 0;
 }
 
 // [0x4FA7C] [D] [A]

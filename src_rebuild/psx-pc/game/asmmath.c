@@ -64,13 +64,50 @@ BOOL IPointInQuad2d(int x, int z, XYPAIR *verts)
 	return !inside;
 }
 
-// [0x26794] [D]
+// [A] psx-pc: the GTE lcir of the drawing: the colour matrix (inv_camera_matrix, Set_Inv_CameraMatrix)
+// times the IR registers (16 bits each, as MTC2 loads them), >> 12; mac the 32-bit MAC1..3, ir
+// the IR1..3 limited to a short (lm = 0). Not the step's GTE (rule 5).
+static void DrawLcir(int x, int y, int z, int *mac, int *ir)
+{
+	short v[3];
+	int i;
+
+	v[0] = (short)x;
+	v[1] = (short)y;
+	v[2] = (short)z;
+
+	for (i = 0; i < 3; i++)
+	{
+		long long sum = (long long)inv_camera_matrix.m[i][0] * v[0] + (long long)inv_camera_matrix.m[i][1] * v[1]
+			+ (long long)inv_camera_matrix.m[i][2] * v[2];
+
+		mac[i] = (int)(sum >> 12);
+
+		if (mac[i] > 0x7FFF)
+			ir[i] = 0x7FFF;
+		else if (mac[i] < -0x8000)
+			ir[i] = -0x8000;
+		else
+			ir[i] = mac[i];
+	}
+}
+
+// [0x26794] [D] [A]
 // NOTE: SetCameraVector keeps camera_position in the GTE far-colour registers RFC/GFC/BFC
 // and the colour matrix holds the inverse camera matrix, so gte_lcir turns pos - camera
 // into view space; the result is the translation, the matrix the rotation.
+// NOTE: [A] psx-pc: the GTE of the drawing: the rotation and translation go to the PC drawing
+// (PD_SetRotMatrix, PD_SetTransVector), the far colour is camera_position and the colour matrix
+// inv_camera_matrix (DrawLcir) as SetCameraVector / Set_Inv_CameraMatrix load them each frame.
 int Apply_InvCameraMatrixAndSetMatrix(IVECTOR *pos, IMATRIX *matrix)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int mac[3];
+	int ir[3];
+
+	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
+	PD_SetRotMatrix(matrix);
+	PD_SetTransVector(ir[0], ir[1], ir[2]);
+	return ir[2];
 #if 0
 	MTC2(pos->vx - CFC2(21), 9);
 	MTC2(pos->vy - CFC2(22), 10);
@@ -82,14 +119,19 @@ int Apply_InvCameraMatrixAndSetMatrix(IVECTOR *pos, IMATRIX *matrix)
 	CTC2(MFC2(11), 7);
 	return MFC2_S(11);
 #endif
-	return 0;
 }
 
-// [0x2680C] [D]
+// [0x2680C] [D] [A]
 // NOTE: as Apply_InvCameraMatrixAndSetMatrix without loading a rotation matrix.
+// NOTE: [A] psx-pc: see Apply_InvCameraMatrixAndSetMatrix.
 int Apply_InvCameraMatrixSetTrans(IVECTOR *pos)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int mac[3];
+	int ir[3];
+
+	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
+	PD_SetTransVector(ir[0], ir[1], ir[2]);
+	return ir[2];
 #if 0
 	MTC2(pos->vx - CFC2(21), 9);
 	MTC2(pos->vy - CFC2(22), 10);
@@ -100,24 +142,33 @@ int Apply_InvCameraMatrixSetTrans(IVECTOR *pos)
 	CTC2(MFC2(11), 7);
 	return MFC2_S(11);
 #endif
-	return 0;
 }
 
-// [0x2C53C] [D]
+// [0x2C53C] [D] [A]
 // NOTE: the original writes camera_position into the GTE far-colour registers
 // with ctc2 21/22/23 (gte_ldfc); FrustrumCheck reads them back with gte_stfc.
+// NOTE: [A] psx-pc: nothing to load; the drawing reads camera_position itself (it does not change
+// between SetCameraVector and the drawing of the frame).
 void SetCameraVector(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
 #if 0
 	gte_ldfc(&camera_position);
 #endif
 }
 
-// [0x2C564] [D]
+// [0x2C564] [D] [A]
+// NOTE: [A] psx-pc: gte_ldlvl / gte_lcir / gte_stlvl with the drawing's colour matrix (DrawLcir):
+// the components are cut to shorts, the result is IR1..3 (limited to shorts).
+// NOTE: guess: PsyQ gte_ldlvl / gte_stlvl move IR1..3 (gte_stlvnl is the one that stores MAC1..3).
 void Apply_Inv_CameraMatrix(IVECTOR *v)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int mac[3];
+	int ir[3];
+
+	DrawLcir(v->vx, v->vy, v->vz, mac, ir);
+	v->vx = ir[0];
+	v->vy = ir[1];
+	v->vz = ir[2];
 #if 0
 	gte_ldlvl(v);
 	gte_lcir();
