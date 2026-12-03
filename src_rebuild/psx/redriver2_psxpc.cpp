@@ -28,6 +28,8 @@ extern "C" int gStartReplay;
 extern "C" int gStartPosX;
 extern "C" int gStartPosZ;
 extern "C" int gUnlockAll;
+extern "C" char gStepDumpFile[260];	// [A] the step check (utils/stepdump.c)
+extern "C" int gStepDumpMax;
 extern "C" int gFastLoadingScreens;
 
 extern "C" char gDataFolder[64];
@@ -341,6 +343,13 @@ int main(int argc, char** argv)
 		{
 			// [A] REDRIVER2 unlockAll: all cities and cheats open
 			gUnlockAll = 1;
+		}
+		else if (!strcmp(argv[i], "-stepdump") && i + 1 < argc)
+		{
+			// [A] the step check against psx-pc: a line per step into <file>, quit after [steps]
+			strncpy(gStepDumpFile, argv[++i], sizeof(gStepDumpFile) - 1);
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				gStepDumpMax = atoi(argv[++i]);
 		}
 	}
 

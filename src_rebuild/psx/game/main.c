@@ -341,6 +341,10 @@ void StepSim(void)
 		leadcar_pos.vz = cp->location.vz;
 		leadcar_pos.pad = cp->location.pad;
 	}
+
+#ifndef PSX
+	StepDump();		// [A] the step check (stepdump.c)
+#endif
 }
 
 // [0x244B0] [D]
@@ -387,6 +391,10 @@ int gStartLevel = -1;
 // [A] set by "-replay [n]" (redriver2_psxpc.cpp): play attract replay n, as REDRIVER2 -replay
 // plays a replay file (0: not set)
 int gStartReplay = 0;
+
+// [A] temporary: 1 skips the splash screens (CPRIGHT, GT, REF) for the step check runs
+// NOTE: temporary, for testing; set back to 0 or remove.
+#define TEMP_SKIP_SPLASH	1
 
 #define NUM_ATTRACT_REPLAYS	4	/* REPLAYS\ATTRACT1..4.R: the demo replays of the frontend (GT_DEMO 1..4) */
 
@@ -436,7 +444,9 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	SsSetSerialVol(0, 0, 0);
 	SpuInit();
 
+#if !TEMP_SKIP_SPLASH
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
+#endif
 
 	InitGeom();
 	SetGeomOffset(256, 120);
@@ -447,6 +457,7 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	Init_FileSystem();
 	InitSound();
 
+#if !TEMP_SKIP_SPLASH
 	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
 	SetDispMask(0);
@@ -458,6 +469,7 @@ int driver_main(void)	// [A] the host main() is in redriver2_psxpc.cpp
 	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\REF.TIM", 2);
 	SetDispMask(0);
+#endif
 
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	CheckMemoryCards();

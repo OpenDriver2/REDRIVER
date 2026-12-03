@@ -56,6 +56,11 @@ extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) *
 extern int gStartPosZ;
 extern int gUnlockAll;		/* [A] -unlockall, as REDRIVER2 unlockAll */
 #endif
+#ifndef PSX
+void StepDump(void);		/* [A] the step check (stepdump.c): -stepdump <file> [steps] */
+extern char gStepDumpFile[260];
+extern int gStepDumpMax;
+#endif
 /* ---- end of hand-written ---- */
 
 #endif
