@@ -94,4 +94,52 @@ extern void PD_SetVert(PD_VERT *p, unsigned int xy, unsigned int uv, unsigned in
 extern int PD_CodeFlags(unsigned int word);
 extern int PD_NormalClip(unsigned int xy0, unsigned int xy1, unsigned int xy2);
 
+//------------------------------------------------------------------------------------------
+// [A] The 3D path: the float drawing as the PC engine (docs/psx_render.md, "The 3D path").
+//
+// The vertices of the world, the cars and the effects go to the device in view space as floats;
+// the device projects them at the window's resolution (sub-pixel), with perspective-correct
+// textures, clips them at the near plane and tests them against the depth buffer (the view z, as
+// the PC's w-buffer). The PSX code keeps its integer results (PD_RotTransPers*) for its culling and
+// OT indices; the OT index still orders the 3D primitives among the 2D ones and the transparent
+// ones among themselves.
+
+// a vertex in view space, the PSX axes: x right, y down, z ahead (the aspect of the camera
+// matrix included, so the screen is ofx + x * scr_z / z, ofy + y * scr_z / z)
+typedef struct PD_VIEW
+{
+	float x;
+	float y;
+	float z;
+} PD_VIEW;
+
+// more flags of PD_AddPoly3 / PD_AddLine3 (with PD_SEMITRANS ...)
+#define PD_NODEPTHWRITE		0x10	// tested but not written (semi-transparent primitives always)
+#define PD_DECAL			0x20	// lies on a surface drawn before it: shadows, tracks, road marks
+#define PD_NODEPTHTEST		0x40	// projected only, no depth (the sky)
+
+// The camera: the float rotation is made from camera_angle by IBuildWorldMatrix (asmmath.c), as
+// the integer inv_camera_matrix is; when inv_camera_matrix was set some other way (the motel, the
+// look-at cameras) it is taken from that. The position is camera_position.
+extern void PD_SetCameraAngles(int ax, int ay, int az, int flip_y, int flip_x);
+
+// The transform of the next PD_RotTransPersV / PD_TransformV calls (as PD_SetRotMatrix and
+// PD_SetTransVector, but in float from the world):
+// rotation = camera * obj (obj NULL: the camera alone), translation = camera * (world - camera).
+extern void PD_SetObjectRot(const IMATRIX *obj);
+extern void PD_SetObjectPos(int wx, int wy, int wz);
+
+// v transformed by the current transform (PD_SetObject* or PD_SetRotMatrix / PD_SetTransVector)
+extern void PD_TransformV(const SVECTOR *v, PD_VIEW *view);
+
+// PD_RotTransPers that also gives the view space vertex (view may be NULL)
+extern int PD_RotTransPersV(const SVECTOR *v, DVECTOR *sxy, int *sz, PD_VIEW *view);
+extern unsigned int PD_RotTransPersXYV(const SVECTOR *v, int *sz, PD_VIEW *view);
+
+// PD_AddPoly with the vertices p in view space: v gives the colours and u / v only (its x / y are
+// not used). nverts 3 or 4 in the PSX order. Opaque primitives write the depth; PD_SEMITRANS ones
+// do not.
+extern void PD_AddPoly3(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const PD_VERT *v, const PD_VIEW *p);
+extern void PD_AddLine3(int ot, int flags, const PD_VERT *v0, const PD_VERT *v1, const PD_VIEW *p0, const PD_VIEW *p1);
+
 #endif // PSXDRAW_H

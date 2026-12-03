@@ -69,12 +69,21 @@ static void Draw_SetTrans(int x, int y, int z)
 // [A]
 // NOTE: [A] psx-pc: gte_rtps of the drawing: the packed screen xy (SXY); sz (may be NULL) the
 // screen z, which also goes to draw_last_sz (the SZ FIFO the subdivided buildings read).
+static unsigned int Draw_RtpsV(const void *v, int *sz, PD_VIEW *view);
+
 static unsigned int Draw_Rtps(const void *v, int *sz)
+{
+	return Draw_RtpsV(v, sz, NULL);
+}
+
+// [A]
+// NOTE: [A] psx-pc: Draw_Rtps that also gives the vertex in view space (the 3D path).
+static unsigned int Draw_RtpsV(const void *v, int *sz, PD_VIEW *view)
 {
 	int z;
 	unsigned int xy;
 
-	xy = PD_RotTransPersXY((const SVECTOR *)v, &z);
+	xy = PD_RotTransPersXYV((const SVECTOR *)v, &z, view);
 	draw_last_sz = z;
 
 	if (sz)
@@ -834,6 +843,8 @@ static int tile_near;					/* $s5 - scratch: 4 for each bit-31 group */
 static int tile_ot_near;				/* scratch 0x78: OT entry at the model depth (psx-pc: an index) */
 static int tile_ot_far;					/* scratch 0x1EC: OT entry 0x400 further back (an index) */
 static unsigned int tile_sxy[256];		/* scratch 0x1F0: screen xy of every vertex */
+static PD_VIEW tile_view[256];			/* [A] psx-pc: the same vertices in view space (the 3D path) */
+static PD_VIEW tile_rtpt_view[3];		/* [A] psx-pc: of the last rtpt */
 static unsigned int *tile_sxy_next;		/* $s0 */
 static int tile_verts_left;				/* $t7 */
 static SVECTOR *tile_verts;				/* $a0 */
@@ -879,10 +890,15 @@ void TilePolyF3(void)
 	unsigned int c = tile_polys[1];
 	PD_VERT v[3];
 
+	PD_VIEW p[3];
+
 	PD_SetVert(&v[0], tile_sxy[(w0 >> 8) & 0x7F], 0, c);
 	PD_SetVert(&v[1], tile_sxy[(w0 >> 16) & 0x7F], 0, c);
 	PD_SetVert(&v[2], tile_sxy[(w0 >> 24) & 0x7F], 0, c);
-	PD_AddPoly(tile_ot_near, 3, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v);
+	p[0] = tile_view[(w0 >> 8) & 0x7F];
+	p[1] = tile_view[(w0 >> 16) & 0x7F];
+	p[2] = tile_view[(w0 >> 24) & 0x7F];
+	PD_AddPoly3(tile_ot_near, 3, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v, p);
 	tile_polys += 2;
 #if 0
 	POLY_F3 *prim = (POLY_F3 *)tile_prim;
@@ -908,11 +924,17 @@ void TilePolyF4(void)
 	unsigned int c = tile_polys[2];
 	PD_VERT v[4];
 
+	PD_VIEW p[4];
+
 	PD_SetVert(&v[0], tile_sxy[w1 & 0x7F], 0, c);
 	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0x7F], 0, c);
 	PD_SetVert(&v[2], tile_sxy[(w1 >> 24) & 0x7F], 0, c);
 	PD_SetVert(&v[3], tile_sxy[(w1 >> 16) & 0x7F], 0, c);
-	PD_AddPoly(tile_ot_near, 4, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v);
+	p[0] = tile_view[w1 & 0x7F];
+	p[1] = tile_view[(w1 >> 8) & 0x7F];
+	p[2] = tile_view[(w1 >> 24) & 0x7F];
+	p[3] = tile_view[(w1 >> 16) & 0x7F];
+	PD_AddPoly3(tile_ot_near, 4, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v, p);
 	tile_polys += 3;
 #if 0
 	POLY_F4 *prim = (POLY_F4 *)tile_prim;
@@ -954,10 +976,15 @@ void TilePolyFT3(void)
 	PD_VERT v[3];
 
 	Tile_GetPolyTPage();
+	PD_VIEW p[3];
+
 	PD_SetVert(&v[0], tile_sxy[w1 & 0xFF], w2, tile_colour);
 	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0xFF], w2 >> 16, tile_colour);
 	PD_SetVert(&v[2], tile_sxy[(w1 >> 16) & 0xFF], w3, tile_colour);
-	PD_AddPoly(Tile_PolyOT(), 3, PD_CodeFlags(tile_colour | 0x24000000), tile_tpage, tile_clut, v);
+	p[0] = tile_view[w1 & 0xFF];
+	p[1] = tile_view[(w1 >> 8) & 0xFF];
+	p[2] = tile_view[(w1 >> 16) & 0xFF];
+	PD_AddPoly3(Tile_PolyOT(), 3, PD_CodeFlags(tile_colour | 0x24000000), tile_tpage, tile_clut, v, p);
 	tile_polys += 4;
 #if 0
 	POLY_FT3 *prim = (POLY_FT3 *)tile_prim;
@@ -993,11 +1020,17 @@ void TilePolyFT4(void)
 	PD_VERT v[4];
 
 	Tile_GetPolyTPage();
+	PD_VIEW p[4];
+
 	PD_SetVert(&v[0], tile_sxy[w1 & 0xFF], w2, tile_colour);
 	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0xFF], w2 >> 16, tile_colour);
 	PD_SetVert(&v[2], tile_sxy[(w1 >> 24) & 0xFF], w3 >> 16, tile_colour);
 	PD_SetVert(&v[3], tile_sxy[(w1 >> 16) & 0xFF], w3, tile_colour);
-	PD_AddPoly(Tile_PolyOT(), 4, PD_CodeFlags(tile_colour | 0x2C000000), tile_tpage, tile_clut, v);
+	p[0] = tile_view[w1 & 0xFF];
+	p[1] = tile_view[(w1 >> 8) & 0xFF];
+	p[2] = tile_view[(w1 >> 24) & 0xFF];
+	p[3] = tile_view[(w1 >> 16) & 0xFF];
+	PD_AddPoly3(Tile_PolyOT(), 4, PD_CodeFlags(tile_colour | 0x2C000000), tile_tpage, tile_clut, v, p);
 	tile_polys += 4;
 #if 0
 	POLY_FT4 *prim = (POLY_FT4 *)tile_prim;
@@ -1488,6 +1521,7 @@ void Tile_StoreSXY(void)
 	tile_sxy_next[0] = tile_rtpt[0];
 	tile_sxy_next[1] = tile_rtpt[1];
 	tile_sxy_next[2] = tile_rtpt[2];
+	memcpy(&tile_view[tile_sxy_next - tile_sxy], tile_rtpt_view, sizeof(tile_rtpt_view));
 	tile_sxy_next += 3;
 	if (tile_verts_left <= 0)
 		tile_verts_left = -1;
@@ -1504,9 +1538,9 @@ void Tile_StoreSXY(void)
 // NOTE: [A] psx-pc: rtpt is Draw_Rtps into tile_rtpt.
 static void Tile_LoadVerts(void)
 {
-	tile_rtpt[0] = Draw_Rtps(&tile_verts[0], NULL);
-	tile_rtpt[1] = Draw_Rtps(&tile_verts[1], NULL);
-	tile_rtpt[2] = Draw_Rtps(&tile_verts[2], NULL);
+	tile_rtpt[0] = Draw_RtpsV(&tile_verts[0], NULL, &tile_rtpt_view[0]);
+	tile_rtpt[1] = Draw_RtpsV(&tile_verts[1], NULL, &tile_rtpt_view[1]);
+	tile_rtpt[2] = Draw_RtpsV(&tile_verts[2], NULL, &tile_rtpt_view[2]);
 	tile_verts += 3;
 #if 0
 	gte_ldv3(&tile_verts[0], &tile_verts[1], &tile_verts[2]);
@@ -1523,6 +1557,7 @@ void Tile_StoreSXYNext(void)
 	tile_sxy_next[0] = tile_rtpt[0];
 	tile_sxy_next[1] = tile_rtpt[1];
 	tile_sxy_next[2] = tile_rtpt[2];
+	memcpy(&tile_view[tile_sxy_next - tile_sxy], tile_rtpt_view, sizeof(tile_rtpt_view));
 	tile_sxy_next += 3;
 	if (tile_verts_left > 0)
 		Tile_LoadVerts();
@@ -1628,6 +1663,11 @@ char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot)
 	/* the camera in model space (V0), for the plane tests */
 	Draw_MulVec(&inv_matrixtable[yang], dx, dy, dz, NULL, campos);
 	PD_SetRotMatrix((IMATRIX *)&CompoundMatrix[yang]);
+
+	/* [A] psx-pc: the 3D path: the same transform in float from the world */
+	PD_SetObjectRot(&matrixtable[yang]);
+	PD_SetObjectPos(cop->pos.vx, cop->pos.vy, cop->pos.vz);
+
 	tile_campos.vx = campos[0];
 	tile_campos.vy = campos[1];
 	tile_campos.vz = campos[2];
@@ -1641,6 +1681,10 @@ char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot)
 		subdiv = 0x20;
 	else
 		subdiv = 0x10;
+
+	/* [A] psx-pc: no subdivision, the 3D path draws the polygons whole with perspective-correct
+	   textures and clips them at the near plane, as the PC */
+	subdiv = 0;
 	scratchpad.plot.subdiv = subdiv;
 
 	/* OT byte offsets in the original: depth / 2, clamped, and 0x1000 bytes further back */

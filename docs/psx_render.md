@@ -24,7 +24,7 @@ textures include `Engine/3dfx/tset.h`.
 
 ## Frame flow
 
-1. `host_main.c` sets 640x480 and calls `InitTextureStore`, `InitWindow`, `InitDisplay(2)` and
+1. `host_main.c` sets the window size (1280x960, or `[render] windowWidth`/`windowHeight`) and calls `InitTextureStore`, `InitWindow`, `InitDisplay(2)` and
    `PD_Init` before `driver_main`. Without a display the game runs as before, without a picture.
 2. The game draws: every `PD_Add*` call appends a command to the list of its OT index.
 3. `SwapDrawBuffers` (game/system.c) calls `PD_EndFrame` and then `PD_BeginFrame`.
@@ -100,7 +100,7 @@ The drawing code must not call the step's integer GTE functions (`ISetRotMatrix`
 
 ### Depth rules
 
-There is no depth buffer. The order is the PSX ordering table:
+The 2D primitives (`PD_AddPoly`, ...) have no depth. The order is the PSX ordering table:
 
 - OT indices are drawn from the highest to 0 (far to near, `ClearOTagR` + `DrawOTag`). Use the
   same index the PSX code passed to `addPrim` (the game uses 0..4223; the API accepts 0..8191).
@@ -108,8 +108,57 @@ There is no depth buffer. The order is the PSX ordering table:
 - The draw state (current tpage, ABR) is replayed in that drawing order, as the GPU would:
   - textured polygons and `PD_AddDrawMode` set it;
   - untextured semi-transparent primitives and sprites use it.
-- A later 3D path (float matrices, `object.c`/`polydraw.c`) must put its geometry at an OT index
-  in the same way, or draw through a `PD_AddCallback` at that index.
+- The 3D primitives below go into the same lists; the OT index orders them among the 2D ones and
+  the transparent ones among themselves, the depth buffer does the rest.
+
+## The 3D path
+
+Everything that is in the world (buildings, roads, sprites, cars, wheels, shadows, debris, smoke,
+lights, peds, markers) is drawn as the PC engine draws it (`object.c`, `polydraw.c`): in float,
+at the window's resolution.
+
+- The vertices reach the device in view space (`PD_VIEW`, float x y z with the PSX axes and the
+  aspect of the camera matrix). The device projects them (`ofx + x * scr_z / z`, the same framing as
+  the PSX), sub-pixel and with perspective-correct textures and colours, and clips them at the near
+  plane (`PSXGL_NEAR` = 8) and the far plane.
+- The depth is the view z (a w-buffer, as the PC's Glide device), `GL_LEQUAL`, cleared each frame.
+  Opaque primitives write it; `PD_SEMITRANS` and `PD_NODEPTHWRITE` ones only test it; `PD_DECAL`
+  moves the depth towards the eye and does not write it (for what lies on a surface drawn before:
+  shadows, tyre tracks, road marks, as the PC's `grDepthBiasLevel`); `PD_NODEPTHTEST` only
+  projects (the sky).
+- The camera is float: `IBuildWorldMatrix` gives the angles (`PD_SetCameraAngles`); when
+  `inv_camera_matrix` was made some other way it is taken from that.
+
+The calls:
+
+| Call | Use |
+|---|---|
+| `PD_SetObjectRot(obj)` | rotation = camera × `obj` (an `IMATRIX` of the model: `matrixtable[yang]`, a car's matrix ...; `NULL` for the camera alone). Use it in place of `PD_SetRotMatrix(&CompoundMatrix[..])` / `face_camera` ... where the PSX multiplied the camera in. |
+| `PD_SetObjectPos(wx, wy, wz)` | translation = camera × (world − `camera_position`). Use it where the PSX code rotated `pos - camera_position` by `inv_camera_matrix` into the translation. |
+| `PD_RotTransPersV` / `PD_RotTransPersXYV` | as `PD_RotTransPers` / `PD_RotTransPersXY`, and the `PD_VIEW` of the vertex. The integer results stay for the PSX code's culling and OT indices. |
+| `PD_TransformV(v, &view)` | the view vertex only. |
+| `PD_AddPoly3(ot, n, flags, tpage, clut, v, p)` | `PD_AddPoly` with the positions `p[]` (view space); `v[]` gives u, v and the colours. |
+| `PD_AddLine3(ot, flags, v0, v1, p0, p1)` | `PD_AddLine` in view space. |
+
+`PD_SetRotMatrix` / `PD_SetTransVector` still set the same transform (from the integer matrix),
+for code whose matrix is not camera × object.
+
+Converting a 3D drawing site (example: `DrawTile` and `TilePolyF3/F4/FT3/FT4` in `game/draw.c`):
+
+1. Where the code sets the drawing matrix and translation, also call `PD_SetObjectRot` and
+   `PD_SetObjectPos` with the model's own rotation and world position (after the PSX loads, so the
+   float transform is the one in use).
+2. Where it projects vertices, keep the view vertex next to the screen one (a `PD_VIEW` array
+   beside the `SXY` array, indexed the same way).
+3. Emit with `PD_AddPoly3` / `PD_AddLine3`, same OT index, flags, tpage, clut, uv and colours.
+4. Drop what the PSX did only for its rasteriser: screen-space subdivision of near polygons
+   (affine texture warping), the 2D clipping of polygons at the near plane or the screen edges,
+   the clamping of screen coordinates. The device clips. Keep the PSX culling (back faces, the
+   frustum, distances), the OT index, colours, fog and lighting.
+5. Sprites and billboards that the PSX built in screen space (smoke, lights, flares) become quads
+   in view space: the centre through `PD_TransformV`, the corners offset in view x / y by the
+   size the PSX used at that depth (`size * z / scr_z`).
+6. Mark the function `[D] [A]` with a `// NOTE:` (the 3D path; what was dropped).
 
 ## Converting an addPrim site
 

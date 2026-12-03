@@ -67,6 +67,12 @@ static float pd_rot[3][3];
 static float pd_trans[3];
 static float pd_ofx = 256.0f;		// SetGeomOffset(256, 120) of the game
 static float pd_ofy = 120.0f;
+static float pd_proj_h = 256.0f;	// scr_z of the last 3D primitive
+
+// [A] the camera of the 3D path: its float rotation and the integer one it was made with
+static float pd_cam[3][3];
+static IMATRIX pd_cam_int;
+static int pd_cam_made;
 
 //------------------------------------------------------------------------------------------
 // Frame
@@ -314,6 +320,8 @@ void PD_Flush(void)
 	int subtract;
 	int batch_primitive;
 	int batch_subtract;
+	int depth;
+	int batch_depth;
 	unsigned short tpage;
 	PD_CMD *cmd;
 	PSXGLVERTEX *v;
@@ -339,10 +347,12 @@ void PD_Flush(void)
 	pd_tpage = tpage;
 
 	psxgl_Begin();
+	psxgl_SetProjection(pd_ofx, pd_ofy, pd_proj_h);
 
 	count = 0;
 	batch_primitive = PSXGL_TRIANGLES;
 	batch_subtract = 0;
+	batch_depth = PSXGL_DEPTH_OFF;
 
 	for (ot = pd_ot_max; ot >= pd_ot_min; ot--)
 	{
@@ -374,6 +384,8 @@ void PD_Flush(void)
 				psxgl_End();
 				cmd->func(cmd->data);
 				psxgl_Begin();
+				psxgl_SetProjection(pd_ofx, pd_ofy, pd_proj_h);
+				psxgl_SetDepth(batch_depth);
 				continue;
 			}
 
@@ -383,14 +395,25 @@ void PD_Flush(void)
 			primitive = cmd->type == CMD_LINE ? PSXGL_LINES : PSXGL_TRIANGLES;
 			subtract = (v->flags & PSXGL_SEMITRANS) && ((v->flags >> PSXGL_ABR_SHIFT) & 3) == 2;
 
-			if (count != 0 && (primitive != batch_primitive || subtract != batch_subtract))
+			if (!(v->flags & PSXGL_3D) || (v->flags & PSXGL_NODEPTHTEST))
+				depth = PSXGL_DEPTH_OFF;
+			else if (v->flags & PSXGL_NODEPTHWRITE)
+				depth = PSXGL_DEPTH_TEST;
+			else
+				depth = PSXGL_DEPTH_WRITE;
+
+			if (count != 0 && (primitive != batch_primitive || subtract != batch_subtract || depth != batch_depth))
 			{
 				psxgl_Draw(batch_primitive, batch_subtract, pd_stream, count);
 				count = 0;
 			}
 
+			if (depth != batch_depth)
+				psxgl_SetDepth(depth);
+
 			batch_primitive = primitive;
 			batch_subtract = subtract;
+			batch_depth = depth;
 
 			memcpy(&pd_stream[count], v, cmd->count * sizeof(PSXGLVERTEX));
 			count += cmd->count;
@@ -696,6 +719,23 @@ void PD_SetGeomOffset(int ofx, int ofy)
 // NOTE: float, not the GTE's fixed point: a result may differ from the PSX by one pixel.
 int PD_RotTransPers(const SVECTOR *v, DVECTOR *sxy, int *sz)
 {
+	return PD_RotTransPersV(v, sxy, sz, NULL);
+}
+
+// [A]
+// v by the current transform, in view space.
+void PD_TransformV(const SVECTOR *v, PD_VIEW *view)
+{
+	view->x = pd_rot[0][0] * v->vx + pd_rot[0][1] * v->vy + pd_rot[0][2] * v->vz + pd_trans[0];
+	view->y = pd_rot[1][0] * v->vx + pd_rot[1][1] * v->vy + pd_rot[1][2] * v->vz + pd_trans[1];
+	view->z = pd_rot[2][0] * v->vx + pd_rot[2][1] * v->vy + pd_rot[2][2] * v->vz + pd_trans[2];
+}
+
+// [A]
+// PD_RotTransPers, and the vertex in view space for the 3D path (view may be NULL).
+int PD_RotTransPersV(const SVECTOR *v, DVECTOR *sxy, int *sz, PD_VIEW *view)
+{
+	PD_VIEW p;
 	float x;
 	float y;
 	float z;
@@ -704,9 +744,14 @@ int PD_RotTransPers(const SVECTOR *v, DVECTOR *sxy, int *sz)
 	float sx;
 	float sy;
 
-	x = pd_rot[0][0] * v->vx + pd_rot[0][1] * v->vy + pd_rot[0][2] * v->vz + pd_trans[0];
-	y = pd_rot[1][0] * v->vx + pd_rot[1][1] * v->vy + pd_rot[1][2] * v->vz + pd_trans[1];
-	z = pd_rot[2][0] * v->vx + pd_rot[2][1] * v->vy + pd_rot[2][2] * v->vz + pd_trans[2];
+	PD_TransformV(v, &p);
+
+	if (view)
+		*view = p;
+
+	x = p.x;
+	y = p.y;
+	z = p.z;
 
 	if (z < 0.0f)
 		z = 0.0f;
@@ -764,9 +809,16 @@ int PD_RotTransPers3(const SVECTOR *v0, const SVECTOR *v1, const SVECTOR *v2,
 // halfword, y in the high one); sz (may be NULL) the screen z.
 unsigned int PD_RotTransPersXY(const SVECTOR *v, int *sz)
 {
+	return PD_RotTransPersXYV(v, sz, NULL);
+}
+
+// [A]
+// PD_RotTransPersXY, and the vertex in view space (view may be NULL).
+unsigned int PD_RotTransPersXYV(const SVECTOR *v, int *sz, PD_VIEW *view)
+{
 	DVECTOR s;
 
-	PD_RotTransPers(v, &s, sz);
+	PD_RotTransPersV(v, &s, sz, view);
 
 	return (unsigned short)s.vx | ((unsigned int)(unsigned short)s.vy << 16);
 }
@@ -894,4 +946,249 @@ void PD_MakeImmediate(void)
 void PD_UseTPage(unsigned short tpage)
 {
 	psxgl_UseLayer(TPageLayer(tpage));
+}
+
+//------------------------------------------------------------------------------------------
+// [A] The 3D path (psxdraw.h): the float camera and transforms, view space primitives
+
+#define PD_ANGLE_TO_RAD		(3.14159265358979323846 / 2048.0)
+
+// [A]
+// The float camera rotation as IBuildWorldMatrix makes inv_camera_matrix: the identity turned
+// about y, z and x (IRotMatrixY / Z / X), then the aspect matrix (x * 6553 / 4096); the cheats flip
+// rows 1 (Australia) and 0. Kept with the integer matrix it stands for.
+void PD_SetCameraAngles(int ax, int ay, int az, int flip_y, int flip_x)
+{
+	double m[3][3];
+	double s;
+	double c;
+	double t1;
+	double t2;
+	int i;
+	int j;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			m[i][j] = i == j ? 1.0 : 0.0;
+
+	// IRotMatrixY
+	s = sin(ay * PD_ANGLE_TO_RAD);
+	c = cos(ay * PD_ANGLE_TO_RAD);
+	for (i = 0; i < 3; i++)
+	{
+		t1 = m[0][i];
+		t2 = m[2][i];
+		m[0][i] = t1 * c + t2 * s;
+		m[2][i] = -t1 * s + t2 * c;
+	}
+
+	// IRotMatrixZ
+	s = sin(az * PD_ANGLE_TO_RAD);
+	c = cos(az * PD_ANGLE_TO_RAD);
+	for (i = 0; i < 3; i++)
+	{
+		t1 = m[0][i];
+		t2 = m[1][i];
+		m[0][i] = t1 * c - t2 * s;
+		m[1][i] = t1 * s + t2 * c;
+	}
+
+	// IRotMatrixX
+	s = sin(ax * PD_ANGLE_TO_RAD);
+	c = cos(ax * PD_ANGLE_TO_RAD);
+	for (i = 0; i < 3; i++)
+	{
+		t1 = m[1][i];
+		t2 = m[2][i];
+		m[1][i] = t1 * c - t2 * s;
+		m[2][i] = t1 * s + t2 * c;
+	}
+
+	// the aspect matrix: the PSX screen is 512 pixels wide for 320 of a 4:3 picture
+	for (i = 0; i < 3; i++)
+		m[0][i] *= 6553.0 / 4096.0;
+
+	if (flip_y)
+	{
+		for (i = 0; i < 3; i++)
+			m[1][i] = -m[1][i];
+	}
+
+	if (flip_x)
+	{
+		for (i = 0; i < 3; i++)
+			m[0][i] = -m[0][i];
+	}
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			pd_cam[i][j] = (float)m[i][j];
+
+	pd_cam_int = inv_camera_matrix;
+	pd_cam_made = 1;
+}
+
+// [A]
+// The float camera; made from inv_camera_matrix when that is not the one PD_SetCameraAngles saw
+// (the motel and the look-at cameras set it themselves).
+static void CameraRotation(void)
+{
+	int i;
+	int j;
+
+	if (pd_cam_made && memcmp(pd_cam_int.m, inv_camera_matrix.m, sizeof(pd_cam_int.m)) == 0)
+		return;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			pd_cam[i][j] = (float)inv_camera_matrix.m[i][j] / 4096.0f;
+
+	pd_cam_int = inv_camera_matrix;
+	pd_cam_made = 1;
+}
+
+// [A]
+// rotation = camera * obj (obj NULL: the camera alone).
+void PD_SetObjectRot(const IMATRIX *obj)
+{
+	float o[3][3];
+	int i;
+	int j;
+
+	CameraRotation();
+
+	if (obj == NULL)
+	{
+		memcpy(pd_rot, pd_cam, sizeof(pd_rot));
+		return;
+	}
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			o[i][j] = (float)obj->m[i][j] / 4096.0f;
+
+	for (i = 0; i < 3; i++)
+	{
+		for (j = 0; j < 3; j++)
+			pd_rot[i][j] = pd_cam[i][0] * o[0][j] + pd_cam[i][1] * o[1][j] + pd_cam[i][2] * o[2][j];
+	}
+}
+
+// [A]
+// translation = camera * (world - camera_position).
+void PD_SetObjectPos(int wx, int wy, int wz)
+{
+	float dx;
+	float dy;
+	float dz;
+	int i;
+
+	CameraRotation();
+
+	dx = (float)(wx - camera_position.vx);
+	dy = (float)(wy - camera_position.vy);
+	dz = (float)(wz - camera_position.vz);
+
+	for (i = 0; i < 3; i++)
+		pd_trans[i] = pd_cam[i][0] * dx + pd_cam[i][1] * dy + pd_cam[i][2] * dz;
+}
+
+// [A]
+static void MakeVertex3(PSXGLVERTEX *dv, const PD_VIEW *p, const PD_VERT *sv, const PD_VERT *colour, int layer, unsigned short clut, int flags)
+{
+	MakeVertex(dv, sv, colour, layer, clut, flags);
+
+	dv->x = p->x;
+	dv->y = p->y;
+	dv->z = p->z;
+}
+
+// [A]
+// The vertex flags of a 3D primitive.
+static int VertexFlags3(int flags, unsigned short tpage)
+{
+	int vflags;
+
+	vflags = VertexFlags(flags, tpage) | PSXGL_3D;
+
+	if ((flags & (PD_NODEPTHWRITE | PD_SEMITRANS)) || (flags & PD_DECAL))
+		vflags |= PSXGL_NODEPTHWRITE;
+
+	if (flags & PD_DECAL)
+		vflags |= PSXGL_DECAL;
+
+	if (flags & PD_NODEPTHTEST)
+		vflags |= PSXGL_NODEPTHTEST;
+
+	return vflags;
+}
+
+// [A]
+// PD_AddPoly with view space vertices (psxdraw.h).
+void PD_AddPoly3(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const PD_VERT *v, const PD_VIEW *p)
+{
+	static const int quad[6] = { 0, 1, 2, 1, 2, 3 };
+	PD_CMD *cmd;
+	PSXGLVERTEX *dv;
+	int count;
+	int layer;
+	int vflags;
+	int i;
+	int k;
+
+	// all behind the near plane: nothing to draw
+	for (i = 0; i < nverts; i++)
+	{
+		if (p[i].z > PSXGL_NEAR)
+			break;
+	}
+
+	if (i == nverts)
+		return;
+
+	count = nverts == 4 ? 6 : 3;
+
+	cmd = AddCommand(ot, (flags & PD_TEXTURED) ? CMD_POLY_TEX : CMD_POLY, flags, tpage, count);
+
+	if (cmd == NULL)
+		return;
+
+	pd_proj_h = (float)scr_z;
+
+	layer = (flags & PD_TEXTURED) ? TPageLayer(tpage) : PSXGL_LAYER_NONE;
+	vflags = VertexFlags3(flags, tpage);
+	dv = &pd_vertices[cmd->first];
+
+	for (i = 0; i < count; i++)
+	{
+		k = quad[i];
+		MakeVertex3(&dv[i], &p[k], &v[k], (flags & PD_GOURAUD) ? &v[k] : &v[0], layer, clut, vflags);
+	}
+}
+
+// [A]
+// PD_AddLine with view space vertices.
+void PD_AddLine3(int ot, int flags, const PD_VERT *v0, const PD_VERT *v1, const PD_VIEW *p0, const PD_VIEW *p1)
+{
+	PD_CMD *cmd;
+	PSXGLVERTEX *dv;
+	int vflags;
+
+	if (p0->z <= PSXGL_NEAR && p1->z <= PSXGL_NEAR)
+		return;
+
+	flags &= ~(PD_TEXTURED | PD_SHADETEX);
+
+	cmd = AddCommand(ot, CMD_LINE, flags, 0, 2);
+
+	if (cmd == NULL)
+		return;
+
+	pd_proj_h = (float)scr_z;
+
+	vflags = VertexFlags3(flags, 0);
+	dv = &pd_vertices[cmd->first];
+
+	MakeVertex3(&dv[0], p0, v0, v0, PSXGL_LAYER_NONE, 0, vflags);
+	MakeVertex3(&dv[1], p1, v1, (flags & PD_GOURAUD) ? v1 : v0, PSXGL_LAYER_NONE, 0, vflags);
 }

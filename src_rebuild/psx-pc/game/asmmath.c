@@ -219,8 +219,9 @@ void IInvertMatrix(IMATRIX *a, IMATRIX *b)
 	b->m[2][2] = a->m[2][2];
 }
 
-// [0x4EB7C] [D]
+// [0x4EB7C] [D] [A]
 // NOTE: psx-pc: I prefix, the PC IBuildWorldMatrix (testmath.c) is float.
+// NOTE: [A] psx-pc: also gives the camera to the 3D path of the drawing (PD_SetCameraAngles).
 IMATRIX *IBuildWorldMatrix(void)
 {
 	IMATRIX m;
@@ -245,6 +246,11 @@ IMATRIX *IBuildWorldMatrix(void)
 		inv_camera_matrix.m[0][1] = -inv_camera_matrix.m[0][1];
 		inv_camera_matrix.m[0][2] = -inv_camera_matrix.m[0][2];
 	}
+
+	// [A] psx-pc: the same camera in float for the 3D path of the drawing (Engine/psxdraw.c); it
+	// only keeps a copy, the step does not read it
+	PD_SetCameraAngles(camera_angle.vx, camera_angle.vy, camera_angle.vz,
+		gCheatFlags.Australia, gCheatFlags.Australia != gCheatFlags.MagicMirror);
 
 	/* only the Y rotation part: m[1][1] keeps 4096 from the data (sprites need it) */
 	face_camera_work.m[0][0] = 4096;

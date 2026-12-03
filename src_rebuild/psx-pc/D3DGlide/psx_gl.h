@@ -18,12 +18,20 @@
 #define PSXGL_SHADETEX		0x01
 #define PSXGL_SEMITRANS		0x02
 #define PSXGL_ABR_SHIFT		2		// bits 2-3: the semi-transparency mode
+#define PSXGL_3D			0x10	// x y z are view space (PD_VIEW): projected, clipped and depth tested
+#define PSXGL_NODEPTHWRITE	0x20	// 3D: tested, the depth buffer is not written
+#define PSXGL_DECAL			0x40	// 3D: the depth moved towards the eye (on a surface: shadows, tracks)
+#define PSXGL_NODEPTHTEST	0x80	// 3D: projected and clipped only (the sky)
+
+// the depth range of the 3D primitives, view z (PSX units)
+#define PSXGL_NEAR			8.0f
+#define PSXGL_FAR			131072.0f
 
 typedef struct PSXGLVERTEX
 {
-	float x;					// PSX screen pixels (512 x 240)
+	float x;					// PSX screen pixels (512 x 240); PSXGL_3D: view space
 	float y;
-	float z;					// 0 for the screen-space primitives
+	float z;					// 0 for the screen-space primitives; PSXGL_3D: the view z
 	unsigned char r;
 	unsigned char g;
 	unsigned char b;
@@ -45,6 +53,13 @@ int psxgl_Active(void);
 void psxgl_UseLayer(int layer);
 void psxgl_Begin(void);
 void psxgl_Draw(int primitive, int subtract, const PSXGLVERTEX *v, int count);
+void psxgl_SetProjection(float ofx, float ofy, float h);	// [A] the 3D primitives: SetGeomOffset, scr_z
+
+// depth state of a batch (psxgl_SetDepth): no test (the 2D primitives), test and write, test only
+#define PSXGL_DEPTH_OFF		0
+#define PSXGL_DEPTH_WRITE	1
+#define PSXGL_DEPTH_TEST	2
+void psxgl_SetDepth(int mode);
 void psxgl_End(void);
 void psxgl_ReadPixels(int x, int y, int w, int h, unsigned short *out);
 void psxgl_SetDrawArea(int x, int y, int w, int h);	// [A] DR_AREA

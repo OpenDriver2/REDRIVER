@@ -13,7 +13,9 @@
  *   with the STP bit (untextured: all), by the PSX modes: 0 B/2 + F/2, 1 B + F, 2 B - F, 3 B + F/4.
  *   All but mode 2 go through one blend function: the fragment gives F * its factor and, in the
  *   alpha, the factor of B (0 for what is not blended);
- * - no depth test, the order is the one psxdraw.c gives (the OT).
+ * - the order is the one psxdraw.c gives (the OT). The 3D primitives (PSXGL_3D) are projected
+ *   here from view space, clipped by the near / far planes and depth tested: the depth is the
+ *   view z (a w-buffer, as the PC Glide device), written unless PSXGL_NODEPTHWRITE.
  */
 
 #include <stddef.h>
@@ -28,6 +30,11 @@
 #include "Engine/3dfx/tset.h"
 #include "D3DGlide/glide_gl.h"
 #include "D3DGlide/psx_gl.h"
+
+// not in the glad we have (as glide_gl.c)
+#ifndef GL_DEPTH_CLAMP
+#define GL_DEPTH_CLAMP		0x864F
+#endif
 
 #define ATTRIB_POSITION		0
 #define ATTRIB_COLOUR		1
@@ -45,12 +52,26 @@ static const char *psx_vertex_shader =
 	"in vec2 a_texcoord;\n"
 	"in ivec4 a_info;\n"
 	"out vec4 v_colour;\n"
-	"noperspective out vec2 v_texcoord;\n"
+	"out vec2 v_texcoord;\n"
+	"out float v_viewz;\n"
 	"flat out ivec4 v_info;\n"
 	"uniform vec2 u_scale;\n"
+	"uniform vec3 u_proj;\n"
+	"uniform vec2 u_depth;\n"
 	"void main()\n"
 	"{\n"
-	"	gl_Position = vec4(a_position.xy * u_scale - 1.0, a_position.z, 1.0);\n"
+	"	if ((a_info.w & 16) != 0)\n"
+	"	{\n"
+	"		float z = a_position.z;\n"
+	"		vec2 s = u_proj.xy * z + a_position.xy * u_proj.z;\n"
+	"		gl_Position = vec4(s * u_scale - z, u_depth.x * z + u_depth.y, z);\n"
+	"		v_viewz = z;\n"
+	"	}\n"
+	"	else\n"
+	"	{\n"
+	"		gl_Position = vec4(a_position.xy * u_scale - 1.0, 0.0, 1.0);\n"
+	"		v_viewz = 0.0;\n"
+	"	}\n"
 	"	v_colour = a_colour;\n"
 	"	v_texcoord = a_texcoord;\n"
 	"	v_info = a_info;\n"
@@ -60,19 +81,25 @@ static const char *psx_vertex_shader =
 static const char *psx_fragment_shader =
 	"#version 140\n"
 	"in vec4 v_colour;\n"
-	"noperspective in vec2 v_texcoord;\n"
+	"in vec2 v_texcoord;\n"
+	"in float v_viewz;\n"
 	"flat in ivec4 v_info;\n"
 	"out vec4 o_colour;\n"
 	"uniform sampler2DArray u_index;\n"
 	"uniform sampler2DArray u_direct;\n"
 	"uniform sampler2D u_clut;\n"
 	"uniform int u_subtract;\n"
+	"uniform float u_far;\n"
 	"void main()\n"
 	"{\n"
 	"	vec3 colour = v_colour.rgb;\n"
 	"	bool stp = true;\n"
 	"	int layer = v_info.z;\n"
 	"	int flags = v_info.w;\n"
+	"	float z = v_viewz;\n"
+	"	if ((flags & 64) != 0)\n"
+	"		z -= 4.0 + z * (1.0 / 256.0);\n"
+	"	gl_FragDepth = clamp(z / u_far, 0.0, 1.0);\n"
 	"	if (layer >= 0)\n"
 	"	{\n"
 	"		ivec2 t = ivec2(floor(v_texcoord)) & 255;\n"
@@ -125,7 +152,9 @@ static GLuint psxgl_index_texture;		// 64 layers of R8: 4 bit pages, then 8 bit 
 static GLuint psxgl_direct_texture;		// 32 layers of RGBA8: 15 bit pages
 static GLuint psxgl_clut_texture;		// RGBA8
 static GLint psxgl_uniform_subtract;
+static GLint psxgl_uniform_proj;
 static int psxgl_subtract;
+static int psxgl_depth;
 
 static LAYER psxgl_layers[96];
 
@@ -229,6 +258,12 @@ int psxgl_Init(void)
 	psxgl_uniform_subtract = glGetUniformLocation(psxgl_program, "u_subtract");
 	glUniform1i(psxgl_uniform_subtract, 0);
 	psxgl_subtract = 0;
+	psxgl_uniform_proj = glGetUniformLocation(psxgl_program, "u_proj");
+	glUniform3f(psxgl_uniform_proj, 256.0f, 120.0f, 256.0f);
+	// clip z of the 3D primitives: the near and far planes clip (the depth is gl_FragDepth)
+	glUniform2f(glGetUniformLocation(psxgl_program, "u_depth"), (PSXGL_FAR + PSXGL_NEAR) / (PSXGL_FAR - PSXGL_NEAR),
+		-2.0f * PSXGL_FAR * PSXGL_NEAR / (PSXGL_FAR - PSXGL_NEAR));
+	glUniform1f(glGetUniformLocation(psxgl_program, "u_far"), PSXGL_FAR);
 
 	glGenVertexArrays(1, &psxgl_vertex_array);
 	glGenBuffers(1, &psxgl_vertex_buffer);
@@ -494,7 +529,10 @@ void psxgl_Begin(void)
 	glEnable(GL_SCISSOR_TEST);
 	glDisable(GL_DEPTH_TEST);
 	glDepthMask(GL_FALSE);
+	glDepthFunc(GL_LEQUAL);
 	glDisable(GL_CULL_FACE);
+	glDisable(GL_DEPTH_CLAMP);		// the near plane clips the 3D primitives
+	psxgl_depth = PSXGL_DEPTH_OFF;
 
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_ONE, GL_SRC_ALPHA);
@@ -524,12 +562,46 @@ void psxgl_Draw(int primitive, int subtract, const PSXGLVERTEX *v, int count)
 }
 
 // [A]
+// The projection of the 3D primitives (PSXGL_3D): screen = (ofx, ofy) + view xy * h / view z, in
+// PSX screen pixels as the 2D ones, before the scale to the frame.
+void psxgl_SetProjection(float ofx, float ofy, float h)
+{
+	if (!psxgl_Active())
+		return;
+
+	glUniform3f(psxgl_uniform_proj, ofx, ofy, h);
+}
+
+// [A]
+// The depth state of the next batches: PSXGL_DEPTH_OFF (2D), _WRITE (opaque 3D), _TEST (3D that
+// does not hide what is drawn after it).
+void psxgl_SetDepth(int mode)
+{
+	if (!psxgl_Active() || mode == psxgl_depth)
+		return;
+
+	psxgl_depth = mode;
+
+	if (mode == PSXGL_DEPTH_OFF)
+	{
+		glDisable(GL_DEPTH_TEST);
+		glDepthMask(GL_FALSE);
+	}
+	else
+	{
+		glEnable(GL_DEPTH_TEST);
+		glDepthMask(mode == PSXGL_DEPTH_WRITE ? GL_TRUE : GL_FALSE);
+	}
+}
+
+// [A]
 void psxgl_End(void)
 {
 	if (!psxgl_Active())
 		return;
 
 	glBlendEquation(GL_FUNC_ADD);
+	glEnable(GL_DEPTH_CLAMP);		// as glide_gl.c keeps it
 	gl_EndExternalDraw();
 }
 
