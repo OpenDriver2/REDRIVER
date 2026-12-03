@@ -4,6 +4,9 @@
 
 #include "../dr_types.h"
 
+#include <math.h>
+#include <string.h>
+
 
 /* tyre tracks */
 #define TRACK_HALF_WIDTH		40		/* p1/p3 are offset this far sideways from p2/p4 */
@@ -100,7 +103,420 @@ TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
 int tyre_track_offset[4];	/* 0xA5D7C */
 TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
 
-// [0x29980] [D]
+/* [A] psx-pc: the tyre tracks of the PC version (game6.4g/shadow.c, handling.c CheckCarEffects /
+   CheckOtherCarEffects): a ring of quads for each of the 4 wheels of the player (set 0) and of the
+   tracked car (set 1), in float. They are drawing data only: the hooks in CheckCarEffects /
+   CheckOtherCarEffects read the cars and write nothing the step reads (MapHeight's savemapinfo is
+   put back), no rand, no GTE. The PSX tracks (track_buffer, the 2 rear wheels) are still made by
+   the step, as they spawn the smoke and set gPlayerOnGrass; only their drawing is replaced. */
+#define PCTRACK_COUNT			256		/* num_tracks of the PC */
+#define PCTRACK_SETS			2		/* the player, the tracked car */
+#define PCTRACK_WHEEL_X			25		/* the track is this far outside the wheel */
+#define PCTRACK_HALF_WIDTH		50.0f	/* p1 / p3 are this far across from p2 / p4 */
+#define PCTRACK_LIFT			20		/* the quad is this far above the ground */
+#define PCTRACK_SKID_VEL		15000	/* a wheel velocity above this lays down tracks */
+#define PCTRACK_DRAW_DIST		6000.0f	/* tracks farther than this from the camera (x or z) are not drawn */
+#define PCTRACK_FAR_Z			45000.0f
+#define PCTRACK_MAX_STEP		2000	/* a longer move (a new car, a camera cut) starts a new run */
+
+#define SHADOW_GRID_LIFT		10		/* the detailed shadow is this far above the ground */
+#define SHADOW_GRID_UNEVEN		10		/* shadow points this far apart in height make the grid */
+#define SHADOW_FAR_Z			45000.0f
+#define VIEW_NEAR_Z				8.0f	/* the near plane of the device (PSXGL_NEAR) */
+
+// [A] a tyre track quad of the PC: p1 p2 the old end (p1 across), p3 p4 the new one, in world
+// x / drawn y (down, as -height) / z
+typedef struct PC_TRACK
+{
+	char type;					/* 1: continues the quad before */
+	char surface;				/* 0 the first quad of a run (fades in), 1 a middle one, 2 the newest (fades out) */
+	char shade;					/* 1 on grass */
+	float p[4][3];
+} PC_TRACK;
+
+static PC_TRACK pcTracks[PCTRACK_SETS][4][PCTRACK_COUNT];
+static int pcTrackStart[PCTRACK_SETS][4];
+static int pcTrackCount[PCTRACK_SETS][4];
+static PC_TRACK *pcTrackLast[PCTRACK_SETS][4];
+static float pcTrackOld[PCTRACK_SETS][4][3];	/* the wheel positions of the last step: x, height, z */
+static int pcTrackOldValid[PCTRACK_SETS];
+static int pcTrackState[PCTRACK_SETS][4];		/* -1: the wheel laid no track last step */
+static int pcSmokeCount[PCTRACK_SETS][4];		/* smoke_count of the PSX for the front wheels */
+
+// [A]
+// MapHeight for the drawing: MapHeight also sets savemapinfo, which the director reads; it is
+// put back so the step does not see the call.
+static int PcGroundHeight(int x, int z)
+{
+	int *save;
+	int height;
+	IVECTOR pos;
+
+	pos.vx = x;
+	pos.vy = 0;
+	pos.vz = z;
+
+	save = savemapinfo;
+	height = MapHeight(&pos);
+	savemapinfo = save;
+
+	return height;
+}
+
+// [A]
+// 1 if the road map cell at x, z is water (ROADS_GetRouteData only reads the map); grass sets
+// *grass.
+static int PcGroundType(int x, int z, int *grass)
+{
+	ROUTE_DATA route;
+	MODEL *model;
+
+	*grass = 0;
+
+	if (ROADS_GetRouteData(x, z, &route) == 0)
+		return 0;
+
+	model = modelpointers[route.type];
+
+	if (model == NULL)
+		return 0;
+
+	if (model->flags2 & MODEL_FLAG_GRASS)
+		*grass = 1;
+
+	return (model->shape_flags & SHAPE_FLAG_WATER) != 0;
+}
+
+// [A]
+static void PcTyreTracks_Reset(void)
+{
+	int set;
+	int w;
+
+	for (set = 0; set < PCTRACK_SETS; set++)
+	{
+		pcTrackOldValid[set] = 0;
+
+		for (w = 0; w < 4; w++)
+		{
+			pcTrackStart[set][w] = 0;
+			pcTrackCount[set][w] = 0;
+			pcTrackLast[set][w] = NULL;
+			pcTrackState[set][w] = -1;
+		}
+	}
+}
+
+// [A]
+// The ground positions of the 4 wheels of car id, PCTRACK_WHEEL_X outside them, as the PC's
+// GetCarTyreTrackPositions (wheels 0 and 2 the rear ones): the car matrix and cosmetics the PSX
+// GetTyreTrackPositions uses, rotated in float.
+static void PcTrackWheels(int id, float pos[4][3])
+{
+	CAR_DATA *cp;
+	CAR_COSMETICS *car_cos;
+	IMATRIX *m;
+	float x, z;
+	int i;
+
+	cp = &car_data[id];
+	m = &drawCarMat[id];
+
+	if (id != 0)
+		car_cos = &car_cosmetics[civilian_ai_data[id - 1].model];
+	else
+		car_cos = &car_cosmetics[1];
+
+	for (i = 0; i < 4; i++)
+	{
+		if (i & 2)
+			x = (float)(car_cos->wheelDisp[i].vx + PCTRACK_WHEEL_X);
+		else
+			x = (float)(car_cos->wheelDisp[i].vx - PCTRACK_WHEEL_X);
+
+		z = (float)-car_cos->wheelDisp[(i + 1) & 3].vz;
+
+		pos[i][0] = (m->m[0][0] * x + m->m[0][2] * z) / (float)ONE + (float)cp->location.vx;
+		pos[i][2] = (m->m[2][0] * x + m->m[2][2] * z) / (float)ONE + (float)cp->location.vz;
+		pos[i][1] = (float)PcGroundHeight((int)pos[i][0], (int)pos[i][2]);
+	}
+}
+
+// [A]
+// AddTyreTrack / AddOtherTyreTrack of the PC: a quad from the wheel's old position to the new one.
+static void PcAddTrack(int set, int w, const float *old, const float *pos, int cont)
+{
+	PC_TRACK *tt;
+	float dx, dz, len;
+	float ax, az;
+	int index;
+	int grass;
+
+	dx = old[0] - pos[0];
+	dz = old[2] - pos[2];
+	len = sqrtf(dx * dx + dz * dz);
+
+	if (len < 1.0f)
+		return;
+
+	// across the direction of travel
+	ax = -dz / len * PCTRACK_HALF_WIDTH;
+	az = dx / len * PCTRACK_HALF_WIDTH;
+
+	index = pcTrackStart[set][w] + pcTrackCount[set][w];
+
+	if (index >= PCTRACK_COUNT)
+		index -= PCTRACK_COUNT;
+
+	tt = &pcTracks[set][w][index];
+
+	// a full ring drops its oldest track
+	if (pcTrackCount[set][w] == PCTRACK_COUNT)
+	{
+		if (++pcTrackStart[set][w] >= PCTRACK_COUNT)
+			pcTrackStart[set][w] = 0;
+	}
+	else
+	{
+		pcTrackCount[set][w]++;
+	}
+
+	if (cont)
+	{
+		tt->type = 1;
+		tt->surface = 2;
+
+		if (pcTrackLast[set][w] && pcTrackLast[set][w]->surface == 2)
+			pcTrackLast[set][w]->surface = 1;
+	}
+	else
+	{
+		tt->type = 0;
+		tt->surface = 0;
+	}
+
+	PcGroundType((int)pos[0], (int)pos[2], &grass);
+	tt->shade = grass;
+
+	tt->p[0][0] = old[0] + ax;
+	tt->p[0][1] = -old[1] - PCTRACK_LIFT;
+	tt->p[0][2] = old[2] + az;
+
+	tt->p[1][0] = old[0];
+	tt->p[1][1] = -old[1] - PCTRACK_LIFT;
+	tt->p[1][2] = old[2];
+
+	tt->p[2][0] = pos[0] + ax;
+	tt->p[2][1] = -pos[1] - PCTRACK_LIFT;
+	tt->p[2][2] = pos[2] + az;
+
+	tt->p[3][0] = pos[0];
+	tt->p[3][1] = -pos[1] - PCTRACK_LIFT;
+	tt->p[3][2] = pos[2];
+
+	pcTrackLast[set][w] = tt;
+}
+
+// [A]
+// The PC's CheckCarEffects / CheckOtherCarEffects track part for car id into set: a skid of the
+// rear wheels (wheelspin or the rear velocity) lays tracks from the rear wheels 0 and 2, one of
+// the front wheels (the front velocity) from all 4; a wheel off the ground or a car on water lays
+// none; the front wheels also smoke. Called by the step next to the PSX tracks; writes only the
+// drawing data above.
+// NOTE: the PC's CheckOtherCarEffects pairs the wheels the other way round (even wheels with the
+// front velocity); both sets use the player's rule here.
+void PcTyreTracks_Update(int set, int id)
+{
+	CAR_DATA *cp;
+	float pos[4][3];
+	float dx, dz;
+	int onGround;
+	int rear;
+	int front;
+	int vel;
+	int grass;
+	int w;
+	IVECTOR smoke_pos;
+
+	cp = &car_data[id];
+
+	PcTrackWheels(id, pos);
+
+	onGround = 0;
+	for (w = 0; w < 4; w++)
+	{
+		if (cp->wheel[w].susCompression != 0)
+			onGround = 1;
+	}
+
+	vel = cp->rear_vel < 0 ? -cp->rear_vel : cp->rear_vel;
+	rear = onGround && (cp->wheelspin != 0 || vel > PCTRACK_SKID_VEL);
+
+	vel = cp->front_vel < 0 ? -cp->front_vel : cp->front_vel;
+	front = vel > PCTRACK_SKID_VEL;
+
+	if ((rear || front) && pcTrackOldValid[set]
+		&& !PcGroundType(cp->location.vx, cp->location.vz, &grass))
+	{
+		for (w = 0; w < 4; w++)
+		{
+			dx = pos[w][0] - pcTrackOld[set][w][0];
+			dz = pos[w][2] - pcTrackOld[set][w][2];
+
+			if (cp->wheel[w].susCompression != 0 && ((w & 1) == 0 || front)
+				&& dx * dx + dz * dz < (float)PCTRACK_MAX_STEP * PCTRACK_MAX_STEP)
+			{
+				PcAddTrack(set, w, pcTrackOld[set][w], pos[w], pcTrackState[set][w] != -1);
+				pcTrackState[set][w] = 1;
+
+				// the front wheels smoke as the PSX smokes the rear ones in AddTyreTrack: a puff every
+				// 4 tracks, dust on grass, none in the wet (a pool of its own, PcSmoke_AddTyre)
+				if ((w & 1) != 0 && (pcSmokeCount[set][w]++ & TRACK_SMOKE_PERIOD) == 1)
+				{
+					PcGroundType((int)pos[w][0], (int)pos[w][2], &grass);
+
+					if (grass || wetness == 0)
+					{
+						smoke_pos.vx = (int)pos[w][0];
+						smoke_pos.vy = -(int)pos[w][1] - TRACK_SMOKE_LIFT;
+						smoke_pos.vz = (int)pos[w][2];
+						PcSmoke_AddTyre(&smoke_pos, grass);
+					}
+				}
+			}
+			else
+			{
+				pcTrackState[set][w] = -1;
+			}
+		}
+	}
+	else
+	{
+		for (w = 0; w < 4; w++)
+			pcTrackState[set][w] = -1;
+	}
+
+	memcpy(pcTrackOld[set], pos, sizeof(pos));
+	pcTrackOldValid[set] = 1;
+}
+
+// [A]
+// The PC's DrawTyreTracks / DrawOtherTyreTracks: each ring as strips within PCTRACK_DRAW_DIST of
+// the camera, a continuing quad reusing the far end of the one before; the first quad of a run
+// fades in and the newest fades out (colour 0 at the open end). The PSX look: the SKID texture,
+// subtractive, grey on the road and less red on grass (TRACK_ROAD_GREY, TRACK_GRASS_*), on the
+// 3D path (PD_DECAL); the OT index is the depth of p3 as the PSX's.
+static void DrawPcTyreTracks(void)
+{
+	int set;
+	int w;
+	int k;
+	int i;
+	int have_prev;
+	int depth;
+	PC_TRACK *tt;
+	PD_VERT poly[4];
+	PD_VIEW view[4];
+	PD_VIEW prev[2];
+	unsigned char r, gb;
+	float x, z;
+
+	FxReadCamera();
+
+	for (set = 0; set < PCTRACK_SETS; set++)
+	{
+		for (w = 0; w < 4; w++)
+		{
+			have_prev = 0;
+
+			for (k = 0; k < pcTrackCount[set][w]; k++)
+			{
+				i = pcTrackStart[set][w] + k;
+
+				if (i >= PCTRACK_COUNT)
+					i -= PCTRACK_COUNT;
+
+				tt = &pcTracks[set][w][i];
+
+				x = tt->p[2][0] - (float)camera_position.vx;
+				z = tt->p[2][2] - (float)camera_position.vz;
+
+				if (x > PCTRACK_DRAW_DIST || x < -PCTRACK_DRAW_DIST || z > PCTRACK_DRAW_DIST || z < -PCTRACK_DRAW_DIST)
+				{
+					have_prev = 0;
+					continue;
+				}
+
+				if (tt->type && have_prev)
+				{
+					view[0] = prev[0];
+					view[1] = prev[1];
+				}
+				else
+				{
+					FxCamView(tt->p[0][0] - camera_position.vx, tt->p[0][1] - camera_position.vy, tt->p[0][2] - camera_position.vz, &view[0]);
+					FxCamView(tt->p[1][0] - camera_position.vx, tt->p[1][1] - camera_position.vy, tt->p[1][2] - camera_position.vz, &view[1]);
+				}
+
+				FxCamView(tt->p[2][0] - camera_position.vx, tt->p[2][1] - camera_position.vy, tt->p[2][2] - camera_position.vz, &view[2]);
+				FxCamView(tt->p[3][0] - camera_position.vx, tt->p[3][1] - camera_position.vy, tt->p[3][2] - camera_position.vz, &view[3]);
+
+				prev[0] = view[2];
+				prev[1] = view[3];
+				have_prev = 1;
+
+				if ((view[0].z < VIEW_NEAR_Z && view[1].z < VIEW_NEAR_Z && view[2].z < VIEW_NEAR_Z && view[3].z < VIEW_NEAR_Z)
+					|| view[2].z > PCTRACK_FAR_Z)
+					continue;
+
+				if (tt->shade)
+				{
+					r = TRACK_GRASS_R;
+					gb = TRACK_GRASS_GB;
+				}
+				else
+				{
+					r = TRACK_ROAD_GREY;
+					gb = TRACK_ROAD_GREY;
+				}
+
+				for (i = 0; i < 4; i++)
+				{
+					// surface 0 fades in from p1 p2, 2 out to p3 p4
+					if ((tt->surface == 0 && i < 2) || (tt->surface == 2 && i >= 2))
+					{
+						poly[i].r = 0;
+						poly[i].g = 0;
+						poly[i].b = 0;
+					}
+					else
+					{
+						poly[i].r = r;
+						poly[i].g = gb;
+						poly[i].b = gb;
+					}
+				}
+
+				FxSetQuadUV(poly, &gTyreTexture);
+
+				depth = (int)view[2].z;
+
+				if (depth < 0)
+					depth = 0;
+
+				depth >>= 3;
+
+				if (depth >= PD_OT_SIZE)
+					depth = PD_OT_SIZE - 1;
+
+				PD_AddPoly3(depth, 4, PD_TEXTURED | PD_SEMITRANS | PD_GOURAUD | PD_DECAL, gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid, poly, view);
+			}
+		}
+	}
+}
+
+// [0x29980] [D] [A]
+// NOTE: [A] psx-pc: also empties the PC tyre tracks (PcTyreTracks_Reset).
 void InitTyreTracks(void)
 {
 	int i;
@@ -110,6 +526,8 @@ void InitTyreTracks(void)
 		tyre_track_offset[i] = 0;
 		num_tyre_tracks[i] = 0;
 	}
+
+	PcTyreTracks_Reset();
 }
 
 // [0x299b8] [D]
@@ -285,8 +703,12 @@ void AddTyreTrack(int wheel)
 // NOTE: [A] psx-pc: the 3D path: the points also in view space with the float camera
 // (FxRtpsCam, last_view beside last_poly), the quad a PD_AddPoly3 on the road (PD_DECAL); the
 // integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: draws the PC tyre tracks of all 4 wheels (DrawPcTyreTracks) in place of
+// the PSX ones; the PSX drawing is kept below.
 void DrawTyreTracks(void)
 {
+	DrawPcTyreTracks();
+#if 0 // [A] psx-pc: the PSX tracks (the 2 rear wheels) on the 3D path
 	int wheel;
 	int track_loop;
 	int track_index;
@@ -563,6 +985,7 @@ void DrawTyreTracks(void)
 			db->primptr += sizeof(POLY_FT4);
 		}
 	}
+#endif
 #endif
 }
 
@@ -990,6 +1413,116 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 #endif
 }
 
+// [A]
+// The detailed shadow of the PC's DrawShadow: a grid of cols x rows quads spanning shadowPoints
+// 0 -> 1 (across) and 0 -> 2 (along), each grid point on the ground height (MapHeight, as the
+// PC's MapHeightShadow), the CARSHAD texture spread over it. 8 x 10 for the player, 5 x 6 for the
+// others. The PSX look: shadowuv, SHADOW_GREY, subtractive; on the 3D path (PD_DECAL), each quad
+// at the OT index of its farthest corner.
+// NOTE: the u/v of the PSX vertices are whole texels, so the inner grid points are rounded to
+// the nearest texel.
+static void PlaceShadowGrid(int id)
+{
+	CAR_DATA *cp;
+	PD_VERT vert[11][9];
+	PD_VIEW view[11][9];
+	PD_VERT poly[4];
+	PD_VIEW pv[4];
+	float x0, z0;
+	float ax, az, lx, lz;
+	float fx, fz;
+	float wx, wz;
+	float maxZ;
+	int cols, rows;
+	int height;
+	int i, j, k;
+	int ot;
+
+	cp = &car_data[id];
+
+	if (id == 0)
+	{
+		cols = 8;
+		rows = 10;
+	}
+	else
+	{
+		cols = 5;
+		rows = 6;
+	}
+
+	x0 = (float)cp->shadowPoints[0].vx;
+	z0 = (float)cp->shadowPoints[0].vz;
+	ax = (float)cp->shadowPoints[1].vx - x0;
+	az = (float)cp->shadowPoints[1].vz - z0;
+	lx = (float)cp->shadowPoints[2].vx - x0;
+	lz = (float)cp->shadowPoints[2].vz - z0;
+
+	FxReadCamera();
+
+	for (j = 0; j <= rows; j++)
+	{
+		fz = (float)j / (float)rows;
+
+		for (i = 0; i <= cols; i++)
+		{
+			fx = (float)i / (float)cols;
+
+			wx = x0 + ax * fx + lx * fz;
+			wz = z0 + az * fx + lz * fz;
+
+			height = PcGroundHeight((int)wx, (int)wz);
+
+			FxCamView(wx - (float)camera_position.vx, (float)(-height - SHADOW_GRID_LIFT - camera_position.vy),
+				wz - (float)camera_position.vz, &view[j][i]);
+
+			// the PC draws none of a shadow that reaches past its far plane
+			if (view[j][i].z > SHADOW_FAR_Z)
+				return;
+
+			vert[j][i].r = SHADOW_GREY;
+			vert[j][i].g = SHADOW_GREY;
+			vert[j][i].b = SHADOW_GREY;
+			vert[j][i].u = (unsigned char)(shadowuv.u0 + (shadowuv.u1 - shadowuv.u0) * fx + 0.5f);
+			vert[j][i].v = (unsigned char)(shadowuv.v0 + (shadowuv.v2 - shadowuv.v0) * fz + 0.5f);
+		}
+	}
+
+	for (j = 0; j < rows; j++)
+	{
+		for (i = 0; i < cols; i++)
+		{
+			// the PSX quad order: corner, across, along, the far corner
+			poly[0] = vert[j][i];
+			poly[1] = vert[j][i + 1];
+			poly[2] = vert[j + 1][i];
+			poly[3] = vert[j + 1][i + 1];
+			pv[0] = view[j][i];
+			pv[1] = view[j][i + 1];
+			pv[2] = view[j + 1][i];
+			pv[3] = view[j + 1][i + 1];
+
+			maxZ = pv[0].z;
+
+			for (k = 1; k < 4; k++)
+			{
+				if (pv[k].z > maxZ)
+					maxZ = pv[k].z;
+			}
+
+			if (maxZ < VIEW_NEAR_Z)
+				continue;
+
+			ot = (int)maxZ >> 3;
+
+			if (ot >= PD_OT_SIZE)
+				ot = PD_OT_SIZE - 1;
+
+			PD_AddPoly3(ot, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, poly, pv);
+		}
+	}
+}
+
 // [0x2adec] [D] [A]
 // shadowPoints 0, 1, 3 go to x0, x1, x3 and shadowPoint 2 to x2
 // NOTE: [A] psx-pc: the GTE work is the PD projection (FxRtps) into shadowVerts[id], the
@@ -997,12 +1530,16 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 // NOTE: [A] psx-pc: the 3D path: the corners also in view space with the float camera
 // (shadowView), the quad a PD_AddPoly3 on the road (PD_DECAL); the integer projection stays for
 // the OT indices.
+// NOTE: [A] psx-pc: the detailed shadow of the PC (PlaceShadowGrid) for the player and for a car
+// on uneven ground (shadow point heights SHADOW_GRID_UNEVEN apart), not on water; the PSX quad
+// for the rest.
 void PlaceShadowForCar(int id)
 {
 	CAR_DATA *cp;
 	PD_VERT *sps;
 	int maxZ;
 	int zSum;
+	int grass;
 	SVECTOR points[4];
 	int depths[4];
 
@@ -1010,6 +1547,16 @@ void PlaceShadowForCar(int id)
 		return;
 
 	cp = &car_data[id];
+
+	if ((id == 0
+		|| ABS(cp->shadowPoints[0].vy - cp->shadowPoints[1].vy) >= SHADOW_GRID_UNEVEN
+		|| ABS(cp->shadowPoints[1].vy - cp->shadowPoints[2].vy) >= SHADOW_GRID_UNEVEN
+		|| ABS(cp->shadowPoints[2].vy - cp->shadowPoints[3].vy) >= SHADOW_GRID_UNEVEN)
+		&& !PcGroundType(cp->location.vx, cp->location.vz, &grass))
+	{
+		PlaceShadowGrid(id);
+		return;
+	}
 
 	points[0].vx = cp->shadowPoints[0].vx - camera_position.vx;
 	points[0].vy = -cp->shadowPoints[0].vy - camera_position.vy;

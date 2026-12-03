@@ -126,6 +126,12 @@ at the window's resolution.
   moves the depth towards the eye and does not write it (for what lies on a surface drawn before:
   shadows, tyre tracks, road marks, as the PC's `grDepthBiasLevel`); `PD_NODEPTHTEST` only
   projects (the sky).
+- `[render] bilinearFiltering` (default 1) filters the textures of the 3D primitives in the
+  shader: the 4 nearest texels of the CLUT page, clamped to the u/v bounds of the primitive (no
+  bleeding from the next texture of the page), the transparent texels left out.
+- Car shadows and tyre tracks are the PC's (`game/shadow.c`): the detailed shadow grid over the
+  ground height, and tracks (with front wheel smoke) from all 4 wheels kept in drawing-only
+  buffers beside the PSX ones, which the step still makes.
 - The camera is float: `IBuildWorldMatrix` gives the angles (`PD_SetCameraAngles`); when
   `inv_camera_matrix` was made some other way it is taken from that.
 

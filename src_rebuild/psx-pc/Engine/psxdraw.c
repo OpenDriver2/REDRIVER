@@ -495,6 +495,10 @@ static void MakeVertex(PSXGLVERTEX *dv, const PD_VERT *sv, const PD_VERT *colour
 	dv->cluty = (short)((clut >> 6) & 511);
 	dv->layer = (short)layer;
 	dv->flags = (short)flags;
+	dv->umin = 0;
+	dv->vmin = 0;
+	dv->umax = 255;
+	dv->vmax = 255;
 }
 
 // [A]
@@ -1128,6 +1132,7 @@ static int VertexFlags3(int flags, unsigned short tpage)
 void PD_AddPoly3(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const PD_VERT *v, const PD_VIEW *p)
 {
 	static const int quad[6] = { 0, 1, 2, 1, 2, 3 };
+	int umin, umax, vmin, vmax;
 	PD_CMD *cmd;
 	PSXGLVERTEX *dv;
 	int count;
@@ -1163,6 +1168,26 @@ void PD_AddPoly3(int ot, int nverts, int flags, unsigned short tpage, unsigned s
 	{
 		k = quad[i];
 		MakeVertex3(&dv[i], &p[k], &v[k], (flags & PD_GOURAUD) ? &v[k] : &v[0], layer, clut, vflags);
+	}
+
+	// the texels of the primitive, for the bilinear filter
+	umin = umax = v[0].u;
+	vmin = vmax = v[0].v;
+
+	for (i = 1; i < nverts; i++)
+	{
+		if (v[i].u < umin) umin = v[i].u;
+		if (v[i].u > umax) umax = v[i].u;
+		if (v[i].v < vmin) vmin = v[i].v;
+		if (v[i].v > vmax) vmax = v[i].v;
+	}
+
+	for (i = 0; i < count; i++)
+	{
+		dv[i].umin = (unsigned char)umin;
+		dv[i].vmin = (unsigned char)vmin;
+		dv[i].umax = (unsigned char)umax;
+		dv[i].vmax = (unsigned char)vmax;
 	}
 }
 

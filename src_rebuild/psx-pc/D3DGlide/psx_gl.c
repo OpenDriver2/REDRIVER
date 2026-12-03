@@ -40,6 +40,7 @@
 #define ATTRIB_COLOUR		1
 #define ATTRIB_TEXCOORD		2
 #define ATTRIB_INFO			3
+#define ATTRIB_LIMITS		4
 
 #define PAGE_SIZE			256		// texels of a texture page, both ways
 #define CLUT_TEXTURE_W		1024	// 64 CLUTs of 16 colours
@@ -51,10 +52,12 @@ static const char *psx_vertex_shader =
 	"in vec4 a_colour;\n"
 	"in vec2 a_texcoord;\n"
 	"in ivec4 a_info;\n"
+	"in ivec4 a_limits;\n"
 	"out vec4 v_colour;\n"
 	"out vec2 v_texcoord;\n"
 	"out float v_viewz;\n"
 	"flat out ivec4 v_info;\n"
+	"flat out ivec4 v_limits;\n"
 	"uniform vec2 u_scale;\n"
 	"uniform vec3 u_proj;\n"
 	"uniform vec2 u_depth;\n"
@@ -75,6 +78,7 @@ static const char *psx_vertex_shader =
 	"	v_colour = a_colour;\n"
 	"	v_texcoord = a_texcoord;\n"
 	"	v_info = a_info;\n"
+	"	v_limits = a_limits;\n"
 	"}\n";
 
 // v_info: clut x, clut y, layer, flags (1 shade texture, 2 semi-transparent, 4-12 the mode)
@@ -84,12 +88,22 @@ static const char *psx_fragment_shader =
 	"in vec2 v_texcoord;\n"
 	"in float v_viewz;\n"
 	"flat in ivec4 v_info;\n"
+	"flat in ivec4 v_limits;\n"
 	"out vec4 o_colour;\n"
 	"uniform sampler2DArray u_index;\n"
 	"uniform sampler2DArray u_direct;\n"
 	"uniform sampler2D u_clut;\n"
 	"uniform int u_subtract;\n"
 	"uniform float u_far;\n"
+	"uniform int u_filter;\n"
+	"vec4 Texel(ivec2 t, int layer)\n"
+	"{\n"
+	"	t &= 255;\n"
+	"	if (layer >= 64)\n"
+	"		return texelFetch(u_direct, ivec3(t, layer - 64), 0);\n"
+	"	int index = int(texelFetch(u_index, ivec3(t, layer), 0).r * 255.0 + 0.5);\n"
+	"	return texelFetch(u_clut, ivec2(v_info.x + index, v_info.y), 0);\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
 	"	vec3 colour = v_colour.rgb;\n"
@@ -102,15 +116,30 @@ static const char *psx_fragment_shader =
 	"	gl_FragDepth = clamp(z / u_far, 0.0, 1.0);\n"
 	"	if (layer >= 0)\n"
 	"	{\n"
-	"		ivec2 t = ivec2(floor(v_texcoord)) & 255;\n"
 	"		vec4 texel;\n"
-	"		if (layer >= 64)\n"
-	"			texel = texelFetch(u_direct, ivec3(t, layer - 64), 0);\n"
-	"		else\n"
+	"		if (u_filter != 0 && (flags & 16) != 0)\n"
 	"		{\n"
-	"			int index = int(texelFetch(u_index, ivec3(t, layer), 0).r * 255.0 + 0.5);\n"
-	"			texel = texelFetch(u_clut, ivec2(v_info.x + index, v_info.y), 0);\n"
+	"			vec2 tc = v_texcoord - 0.5;\n"
+	"			ivec2 t0 = ivec2(floor(tc));\n"
+	"			vec2 f = tc - vec2(t0);\n"
+	"			ivec2 lo = v_limits.xy;\n"
+	"			ivec2 hi = v_limits.zw;\n"
+	"			vec4 a = Texel(clamp(t0, lo, hi), layer);\n"
+	"			vec4 b = Texel(clamp(t0 + ivec2(1, 0), lo, hi), layer);\n"
+	"			vec4 c = Texel(clamp(t0 + ivec2(0, 1), lo, hi), layer);\n"
+	"			vec4 d = Texel(clamp(t0 + ivec2(1, 1), lo, hi), layer);\n"
+	"			vec4 w = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);\n"
+	"			vec4 o = vec4(step(0.25, a.a), step(0.25, b.a), step(0.25, c.a), step(0.25, d.a)) * w;\n"
+	"			float sum = o.x + o.y + o.z + o.w;\n"
+	"			if (sum < 0.5)\n"
+	"				discard;\n"
+	"			texel.rgb = (a.rgb * o.x + b.rgb * o.y + c.rgb * o.z + d.rgb * o.w) / sum;\n"
+	"			texel.a = Texel(clamp(ivec2(floor(v_texcoord)), lo, hi), layer).a;\n"
+	"			if (texel.a < 0.25)\n"
+	"				texel.a = 0.5;\n"
 	"		}\n"
+	"		else\n"
+	"			texel = Texel(ivec2(floor(v_texcoord)), layer);\n"
 	"		if (texel.a < 0.25)\n"
 	"			discard;\n"
 	"		stp = texel.a > 0.75;\n"
@@ -153,6 +182,8 @@ static GLuint psxgl_direct_texture;		// 32 layers of RGBA8: 15 bit pages
 static GLuint psxgl_clut_texture;		// RGBA8
 static GLint psxgl_uniform_subtract;
 static GLint psxgl_uniform_proj;
+static GLint psxgl_uniform_filter;
+static int psxgl_filter;		// [A] psxgl_SetFilter
 static int psxgl_subtract;
 static int psxgl_depth;
 
@@ -234,6 +265,7 @@ int psxgl_Init(void)
 	glBindAttribLocation(psxgl_program, ATTRIB_COLOUR, "a_colour");
 	glBindAttribLocation(psxgl_program, ATTRIB_TEXCOORD, "a_texcoord");
 	glBindAttribLocation(psxgl_program, ATTRIB_INFO, "a_info");
+	glBindAttribLocation(psxgl_program, ATTRIB_LIMITS, "a_limits");
 
 	glLinkProgram(psxgl_program);
 
@@ -259,6 +291,8 @@ int psxgl_Init(void)
 	glUniform1i(psxgl_uniform_subtract, 0);
 	psxgl_subtract = 0;
 	psxgl_uniform_proj = glGetUniformLocation(psxgl_program, "u_proj");
+	psxgl_uniform_filter = glGetUniformLocation(psxgl_program, "u_filter");
+	glUniform1i(psxgl_uniform_filter, psxgl_filter);
 	glUniform3f(psxgl_uniform_proj, 256.0f, 120.0f, 256.0f);
 	// clip z of the 3D primitives: the near and far planes clip (the depth is gl_FragDepth)
 	glUniform2f(glGetUniformLocation(psxgl_program, "u_depth"), (PSXGL_FAR + PSXGL_NEAR) / (PSXGL_FAR - PSXGL_NEAR),
@@ -275,11 +309,13 @@ int psxgl_Init(void)
 	glEnableVertexAttribArray(ATTRIB_COLOUR);
 	glEnableVertexAttribArray(ATTRIB_TEXCOORD);
 	glEnableVertexAttribArray(ATTRIB_INFO);
+	glEnableVertexAttribArray(ATTRIB_LIMITS);
 
 	glVertexAttribPointer(ATTRIB_POSITION, 3, GL_FLOAT, GL_FALSE, sizeof(PSXGLVERTEX), (void *)offsetof(PSXGLVERTEX, x));
 	glVertexAttribPointer(ATTRIB_COLOUR, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PSXGLVERTEX), (void *)offsetof(PSXGLVERTEX, r));
 	glVertexAttribPointer(ATTRIB_TEXCOORD, 2, GL_FLOAT, GL_FALSE, sizeof(PSXGLVERTEX), (void *)offsetof(PSXGLVERTEX, u));
 	glVertexAttribIPointer(ATTRIB_INFO, 4, GL_SHORT, sizeof(PSXGLVERTEX), (void *)offsetof(PSXGLVERTEX, clutx));
+	glVertexAttribIPointer(ATTRIB_LIMITS, 4, GL_UNSIGNED_BYTE, sizeof(PSXGLVERTEX), (void *)offsetof(PSXGLVERTEX, umin));
 
 	glActiveTexture(GL_TEXTURE1);
 	glGenTextures(1, &psxgl_index_texture);
@@ -511,6 +547,7 @@ void psxgl_Begin(void)
 	gl_GetBufferSize(&width, &height);
 
 	glUseProgram(psxgl_program);
+	glUniform1i(psxgl_uniform_filter, psxgl_filter);
 	glBindVertexArray(psxgl_vertex_array);
 	glBindBuffer(GL_ARRAY_BUFFER, psxgl_vertex_buffer);
 
@@ -559,6 +596,14 @@ void psxgl_Draw(int primitive, int subtract, const PSXGLVERTEX *v, int count)
 
 	glBufferData(GL_ARRAY_BUFFER, count * sizeof(PSXGLVERTEX), v, GL_STREAM_DRAW);
 	glDrawArrays(primitive == PSXGL_LINES ? GL_LINES : GL_TRIANGLES, 0, count);
+}
+
+// [A]
+// The bilinear filter of the textured 3D primitives (from the next psxgl_Begin): between the
+// 4 nearest texels of the primitive (its u/v bounds), the transparent ones left out.
+void psxgl_SetFilter(int bilinear)
+{
+	psxgl_filter = bilinear != 0;
 }
 
 // [A]

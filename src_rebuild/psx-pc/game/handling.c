@@ -1868,7 +1868,9 @@ void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue)
 	cp->last_pad = newpad;
 }
 
-// [0x2054c] [D]
+// [0x2054c] [D] [A]
+// NOTE: [A] psx-pc: also lays the PC tyre tracks of all 4 wheels (PcTyreTracks_Update, drawing
+// data only, the step is unchanged).
 void CheckCarEffects(int id)
 {
 	int onGround;
@@ -1942,9 +1944,12 @@ void CheckCarEffects(int id)
 	}
 	last_track_state[0] = state;
 	SetTyreTrackOldPositions(0);
+	PcTyreTracks_Update(0, 0);
 }
 
-// [0x20780] [D]
+// [0x20780] [D] [A]
+// NOTE: [A] psx-pc: also lays the PC tyre tracks of all 4 wheels (PcTyreTracks_Update, drawing
+// data only, the step is unchanged).
 void CheckOtherCarEffects(int id)
 {
 	CAR_DATA *cp;
@@ -1966,6 +1971,7 @@ void CheckOtherCarEffects(int id)
 	}
 	last_track_state[1] = trackState;
 	SetTyreTrackOldPositions(2);
+	PcTyreTracks_Update(1, id);
 }
 
 // [0x20844] [D]

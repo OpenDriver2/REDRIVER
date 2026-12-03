@@ -13,6 +13,7 @@
 #include "shell.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/tset.h"
+#include "D3DGlide/psx_gl.h"
 
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
@@ -24,6 +25,7 @@ int main(int argc, char **argv)
 	const char *configFilename = "config.ini";
 	const char *dataFolderStr;
 	int len;
+	int filter;
 	int i;
 
 	setvbuf(stdout, NULL, _IONBF, 0);		// the log reaches the console before a crash
@@ -75,12 +77,17 @@ int main(int argc, char **argv)
 	display_width = 1280;
 	display_height = 960;
 
+	// [A] [render] bilinearFiltering (the psx-port name): the textures of the 3D primitives are
+	// filtered; on by default as in the psx-port config
+	filter = 1;
+
 	config = ini_load(configFilename);
 	if (config)
 	{
 		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
 		ini_sget(config, "render", "windowWidth", "%d", &display_width);
 		ini_sget(config, "render", "windowHeight", "%d", &display_height);
+		ini_sget(config, "render", "bilinearFiltering", "%d", &filter);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
@@ -95,6 +102,8 @@ int main(int argc, char **argv)
 		}
 		ini_free(config);
 	}
+
+	psxgl_SetFilter(filter);
 
 	InitMemoryMap();
 

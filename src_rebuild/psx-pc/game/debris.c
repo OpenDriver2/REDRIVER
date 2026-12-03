@@ -3752,6 +3752,120 @@ void Setup_Smoke(IVECTOR *ipos, int start_w, int end_w, int SmokeType, int Wheel
 	}
 }
 
+/* [A] psx-pc: the tyre smoke of the front wheels for the PC tyre tracks of all 4 wheels
+   (shadow.c PcTyreTracks_Update; the PSX smokes the rear wheels in AddTyreTrack). A pool of its
+   own with its own random numbers, so the smoke table, next_smoke and rand() of the step do not
+   change; HandleDebris moves and draws it as its smoke. */
+#define PC_SMOKE_COUNT			32
+
+static SMOKE pcSmoke[PC_SMOKE_COUNT];
+static unsigned int pcSmokeSeed = 1;
+
+// [A]
+static int PcSmokeRand(void)
+{
+	pcSmokeSeed = pcSmokeSeed * 0x41C64E6Du + 0x3039u;
+	return (pcSmokeSeed >> 16) & 0x7FFF;
+}
+
+// [A]
+// Setup_Smoke(ipos, 100, 500, 2 (3 on grass), 0, Wind, 0) into pcSmoke; the wind of the frame
+// as GetSmokeDrift gives it, read without advancing it.
+void PcSmoke_AddTyre(IVECTOR *ipos, int grass)
+{
+	SMOKE *sm;
+	int i;
+	int start_w = 100;
+	int end_w = 500;
+
+	sm = NULL;
+	for (i = 0; i < PC_SMOKE_COUNT; i++)
+	{
+		if ((pcSmoke[i].flags & SMOKE_FLAG_ACTIVE) == 0)
+		{
+			sm = &pcSmoke[i];
+			break;
+		}
+	}
+
+	if (sm == NULL)
+		return;
+
+	sm->position.vx = ipos->vx + (PcSmokeRand() & 0x3F);
+	sm->position.vy = ipos->vy;
+	sm->position.vz = ipos->vz + (PcSmokeRand() & 0x3F);
+	sm->start_w = start_w;
+	sm->final_w = end_w;
+	sm->life = 128;
+	sm->halflife = 64;
+
+	if (grass)
+	{
+		sm->flags = SMOKE_FLAG_DUST | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		sm->transparency = 60;
+		sm->t_step = 5;
+		sm->step = ((end_w - start_w) / 128) * 8;
+	}
+	else
+	{
+		sm->flags = SMOKE_FLAG_WHITE | SMOKE_FLAG_SMOKE | SMOKE_FLAG_ACTIVE;
+		sm->transparency = 80;
+		sm->t_step = (end_w - start_w) >> 6;
+		sm->step = ((end_w - start_w) / 128) * 8;
+	}
+
+	sm->drift.vx = 0;
+	sm->drift.vy = 0;
+	sm->drift.vz = 0;
+	sm->drift_change.vx = (WindMagnitude * CosX) >> 12;
+	sm->drift_change.vy = 0;
+	sm->drift_change.vz = (-WindMagnitude * SinX) >> 12;
+}
+
+// [A]
+// The smoke part of HandleDebris for pcSmoke: draw, grow, drift, fade.
+static void PcSmoke_Handle(void)
+{
+	SMOKE *sm;
+	int i;
+
+	for (i = 0, sm = pcSmoke; i < PC_SMOKE_COUNT; i++, sm++)
+	{
+		if ((sm->flags & SMOKE_FLAG_ACTIVE) == 0)
+			continue;
+
+		DisplaySmoke(sm);
+
+		if (pauseflag != 0)
+			continue;
+
+		if (sm->start_w < SMOKE_MAX_W)
+			sm->start_w += sm->step;
+
+		sm->position.vx += sm->drift.vx;
+		sm->position.vy += sm->drift.vy;
+		sm->position.vz += sm->drift.vz;
+
+		if ((unsigned char)sm->halflife < (unsigned char)sm->life)
+		{
+			sm->drift.vx -= sm->drift_change.vx;
+			sm->drift.vy -= sm->drift_change.vy;
+			sm->drift.vz -= sm->drift_change.vz;
+		}
+
+		sm->transparency -= sm->t_step;
+
+		if (sm->transparency <= 0)
+		{
+			sm->transparency = 0;
+			sm->life = 1;
+		}
+
+		if (--sm->life == 0)
+			sm->flags = 0;
+	}
+}
+
 // [0x47FA4] [D]
 // NOTE: SparkType 1 white, 2 glass, else long-lived sparks.
 void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType)
@@ -4046,6 +4160,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 // NOTE: [A] psx-pc: the GTE matrix and translation of the debris and leaves go to the PD
 // projection (PD_SetRotMatrix / PD_SetTransVector); all the moves and table writes are kept.
 // NOTE: [A] psx-pc: the 3D path: reads the float camera (FxReadCamera) for DisplayDebris first.
+// NOTE: [A] psx-pc: also moves and draws the front wheel tyre smoke (PcSmoke_Handle).
 void HandleDebris(void)
 {
 	int count;
@@ -4268,6 +4383,8 @@ void HandleDebris(void)
 			}
 		}
 	}
+
+	PcSmoke_Handle();	/* [A] psx-pc */
 
 	main_cop_light_pos = (main_cop_light_pos + 1) & 7;
 

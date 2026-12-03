@@ -42,6 +42,10 @@ typedef struct PSXGLVERTEX
 	short cluty;
 	short layer;
 	short flags;
+	unsigned char umin;			// [A] the texels of the primitive (its u/v bounds): the bilinear
+	unsigned char vmin;			// filter does not read past them
+	unsigned char umax;
+	unsigned char vmax;
 } PSXGLVERTEX;
 
 #define PSXGL_TRIANGLES		0
@@ -63,5 +67,6 @@ void psxgl_SetDepth(int mode);
 void psxgl_End(void);
 void psxgl_ReadPixels(int x, int y, int w, int h, unsigned short *out);
 void psxgl_SetDrawArea(int x, int y, int w, int h);	// [A] DR_AREA
+void psxgl_SetFilter(int bilinear);	// [A] the bilinear texture filter of the 3D primitives
 
 #endif // PSX_GL_H

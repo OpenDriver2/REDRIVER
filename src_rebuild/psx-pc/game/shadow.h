@@ -50,6 +50,7 @@ int clipAgainstZ(void);                                                         
 void clippedPoly(void);                                                         /* 0x2B560 */
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3);                 /* 0x2B9BC */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void PcTyreTracks_Update(int set, int id);	/* [A] psx-pc: the PC tyre tracks of all 4 wheels */
 /* ---- end of hand-written ---- */
 
 #endif

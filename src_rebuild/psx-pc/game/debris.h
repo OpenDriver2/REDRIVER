@@ -283,6 +283,7 @@ void DisplaySmoke(SMOKE *smoke);                                                
 void add_haze(int top_col, int bot_col, short ot_pos);                          /* 0x493CC */
 void DoWeather(void);                                                           /* 0x49DB8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void PcSmoke_AddTyre(IVECTOR *ipos, int grass);	/* [A] psx-pc: the front wheel tyre smoke */
 /* DEBRIS.flags / LEAF.flags */
 #define DEBRIS_FLAG_ACTIVE		0x2
 
