@@ -21,11 +21,11 @@ DAMAGED_LAMP damaged_lamp[5];			/* 0xB8190 */
 // [0x4287C] [D] [A]
 /* NOTE: the original skips a slot unless 0 < cop <= 0x1FFFFFF (an address in PSX RAM);
    here the slot is used when cop is not NULL, as host pointers are above that. */
-// NOTE: [A] psx-pc: on the 3D path: ISetRotMatrix(&m) is PD_SetRotMatrix(&m) (m is a view space
-// matrix, the face-camera one turned and widened, not camera x object), gte_ldtr of the
-// Apply_Inv_CameraMatrix position the float camera transform of the world position
-// (PD_SetObjectPos); Asm_PlotSprite / PlotMDL_less_than_128 (draw.c) project with it and emit the
-// polygons. The sprite is called without the prim buffer and OT pointer (NULL), as DrawMapPSX does.
+// NOTE: [A] psx-pc: on the PC drawing: ISetRotMatrix(&m) + gte_ldtr of the Apply_Inv_CameraMatrix
+// position are SetModelDrawView (draw.c: m is a view space matrix, the face-camera one turned and
+// widened, not camera x object; the world position), set just before Asm_PlotSprite /
+// PlotMDL_less_than_128, which draw through Glide with it. The sprite is called without the prim
+// buffer and OT pointer (NULL), as DrawMap does.
 void DrawSmashable_sprites(void)
 {
 	DAMAGED_OBJECT *dam;
@@ -59,9 +59,6 @@ void DrawSmashable_sprites(void)
 		m.m[0][1] = (3 * m.m[0][1]) >> 1;
 		m.m[0][2] = (3 * m.m[0][2]) >> 1;
 
-		PD_SetRotMatrix(&m);
-		PD_SetObjectPos(dam->vx, cop->pos.vy, cop->pos.vz);
-
 		v.vx = dam->vx;
 		v.vy = cop->pos.vy;
 		v.vz = cop->pos.vz;
@@ -70,6 +67,8 @@ void DrawSmashable_sprites(void)
 		/* FrustrumCheck only reads the position, at the start of both */
 		if ( FrustrumCheck((CELL_OBJECT *)&v, model->bounding_sphere) != -1 )
 		{
+			SetModelDrawView(&m, dam->vx, cop->pos.vy, cop->pos.vz);
+
 			if ( (model->shape_flags & SHAPE_FLAG_SPRITE) != 0 )
 			{
 				if ( gRainCount != 0 || gNight != 0 )

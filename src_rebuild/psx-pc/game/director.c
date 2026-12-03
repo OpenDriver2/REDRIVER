@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
 /* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE. */
 
@@ -260,10 +261,10 @@ int CheckCameraChange(int frameCount)
 
 // [A]
 // A black LINE_F2 of the camera bar.
-// NOTE: [A] psx-pc: the LINE_F2 is a PD_AddLine at OT index 0.
+// NOTE: [A] psx-pc: the LINE_F2 is a D2_AddLine at OT index 0 (Glide, game/draw2d.c).
 static void CameraBarLine(int x, int y0, int y1)
 {
-	PD_VERT v[2];
+	D2_VERT v[2];
 
 	v[0].x = (short)x;
 	v[0].y = (short)y0;
@@ -273,7 +274,7 @@ static void CameraBarLine(int x, int y0, int y1)
 	v[0].r = v[0].g = v[0].b = 0;
 	v[1].r = v[1].g = v[1].b = 0;
 	v[0].pad = v[1].pad = 0;
-	PD_AddLine(0, 0, &v[0], &v[1]);
+	D2_AddLine(0, 0, &v[0], &v[1]);
 #if 0 // the PSX code
 	LINE_F2 *bar;
 
@@ -287,13 +288,14 @@ static void CameraBarLine(int x, int y0, int y1)
 }
 
 // [0x58FCC] [D] [A]
-// NOTE: [A] psx-pc: the POLY_G4s are PD_AddPoly at OT index 0, the lines CameraBarLine.
+// NOTE: [A] psx-pc: the POLY_G4s are D2_AddPoly at OT index 0 (Glide, game/draw2d.c), the lines
+// CameraBarLine.
 // The camera bar: a coloured box for each camera change, the frame ticks and the start and
 // end marks, scrolling past the current frame.
 unsigned int CameraBar(int cameraCnt)
 {
 	PLAYBACKCAMERA *cam;
-	PD_VERT v[4];
+	D2_VERT v[4];
 	int c;
 	int red, green, blue;
 	int first, last;
@@ -311,7 +313,10 @@ unsigned int CameraBar(int cameraCnt)
 
 	CameraBarLine(CAMERA_BAR_CENTRE, 12, 22);
 	if (PlaybackCamera->FrameCnt == CAMERA_FREE)
+	{
+		D2_End();
 		return CAMERA_FREE;
+	}
 
 	do
 	{
@@ -384,7 +389,10 @@ unsigned int CameraBar(int cameraCnt)
 		idx = cam->next;
 
 		if (min_x > CAMERA_BAR_MAX_X)
+		{
+			D2_End();
 			return max_x <= CAMERA_BAR_MAX_X;
+		}
 		if (max_x > CAMERA_BAR_MAX_X)
 			max_x = CAMERA_BAR_MAX_X;
 		if (max_x >= CAMERA_BAR_MIN_X)
@@ -395,11 +403,13 @@ unsigned int CameraBar(int cameraCnt)
 			v[1].x = (short)max_x; v[1].y = 15;
 			v[2].x = (short)min_x; v[2].y = 20;
 			v[3].x = (short)max_x; v[3].y = 20;
-			PD_AddPoly(0, 4, PD_GOURAUD, 0, 0, v);
+			D2_AddPoly(0, 4, D2_GOURAUD, 0, 0, v);
 			first = 0;
 		}
 	}
 	while (idx < MAX_REPLAY_CAMERAS && PlaybackCamera[idx].FrameCnt != CAMERA_FREE);
+
+	D2_End();
 
 	// NOTE: the original returns its last compare; no caller uses it.
 	return idx < MAX_REPLAY_CAMERAS;
@@ -545,7 +555,8 @@ int DeleteAllCameras(void)
 }
 
 // [0x5972C] [D] [A]
-// NOTE: [A] psx-pc: each SPRT is a PD_AddSprite, the off-screen POLY_FT3 a PD_AddDrawMode, at OT index 0.
+// NOTE: [A] psx-pc: each SPRT is a D2_AddSprite, the off-screen POLY_FT3 a D2_AddDrawMode, at OT index 0
+// (Glide, game/draw2d.c).
 // Draws an icon row; greys the icons that cannot be used now.
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
@@ -598,8 +609,8 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		flags = 0;
 		if (GreyIcons[*menu] != 0)
 		{
-			flags = PD_SEMITRANS;
-			rgb = PD_RGB(32, 32, 32);
+			flags = D2_SEMITRANS;
+			rgb = D2_RGB(32, 32, 32);
 		}
 		else if (selected == count)
 		{
@@ -610,27 +621,29 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 				ramp -= 7;
 			if (EditMode != 0)
 			{
-				rgb = PD_RGB(ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
+				rgb = D2_RGB(ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
 				FlashCnt++;
 			}
 			else
 			{
-				rgb = PD_RGB(255, 255, 255);
+				rgb = D2_RGB(255, 255, 255);
 				FlashCnt = 0;
 			}
 		}
 		else
 		{
-			rgb = PD_RGB(100, 100, 100);
+			rgb = D2_RGB(100, 100, 100);
 		}
-		PD_AddSprite(0, flags, icon->x + x_offset + 1, icon->y + 16,
+		D2_AddSprite(0, flags, icon->x + x_offset + 1, icon->y + 16,
 			Icon_texture->coords.u1 - Icon_texture->coords.u0 + 1,
 			Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1,
 			Icon_texture->coords.u0, Icon_texture->coords.v0, Icon_texture->clutid, rgb);
 
 		/* the off-screen POLY_FT3 that sets the icon tpage */
-		PD_AddDrawMode(0, Icon_texture->tpageid);
+		D2_AddDrawMode(0, Icon_texture->tpageid);
 	}
+
+	D2_End();
 
 	if (SetFastForward != 0)
 	{

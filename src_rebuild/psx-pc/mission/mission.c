@@ -9,6 +9,7 @@
 #include <stdio.h>
 
 #include "../dr_types.h"
+#include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
 /* DrawOverheadTarget: the arrow is TARGET_ARROW_LENGTH map units long at most */
 #define TARGET_ARROW_LENGTH		46
@@ -122,7 +123,8 @@ int CurrentGameMode = 5;	/* 0x96F80 */
 // [0x55CA0] [D] [A]
 // The overhead map arrow from the player to a target: a triangle, or a quad cut at the map
 // edge when the target is off the map.
-// NOTE: [A] psx-pc: the POLY_G3 / POLY_G4 is a PD_AddPoly, the DR_TPAGE a PD_AddDrawMode, at OT index 0.
+// NOTE: [A] psx-pc: the POLY_G3 / POLY_G4 is a D2_AddPoly, the DR_TPAGE a D2_AddDrawMode, at OT index 0
+// (Glide, game/draw2d.c).
 // The result (the primitive pointer, unused by the callers) is NULL.
 char *DrawOverheadTarget(IVECTOR *target)
 {
@@ -131,7 +133,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 	OVERMAP *map;
 	unsigned char colour;
 	int dist, scaled;
-	PD_VERT v[4];
+	D2_VERT v[4];
 	int i;
 
 	// the base half-width: a quarter of the target offset turned by 90 degrees
@@ -177,7 +179,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 		v[1].r = v[1].g = v[1].b = colour;
 		v[2].r = v[2].g = v[2].b = 0;
 
-		PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+		D2_AddPoly(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
 	}
 	else
 	{
@@ -202,11 +204,12 @@ char *DrawOverheadTarget(IVECTOR *target)
 		v[2].r = v[2].g = v[2].b = 0;
 		v[3].r = v[3].g = v[3].b = colour;
 
-		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+		D2_AddPoly(0, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
 	}
 
 	// subtractive semi-transparency for the arrow (drawn before it)
-	PD_AddDrawMode(0, 0x40);	/* setDrawTPage(tp, 1, 1, 0x40) */
+	D2_AddDrawMode(0, 0x40);	/* setDrawTPage(tp, 1, 1, 0x40) */
+	D2_End();
 
 	return NULL;
 #if 0 // the PSX code

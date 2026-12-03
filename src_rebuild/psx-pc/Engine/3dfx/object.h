@@ -2,6 +2,85 @@
  * Engine/3dfx/object.h - globals and functions of Engine/3dfx/object.c used by other files
  */
 
+/* [A] psx-pc: the live part - the PC object drawing on the PSX models (docs/psx_pc_render.md).
+   MODEL is the PSX one (dr_types.h), drawn as it is: no conversion, the vertices (SVECTOR) are
+   cast to float when they are rotated. Needs driver.h and pc_types.h before. */
+#ifndef ENGINE_3DFX_OBJECT_PSX_H
+#define ENGINE_3DFX_OBJECT_PSX_H
+
+// the model being drawn (set by the DrawObject* functions, read by polydraw.c)
+extern float x_trans;
+extern float y_trans;
+extern float z_trans;
+extern char FlipX;
+extern MATRIX *CurrentRotationMatrix;
+extern SVECTOR *input_vertices_ptr;		// [A] psx-pc: the PSX model vertices (the PC: VECTOR4)
+extern char do_clipping;
+
+// [A] psx-pc: the light (as the PC): the direction to the light in the world, the axis
+// intensities (ChangeLightLevel, after light_source / ambient_light_level change), the light in
+// model space of the four axis angles (GenerateAxisPrecalcs)
+extern VECTOR4 light_source;
+extern float axis_light_intensity_right;
+extern float axis_light_intensity_left;
+extern float axis_light_intensity_down;
+extern float axis_light_intensity_up;
+extern float axis_light_intensity_front;
+extern float axis_light_intensity_back;
+extern VECTOR4 prerot_light_source[4];
+extern int gNoFarFade;
+
+// the light of an intensity (light . normal) plus the ambient light, at most 1
+#define FAST_AMBIENT_LIGHT_ADDITION(p) \
+	do \
+	{ \
+		if (*(int *)(p) < 0) \
+		{ \
+			*(p) = ambient_light_level; \
+		} \
+		else \
+		{ \
+			*(p) = ambient_light_level + *(p); \
+			if (*(int *)(p) > 0x3F800000) \
+				*(p) = 1.0f; \
+		} \
+	} while (0)
+
+// the frustum (world space, from the float camera; SetupFrustrum once a frame after
+// BuildWorldMatrix, it turns the far fade on). FrustrumCheckFar: pos the world position, radius
+// the bounding sphere; 0 outside, 1 inside, 2 across the near plane, 3 across the far plane;
+// sets do_clipping.
+extern int FrustrumCheckFar(VECTOR4 *pos, float radius);
+extern void SetupFrustrum(void);
+extern void SetFrustrumClip(int value);
+extern void SetFarFade(int on);
+extern void ChangeLightLevel(void);
+extern void GenerateAxisPrecalcs(void);
+extern void CalcObjectRotationMatrices_f(void);
+
+// the object drawing; yang: the PSX cell object angle (cop->yang & 0x3F, 64 steps); pos: the
+// model position relative to the camera, rotated by inv_camera_matrix_f (MatrixRotate);
+// clip_mode: 0 none, 1 near clip, 2 far clip. The model kind (sprite, tile, building, generic)
+// is found from the model itself; DrawGenericModelOS draws any model as a generic one.
+extern void DrawObjectOS(MODEL *model, int yang, VECTOR4 *pos, char clip_mode);
+extern void DrawObjectOSReuseMatrices(MODEL *model, int yang, VECTOR4 *pos, char clip_mode);
+extern void DrawObjectOSUseAxisChecks(MODEL *model, int yang, VECTOR4 *pos, char clip_mode);
+extern void DrawBoatModel(MODEL *model, int yang, VECTOR4 *pos, char clip_mode);
+extern void DrawGenericModelOS(MODEL *model, int yang, VECTOR4 *pos, char clip_mode);
+
+// [A] psx-pc (package A): the models with a rotation of their own; matrix: the model's rotation
+// into the world in the PC row form (PsxToFloatMatrix of the PSX IMATRIX), pos as above.
+// DrawObject: a generic PSX model (the pedestrian heads); DrawCarModel: a PSX car body (the
+// CAR_MODEL lists, ghost the PSX transparent flag); DrawWheelModel: a PSX wheel (verts the spun
+// rim); DrawCarLowModel: a PSX low detail car (palette gCarPalette).
+extern void PsxToFloatMatrix(IMATRIX *in, MATRIX *out);
+extern void DrawObject(MODEL *model, MATRIX *matrix, VECTOR4 *position, char clip_mode);
+extern void DrawCarModel(CAR_MODEL *car, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int ghost);
+extern void DrawWheelModel(MODEL *model, SVECTOR *verts, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int transparent);
+extern void DrawCarLowModel(MODEL *model, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int palette);
+
+#endif // ENGINE_3DFX_OBJECT_PSX_H
+
 // TODO: psx-pc stage 4 - the PC drawing on the PC MODEL layout; the world / car drawing makes
 // it draw the PSX models (docs/psx_platform_update.md, rule 2). The PC code is kept below,
 // unchanged and not compiled: its types (PC MODEL, VECTOR4, ...) and several names

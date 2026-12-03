@@ -1,184 +1,102 @@
-# psx-pc rendering: the PSX drawing code on the PC device
+# psx-pc rendering: the PSX game on the PC renderer
 
 Stage 4 of [psx_platform_update.md](psx_platform_update.md). The PSX drawing code keeps its
-logic (culling, OT indices, colours, UVs) and does not build primitives. Each `addPrim` site
-becomes a call to the immediate API in `Engine/psxdraw.h`. That API draws through OpenGL on the
-window of the PC engine. There is no PsyCross, no libgpu/libgte emulation and no VRAM.
+logic (culling, colours, UVs, every `rand()` and game-state write) and does not build primitives.
+What it drew goes to the PC renderer: the PC drawing functions (`DrawMap`, `object.c`,
+`polydraw.c`, the PC sky, shadows and effects lists) adapted to read the PSX data, through Glide on
+OpenGL (`D3DGlide/glide_gl.c`). There is no PsyCross, no libgpu/libgte emulation, no VRAM and no
+ordering table in memory. How each part was ported: [psx_pc_render.md](psx_pc_render.md).
 
 ## Files
 
 | File | Owner | Contents |
 |---|---|---|
-| `psx-pc/Engine/psxdraw.c/.h` | `[A]` render | The API: per-OT command lists, draw state, float projection, `-screenshot`. |
-| `psx-pc/D3DGlide/psx_gl.c/.h` | `[A]` render | The GL backend: index/CLUT textures, the shader, ABR blending. |
-| `psx-pc/Engine/3dfx/tset.c/.h` | PC copy + `[A]` | The texture store: `InitTextureStore`, `LoadTPageImage`, `LoadClutImage`. The PC texture sets are kept under `#if 0`. |
-| `psx-pc/Engine/3dfx/gfxinit.c/.h` | PC copy, `[D] [A]` | Device init, `StartOfFrame`/`EndOfFrame` (clear, swap). |
-| `psx-pc/Engine/3dfx/polydraw.*`, `object.*` | PC copy | Entirely under `#if 0`, for the 3D path later. |
-| `psx-pc/D3DGlide/*` (other files) | PC copy | Glide on OpenGL 3.1 (glad, SDL). `glide_gl.c` adds `gl_BeginExternalDraw`/`gl_EndExternalDraw`. |
+| `psx-pc/Engine/3dfx/tset.c/.h` | PC copy + `[A]` | The texture store (`InitTextureStore`, `LoadTPageImage`, `LoadClutImage`) and the Glide textures made of it (`SetPsxTexture`). The PC texture sets are kept under `#if 0`. |
+| `psx-pc/Engine/3dfx/gfxinit.c/.h` | PC copy, `[D] [A]` | Device init, `StartOfFrame`/`EndOfFrame` (clear, swap), `gBilinearFiltering`. |
+| `psx-pc/Engine/3dfx/polydraw.*`, `object.*` | PC copy, `[D] [A]` | The PC model and tile drawing on the PSX models. |
+| `psx-pc/D3DGlide/*` | PC copy + `[A]` | Glide on OpenGL 3.1 (glad, SDL); `gl_CopyFrontToBack`, the PSX page textures. |
+| `psx-pc/game/testmath.c/.h` | PC part + `[A]` | `ooz_table`, the float camera (`BuildWorldMatrix`, `SetFloatCameraAngles`). |
+| `psx-pc/game/debris.c` | PSX + `[A]` | The effects list (`EfxAddPoly`, `DisplayEffects`). |
+| `psx-pc/game/draw2d.c/.h` | `[A]` | The 2D (HUD, maps, text) through Glide (`D2_*`, `D2_DrawFrame`). |
 | `psx-pc/shell.c/.h` | PC copy, `[D] [A]` | The window: `InitWindow`, `InitDisplay`, `HandleWinMessages`, `CloseGame`. |
 | `psx-pc/pc_types.h` | `[A]` | The float `VECTOR`/`MATRIX` and `TextureSet` of the PC engine files. |
 
-`driver.h` includes `Engine/psxdraw.h` and defines the PsyQ `getTPage`/`getClut` (and
-`GetTPage`/`GetClut`) macros, so every game file can call `PD_*` directly. Files that load
-textures include `Engine/3dfx/tset.h`.
+`driver.h` defines the PsyQ `getTPage`/`getClut` (and `GetTPage`/`GetClut`) macros. Files that
+load textures include `Engine/3dfx/tset.h`.
 
 ## Frame flow
 
-1. `host_main.c` sets the window size (1280x960, or `[render] windowWidth`/`windowHeight`) and calls `InitTextureStore`, `InitWindow`, `InitDisplay(2)` and
-   `PD_Init` before `driver_main`. Without a display the game runs as before, without a picture.
-2. The game draws: every `PD_Add*` call appends a command to the list of its OT index.
-3. `SwapDrawBuffers` (game/system.c) calls `PD_EndFrame` and then `PD_BeginFrame`.
-   - `PD_EndFrame` replays the lists (`PD_Flush`), saves the `-screenshot` frame, swaps
-     (`EndOfFrame`) and pumps the SDL events (`HandleWinMessages`).
-   - `PD_BeginFrame` clears (`StartOfFrame`).
-4. `CopyFrameBuffer` calls `PD_KeepLastFrame`: the next frame starts from the last one
-   (Fast Forward).
-5. `DrawSync`/`VSync` stay as they were: the PC device has no queue to wait for. Closing the
+1. `host_main.c` sets the window size (1280x960, or `[render] windowWidth`/`windowHeight`) and the
+   filter (`[render] bilinearFiltering`, default 1, `gBilinearFiltering`), calls
+   `InitTextureStore`, `InitWindow`, `InitDisplay(2)`, clears the first frame (`StartOfFrame`)
+   and runs `driver_main`. Without a display the game runs as before, without a picture.
+2. The game draws (`DrawGame`, `RenderGame`, game/main.c):
+   - the world, cars, peds, objects, the sky, shadows go to Glide at once, ordered by the depth
+     buffer (`1 - 64 * oow`, a w-buffer as the PC's Glide device, `GR_CMP_LEQUAL`);
+   - the effects (debris, smoke, lights, flares, haze ...) go to the effects list (`EfxAddPoly`),
+     drawn by `DisplayEffects` after `RenderGame`;
+   - the 2D goes to the groups of `draw2d.c` (`D2_Add*`).
+3. `SwapDrawBuffers` (game/system.c): the last frame copied back first when `CopyFrameBuffer`
+   asked (Fast Forward, `gl_CopyFrontToBack`), the 2D of the frame (`D2_DrawFrame`), the
+   `-screenshot` frame saved, the frame shown (`EndOfFrame`), the SDL events pumped
+   (`HandleWinMessages`), the next frame cleared (`StartOfFrame`).
+4. `DrawSync`/`VSync` stay as they were: the PC device has no queue to wait for. Closing the
    window calls `CloseGame`.
 
 `-screenshot <file> <frame>` writes the shown frame number `<frame>` as a 24-bit BMP.
 
+## Order
+
+The PSX ordering table is not kept; what it ordered is ordered so:
+
+- the 3D (world, models, sky) by the depth buffer, as the PC;
+- the effects list by the PSX OT index of each primitive, from the highest, within one index the
+  one added last first (as `addPrim` links at the head and `DrawOTag` of a `ClearOTagR` table
+  draws); screen-space ones (`EFX_SCREEN`) at the depth of their OT index;
+- the 2D groups (one per run of `D2_Add*` calls at one OT index) the same way, after all the 3D;
+  the `D2_DRAWPRIM` groups (the PSX `DrawPrim`) last, in the order of the calls. The draw state
+  (current tpage, ABR, draw area) is replayed in that order, as the GPU would.
+
+Semi-transparency (the PSX ABR in tpage bits 5-6) is the PC blend of polydraw.c:
+
+| ABR | PSX | PC |
+|---|---|---|
+| 0 | 0.5B + 0.5F | constant alpha 0.5 (`TRANS_HALF`) |
+| 1 | B + F | additive |
+| 2 | B - F | subtractive `B * (1 - F)` |
+| 3 | B + 0.25F | `TRANS_QUARTER` |
+
 ## Textures
 
 - The PSX loads go to the texture store in place of `LoadImage`, with the same rects and data:
-  - `LoadTPageImage(rect, data)` for page pixels;
-  - `LoadClutImage(rect, data)` for CLUTs.
-  The call sites are `LoadTPageAndCluts`, `LoadPermanentTPages`, `SendTPage` (spool),
-  `ProcessPalletLump` and `LoadSky`.
-- The store keeps:
-  - 32 page areas of 64x256 halfwords (`tpage & 31`);
-  - the CLUT words `(y << 6) | (x >> 4)`.
-  It is a record of what was loaded, not a VRAM. Nothing draws into it, and `MoveImage`/`StoreImage`
-  are not emulated.
-- `psx_gl.c` uploads the changed pages and CLUT rows at flush time:
-  - 4-bit and 8-bit pages become index textures, looked up through the CLUT in the shader;
-  - 15-bit pages become direct RGBA.
-- A primitive selects its texture with the PSX `tpage`/`clut` words and gives UVs in texels
-  (0..255), as the primitive did.
-- Colour `0x0000` is transparent. The STP bit decides which texels blend in semi-transparent
-  primitives.
+  `LoadTPageImage(rect, data)` for page pixels, `LoadClutImage(rect, data)` for CLUTs. The call
+  sites are `LoadTPageAndCluts`, `LoadPermanentTPages`, `SendTPage` (spool), `ProcessPalletLump`
+  and `LoadSky`.
+- The store keeps 32 page areas of 64x256 halfwords (`tpage & 31`) and the CLUT words
+  `(y << 6) | (x >> 4)`. It is a record of what was loaded, not a VRAM: nothing draws into it,
+  and `MoveImage`/`StoreImage` are not emulated.
+- `SetPsxTexture(tpage, clut)` makes the 256x256 Glide texture of a page in its colour mode with a
+  CLUT (ARGB 1555, as the PC's 16 bit copies of its 8 bit sets; texel 0x0000 not drawn, the PC
+  alpha test), cached and made again when its page area or CLUT colours change.
+- With `gBilinearFiltering` the 3D is filtered; the sky and the effects take their texture
+  coordinates half a texel in from the edges (the PSX pages hold many pictures). The 2D is point
+  sampled for now.
 
-## The API (`Engine/psxdraw.h`)
+## Converting a drawing site
 
-Coordinates are those of the PSX draw area: 512x240, the PSX `x`/`y` after the geometry offset.
-Colours are packed `0x00BBGGRR` (`PD_RGB(r, g, b)`). Flags:
+The PC function the PSX one stands for is adapted (see [psx_pc_render.md](psx_pc_render.md)):
 
-- `PD_TEXTURED`: POLY_FT*/GT*; uses `tpage`, `clut` and `u`/`v`.
-- `PD_GOURAUD`: one colour per vertex; otherwise vertex 0's colour is used.
-- `PD_SEMITRANS`: setSemiTrans. The mode is the ABR in `tpage` bits 5-6.
-- `PD_SHADETEX`: setShadeTex. The texel is not modulated.
-
-| Call | PSX primitive |
-|---|---|
-| `PD_AddPoly(ot, 3 or 4, flags, tpage, clut, v)` | POLY_F3/F4/G3/G4/FT3/FT4/GT3/GT4. Quad vertex order as the PSX (0,1,2 + 1,2,3). |
-| `PD_AddLine(ot, flags, v0, v1)` | LINE_F2/G2. |
-| `PD_AddTile(ot, flags, x, y, w, h, rgb)` | TILE, TILE_1/8/16. |
-| `PD_AddSprite(ot, flags, x, y, w, h, u, v, clut, rgb)` | SPRT, SPRT_8/16. Uses the current tpage. |
-| `PD_AddDrawMode(ot, tpage)` | DR_TPAGE/DR_MODE. Sets the current tpage and ABR. |
-| `PD_AddCallback(ot, func, data)` | Runs a function at that place in the order (for special cases). |
-
-Semi-transparency (ABR):
-
-| ABR | Result |
-|---|---|
-| 0 | 0.5B + 0.5F |
-| 1 | B + F |
-| 2 | B - F |
-| 3 | B + 0.25F |
-
-For textured primitives only STP texels blend; the others are opaque.
-
-Projection for the drawing code is float (rule 5) and does not touch the step's GTE state:
-
-- `PD_SetRotMatrix(IMATRIX *)`, `PD_SetTransVector`/`PD_SetTransMatrix`, `PD_SetGeomOffset`;
-- `PD_RotTransPers` (rtps) and `PD_RotTransPers3` (rtpt): they return `sz >> 2` as
-  RotTransPers does, and keep the GTE limits that the PSX tests rely on (screen xy clamped to
-  -1024..1023, the division capped when `sz < scr_z / 2`).
+1. Keep the PSX code's culling and every game-state write and `rand()`; its integer projection
+   only where the step or the culling reads it (`EfxRtps`, `DrawLcir`, the `Fx*` helpers of
+   debris.c: they never load the step's GTE).
+2. Draw through the PC code: `DrawObject` / `BeginGlideModel` + `DrawGlidePoly` for models,
+   `EfxAddPoly` for effects, `PcViewPoly` / `PcScreenQuad` for shadows and the sky, `D2_Add*` for
+   the 2D.
+3. Keep the PSX code under `#if 0`; mark the function `[D] [A]` with a `// NOTE:` saying what draws
+   now.
 
 The drawing code must not call the step's integer GTE functions (`ISetRotMatrix`, `MulMatrix0`,
 ...). They load the step's GTE registers and change the step.
-
-### Depth rules
-
-The 2D primitives (`PD_AddPoly`, ...) have no depth. The order is the PSX ordering table:
-
-- OT indices are drawn from the highest to 0 (far to near, `ClearOTagR` + `DrawOTag`). Use the
-  same index the PSX code passed to `addPrim` (the game uses 0..4223; the API accepts 0..8191).
-- Within one index, the command added last is drawn first (`addPrim` links at the head).
-- The draw state (current tpage, ABR) is replayed in that drawing order, as the GPU would:
-  - textured polygons and `PD_AddDrawMode` set it;
-  - untextured semi-transparent primitives and sprites use it.
-- The 3D primitives below go into the same lists; the OT index orders them among the 2D ones and
-  the transparent ones among themselves, the depth buffer does the rest.
-
-## The 3D path
-
-Everything that is in the world (buildings, roads, sprites, cars, wheels, shadows, debris, smoke,
-lights, peds, markers) is drawn as the PC engine draws it (`object.c`, `polydraw.c`): in float,
-at the window's resolution.
-
-- The vertices reach the device in view space (`PD_VIEW`, float x y z with the PSX axes and the
-  aspect of the camera matrix). The device projects them (`ofx + x * scr_z / z`, the same framing as
-  the PSX), sub-pixel and with perspective-correct textures and colours, and clips them at the near
-  plane (`PSXGL_NEAR` = 8) and the far plane.
-- The depth is the view z (a w-buffer, as the PC's Glide device), `GL_LEQUAL`, cleared each frame.
-  Opaque primitives write it; `PD_SEMITRANS` and `PD_NODEPTHWRITE` ones only test it; `PD_DECAL`
-  moves the depth towards the eye and does not write it (for what lies on a surface drawn before:
-  shadows, tyre tracks, road marks, as the PC's `grDepthBiasLevel`); `PD_NODEPTHTEST` only
-  projects (the sky).
-- `[render] bilinearFiltering` (default 1) filters the textures of the 3D primitives in the
-  shader: the 4 nearest texels of the CLUT page, clamped to the u/v bounds of the primitive (no
-  bleeding from the next texture of the page), the transparent texels left out.
-- Car shadows and tyre tracks are the PC's (`game/shadow.c`): the detailed shadow grid over the
-  ground height, and tracks (with front wheel smoke) from all 4 wheels kept in drawing-only
-  buffers beside the PSX ones, which the step still makes.
-- The camera is float: `IBuildWorldMatrix` gives the angles (`PD_SetCameraAngles`); when
-  `inv_camera_matrix` was made some other way it is taken from that.
-
-The calls:
-
-| Call | Use |
-|---|---|
-| `PD_SetObjectRot(obj)` | rotation = camera × `obj` (an `IMATRIX` of the model: `matrixtable[yang]`, a car's matrix ...; `NULL` for the camera alone). Use it in place of `PD_SetRotMatrix(&CompoundMatrix[..])` / `face_camera` ... where the PSX multiplied the camera in. |
-| `PD_SetObjectPos(wx, wy, wz)` | translation = camera × (world − `camera_position`). Use it where the PSX code rotated `pos - camera_position` by `inv_camera_matrix` into the translation. |
-| `PD_RotTransPersV` / `PD_RotTransPersXYV` | as `PD_RotTransPers` / `PD_RotTransPersXY`, and the `PD_VIEW` of the vertex. The integer results stay for the PSX code's culling and OT indices. |
-| `PD_TransformV(v, &view)` | the view vertex only. |
-| `PD_AddPoly3(ot, n, flags, tpage, clut, v, p)` | `PD_AddPoly` with the positions `p[]` (view space); `v[]` gives u, v and the colours. |
-| `PD_AddLine3(ot, flags, v0, v1, p0, p1)` | `PD_AddLine` in view space. |
-
-`PD_SetRotMatrix` / `PD_SetTransVector` still set the same transform (from the integer matrix),
-for code whose matrix is not camera × object.
-
-Converting a 3D drawing site (example: `DrawTile` and `TilePolyF3/F4/FT3/FT4` in `game/draw.c`):
-
-1. Where the code sets the drawing matrix and translation, also call `PD_SetObjectRot` and
-   `PD_SetObjectPos` with the model's own rotation and world position (after the PSX loads, so the
-   float transform is the one in use).
-2. Where it projects vertices, keep the view vertex next to the screen one (a `PD_VIEW` array
-   beside the `SXY` array, indexed the same way).
-3. Emit with `PD_AddPoly3` / `PD_AddLine3`, same OT index, flags, tpage, clut, uv and colours.
-4. Drop what the PSX did only for its rasteriser: screen-space subdivision of near polygons
-   (affine texture warping), the 2D clipping of polygons at the near plane or the screen edges,
-   the clamping of screen coordinates. The device clips. Keep the PSX culling (back faces, the
-   frustum, distances), the OT index, colours, fog and lighting.
-5. Sprites and billboards that the PSX built in screen space (smoke, lights, flares) become quads
-   in view space: the centre through `PD_TransformV`, the corners offset in view x / y by the
-   size the PSX used at that depth (`size * z / scr_z`).
-6. Mark the function `[D] [A]` with a `// NOTE:` (the 3D path; what was dropped).
-
-## Converting an addPrim site
-
-1. Keep the code that computes the primitive: culling, projection results, colours, UVs and the
-   OT index. Use `PD_RotTransPers*` in place of `RotTransPers*`/`gte_rtp*`.
-2. Fill `PD_VERT`s (`x`, `y`, `u`, `v`, `r`, `g`, `b`) from what the code put into the primitive's
-   fields. Call the matching `PD_Add*` with the OT index of `addPrim`, and `tpage`/`clut` taken
-   from the same expressions.
-3. Drop the primitive buffer bookkeeping (`current->primptr` advances, `setPolyFT4`, `addPrim`).
-   Keep the PSX code under `#if 0` below, as `sky.c` does.
-4. Mark the function `[D] [A]` with a `// NOTE:` that names the PD call that replaces the
-   primitive.
-
-Example: `PlotSkyPoly` and `DrawSkyDome` in `game/sky.c`.
 
 ## Keep the step unchanged
 
@@ -189,7 +107,9 @@ Example: `PlotSkyPoly` and `DrawSkyDome` in `game/sky.c`.
   - `drawCarMat` (`SetDrawCarMatrix` in `cars.c`, read by `PlaceCameraInCar` in `camera.c`);
   - the `gInvincibleCar` damage clear in `RenderGame` (`main.c`);
   - the debris tables: `debris_alloc` and `debris_rot_table` (built in `InitDebris`), and the
-    `ground_debris` list (`AddGroundDebris`).
+    `ground_debris` list (`AddGroundDebris`);
+  - what `DrawMapPSX` writes for the cells of the PSX window (`cop->pad`, ground debris, animated
+    objects, the barrel globals; see psx_pc_render.md).
 - **Pointer bits:** `FindSeated` passes the low byte of the `seated_pedestrian` pointer to
   `Random`. The PSX RAM and the heap blocks (`InitMemoryMap`, `game/system.c`) are 256-byte
   aligned, so that byte is the PSX one and does not depend on where the linker places the
@@ -198,8 +118,9 @@ Example: `PlotSkyPoly` and `DrawSkyDome` in `game/sky.c`.
 
 ## Known gaps
 
-- ABR 2 with textured primitives discards non-STP texels instead of drawing them opaque in the
-  same pass.
-- Recreating the GL context (fullscreen toggle) loses the `psx_gl` objects.
+- The STP bit (per-texel semi-transparency) is not kept: a semi-transparent textured primitive
+  blends all its texels.
+- A 2D primitive is over all the 3D, whatever its OT index.
 - Events are pumped only in `SwapDrawBuffers` (not in frontend loops that do not swap).
 - `FadingScreen`/`gSkipPresent` are not handled yet in `SwapDrawBuffers`.
+- More, found in play: [psx_pc_render.md](psx_pc_render.md) "Known issues".

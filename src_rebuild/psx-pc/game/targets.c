@@ -13,18 +13,33 @@
 /* Extern functions. */
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
+
 // [A]
-// A PD_VERT at a projected point with a colour.
-static void TargetVert(PD_VERT *v, DVECTOR *sxy, int r, int g, int b)
+// NOTE: [A] psx-pc: the radius of the triangles of an arrow model about its origin, for the
+// frustum check of the PC drawing (|x| + |y| + |z|, not less than the length)
+static int TargetArrowRadius(TARGET_ARROW_MODEL *model)
 {
-	v->x = sxy->vx;
-	v->y = sxy->vy;
-	v->u = 0;
-	v->v = 0;
-	v->r = (unsigned char)r;
-	v->g = (unsigned char)g;
-	v->b = (unsigned char)b;
-	v->pad = 0;
+	SVECTOR *v;
+	char *tri;
+	int radius;
+	int r;
+	int i;
+
+	radius = 0;
+
+	for (tri = model->pTris; tri < model->pTris + 3 * model->numTris; tri++)
+	{
+		v = &model->pVerts[(unsigned char)*tri];
+		r = 0;
+
+		for (i = 0; i < 3; i++)
+			r += (&v->vx)[i] < 0 ? -(&v->vx)[i] : (&v->vx)[i];
+
+		if (r > radius)
+			radius = r;
+	}
+
+	return radius;
 }
 
 IVECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500 }, { 500, 0, -500 } };	/* 0x10C94 */
@@ -32,40 +47,35 @@ IVECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500
 // [0x56754] [D] [A]
 // NOTE: D1 has no invert argument and no blue-arrow mode; all triangles are red.
 // The third argument is skipStopZone (DrawStopZone runs when it is zero).
-// NOTE: [A] psx-pc: ISetRotMatrix(&norot) / gte_ldtr / gte_rtpt are PD_SetRotMatrix / PD_SetTransVector /
-// PD_RotTransPers3 (the float projection of the drawing, not the step's GTE), the POLY_F3 a PD_AddPoly
-// at the same OT index.
-// NOTE: [A] psx-pc: on the 3D path: the triangles are PD_AddPoly3 of the view space vertices. The
-// matrix stays norot (the arrow keeps the view axes, as on the PSX: PD_SetRotMatrix), the
-// translation is the float camera transform of the position (PD_SetObjectPos) in place of
-// Apply_Inv_CameraMatrix; the PSX also turned the tip position (position[1]) into the camera and
-// never read it, that is left out.
+// NOTE: [A] psx-pc: on the PC drawing: ISetRotMatrix(&norot) / gte_ldtr is BeginGlideModel with
+// norot (the arrow keeps the view axes) at the world position (in place of
+// Apply_Inv_CameraMatrix), the frustum check by TargetArrowRadius; each POLY_F3 a flat red
+// DrawGlidePoly, both windings (the PSX did not test the facing); the OT order is the depth
+// buffer's. The PSX also turned the tip position (position[1]) into the camera and never read it,
+// that is left out.
 void DrawTargetArrowModel(TARGET_ARROW_MODEL *model, IVECTOR *position, int skipStopZone)
 {
 	char *tri;
-	DVECTOR sxy[3];
-	int sz[3];
-	PD_VERT v[3];
-	PD_VIEW p[3];
+	DRAW_POLY dp;
 
 	if (PositionVisible(position) == 0 || FrustrumCheck(position, 800) == -1)
 		return;
 
-	PD_SetRotMatrix(&norot);
-	PD_SetObjectPos(position->vx, position->vy, position->vz);
-
-	for (tri = model->pTris; tri < model->pTris + 3 * model->numTris; tri += 3)
+	if (BeginGlideModel(&norot, 1, position->vx, position->vy, position->vz, TargetArrowRadius(model), model->pVerts))
 	{
-		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[0]], &sxy[0], &sz[0], &p[0]);
-		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[1]], &sxy[1], &sz[1], &p[1]);
-		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[2]], &sxy[2], &sz[2], &p[2]);
+		memset(&dp, 0, sizeof(dp));
+		dp.n = 3;
+		dp.rgb[0] = 0x0000FF;
 
-		TargetVert(&v[0], &sxy[0], 0xFF, 0, 0);
-		TargetVert(&v[1], &sxy[1], 0xFF, 0, 0);
-		TargetVert(&v[2], &sxy[2], 0xFF, 0, 0);
+		for (tri = model->pTris; tri < model->pTris + 3 * model->numTris; tri += 3)
+		{
+			dp.vi[0] = (unsigned char)tri[0];
+			dp.vi[1] = (unsigned char)tri[1];
+			dp.vi[2] = (unsigned char)tri[2];
+			DrawGlidePoly(&dp, 0, GLIDEPOLY_TWOSIDED);
+		}
 
-		/* the OT index: SZ3 (gte_stsz) >> 3 */
-		PD_AddPoly3((unsigned int)sz[2] >> 3, 3, 0, 0, 0, v, p);
+		EndGlideModel();
 	}
 
 	if (skipStopZone == 0)
@@ -126,24 +136,16 @@ void DrawTargetArrowModel(TARGET_ARROW_MODEL *model, IVECTOR *position, int skip
 
 // [0x57510] [D] [A]
 // NOTE: overlay (guess): a red/green triangle marker above a visible target.
-// NOTE: [A] psx-pc: ISetRotMatrix(&norot) / gte_ldtr / RotTransPers are PD_SetRotMatrix / PD_SetTransVector /
-// PD_RotTransPers, the POLY_G3 a PD_AddPoly. The result is PositionVisible's (the PSX returns the
-// primitive pointer, which no caller uses).
-// NOTE: guess: the decompiled OT index is p >> 3, p being the depth-cue value RotTransPers gives;
-// the PC projection has no depth cue, so the screen z of the last vertex >> 3 is used, as in
-// DrawTargetArrowModel.
-// NOTE: [A] psx-pc: on the 3D path: a PD_AddPoly3 of the view space vertices; the matrix stays
-// norot (PD_SetRotMatrix), the translation is the float camera transform of the position
-// (PD_SetObjectPos) in place of Apply_Inv_CameraMatrix.
+// NOTE: [A] psx-pc: on the PC drawing: ISetRotMatrix(&norot) / gte_ldtr is BeginGlideModel with
+// norot at the world position (x, -MapHeight, z; MapHeight called once as on the PSX), the POLY_G3
+// a gouraud DrawGlidePoly (black tip, red top), both windings; the OT order is the depth buffer's.
+// The result is PositionVisible's (the PSX returns the primitive pointer, which no caller uses).
 char *Draw3DTarget(IVECTOR *position)
 {
 	char *result = (char *)PositionVisible(position);
 	SVECTOR v15[3];
-	DVECTOR sxy[3];
-	int sz;
-	PD_VERT pv[3];
-	PD_VIEW p[3];
-	int i;
+	DRAW_POLY dp;
+	int y;
 
 	if (result == 0 || FrustrumCheck(position, 800) == -1)
 		return result;
@@ -152,17 +154,24 @@ char *Draw3DTarget(IVECTOR *position)
 	v15[1].vx = -150; v15[1].vy = -300; v15[1].vz = 0; v15[1].pad = 0;
 	v15[2].vx = 150; v15[2].vy = -300; v15[2].vz = 0; v15[2].pad = 0;
 
-	PD_SetRotMatrix(&norot);
-	PD_SetObjectPos(position->vx, -MapHeight(position), position->vz);
+	y = -MapHeight(position);
 
-	for (i = 0; i < 3; ++i)
-		PD_RotTransPersV(&v15[i], &sxy[i], &sz, &p[i]);
+	if (BeginGlideModel(&norot, 1, position->vx, y, position->vz, 400, v15))
+	{
+		memset(&dp, 0, sizeof(dp));
+		dp.n = 3;
+		dp.gouraud = 1;
+		dp.vi[0] = 0;
+		dp.vi[1] = 1;
+		dp.vi[2] = 2;
+		dp.rgb[0] = 0x000000;
+		dp.rgb[1] = 0x0000FF;
+		dp.rgb[2] = 0x0000FF;
 
-	TargetVert(&pv[0], &sxy[0], 0, 0, 0);
-	TargetVert(&pv[1], &sxy[1], 255, 0, 0);
-	TargetVert(&pv[2], &sxy[2], 255, 0, 0);
+		DrawGlidePoly(&dp, 0, GLIDEPOLY_TWOSIDED);
+		EndGlideModel();
+	}
 
-	PD_AddPoly3((unsigned int)sz >> 3, 3, PD_GOURAUD, 0, 0, pv, p);
 	return result;
 #if 0 // the PSX code
 	char *result = (char *)PositionVisible(position);
@@ -224,29 +233,25 @@ char *Draw3DTarget(IVECTOR *position)
 // NOTE: [A] the host clamps the OT index (#ifndef PSX).
 // NOTE: rotates four corners with CameraCnt, projects them with RotTransPers and
 // emits one semi-transparent light_texture quad at OT depth (z >> 4) + 512.
-// NOTE: [A] psx-pc: ISetRotMatrix(&norot) / gte_ldtr / RotTransPers are PD_SetRotMatrix / PD_SetTransVector /
-// PD_RotTransPers, the POLY_FT4 a PD_AddPoly.
-// NOTE: [A] psx-pc: on the 3D path: a PD_AddPoly3 of the view space corners, PD_DECAL (it lies on
-// the road). Each corner is its world position by the float camera (PD_SetObjectRot(NULL) +
-// PD_SetObjectPos of the corner, a zero vertex) in place of Apply_Inv_CameraMatrix and norot; the
-// integer results still give the OT index.
+// NOTE: [A] psx-pc: on the PC drawing: the corners (scaled by CameraCnt, MapHeight of each, in
+// the PSX order) relative to the first are the vertices of BeginGlideModel at the first corner
+// (the camera rotation alone, in place of Apply_Inv_CameraMatrix and norot); the POLY_FT4 a
+// textured DrawGlidePoly (perimeter 0 1 3 2) of light_texture's page and texture, colour 64,
+// the semi-transparency of the tpage's ABR (additive at night, else subtractive), lying on the road
+// (GLIDEPOLY_DECAL), both windings; the OT order is the depth buffer's.
+// NOTE: guess: light_texture.tpageid / clutid are texture_pages / texture_cluts of its
+// texture_page / texture_number (as GetTextureDetails sets them), so the Glide texture is that one.
 void DrawStopZone(IVECTOR *position)
 {
-	static const SVECTOR zero = { 0, 0, 0, 0 };
 	IVECTOR points[4];
-	int z;
-	DVECTOR sxy[4];
-	PD_VERT v[4];
-	PD_VIEW p[4];
-	unsigned int otIndex;
+	SVECTOR verts[4];
+	DRAW_POLY dp;
 	int i;
 
 	for (i = 0; i < 4; ++i)
 	{
 		points[i] = stopZonePoints[i];
 	}
-
-	PD_SetObjectRot(NULL);
 
 	for (i = 0; i < 4; ++i)
 	{
@@ -263,25 +268,36 @@ void DrawStopZone(IVECTOR *position)
 		points[i].vx += position->vx;
 		points[i].vz += position->vz;
 		points[i].vy = -MapHeight(&points[i]);
-		PD_SetObjectPos(points[i].vx, points[i].vy, points[i].vz);
-		PD_RotTransPersV(&zero, &sxy[i], &z, &p[i]);	/* z: the OT depth, SZ of the last corner (gte_stsz) */
 	}
 
 	for (i = 0; i < 4; ++i)
-		TargetVert(&v[i], &sxy[i], 64, 64, 64);
+	{
+		verts[i].vx = (short)(points[i].vx - points[0].vx);
+		verts[i].vy = (short)(points[i].vy - points[0].vy);
+		verts[i].vz = (short)(points[i].vz - points[0].vz);
+		verts[i].pad = 0;
+	}
 
-	v[0].u = light_texture.coords.u0; v[0].v = light_texture.coords.v0;
-	v[1].u = light_texture.coords.u1; v[1].v = light_texture.coords.v1;
-	v[2].u = light_texture.coords.u2; v[2].v = light_texture.coords.v2;
-	v[3].u = light_texture.coords.u3; v[3].v = light_texture.coords.v3;
+	if (!BeginGlideModel(NULL, 0, points[0].vx, points[0].vy, points[0].vz, 1500, verts))
+		return;
 
-	otIndex = (unsigned int)z >> 4;
+	memset(&dp, 0, sizeof(dp));
+	dp.n = 4;
+	dp.textured = 1;
+	dp.tset = (unsigned char)light_texture.texture_page;
+	dp.tex = (unsigned char)light_texture.texture_number;
+	dp.rgb[0] = 0x404040;
+	dp.vi[0] = 0;
+	dp.vi[1] = 1;
+	dp.vi[2] = 3;
+	dp.vi[3] = 2;
+	dp.uv[0] = light_texture.coords.u0 | (light_texture.coords.v0 << 8);
+	dp.uv[1] = light_texture.coords.u1 | (light_texture.coords.v1 << 8);
+	dp.uv[2] = light_texture.coords.u3 | (light_texture.coords.v3 << 8);
+	dp.uv[3] = light_texture.coords.u2 | (light_texture.coords.v2 << 8);
 
-	/* [A] SZ above 59392 would link past the OT (OTSIZE); the original does not check */
-	if (otIndex + 512 >= OTSIZE)
-		otIndex = OTSIZE - 1 - 512;
-
-	PD_AddPoly3(otIndex + 512, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_texture.tpageid | (gNight ? 0x20 : 0x40), light_texture.clutid, v, p);
+	DrawGlidePoly(&dp, GlideAbrTrans(gNight ? 0x20 : 0x40), GLIDEPOLY_TWOSIDED | GLIDEPOLY_DECAL);
+	EndGlideModel();
 #if 0 // the PSX code
 	IVECTOR points[4];
 	SVECTOR temp;

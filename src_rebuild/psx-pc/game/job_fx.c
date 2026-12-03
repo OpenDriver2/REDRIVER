@@ -1,3 +1,4 @@
+#include "pc_types.h"		// [A] psx-pc: the PC types (VECTOR4) of the effects drawing
 #include "driver.h"
 /* IDA folder: GAME\JOB_FX.C, addresses 0x661A8-0x67838.
    Driver 1 PSX - the crate in the boot (the bomb job): its sliding and damage, the crate model,
@@ -45,13 +46,44 @@ IVECTOR x;							/* 0xC6CD8 */
 IVECTOR ex_centre;					/* 0xC6CE8 */
 static SVECTOR explosion_verts[EXPLOSION_VERTS];	/* 0xC6CF8, unnamed in the IDB (initExplosion) */
 
-/* [A] psx-pc: the 3D path helpers of debris.c (docs/psx_render.md, "The 3D path") */
-extern void FxReadCamera(void);
-extern void FxCamView(float x, float y, float z, PD_VIEW *out);
-extern void FxCamObjView(const PD_VIEW *c, const IMATRIX *obj, const SVECTOR *v, PD_VIEW *out);
+/* [A] psx-pc: the PC effects drawing of debris.c (docs/psx_pc_render.md, package E): the integer
+   projection of the PSX drawing (EfxRtps: screen xy and z for the culling and the OT index), the
+   view space positions with the float camera of the PC drawing, the effects list drawn through
+   Glide (EfxAddPoly; DisplayEffects at the end of HandleDebris) */
+typedef struct EFX_VERT
+{
+	short x;
+	short y;
+	unsigned char u;
+	unsigned char v;
+	unsigned char r;
+	unsigned char g;
+	unsigned char b;
+	unsigned char pad;
+} EFX_VERT;
 
-/* [A] psx-pc: the 3D path: the fireball centre in view space with the float camera (DrawExplosion) */
-static PD_VIEW explosionView;
+#define EFX_SEMITRANS		0x01
+#define EFX_SHADETEX		0x02
+#define EFX_TEXTURED		0x04
+#define EFX_GOURAUD			0x08
+#define EFX_DECAL			0x20
+#define EFX_NODEPTHTEST		0x40
+#define EFX_SCREEN			0x80
+
+extern void EfxSetRotMatrix(const IMATRIX *m);
+extern void EfxSetTransVector(int x, int y, int z);
+extern int EfxRtps(const SVECTOR *v, EFX_VERT *out);
+extern void EfxSetQuadUV(EFX_VERT *p, const TEXTURE_DETAILS *tex);
+extern void EfxAddPoly(int ot, int n, int flags, unsigned short tpage, unsigned short clut, const EFX_VERT *v, const VECTOR4 *view);
+extern void EfxReadCamera(void);
+extern void EfxCamView(float x, float y, float z, VECTOR4 *out);
+extern void EfxCamObjView(const VECTOR4 *c, const IMATRIX *obj, const SVECTOR *v, VECTOR4 *out);
+extern void EfxLocalView(const VECTOR4 *c, const IMATRIX *m, const SVECTOR *v, VECTOR4 *out);
+extern void EfxScreenView(const VECTOR4 *c, float dx, float dy, VECTOR4 *out);
+
+/* [A] psx-pc: the PC effects drawing: the fireball centre in view space with the float camera
+   (DrawExplosion) */
+static VECTOR4 explosionView;
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
 IVECTOR crateVelocity;	/* 0x8BC34 */
@@ -251,9 +283,9 @@ void ControlCrate(void)
 // NOTE: psx-pc: the original moves the OT pointer by modelOtOffset (14) around
 // PlotMDL_less_than_128 so the crate sorts behind the car; the PD drawing has no OT pointer, so
 // the shift is lost until draw.c's model drawing takes an OT offset (open).
-// NOTE: [A] psx-pc: the 3D path: after the PSX loads, the float transform of the model is set
-// from the world (PD_SetObjectRot with the car matrix scaled by crateScale, PD_SetObjectPos with
-// the crate's world position), so PlotMDL_less_than_128 projects with the float camera.
+// NOTE: [A] psx-pc: the crate is drawn through Glide: SetModelDrawObject (draw.c) with the car
+// matrix scaled by crateScale at the crate's world position, then PlotMDL_less_than_128 with the
+// float camera; the GTE matrix and translation of the PSX are not loaded.
 void DrawCrate(void)
 {
 	IVECTOR pos;
@@ -303,17 +335,15 @@ void DrawCrate(void)
 		for (i = 8; i >= 0; i--)
 			(&m2.m[0][0])[i] = FIXED_ROUND(crateScale * (&m2.m[0][0])[i]);
 
-		PD_SetRotMatrix(&m2);
-		PD_SetTransVector(pos.vx, pos.vy, pos.vz);
-
-		/* [A] psx-pc: the 3D path: the same transform in float from the world */
+		/* [A] psx-pc: the Glide drawing: the same transform in float from the world (draw.c
+		   SetModelDrawObject: the car matrix scaled by crateScale at the crate's world position);
+		   m2 and pos above were the GTE's */
 		obj = drawCarMat[0];
 
 		for (i = 8; i >= 0; i--)
 			(&obj.m[0][0])[i] = FIXED_ROUND(crateScale * (&obj.m[0][0])[i]);
 
-		PD_SetObjectRot(&obj);
-		PD_SetObjectPos(world.vx, world.vy, world.vz);
+		SetModelDrawObject(&obj, world.vx, world.vy, world.vz);
 
 		if (gBoxModelPtr != NULL || (gBoxModelPtr = gHubcapModelPtr) != NULL)
 			PlotMDL_less_than_128(gBoxModelPtr);
@@ -423,12 +453,13 @@ BOOL initExplosion(void)
 
 // [A] one layer of the fireball: the explosionMatrix (size, turned by rot about y, y scaled by
 // 1/yscale) and quads of the first count * 2 band segments, two POLY_FT4 per step
-// NOTE: psx-pc: MulMatrix0 is FxMulMatrix0 (no step GTE state), the rotation the PD projection;
-// each POLY_FT4 pair two PD_AddPoly calls at the same OT index, in the same order.
-// NOTE: psx-pc: the 3D path: the pair is two PD_AddPoly3 in view space: the points turned by
+// NOTE: psx-pc: MulMatrix0 is FxMulMatrix0 (no step GTE state), the rotation the integer
+// projection of the PC effects drawing (EfxRtps, debris.c: the culling and the OT
+// index); each POLY_FT4 pair two quads of the effects list (EfxAddPoly) at the same OT index, in
+// the same order, in view space: the points turned by
 // camera x explosionMatrix (float) around explosionView; the integer projection stays for the
 // culling and the OT index.
-static void FxExplosionVert(PD_VERT *p, unsigned int colour, unsigned short uv)
+static void FxExplosionVert(EFX_VERT *p, unsigned int colour, unsigned short uv)
 {
 	p->r = colour;
 	p->g = colour >> 8;
@@ -443,8 +474,8 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 {
 	IMATRIX m;
 	SVECTOR *v;
-	PD_VERT a[4], b[4];
-	PD_VIEW va[4], vb[4];
+	EFX_VERT a[4], b[4];
+	VECTOR4 va[4], vb[4];
 	int i, z;
 
 	explosionMatrix.m[1][1] = size / ydiv;
@@ -453,34 +484,34 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 	explosionMatrix.m[0][2] = -explosionMatrix.m[2][0];
 
 	FxMulMatrix0(&inv_camera_matrix, &explosionMatrix, &m);
-	PD_SetRotMatrix(&m);
+	EfxSetRotMatrix(&m);
 
 	v = explosion_verts;
 
 	for (i = 0; i < count; i++)
 	{
 		/* points 0-2 -> a x0-x2, b x0 */
-		FxRtps(&v[0], &a[0]);
-		FxRtps(&v[1], &a[1]);
-		z = FxRtps(&v[2], &a[2]);
+		EfxRtps(&v[0], &a[0]);
+		EfxRtps(&v[1], &a[1]);
+		z = EfxRtps(&v[2], &a[2]);
 		b[0].x = a[2].x;
 		b[0].y = a[2].y;
 
 		/* points 3-5 -> a x3, b x1-x3 */
-		FxRtps(&v[3], &b[1]);
-		FxRtps(&v[4], &b[2]);
-		FxRtps(&v[5], &b[3]);
+		EfxRtps(&v[3], &b[1]);
+		EfxRtps(&v[4], &b[2]);
+		EfxRtps(&v[5], &b[3]);
 		a[3].x = b[1].x;
 		a[3].y = b[1].y;
 
-		FxCamObjView(&explosionView, &explosionMatrix, &v[0], &va[0]);
-		FxCamObjView(&explosionView, &explosionMatrix, &v[1], &va[1]);
-		FxCamObjView(&explosionView, &explosionMatrix, &v[2], &va[2]);
-		FxCamObjView(&explosionView, &explosionMatrix, &v[3], &va[3]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[0], &va[0]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[1], &va[1]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[2], &va[2]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[3], &va[3]);
 		vb[0] = va[2];
 		vb[1] = va[3];
-		FxCamObjView(&explosionView, &explosionMatrix, &v[4], &vb[2]);
-		FxCamObjView(&explosionView, &explosionMatrix, &v[5], &vb[3]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[4], &vb[2]);
+		EfxCamObjView(&explosionView, &explosionMatrix, &v[5], &vb[3]);
 
 		v += 4;
 
@@ -500,8 +531,8 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 		FxExplosionVert(&b[2], colour, uv2);
 		FxExplosionVert(&b[3], colour, uv3);
 
-		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, tpage, clut, a, va);
-		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, tpage, clut, b, vb);
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS, tpage, clut, a, va);
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS, tpage, clut, b, vb);
 	}
 #if 0 // the PSX primitives
 	IMATRIX m;
@@ -581,9 +612,9 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 // Returns 0 (what the original leaves in $v0).
 // NOTE: the colour words keep the semitransparent FT4 code (0x2E) in their top byte, as the
 // original; the pads of the uv words get the low half only (the original stores whole words).
-// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the translation the PD one.
-// NOTE: [A] psx-pc: the 3D path: the centre also in view space with the float camera
-// (explosionView) for the layers.
+// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the translation the integer
+// projection's of the PC effects drawing (EfxSetTransVector, debris.c); the centre also in view
+// space with the float camera (explosionView) for the layers.
 BOOL DrawExplosion(int angle)
 {
 	IVECTOR v;
@@ -620,11 +651,11 @@ BOOL DrawExplosion(int angle)
 	colour = 0x2E000000 | ((fade * fade) >> 10) << 16 |
 		((age * (fade >> 2) + fade * (fade >> 1)) >> 8) << 8 | (fade >> 1);
 
-	FxReadCamera();
-	FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &explosionView);
+	EfxReadCamera();
+	EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &explosionView);
 
 	FxApplyInvCamera(&v);
-	PD_SetTransVector(v.vx, v.vy, v.vz);
+	EfxSetTransVector(v.vx, v.vy, v.vz);
 
 	for (pass = 0; pass < 2; pass++)
 	{

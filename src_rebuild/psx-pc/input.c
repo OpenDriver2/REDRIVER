@@ -229,3 +229,23 @@ void Input_ReadPad(PADRAW *raw, int menu)
 	raw->buttons[0] = (unsigned char)~(word >> 8);
 	raw->buttons[1] = (unsigned char)~word;
 }
+
+// [A]
+// The far clip keys of the PC held (KeySet.LessFarClip / MoreFarClip: F1, F2): INPUT_LESS_FAR_CLIP
+// and / or INPUT_MORE_FAR_CLIP, as the PC's KeyMap tests them one by one (CheckMiscKeys).
+int Input_FarClipKeys(void)
+{
+	const Uint8 *keyState;
+	int keys;
+
+	keyState = SDL_GetKeyboardState(NULL);
+	keys = 0;
+
+	if (keyState[SDL_SCANCODE_F1])
+		keys |= INPUT_LESS_FAR_CLIP;
+
+	if (keyState[SDL_SCANCODE_F2])
+		keys |= INPUT_MORE_FAR_CLIP;
+
+	return keys;
+}

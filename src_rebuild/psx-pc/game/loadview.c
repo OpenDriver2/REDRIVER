@@ -3,6 +3,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "driver.h"
+#include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
 
 /* Global state owned by GAME\LOADVIEW.C, in address order. */
@@ -100,8 +101,8 @@ void SetupScreenFade(int start, int end, int speed)
 // it when the scene is presented) is covered at the end value and presented, then the frame
 // buffers in VRAM are cleared (as LaunchGame does at its end). Without it that frame showed
 // unfaded under CloseShutters of the next GameLoop; on the PlayStation the display is black then.
-// NOTE: [A] psx-pc: the two DrawPrims (fade_tpage_poly, fade_poly) are a PD_AddDrawMode and a PD_AddPoly
-// made immediate (PD_MakeImmediate), over the frame SwapDrawBuffers shows next; fade_poly and
+// NOTE: [A] psx-pc: the two DrawPrims (fade_tpage_poly, fade_poly) are a D2_AddDrawMode and a D2_AddPoly
+// at D2_DRAWPRIM (Glide, game/draw2d.c), over the frame SwapDrawBuffers shows next; fade_poly and
 // fade_tpage_poly themselves (PSX types) are not kept. The host build's present / ClearImage at the end
 // of a fade out (PsyCross) is left out.
 void FadeGameScreen(int flag, int speed)
@@ -109,14 +110,13 @@ void FadeGameScreen(int flag, int speed)
 	int doFade;
 	int value;
 	int i;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	doFade = flag ? screen_fade_end < screen_fade_value : screen_fade_value < screen_fade_end;
 	if ( doFade )
 	{
 		/* fade_tpage_poly: the off-screen POLY_GT4 that sets semi-transparency mode 2 (B - F) */
-		PD_AddDrawMode(0, GetTPage(0, 2, 0, 0));
-		PD_MakeImmediate();
+		D2_AddDrawMode(D2_DRAWPRIM, GetTPage(0, 2, 0, 0));
 
 		/* fade_poly: a semi-transparent POLY_G4 over the screen, screen_fade_value subtracted */
 		for ( i = 0; i < 4; i++ )
@@ -133,8 +133,8 @@ void FadeGameScreen(int flag, int speed)
 
 		value = flag ? screen_fade_value - speed : screen_fade_value + speed;
 		screen_fade_value = value;
-		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
-		PD_MakeImmediate();
+		D2_AddPoly(D2_DRAWPRIM, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+		D2_End();
 	}
 	else
 	{

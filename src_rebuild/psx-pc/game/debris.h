@@ -308,16 +308,14 @@ void PcSmoke_AddTyre(IVECTOR *ipos, int grass);	/* [A] psx-pc: the front wheel t
 #define LIGHT_CD_LAMP			0x20	/* a street/traffic lamp: Known_Lamps[LightIndex] */
 #define LIGHT_CD_NARROW			0x40	/* a half-width streak */
 
-/* [A] psx-pc: the integer GTE work of the drawing code without the step's GTE state, and the
-   projection into PD vertices (debris.c) */
-struct PD_VERT;
-struct TEXTURE_DETAILS;
+/* [A] psx-pc: the integer GTE work of the drawing code without the step's GTE state (debris.c) */
 void FxMatrixRotate(const IMATRIX *m, IVECTOR *pos);
 void FxApplyInvCamera(IVECTOR *v);
 void FxRotTrans(const IMATRIX *m, int tx, int ty, int tz, const SVECTOR *v, IVECTOR *out, SVECTOR *sout);
 void FxMulMatrix0(const IMATRIX *m0, const IMATRIX *m1, IMATRIX *m2);
-int FxRtps(const SVECTOR *v, struct PD_VERT *out);
-void FxSetQuadUV(struct PD_VERT *p, const struct TEXTURE_DETAILS *tex);
+/* [A] psx-pc: the PC effects list (debris.c): emptied each frame, drawn at the end of HandleDebris */
+void StartOfEffectsFrame(void);
+void DisplayEffects(void);
 /* ---- end of hand-written ---- */
 
 #endif

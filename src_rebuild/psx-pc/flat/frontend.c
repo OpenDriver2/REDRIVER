@@ -107,7 +107,7 @@ void StartOfMotelFrame(void)
 	SetCameraVector();
 	InitFrustrumMatrix();
 	SetFrustrumMatrix();
-	DrawMapPSX();
+	DrawMap();
 	nullsub_12();
 	++FrameCnt;
 #endif

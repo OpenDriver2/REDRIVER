@@ -35,6 +35,15 @@ void ISetTransMatrix(IMATRIX *m);
 void IRotTrans(SVECTOR *v, IVECTOR *out);
 IMATRIX *MulMatrix0(IMATRIX *m0, IMATRIX *m1, IMATRIX *m2);
 IVECTOR *ApplyRotMatrixLV(IVECTOR *v0, IVECTOR *v1);
+
+/* [A] psx-pc: the PC float math of the drawing; seen where pc_types.h is included before */
+#ifdef PC_TYPES_H
+void MulMatrix(MATRIX *a, MATRIX *b, MATRIX *c);
+void MatrixRotate(VECTOR4 *v);
+void MatrixRotateB(VECTOR4 *v);
+void VertexRotate(VERTEX *v);
+void VertexRotatePers(VERTEX *v);
+#endif
 /* ---- end of hand-written ---- */
 
 #endif

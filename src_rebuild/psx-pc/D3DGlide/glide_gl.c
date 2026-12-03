@@ -18,11 +18,9 @@
  *   D3D path left empty stays empty here, but for the pixel count of the sun and the fog: the board's
  *   table fog, which the D3D path didn't have.
  *
- * psx-pc: a copy of game6.4g/D3DGlide/glide_gl.c. [A] for the PSX drawing (psx_gl.c), which draws
- * on the same context and frame buffers: it flushes the batches before it draws and puts the
- * device's GL state back after (gl_BeginExternalDraw / gl_EndExternalDraw), so the blend, depth,
- * cull and scissor state set here is also kept in variables; and gl_CopyFrontToBack for the
- * PSX CopyFrameBuffer.
+ * psx-pc: a copy of game6.4g/D3DGlide/glide_gl.c. [A]: the blend, depth, cull and scissor state
+ * set here is also kept in variables; gl_CopyFrontToBack for the PSX CopyFrameBuffer; the textures of the PSX pages for the PC drawing (gl_UploadPsxTexture,
+ * gl_SelectPsxTexture: tset.c SetPsxTexture), drawn from a batch of their own (PSX_TSET).
  */
 
 #include <stdio.h>
@@ -45,6 +43,7 @@
 #define MAX_TEXTURES	32		// as the D3D path: texture memory is 32 surfaces of 64k
 #define MAX_VERTICES	4500	// as the D3D path
 #define TEXTURE_SIZE	256
+#define PSX_TSET		(MAX_TEXTURES + 1)	// [A] psx-pc: the batch of the PSX texture (gl_SelectPsxTexture)
 
 #define ATTRIB_POSITION	0
 #define ATTRIB_COLOUR	1
@@ -59,6 +58,9 @@
 
 #define VIDEO_WIDTH		640
 #define VIDEO_HEIGHT	480
+
+// [A] psx-pc: as on the PC, the part of the way to far_clip that polygons fade out on
+#define FAR_FADE_PART	0.15f
 
 // not in the glad we have: core since 3.2, and GL_ARB_depth_clamp before that
 #define GL_DEPTH_CLAMP	0x864F
@@ -109,6 +111,13 @@ static const char *fragment_shader =
 	"uniform float u_fog_table[64];\n"
 	"uniform vec3 u_fog_colour;\n"
 	"uniform float u_fog_scale;\n"
+	// [A] psx-pc: the far fade of the PC (gl_SetFarFade)
+	"uniform float u_fade_scale;\n"
+	"uniform float u_fade_start;\n"
+	"uniform float u_fade_range;\n"
+	"uniform float u_fade_cell;\n"
+	// a 4x4 Bayer matrix: the order the pixels go in as the polygon fades out
+	"const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n"
 	// the inverse of guFogTableIndexToW, between the entries as well: four to each power of two
 	"float FogAmount(float w)\n"
 	"{\n"
@@ -119,6 +128,13 @@ static const char *fragment_shader =
 	"}\n"
 	"void main()\n"
 	"{\n"
+	// [A] psx-pc: the far fade of the PC
+	"	if (u_fade_range > 0.0)\n"
+	"	{\n"
+	"		ivec2 p = ivec2(gl_FragCoord.xy / u_fade_cell) & 3;\n"
+	"		if ((u_fade_scale / gl_FragCoord.w - u_fade_start) / u_fade_range >= (bayer[p.y * 4 + p.x] + 0.5) / 16.0)\n"
+	"			discard;\n"
+	"	}\n"
 	"	vec4 colour = v_colour;\n"
 	"	if (u_mode == 1)\n"
 	"		colour = texture(u_texture, v_texcoord) * vec4(v_colour.rgb, 1.0);\n"
@@ -202,12 +218,18 @@ static GLint gl_uniform_alpha_ref;
 static GLint gl_uniform_fog_table;
 static GLint gl_uniform_fog_colour;
 static GLint gl_uniform_fog_scale;
+static GLint gl_uniform_fade_scale;		// [A] psx-pc: the far fade of the PC
+static GLint gl_uniform_fade_start;
+static GLint gl_uniform_fade_range;
+static GLint gl_uniform_fade_cell;
 static int gl_shader_mode;
-static GLVERTEX gl_vb[MAX_TEXTURES + 1][MAX_VERTICES];
-static int gl_vbcount[MAX_TEXTURES + 1];
+// NOTE: [A] psx-pc: one batch more, PSX_TSET (the PSX texture selected by gl_SelectPsxTexture)
+static GLVERTEX gl_vb[MAX_TEXTURES + 2][MAX_VERTICES];
+static int gl_vbcount[MAX_TEXTURES + 2];
 static float gl_depth_bias;
 static float gl_screen_scale = 1.0f;
 static float gl_screen_scale64 = 64.0f;
+static float gl_far_fade;		// [A] psx-pc: gl_SetFarFade, 0 off
 
 // textures
 static GLTEXTURE gl_textures[MAX_TEXTURES];
@@ -217,8 +239,14 @@ static unsigned char gl_palettes_seen[64][1024];	// each palette as last selecte
 static int gl_palettes_new[64];	// a copy was made with the palette after it was last selected
 static GrTextureFilterMode_t gl_min_filter;
 static GrTextureFilterMode_t gl_mag_filter;
-static int gl_tset;				// MAX_TEXTURES: no texture, as in glide2x.c
+static int gl_tset;				// MAX_TEXTURES: no texture, as in glide2x.c; [A] psx-pc: PSX_TSET the PSX texture
 static int gl_last_tset;
+
+// [A] psx-pc: the textures of the PSX pages (tset.c SetPsxTexture), images of their own beside the
+// texture memory of the PC sets; one batch, PSX_TSET, for the one selected (gl_psx_current)
+static GLIMAGE gl_psx_images[GL_PSX_TEXTURES];
+static int gl_psx_made[GL_PSX_TEXTURES];		// the image exists and holds a texture
+static int gl_psx_current;
 
 // the state glide2x.c keeps in the device
 static int gl_modulate;			// D3DTSS_COLOROP
@@ -284,6 +312,8 @@ static GLuint CompileShader(GLenum type, const char *source)
 	return shader;
 }
 
+static void UpdateFarFade(void);		// [A] psx-pc
+
 static int CreateProgram(void)
 {
 	GLuint vs;
@@ -328,6 +358,16 @@ static int CreateProgram(void)
 	gl_uniform_fog_table = glGetUniformLocation(gl_program, "u_fog_table");
 	gl_uniform_fog_colour = glGetUniformLocation(gl_program, "u_fog_colour");
 	gl_uniform_fog_scale = glGetUniformLocation(gl_program, "u_fog_scale");
+
+	// [A] psx-pc: the far fade of the PC
+	gl_uniform_fade_scale = glGetUniformLocation(gl_program, "u_fade_scale");
+	gl_uniform_fade_start = glGetUniformLocation(gl_program, "u_fade_start");
+	gl_uniform_fade_range = glGetUniformLocation(gl_program, "u_fade_range");
+	gl_uniform_fade_cell = glGetUniformLocation(gl_program, "u_fade_cell");
+
+	gl_far_fade = 0.0f;
+
+	UpdateFarFade();
 
 	return 1;
 }
@@ -397,6 +437,10 @@ static void CreateTextures(void)
 	gl_current_palette = -1;
 	gl_tset = 0;
 	gl_last_tset = 0;
+
+	// [A] psx-pc: the PSX textures are made when first used (gl_UploadPsxTexture)
+	memset(gl_psx_made, 0, sizeof(gl_psx_made));
+	gl_psx_current = -1;
 }
 
 static void CreateVertexBuffer(void)
@@ -470,6 +514,30 @@ static void FX_CALL gl_SstWinClose(void);
 static void FX_CALL gl_BufferClear(GrColor_t color, GrAlpha_t alpha, FxU16 depth);
 static void FX_CALL gl_BufferSwap(int swap_interval);
 static void FlushBatchedPrims(void);
+
+// [A] psx-pc: as on the PC
+// What oow and x, y scale by, as ResetViewport has it
+static float ViewScale(void)
+{
+	if (gl_width * 3 > gl_height * 4)
+		return (float)gl_height / 480.0f;
+
+	return (float)gl_width / 640.0f;
+}
+
+// [A] psx-pc: as on the PC
+// The pattern keeps the size of a pixel at 640x480, whatever the resolution
+static void UpdateFarFade(void)
+{
+	float scale;
+
+	scale = ViewScale();
+
+	glUniform1f(gl_uniform_fade_scale, gl_screen_scale * scale);
+	glUniform1f(gl_uniform_fade_start, gl_far_fade * (1.0f - FAR_FADE_PART));
+	glUniform1f(gl_uniform_fade_range, gl_far_fade * FAR_FADE_PART);
+	glUniform1f(gl_uniform_fade_cell, scale < 1.0f ? 1.0f : (float)floor(scale + 0.5f));
+}
 
 // The window is the SDL one, its size is not ours
 static FxBool OpenDevice(int width, int height)
@@ -559,6 +627,7 @@ static FxBool FX_CALL gl_SstWinOpen(FxU32 hWnd, GrScreenResolution_t screen_reso
 static void FX_CALL gl_SstWinClose(void)
 {
 	gl_ReleaseEmulatedTextures();
+	gl_ReleasePsxTextures();		// [A] psx-pc
 
 	gl_active = 0;
 	gl_video_texture = 0;
@@ -1271,6 +1340,7 @@ static void FX_CALL gl_TexSource(GrChipID_t tmu, FxU32 startAddress, FxU32 evenO
 	else
 		surface = 2 * (startAddress >> 17);
 
+	// NOTE: [A] psx-pc: this also ends a selection of gl_SelectPsxTexture (gl_tset PSX_TSET)
 	if (surface < MAX_TEXTURES)
 	{
 		gl_tset = surface;
@@ -1379,6 +1449,14 @@ static void FX_CALL gl_AlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlend
 		}
 
 		SetBlend(GL_ZERO, GL_ONE_MINUS_SRC_COLOR);
+	}
+	else if (rgb_sf == GR_BLEND_SRC_ALPHA && rgb_df == GR_BLEND_ONE_MINUS_SRC_ALPHA)
+	{
+		// NOTE: [A] psx-pc: the PSX semi-transparency B/2 + F/2 (ABR 0, polydraw.c TRANS_HALF),
+		// which the PC has not: half and half by a constant alpha, as the alpha of the fragment is
+		// the texel's cut-out alpha
+		glBlendColor(0.0f, 0.0f, 0.0f, 0.5f);
+		SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
 	}
 
 	UpdateAlphaTest();
@@ -1522,10 +1600,32 @@ static void FX_CALL gl_DepthBufferMode(GrDepthBufferMode_t mode)
 	gl_depth_test_on = mode != GR_DEPTHBUFFER_DISABLE;		// [A] psx-pc: kept for gl_EndExternalDraw
 }
 
+// NOTE: [A] psx-pc: as on the PC, the far fade follows the scale (the batches drawn with the old one)
 void gl_SetScreenScale(float scale)
 {
+	if (gl_active && scale != gl_screen_scale)
+		FlushBatchedPrims();
+
 	gl_screen_scale = scale;
 	gl_screen_scale64 = scale * 64.0f;
+
+	if (gl_active)
+		UpdateFarFade();
+}
+
+// [A] psx-pc: as on the PC
+// Polygons go out through a pattern on the last stretch before far_dist, instead of being cut
+// there. 0 turns it off.
+void gl_SetFarFade(float far_dist)
+{
+	if (gl_active && far_dist != gl_far_fade)
+	{
+		FlushBatchedPrims();
+
+		gl_far_fade = far_dist;
+
+		UpdateFarFade();
+	}
 }
 
 //------------------------------------------------------------------------------------------
@@ -1613,20 +1713,32 @@ static void DrawVertices(GLenum primitive, const GLVERTEX *v, int count)
 }
 
 // Draws the triangles batched per texture set (the last one holds untextured ones)
+// NOTE: [A] psx-pc: and the batch of the PSX texture (PSX_TSET), after the texture sets and before
+// the untextured ones, with the image gl_SelectPsxTexture selected
 static void FlushBatchedPrims(void)
 {
 	int tset;
+	int i;
 
 	if (!gl_active)
 		return;
 
-	for (tset = 0; tset < MAX_TEXTURES + 1; tset++)
+	for (i = 0; i < MAX_TEXTURES + 2; i++)
 	{
+		// [A] psx-pc: the texture sets, the PSX texture, the untextured ones
+		tset = i < MAX_TEXTURES ? i : (i == MAX_TEXTURES ? PSX_TSET : MAX_TEXTURES);
+
 		if (gl_vbcount[tset])
 		{
 			if (tset == MAX_TEXTURES)
 			{
 				SetShaderMode(MODE_DIFFUSE);
+			}
+			else if (tset == PSX_TSET)
+			{
+				// [A] psx-pc
+				SetShaderMode(TextureStageMode());
+				SelectImage(gl_psx_current >= 0 && gl_psx_made[gl_psx_current] ? &gl_psx_images[gl_psx_current] : NULL);
 			}
 			else
 			{
@@ -2338,80 +2450,12 @@ int UseGLDevice(void)
 }
 
 //------------------------------------------------------------------------------------------
-// [A] psx-pc: the PSX drawing on the same device (psx_gl.c)
+// [A] psx-pc: the device state for the game code (system.c, draw2d.c, tset.c)
 
 // [A]
 int gl_IsActive(void)
 {
 	return gl_active;
-}
-
-// [A]
-// The size of the frame buffers (display_width x display_height).
-void gl_GetBufferSize(int *width, int *height)
-{
-	*width = gl_width;
-	*height = gl_height;
-}
-
-// [A]
-// Before another drawer uses the context: what is batched goes first, so the order of the
-// polygons stays. The back buffer stays bound.
-void gl_BeginExternalDraw(void)
-{
-	if (!gl_active)
-		return;
-
-	FlushBatchedPrims();
-}
-
-// [A]
-// After another drawer: the program, the vertex arrays and the render state of this device back.
-void gl_EndExternalDraw(void)
-{
-	if (!gl_active)
-		return;
-
-	glUseProgram(gl_program);
-	glBindVertexArray(gl_vertex_array);
-	glBindBuffer(GL_ARRAY_BUFFER, gl_vertex_buffer);
-	glActiveTexture(GL_TEXTURE0);
-	glBindTexture(GL_TEXTURE_2D, 0);
-	glBindFramebuffer(GL_FRAMEBUFFER, gl_framebuffer[gl_back]);
-	glViewport(0, 0, gl_width, gl_height);
-
-	if (gl_blend_on)
-	{
-		glBlendFunc(gl_blend_src, gl_blend_dst);
-		glEnable(GL_BLEND);
-	}
-	else
-	{
-		glDisable(GL_BLEND);
-	}
-
-	glBlendEquation(GL_FUNC_ADD);
-
-	if (gl_depth_test_on)
-		glEnable(GL_DEPTH_TEST);
-	else
-		glDisable(GL_DEPTH_TEST);
-
-	glDepthFunc(gl_depth_func);
-	glDepthMask(gl_depth_masked ? GL_FALSE : GL_TRUE);
-
-	if (gl_cull_on)
-	{
-		glCullFace(gl_cull_face);
-		glEnable(GL_CULL_FACE);
-	}
-	else
-	{
-		glDisable(GL_CULL_FACE);
-	}
-
-	glEnable(GL_SCISSOR_TEST);
-	glScissor(gl_scissor[0], gl_scissor[1], gl_scissor[2], gl_scissor[3]);
 }
 
 // [A]
@@ -2429,6 +2473,92 @@ void gl_CopyFrontToBack(void)
 	glBlitFramebuffer(0, 0, gl_width, gl_height, 0, 0, gl_width, gl_height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 	glEnable(GL_SCISSOR_TEST);
 	glBindFramebuffer(GL_FRAMEBUFFER, gl_framebuffer[gl_back]);
+}
+
+//------------------------------------------------------------------------------------------
+// [A] psx-pc: the textures of the PSX pages for the PC drawing (Engine/3dfx/tset.c SetPsxTexture)
+//
+// GL_PSX_TEXTURES images of 256 x 256 ARGB1555, as the 16 bit copies of the 8 bit sets
+// (gl_CreateEmulatedTexture), beside the texture memory of the PC sets. tset.c keeps which page and
+// CLUT each holds. A selected one is drawn from a batch of its own (PSX_TSET) in place of a
+// texture memory surface: gl_SelectPsxTexture and gl_TexSource take turns on gl_tset, and
+// gl_ColorCombine keeps it in gl_last_tset over the untextured polygons as it does a surface.
+
+// [A]
+// The image index holds texture data (it was uploaded since the device was opened).
+int gl_PsxTextureMade(int index)
+{
+	if (!gl_active || index < 0 || index >= GL_PSX_TEXTURES)
+		return 0;
+
+	return gl_psx_made[index];
+}
+
+// [A]
+// New data for the image index: 256 x 256 ARGB1555 (UploadImage). What is batched goes first, it
+// may be drawn with the old data. Returns 0 without a device.
+int gl_UploadPsxTexture(int index, const unsigned short *data)
+{
+	if (!gl_active || index < 0 || index >= GL_PSX_TEXTURES)
+		return 0;
+
+	FlushBatchedPrims();
+
+	if (!gl_psx_made[index])
+		CreateImage(&gl_psx_images[index]);
+
+	UploadImage(&gl_psx_images[index], data);
+
+	gl_psx_made[index] = 1;
+
+	return 1;
+}
+
+// [A]
+// The image index is the texture of the triangles from here on, as gl_TexSource makes a surface
+// the texture: until gl_TexSource or this is called again. The batch of the old one is drawn when
+// the image changes. The filter is the one set by grTexFilterMode (SelectImage, at the flush).
+void gl_SelectPsxTexture(int index)
+{
+	if (!gl_active || index < 0 || index >= GL_PSX_TEXTURES)
+		return;
+
+	if (index != gl_psx_current)
+	{
+		if (gl_vbcount[PSX_TSET])
+			FlushBatchedPrims();
+
+		gl_psx_current = index;
+	}
+
+	// as gl_TexSource: with an untextured colour combine gl_tset is set as well
+	gl_tset = PSX_TSET;
+	gl_last_tset = PSX_TSET;
+}
+
+// [A]
+// The PSX textures go with the context (gl_SstWinClose); tset.c makes them again when used.
+void gl_ReleasePsxTextures(void)
+{
+	int i;
+
+	FlushBatchedPrims();
+
+	for (i = 0; i < GL_PSX_TEXTURES; i++)
+	{
+		if (gl_psx_made[i] && gl_context)
+			glDeleteTextures(1, &gl_psx_images[i].texture);
+
+		gl_psx_made[i] = 0;
+	}
+
+	gl_psx_current = -1;
+
+	if (gl_tset == PSX_TSET)
+		gl_tset = 0;
+
+	if (gl_last_tset == PSX_TSET)
+		gl_last_tset = 0;
 }
 
 // ARGB1555

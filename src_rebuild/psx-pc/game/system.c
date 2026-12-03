@@ -12,6 +12,13 @@
 #include "../dr_types.h"
 #include "../fs.h"       /* [A] REDRIVER2: FS_FixPathSlashes, gDataFolder */
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
+#include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: the frame on the PC device */
+#include "D3DGlide/glide_gl.h"
+#include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/system.h"
+#include "game/draw2d.h"
+#include "shell.h"
+#include <stdlib.h>
 
 /* [A] Host file system, as in REDRIVER2's GAME/C/system.c: everything file-loading
    related sits under USE_PC_FILESYSTEM; the PSYQ build keeps the original CD path. */
@@ -697,17 +704,115 @@ void DisableDisplay(void)
 int gSkipPresent;		// [A] set by GameLoop when the last frame drew no game (Fast Forward)
 #endif
 
+// [A]
+// psx-pc: -screenshot <file> <frame> (host_main.c): the frame shown as number <frame> into a 24 bit
+// BMP, for checks without looking.
+char gScreenshotFile[128];
+int gScreenshotFrame = -1;
+static int frames_shown;
+static int keep_last_frame;		// CopyFrameBuffer: the next frame starts from the last one shown
+
+// [A]
+static void SaveScreenshot(const char *filename)
+{
+	LFB_INFO info;
+	FILE *fp;
+	unsigned char header[54];
+	unsigned char *row;
+	unsigned char *src;
+	int width;
+	int height;
+	int stride;
+	int x;
+	int y;
+
+	if (!grLfbLock(GR_BUFFER_BACKBUFFER, &info))
+		return;
+
+	width = display_width;
+	height = display_height;
+	stride = (width * 3 + 3) & ~3;
+
+	fp = fopen(filename, "wb");
+	row = (unsigned char *)malloc(stride);
+
+	if (fp && row)
+	{
+		memset(header, 0, sizeof(header));
+		header[0] = 'B';
+		header[1] = 'M';
+		*(int *)&header[2] = 54 + stride * height;
+		*(int *)&header[10] = 54;
+		*(int *)&header[14] = 40;
+		*(int *)&header[18] = width;
+		*(int *)&header[22] = height;
+		*(short *)&header[26] = 1;
+		*(short *)&header[28] = 24;
+		*(int *)&header[34] = stride * height;
+		fwrite(header, 1, sizeof(header), fp);
+
+		memset(row, 0, stride);
+
+		// the lock gives B, G, R, 0 with the top row first; a BMP starts at the bottom
+		for (y = height - 1; y >= 0; y--)
+		{
+			src = (unsigned char *)info.info.lfbPtr + y * info.info.strideInBytes;
+
+			for (x = 0; x < width; x++)
+			{
+				row[x * 3 + 0] = src[x * 4 + 0];
+				row[x * 3 + 1] = src[x * 4 + 1];
+				row[x * 3 + 2] = src[x * 4 + 2];
+			}
+
+			fwrite(row, 1, stride, fp);
+		}
+
+		printInfo("screenshot: %s (frame %d)\n", filename, frames_shown);
+	}
+
+	if (fp)
+		fclose(fp);
+
+	free(row);
+
+	gr_LfbUnlock(GR_LFB_READ_ONLY, GR_BUFFER_BACKBUFFER);
+}
+
 // [0x513D4] [D] [A]
-// NOTE: [A] psx-pc: the frame drawn so far (the PSX DrawOTag of the last OT) is drawn and shown,
-// the window events are read and the next frame begins (Engine/psxdraw.c PD_EndFrame /
-// PD_BeginFrame). The PSX double buffer (MPBuff, current, last, PutDispEnv / PutDrawEnv) is
-// kept below; the PC device has its own.
+// NOTE: [A] psx-pc: the frame is finished and shown on the PC device: the world, the effects and
+// the sky went to Glide as they were drawn (depth buffer); the last frame shown is copied back
+// first when CopyFrameBuffer asked (Fast Forward), then the 2D of the frame (game/draw2d.c
+// D2_DrawFrame, in the order of the PSX ordering table) is drawn, the frame is shown
+// (EndOfFrame), the window events are read and the next frame is cleared (StartOfFrame). The PSX
+// double buffer and ordering table (MPBuff, current, last, PutDispEnv / PutDrawEnv, DrawOTag /
+// ClearOTagR) are kept below; the PC device has its own.
 // NOTE: [A] psx-pc: no FadingScreen / gSkipPresent test yet (FadeGameScreen waits for the PC
 // drawing of the fades)
 void SwapDrawBuffers(void)
 {
-	PD_EndFrame();
-	PD_BeginFrame();
+	if (gl_IsActive())
+	{
+		if (keep_last_frame)
+		{
+			keep_last_frame = 0;
+			gl_CopyFrontToBack();
+		}
+
+		D2_DrawFrame();
+
+		if (gScreenshotFile[0] && frames_shown == gScreenshotFrame)
+			SaveScreenshot(gScreenshotFile);
+
+		frames_shown++;
+		EndOfFrame();
+	}
+
+	if (gWindow)
+		HandleWinMessages();
+
+	if (gl_IsActive())
+		StartOfFrame();
 #if 0
 	if ( (FrameCnt & 1) != 0 )
 	{
@@ -792,11 +897,12 @@ void data_ready(void)
 }
 
 // [0x5B70C] [D] [A]
-// NOTE: [A] psx-pc: the next frame starts from the last one shown (PD_KeepLastFrame), as the
-// MoveImage of the display buffer into the draw buffer did; Fast Forward draws only its text.
+// NOTE: [A] psx-pc: the next frame starts from the last one shown (keep_last_frame: copied back
+// by SwapDrawBuffers before the 2D), as the MoveImage of the display buffer into the draw buffer
+// did; Fast Forward draws only its text.
 void CopyFrameBuffer(void)
 {
-	PD_KeepLastFrame();
+	keep_last_frame = 1;
 #if 0
 	RECT16 rect;
 	int y;

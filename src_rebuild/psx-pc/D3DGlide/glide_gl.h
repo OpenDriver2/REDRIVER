@@ -18,6 +18,7 @@ void gl_StopVideo(void);
 int gl_SetVideoSize(int width, int height);
 void gl_ShowVideoFrame(const void *data);
 void gl_SetScreenScale(float scale);
+void gl_SetFarFade(float far_dist);		// [A] psx-pc: as on the PC
 void gl_SetFullFog(int full);
 int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data);
 void gl_ReleaseEmulatedTextures(void);
@@ -26,11 +27,17 @@ void gl_TexDownload8(GrChipID_t tmu, FxU32 startAddress, FxU32 evenOdd, GrTexInf
 void gl_TexDownload16(int tset, void *data);
 void gl_TexDownloadPalette(int palette, void *data);
 
-// [A] psx-pc: the PSX drawing on the same device (psx_gl.c)
+// [A] psx-pc: the device state for the game code (system.c, draw2d.c, tset.c)
 int gl_IsActive(void);
-void gl_GetBufferSize(int *width, int *height);
-void gl_BeginExternalDraw(void);
-void gl_EndExternalDraw(void);
 void gl_CopyFrontToBack(void);
+
+// [A] psx-pc: the textures of the PSX pages for the PC drawing (tset.c SetPsxTexture): images of
+// 256 x 256 ARGB1555 by index, selected in place of a texture memory surface (grTexSource)
+#define GL_PSX_TEXTURES		256
+
+int gl_PsxTextureMade(int index);
+int gl_UploadPsxTexture(int index, const unsigned short *data);
+void gl_SelectPsxTexture(int index);
+void gl_ReleasePsxTextures(void);
 
 #endif // GLIDE_GL_H

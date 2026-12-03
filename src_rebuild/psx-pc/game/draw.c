@@ -48,59 +48,14 @@ CELL_OBJECT *model_object_ptrs[256];	/* 0xA76AC */
 IMATRIX face_camera;	/* 0xAF9C0 */
 
 /* [A] psx-pc: the GTE state the PSX drawing code of this file keeps between its functions. It is
-   the drawing's own (rule 5): the projection goes to Engine/psxdraw.c (PD_SetRotMatrix,
-   PD_SetTransVector, PD_RotTransPers*), the integer parts are the helpers below. The step's GTE
-   (ISetRotMatrix, MulMatrix0, ... in asmmath.c) is not touched. */
+   the drawing's own (rule 5): the integer parts are the helpers below, the PC drawing takes the
+   float camera (testmath.c). The step's GTE (ISetRotMatrix, MulMatrix0, ... in asmmath.c) is not
+   touched. */
 static IMATRIX draw_light_matrix;	/* the light matrix of SetFrustrumMatrix (FrustrumCheck) */
-static IVECTOR draw_tr;				/* the translation last set here (gte_sttr) */
-static int draw_last_sz;			/* the screen z of the last projection (SZ3 of the GTE FIFO) */
-static int tile_ot_base;			/* scratchpad.plot.ot: the OT index of the buildings' sort (0 or 50) */
-
-/* [A] psx-pc: the 3D path: the model vertices in view space beside scratchpad.model.verts, made by
-   PlotMDL_less_than_128, RenderModel and DrawEventModel and read by the polygon handlers
-   (Mdl_AddPoly). The poly bytes index the vertices with a byte. */
-#define MDL_MAX_VIEW		256
-static PD_VIEW mdl_view[MDL_MAX_VIEW];
 
 /* [A] psx-pc: the world position of the model RenderModelWorld / DrawEventModelWorld draw (NULL:
    RenderModel / DrawEventModel take the caller's view-space pos as the translation) */
 static const IVECTOR *draw_model_world;
-
-// [A]
-// NOTE: [A] psx-pc: the translation of the drawing (gte_ldtr / CTC2 5-7), kept for gte_sttr.
-static void Draw_SetTrans(int x, int y, int z)
-{
-	draw_tr.vx = x;
-	draw_tr.vy = y;
-	draw_tr.vz = z;
-	PD_SetTransVector(x, y, z);
-}
-
-// [A]
-// NOTE: [A] psx-pc: gte_rtps of the drawing: the packed screen xy (SXY); sz (may be NULL) the
-// screen z, which also goes to draw_last_sz (the SZ FIFO the subdivided buildings read).
-static unsigned int Draw_RtpsV(const void *v, int *sz, PD_VIEW *view);
-
-static unsigned int Draw_Rtps(const void *v, int *sz)
-{
-	return Draw_RtpsV(v, sz, NULL);
-}
-
-// [A]
-// NOTE: [A] psx-pc: Draw_Rtps that also gives the vertex in view space (the 3D path).
-static unsigned int Draw_RtpsV(const void *v, int *sz, PD_VIEW *view)
-{
-	int z;
-	unsigned int xy;
-
-	xy = PD_RotTransPersXYV((const SVECTOR *)v, &z, view);
-	draw_last_sz = z;
-
-	if (sz)
-		*sz = z;
-
-	return xy;
-}
 
 // [A]
 // NOTE: [A] psx-pc: the GTE MVMVA of the drawing with an integer matrix m (light or colour
@@ -108,13 +63,15 @@ static unsigned int Draw_RtpsV(const void *v, int *sz, PD_VIEW *view)
 // MAC1..3 (>> 12), ir the IR1..3 limited to shorts (lm = 0). Any may be NULL.
 static void Draw_MulVec(const IMATRIX *m, int x, int y, int z, int *mac, int *ir)
 {
-	short v[3];
+	int v[3];
 	int i;
 	int r;
 
-	v[0] = (short)x;
-	v[1] = (short)y;
-	v[2] = (short)z;
+	/* NOTE: [A] psx-pc: the inputs are not cut to shorts: the PC draw distance (DrawMap)
+	   reaches past 32767 from the camera; within the PSX window they fit, the same result */
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -236,73 +193,692 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 #endif
 }
 
-// [0x2C8FC] [D] [A]
-// Scans the 19x19 cell window (the corners clipped by 4 cells) against the PVS and the
-// right, left and back planes of the view, then sorts each visible cell object: sprites
-// (Asm_PlotSprite, with shadows by day), road and ground tiles (DrawTILES), shiny objects
-// (DrawShinyObjects) and the other models, the buildings (DrawMotelModel in the motel, else
-// DrawAllBuildings);
-// animated objects are drawn last.
-// NOTE: [A] psx-pc: the GTE loads of the original are the drawing's (PD_SetRotMatrix, Draw_MulMatrix0,
-// draw_tr for gte_sttr); the OT of the buildings is an index (tile_ot_base). The game-state
-// writes (cop->pad, ground_debris, treecount, alleycount) are kept. The 3D path: the sprite
-// shadows get the camera rotation in float (PD_SetObjectRot(NULL)); the draws it calls set their
-// own float transforms.
-void DrawMapPSX(void)
+/* [A] psx-pc: DrawMap is the PC's (map.c DrawMap 0x4f0a14) on the PSX content:
+   - the float camera of the frame (BuildWorldMatrix), the PC frustum (SetupFrustrum) and the
+     ambient light of the PSX night / rain are made first (DrawMap is the first draw of every
+     caller: RenderGame, the motel, the frontend);
+   - the view arc of the PC (mirror.c CalculateNormalViewArc: 31 x 31 cells, per row the first
+     cell and the number of cells) is made in code every frame (CalculateViewArc): the cells
+     within far_clip (15000 - 45000, [render] drawDistance, F1 / F2) in front of the camera (the
+     PSX view planes of DrawMapPSX) and the cells of the PSX window;
+   - one walk of the arc as the PC does, row by row; the draw type of each object from the PSX
+     shape flags: water into water_objects (DrawWater), SHAPE_FLAG_TRANS (the PSX shiny objects)
+     into trans_objects (DrawTransparentObjects), the rest drawn at once by
+     DrawCellObjectCheckIfRoad (DrawObjectOS* of Engine/3dfx/object.c on the PSX models);
+   - the PVS of the PSX covers its 19 x 19 window; the cells past it are visible;
+   - a cell outside the PSX window is drawn only from a loaded region (the PSX keeps 2 x 2).
+   The game state DrawMapPSX writes is kept as on the PSX: for the cells of the PSX window (the
+   19 x 19 window with its corners clipped, the view planes, the PVS), which the walk meets in the
+   PSX order (rows, then columns, both ascending), the objects get cop->pad, ground_debris,
+   treecount, alleycount, anim_obj_buffer with its limits (DrawAnimatingObject calls rand(), after
+   the walk), tile_overflow_buffer (cell_list_buffer) and the barrel globals as the PSX leaves them
+   (MapPsxObject, SetPsxBarrelEnd). Whether an object is drawn this frame is a mark of the
+   drawing's own (map_draw_mark: the PC's cop->computed, the PSX cop->pad is the step's). */
+#include "pc_types.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "game/testmath.h"
+#include "D3DGlide/glide_ptrs.h"
+
+/* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
+void MatrixRotate(VECTOR4 *v);
+
+#define MAP_CELL_HALF_DIAG		2122	/* half the diagonal of a cell */
+#define MAP_ARC_HALF			15		/* the PC view arc: 31 x 31 cells */
+#define MAP_ARC_SIZE			(MAP_ARC_HALF * 2 + 1)
+#define MAP_PSX_HALF			9		/* the PSX window: 19 x 19 cells */
+#define MAP_PSX_TILES_SCRATCH	128		/* scratchpad.plot.tiles: the PSX tile list before tile_overflow_buffer */
+#define MAP_PSX_ANIM_SPRITES	20		/* anim_obj_buffer: the sprites' limit */
+#define MAP_PSX_ANIM_MODELS		11		/* anim_obj_buffer: the other models' limit */
+#define MAP_MAX_MARKS			32768	/* the cell objects of the 4 regions and the straddlers */
+#define MAX_DRAWN_OBJECTS		1024	/* the PC lists (map.c) */
+#define SPRITE_SHADOW_FAR		10000	/* DrawMapPSX: no sprite shadow further (view z) */
+#define SPRITE_SHADOW_SUBDIV	2000	/* nearer: the subdivided shadow */
+#define PSX_COLOUR_ONE			128.0f	/* 1.0 of a PSX vertex colour */
+#define DAY_AMBIENT_LIGHT		0.5f	/* the PSX building colours by day: 0x40 .. 0x80 */
+
+static short map_view_arc[2 + MAP_ARC_SIZE * 2];	/* the PC arc_view format */
+static int map_draw_mark[MAP_MAX_MARKS];			/* the frame + 1 an object was drawn */
+
+/* the PC lists of the objects drawn after the walk (map.c) */
+static CELL_OBJECT *water_objects[MAX_DRAWN_OBJECTS];
+static CELL_OBJECT *trans_objects[MAX_DRAWN_OBJECTS];
+static int water_count;
+static int trans_count;
+
+/* the PSX window's own state (DrawMapPSX) */
+static int map_psx_tiles;
+static int map_anim_objs;
+static CELL_OBJECT **map_anim_ptr;
+
+// [A]
+// 1 if the PSX window of DrawMapPSX holds the cell dx, dz from the camera cell: 19 x 19 cells, the
+// first and last 4 rows clipped by 4 .. 1 cells.
+static int InPsxWindow(int dx, int dz)
 {
-	int cellx;
-	int cellz;
-	int ambient;
-	int sprite_z;
-	int angle;
-	int rightcos, rightsin;
-	int leftcos, leftsin;
-	int backcos, backsin;
-	int rightPlane0, leftPlane0, backPlane0;
-	int rightPlane, leftPlane, backPlane;
-	int row;
-	int col;
-	int col_end;
 	int clip;
+
+	if (dx < -MAP_PSX_HALF || dx > MAP_PSX_HALF || dz < -MAP_PSX_HALF || dz > MAP_PSX_HALF)
+		return 0;
+
+	clip = (dz < 0 ? -dz : dz) - 5;
+
+	if (clip < 0)
+		clip = 0;
+
+	return (dx < 0 ? -dx : dx) <= MAP_PSX_HALF - clip;
+}
+
+// [A]
+// The view planes of DrawMapPSX (right, left, back) at the cell dx, dz from the camera cell.
+static int InPsxPlanes(int dx, int dz, const int *planes)
+{
+	return dx * planes[0] + dz * planes[1] - 8144 < 0 && dx * planes[2] + dz * planes[3] + 8144 > 0
+		&& dx * planes[4] + dz * planes[5] + 6144 > 0;
+}
+
+// [A]
+// The PC view arc (mirror.c CalculateNormalViewArc / PackViewArc) for this frame: arc[0] the
+// first row, arc[1] the number of rows, then per row the first cell (-1 none) and the number of
+// cells. A cell is in it when its centre is within far_clip and a half cell diagonal and it is
+// in front of the camera (the PSX view planes), or when it is in the PSX window. camx / camz: the
+// camera cell.
+static void CalculateViewArc(short *arc, int camx, int camz, const int *planes)
+{
+	int limit;
+	int ccx, ccz;
+	int dx, dz;
+	int row;
+	int first, last;
+
+	limit = ((int)far_clip + MAP_CELL_HALF_DIAG) / 100;
+	limit *= limit;
+
+	arc[0] = -1;
+	arc[1] = 0;
+
+	for (row = 0; row < MAP_ARC_SIZE; row++)
+	{
+		dz = row - MAP_ARC_HALF;
+		first = -1;
+		last = -1;
+
+		for (dx = -MAP_ARC_HALF; dx <= MAP_ARC_HALF; dx++)
+		{
+			if (!InPsxPlanes(dx, dz, planes))
+				continue;
+
+			if (!InPsxWindow(dx, dz))
+			{
+				// the distance of the cell centre, in hundreds
+				ccx = ((camx + dx) * CELL_SIZE + CELL_SIZE / 2 - units_across_halved - camera_position.vx) / 100;
+				ccz = ((camz + dz) * CELL_SIZE + CELL_SIZE / 2 - units_down_halved - camera_position.vz) / 100;
+
+				if (ccx * ccx + ccz * ccz > limit)
+					continue;
+			}
+
+			if (first == -1)
+				first = dx + MAP_ARC_HALF;
+
+			last = dx + MAP_ARC_HALF;
+		}
+
+		arc[2 + row * 2] = first;
+		arc[3 + row * 2] = first == -1 ? 0 : last - first + 1;
+
+		if (first != -1)
+		{
+			if (arc[0] == -1)
+				arc[0] = row;
+
+			arc[1] = row - arc[0] + 1;
+		}
+	}
+
+	if (arc[0] == -1)
+		arc[0] = 0;
+}
+
+// [A]
+// The barrel globals as DrawMapPSX leaves them: barrel_region_x after the 11 cells of the last row,
+// barrel_region_z after the 19 rows (cellx / cellz: the corner of the PSX window).
+static void SetPsxBarrelEnd(int cellx, int cellz)
+{
 	int cx;
 	int xcell;
 	int zcell;
-	int region_cells;
-	int cell_index;
-	int anim_objs;
-	int tiles_found;
-	int shiny_found;
-	int other_models_found;
-	int copied;
-	int j;
-	char *PVS_ptr;
-	CELL_DATA *cell_ptr;
-	CELL_OBJECT *cop;
-	CELL_OBJECT **anim_ptr;
-	CELL_OBJECT **scratch_models;
+	int i;
+
+	barrel_region_z = cellz / region_size;
+	zcell = cellz - (cellz / region_size) * region_size;
+
+	for (i = 0; i < 19; i++)
+	{
+		if (++zcell == region_size)
+		{
+			zcell = 0;
+			barrel_region_z++;
+		}
+	}
+
+	cx = cellx + 4;
+	barrel_region_x = cx / region_size;
+	xcell = cx - (cx / region_size) * region_size;
+
+	for (i = 4; i < 15; i++)
+	{
+		if (++xcell == region_size)
+		{
+			xcell = 0;
+			barrel_region_x++;
+		}
+	}
+}
+
+// [A]
+// The game state one object of the PSX window writes in DrawMapPSX's sort (the first time the
+// window meets it this frame): the PSX FrustrumCheck, then the ground debris of the trees and
+// alleys, the animated objects (anim_obj_buffer with the PSX limits), the tile count (the tiles
+// past the scratchpad list go to tile_overflow_buffer, which is cell_list_buffer) and the
+// compound matrix of a turned building. Draws nothing.
+static void MapPsxObject(CELL_OBJECT *cop)
+{
 	MODEL *model;
-	MODEL *spr;
 	MATRIX2 *cmat;
 	unsigned short shape_flags;
+
+	model = modelpointers[cop->type];
+	shape_flags = model->shape_flags;
+
+	if (cop->pos.vx == -45678912 || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0 ||
+		FrustrumCheck(cop, model->bounding_sphere) == -1)
+		return;
+
+	if (shape_flags & SHAPE_FLAG_SPRITE)
+	{
+		/* trees leave ground debris, one in 16 */
+		if ((model->flags2 & MODEL_FLAG_TREE) && (treecount++ & 0xF) == 0)
+		{
+			if (groundDebrisPtr < &ground_debris[16])
+				*groundDebrisPtr++ = cop;
+		}
+
+		if (shape_flags & SHAPE_FLAG_ANIMOBJ)
+		{
+			if (map_anim_objs == MAP_PSX_ANIM_SPRITES)
+			{
+				map_anim_ptr = &anim_obj_buffer[MAP_PSX_ANIM_SPRITES - 1];
+				map_anim_objs = MAP_PSX_ANIM_SPRITES - 1;
+			}
+
+			*map_anim_ptr++ = cop;
+			map_anim_objs++;
+		}
+	}
+	else if ((shape_flags & (SHAPE_FLAG_WATER | SHAPE_FLAG_TILE)) || (model->flags2 & (MODEL_FLAG_PATH | MODEL_FLAG_GRASS)))
+	{
+		/* alleys leave ground debris, one in 16 */
+		if ((model->flags2 & MODEL_FLAG_ALLEY) && (alleycount++ & 0xF) == 0)
+		{
+			if (groundDebrisPtr < &ground_debris[16])
+				*groundDebrisPtr++ = cop;
+		}
+
+		/* the PSX list past the scratchpad (tile_overflow_buffer is cell_list_buffer) */
+		if (map_psx_tiles >= MAP_PSX_TILES_SCRATCH)
+			tile_overflow_buffer[map_psx_tiles - MAP_PSX_TILES_SCRATCH] = cop;
+
+		map_psx_tiles++;
+	}
+	else if (shape_flags & SHAPE_FLAG_TRANS)
+	{
+		/* NOTE: [A] psx-pc: transparent_buffer (the drawing's list) is trans_objects of the draw */
+	}
+	else
+	{
+		/* a building */
+		if (cop->yang & 0xF)
+		{
+			cmat = &CompoundMatrix[cop->yang];
+
+			if (cmat->computed != (short)current_object_computed_value)
+			{
+				cmat->computed = current_object_computed_value;
+				Draw_MulMatrix0(&inv_camera_matrix, &matrixtable[cop->yang], (IMATRIX *)cmat);
+			}
+		}
+
+		if (shape_flags & SHAPE_FLAG_ANIMOBJ)
+		{
+			*map_anim_ptr++ = cop;
+			map_anim_objs++;
+
+			if (map_anim_objs >= MAP_PSX_ANIM_MODELS)
+			{
+				map_anim_ptr = &anim_obj_buffer[MAP_PSX_ANIM_MODELS];
+				map_anim_objs = MAP_PSX_ANIM_MODELS;
+			}
+		}
+	}
+}
+
+// [A]
+// The shadows of a sprite by day as DrawMapPSX adds them (addSpriteShadow /
+// addSubdivSpriteShadow), at the sprite position (the translation Asm_PlotSprite set there).
+// NOTE: [A] psx-pc: on the PC drawing (the PC DrawMap draws its shadow objects after the walk; the
+// PSX ones are flattened sprites, drawn here as DrawMapPSX did, at once): the camera rotation
+// alone at the sprite's world position (BeginGlideModel), the shadow polygons of addSpriteShadow
+// through polydraw. The near / far choice of the PSX (the subdivided shadow) is kept; both draw the
+// same on the PC.
+static void DrawSpriteShadows(CELL_OBJECT *cop, MODEL *model)
+{
+	int view[3];
+	int sprite_z;
+
+	if (wetness != 0 || gNight != 0 || (cop->yang & 0x20) != 0)
+		return;
+
+	frustrum_delta.vx = cop->pos.vx - camera_position.vx;
+	frustrum_delta.vy = cop->pos.vy - camera_position.vy;
+	frustrum_delta.vz = cop->pos.vz - camera_position.vz;
+
+	/* as Asm_PlotSprite: the lcir of the delta (the view z) */
+	Draw_MulVec(&inv_camera_matrix, frustrum_delta.vx, frustrum_delta.vy, frustrum_delta.vz, NULL, view);
+	sprite_z = view[2];
+
+	if (sprite_z >= SPRITE_SHADOW_FAR)
+		return;
+
+	if (!BeginGlideModel(NULL, 0, cop->pos.vx, cop->pos.vy, cop->pos.vz, model->bounding_sphere, NULL))
+		return;
+
+	if (sprite_z < SPRITE_SHADOW_SUBDIV)
+	{
+		addSubdivSpriteShadow((POLYFT4LIT *)model->poly_block, (SVECTOR *)model->vertices);
+
+		if (model->num_polys == 2)
+			addSubdivSpriteShadow((POLYFT4LIT *)(model->poly_block + 20), (SVECTOR *)model->vertices);
+	}
+	else
+	{
+		addSpriteShadow((POLYFT4LIT *)model->poly_block, (SVECTOR *)model->vertices);
+
+		if (model->num_polys == 2)
+			addSpriteShadow((POLYFT4LIT *)(model->poly_block + 20), (SVECTOR *)model->vertices);
+	}
+
+	EndGlideModel();
+}
+
+// [A]
+// The clip mode of DrawObjectOS* from the PC FrustrumCheckFar (1 inside, 2 across the near
+// plane, 3 across the far one): 1 near clip, 2 far clip, 0 none.
+// NOTE: guess: the PC far-clips only models with model_bounding_box[type].iTheta >= 200; the PSX
+// has no such table, so every model across the far plane is far-clipped.
+static char MapClipMode(int clip)
+{
+	if (clip == 2)
+		return 1;
+
+	if (clip == 3)
+		return 2;
+
+	return 0;
+}
+
+// [A]
+// The model position relative to the camera in view space (the PC: cop->pos - camera_position,
+// MatrixRotate with inv_camera_matrix).
+static void MapViewPos(CELL_OBJECT *cop, VECTOR4 *pos)
+{
+	pos->vx = (float)(cop->pos.vx - camera_position.vx);
+	pos->vy = (float)(cop->pos.vy - camera_position.vy);
+	pos->vz = (float)(cop->pos.vz - camera_position.vz);
+	pos->vw = 0.0f;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+	MatrixRotate(pos);
+}
+
+// [A]
+// The cell object position in the world for FrustrumCheckFar (the PC's float cop->pos).
+static void MapWorldPos(CELL_OBJECT *cop, VECTOR4 *pos)
+{
+	pos->vx = (float)cop->pos.vx;
+	pos->vy = (float)cop->pos.vy;
+	pos->vz = (float)cop->pos.vz;
+	pos->vw = 0.0f;
+}
+
+// [0x4f02ab] [D] [A]
+// NOTE: [A] psx-pc: the PSX cell object and MODEL (modelpointers): FrustrumCheckFar on its
+// position in the world, then DrawBoatModel (water) or DrawObjectOSReuseMatrices with
+// yang = cop->yang & 0x3F (64 angles) and the position rotated by inv_camera_matrix_f. The PSX
+// models have no axis flags (0x10 is SHAPE_FLAG_NOCOLLIDE there): no DrawObjectOSUseAxisChecks.
+// The ground debris and the tree / alley counts are the PSX window's (MapPsxObject); the animated
+// objects are drawn as the others (their DrawAnimatingObject, which adds the lights and calls
+// rand(), is DrawMap's after the walk, as DrawMapPSX). The clip mode: MapClipMode.
+void DrawCellObject(CELL_OBJECT *cop)
+{
+	VECTOR4 pos;
+	MODEL *model;
+	int flags;
+	int clip;
+
+	model = modelpointers[cop->type];
+	flags = model->shape_flags;
+
+	MapWorldPos(cop, &pos);
+	clip = FrustrumCheckFar(&pos, (float)model->bounding_sphere);
+
+	if (!clip)
+		return;
+
+	MapViewPos(cop, &pos);
+
+	if (flags & SHAPE_FLAG_WATER)
+		DrawBoatModel(model, cop->yang & 0x3F, &pos, MapClipMode(clip));
+	else
+		DrawObjectOSReuseMatrices(model, cop->yang & 0x3F, &pos, MapClipMode(clip));
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+#if 0
+	VECTOR4 pos;
+	MODEL *model;
+	int flags;
+	int clip;
+
+	model = model_pointers[cop->type];
+	flags = model->shape_flags;
+
+	clip = FrustrumCheckFar(&cop->pos, model->bounding_sphere);
+
+	if (!clip)
+		return;
+
+	if (flags & SHAPE_FLAGS_ANIMOBJ)
+	{
+		DrawAnimatingObject(model, cop, clip);
+		CurrentRotationMatrix = &inv_camera_matrix;
+		return;
+	}
+
+	// every 16th tree and alley tile gets ground debris (leaves, litter)
+	if ((flags & SHAPE_FLAG_SPRITE) && (model->flags2 & MODEL_FLAG_TREE))
+	{
+		if ((gTreeCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
+			*ground_debris_ptr++ = cop;
+	}
+	else if ((flags & SHAPE_FLAG_TILE) && (model->flags2 & MODEL_FLAG_ALLEY))
+	{
+		if ((gAlleyCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
+			*ground_debris_ptr++ = cop;
+	}
+
+	pos.vx = cop->pos.vx - camera_position.vx;
+	pos.vy = cop->pos.vy - camera_position.vy;
+	pos.vz = cop->pos.vz - camera_position.vz;
+
+	MatrixRotate(&pos);
+
+	flags = model->shape_flags;
+
+	if (flags & SHAPE_FLAG_WATER)
+	{
+		DrawBoatModel(model, cop->yang, &pos, clip == 2);
+	}
+	else if (!(flags & SHAPE_FLAG_SPRITE) && (cop->yang & 0x3FF) == 0 && (flags & (SHAPE_FLAG_AXIS2 | SHAPE_FLAG_AXIS1)))
+	{
+		if (clip == 2)
+			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 1);
+		else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
+			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 2);
+		else
+			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 0);
+	}
+	else
+	{
+		if (clip == 2)
+			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 1);
+		else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
+			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 2);
+		else
+			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 0);
+	}
+
+	CurrentRotationMatrix = &inv_camera_matrix;
+#endif
+}
+
+// [0x4f05d7] [D] [A]
+// As DrawCellObject; single polygon road and tile models use the simple DrawObjectOS.
+// NOTE: [A] psx-pc: as DrawCellObject (the PSX models, no axis models, the PSX window keeps the
+// debris and the animated objects); a sprite by day also gets its PSX shadows on the PD path
+// (DrawSpriteShadows) for now.
+void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
+{
+	VECTOR4 pos;
+	MODEL *model;
+	int flags;
+	int clip;
+
+	model = modelpointers[cop->type];
+
+	MapWorldPos(cop, &pos);
+	clip = FrustrumCheckFar(&pos, (float)model->bounding_sphere);
+
+	if (!clip)
+		return;
+
+	flags = model->shape_flags;
+
+	MapViewPos(cop, &pos);
+
+	if (!(flags & SHAPE_FLAG_SPRITE))
+	{
+		if ((flags & (SHAPE_FLAG_ROAD | SHAPE_FLAG_TILE)) && model->num_polys == 1)
+		{
+			DrawObjectOS(model, cop->yang & 0x3F, &pos, clip == 2);
+			CurrentRotationMatrix = &inv_camera_matrix_f;
+			return;
+		}
+	}
+
+	DrawObjectOSReuseMatrices(model, cop->yang & 0x3F, &pos, MapClipMode(clip));
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	if (flags & SHAPE_FLAG_SPRITE)
+		DrawSpriteShadows(cop, model);
+#if 0
+	VECTOR4 pos;
+	MODEL *model;
+	int flags;
+	int clip;
+
+	model = model_pointers[cop->type];
+
+	clip = FrustrumCheckFar(&cop->pos, model->bounding_sphere);
+
+	if (!clip)
+		return;
+
+	flags = model->shape_flags;
+
+	if (flags & SHAPE_FLAGS_ANIMOBJ)
+	{
+		DrawAnimatingObject(model, cop, clip);
+		CurrentRotationMatrix = &inv_camera_matrix;
+		return;
+	}
+
+	if ((flags & SHAPE_FLAG_SPRITE) && (model->flags2 & MODEL_FLAG_TREE))
+	{
+		if ((gTreeCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
+			*ground_debris_ptr++ = cop;
+	}
+	else if ((flags & SHAPE_FLAG_TILE) && (model->flags2 & MODEL_FLAG_ALLEY))
+	{
+		if ((gAlleyCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
+			*ground_debris_ptr++ = cop;
+	}
+
+	pos.vx = cop->pos.vx - camera_position.vx;
+	pos.vy = cop->pos.vy - camera_position.vy;
+	pos.vz = cop->pos.vz - camera_position.vz;
+
+	MatrixRotate(&pos);
+
+	if (!(flags & SHAPE_FLAG_SPRITE))
+	{
+		if ((flags & (SHAPE_FLAG_ROAD | SHAPE_FLAG_TILE)) && model->num_polys == 1)
+		{
+			DrawObjectOS(model, cop->yang, &pos, clip == 2);
+			CurrentRotationMatrix = &inv_camera_matrix;
+			return;
+		}
+
+		if ((cop->yang & 0x3FF) == 0 && (flags & (SHAPE_FLAG_AXIS2 | SHAPE_FLAG_AXIS1)))
+		{
+			if (clip == 2)
+				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 1);
+			else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
+				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 2);
+			else
+				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 0);
+
+			CurrentRotationMatrix = &inv_camera_matrix;
+			return;
+		}
+	}
+
+	if (clip == 2)
+		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 1);
+	else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
+		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 2);
+	else
+		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 0);
+
+	CurrentRotationMatrix = &inv_camera_matrix;
+#endif
+}
+
+// [A]
+// One cell object of the walk for the drawing (the first time the walk meets it this frame): the
+// draw type of the PC from the PSX shape flags. The PSX does not draw a smashed object or a
+// SHAPE_FLAG_NOCOLLIDE one (the PC's ghost / ModelActive). The PSX SHAPE_FLAG_ALPHA and
+// SHAPE_FLAG_SHADOW models are drawn as the normal ones (as DrawMapPSX does).
+static void MapDrawObject(CELL_OBJECT *cop)
+{
+	MODEL *model;
+	unsigned short shape_flags;
+
+	model = modelpointers[cop->type];
+	shape_flags = model->shape_flags;
+
+	if (cop->pos.vx == -45678912 || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0)
+		return;
+
+	/* NOTE: [A] psx-pc: the lists are bounds checked (the PC checks them only in the top-down view) */
+	if (shape_flags & SHAPE_FLAG_WATER)
+	{
+		if (water_count < MAX_DRAWN_OBJECTS)
+			water_objects[water_count++] = cop;
+	}
+	else if (shape_flags & SHAPE_FLAG_TRANS)
+	{
+		if (trans_count < MAX_DRAWN_OBJECTS)
+			trans_objects[trans_count++] = cop;
+	}
+	else
+	{
+		DrawCellObjectCheckIfRoad(cop);
+	}
+}
+
+// [A]
+// ambient_light_level of the PC drawing from the PSX light: by day the PSX building colours go
+// from 0x40 to 0x80 (0.5 .. 1.0 of 128: the ambient 0.5, as the PC's default), at night and in the
+// rain from NightAmbient up (SetupDrawMapPSX: planeColours ambient + 0 .. 0x40). The PC sets it
+// from the city (ProcessMapLump) and the lightning (effects.c).
+static void SetAmbientLight(void)
+{
+	if (gRainCount != 0 || gNight != 0)
+		ambient_light_level = (float)NightAmbient / PSX_COLOUR_ONE;
+	else
+		ambient_light_level = DAY_AMBIENT_LIGHT;
+}
+
+// [0x2C8FC] [D] [A]
+// NOTE: [A] psx-pc: DrawMapPSX of the IDB, replaced by the PC DrawMap (map.c 0x4f0a14) on the PSX
+// content (see above): the float camera, the frustum and the light first, the view arc of the PC
+// made every frame, one walk of it, the normal objects drawn at once (DrawCellObjectCheckIfRoad),
+// water and the shiny (SHAPE_FLAG_TRANS) objects into the lists DrawWater and
+// DrawTransparentObjects draw later in the frame (main.c RenderGame), the animated objects of the
+// PSX window last (DrawAnimatingObject: their lights, rand()); the game state of the PSX window
+// kept (MapPsxObject). The PSX lists (scratchpad blocks of 32 into model_object_ptrs, 128 tiles +
+// tile_overflow_buffer, transparent_buffer) are not used for the drawing; the PC's neon, alpha and
+// shadow lists and its top-down view (cameraview 6) have no PSX content.
+// The PSX one scanned the 19x19 cell window (the corners clipped by 4 cells) against the PVS and
+// the right, left and back planes of the view and sorted each visible cell object: sprites
+// (Asm_PlotSprite, with shadows by day), road and ground tiles (DrawTILES), shiny objects
+// (DrawShinyObjects) and the other models, the buildings (DrawMotelModel in the motel, else
+// DrawAllBuildings); animated objects last.
+// NOTE: [A] psx-pc: the GTE rotation loads of the original (face_camera, matrixtable[yang]) are not
+// made: the PC drawing takes its transforms itself (Draw_MulMatrix0 for the integer ones).
+void DrawMap(void)
+{
+	int cellx;
+	int cellz;
+	int camx;
+	int camz;
+	int ambient;
+	int angle;
+	int planes[6];
+	int vloop, vcount;
+	int hloop, hpos, hcount;
+	int dx, dz;
+	int cx, cz;
+	int rx, rz;
+	int slot;
+	int psx_cell;
+	int mark;
+	int index;
+	int draw_new;
+	int last_target;
+	int cell_index;
+	int j;
+	char *PVS_ptr;
+	short *arc;
+	CELL_DATA *cell_ptr;
+	CELL_OBJECT *cop;
 	IVECTOR newpos;
 
-	scratch_models = scratchpad.plot.found;
+	/* [A] the camera, the frustum and the light of the PC drawing for this frame */
+	BuildWorldMatrix();
+	SetupFrustrum();
+	SetAmbientLight();
 
+	/* [A] psx-pc: the texture filter of the world, as the PC sets it in LaunchGame (bilinear),
+	   by [render] bilinearFiltering */
+	if (gBilinearFiltering)
+		grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_BILINEAR, GR_TEXTUREFILTER_BILINEAR);
+	else
+		grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_POINT_SAMPLED, GR_TEXTUREFILTER_POINT_SAMPLED);
+
+	/* the view planes of DrawMapPSX: right, left, back (cos, sin) */
 	angle = (camera_angle.vy - FrAng / 2) & 0xFFF;
-	rightsin = rcossin_tbl[angle * 2];
-	rightcos = rcossin_tbl[angle * 2 + 1];
+	planes[1] = rcossin_tbl[angle * 2];
+	planes[0] = rcossin_tbl[angle * 2 + 1];
 
 	angle = (camera_angle.vy + FrAng / 2) & 0xFFF;
-	leftsin = rcossin_tbl[angle * 2];
-	leftcos = rcossin_tbl[angle * 2 + 1];
+	planes[3] = rcossin_tbl[angle * 2];
+	planes[2] = rcossin_tbl[angle * 2 + 1];
 
 	angle = (camera_angle.vy + 1024) & 0xFFF;
-	backsin = rcossin_tbl[angle * 2];
-	backcos = rcossin_tbl[angle * 2 + 1];
-
-	rightPlane0 = -9 * (rightcos + rightsin) - 8144;
-	leftPlane0 = -9 * (leftcos + leftsin) + 8144;
-	backPlane0 = -9 * (backcos + backsin) + 6144;
+	planes[5] = rcossin_tbl[angle * 2];
+	planes[4] = rcossin_tbl[angle * 2 + 1];
 
 	treecount = 0;
 
@@ -310,304 +886,124 @@ void DrawMapPSX(void)
 		UpdateAnimObjectLampPolys();
 
 	current_object_computed_value = FrameCnt;
+	mark = current_object_computed_value + 1;
 
 	SetupDrawMapPSX(&cellx, &cellz, &ambient);
 
-	barrel_region_z = cellz / region_size;
+	/* the PC DrawMap(1) */
+	GenerateAxisPrecalcs();
 
-	anim_objs = 0;
-	tiles_found = 0;
-	other_models_found = 0;
-	copied = 0;
-	shiny_found = 0;
+	camx = cellx + MAP_PSX_HALF;
+	camz = cellz + MAP_PSX_HALF;
 
-	PVS_ptr = CurrentPVS;
-	region_cells = region_size * region_size;
-	zcell = cellz - (cellz / region_size) * region_size;
+	CalculateViewArc(map_view_arc, camx, camz, planes);
+	arc = map_view_arc;
 
-	anim_ptr = anim_obj_buffer;
+	water_count = 0;
+	trans_count = 0;
 
-	for (row = 0; row < 19; row++)
+	map_anim_objs = 0;
+	map_psx_tiles = 0;
+	map_anim_ptr = anim_obj_buffer;
+	last_target = -1;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	vloop = arc[0];
+	vcount = arc[1] + vloop;
+
+	for (; vloop < vcount; vloop++)
 	{
-		rightPlane = rightPlane0;
-		leftPlane = leftPlane0;
-		backPlane = backPlane0;
+		hpos = arc[2 * vloop + 2];
 
-		rightPlane0 += rightsin;
-		leftPlane0 += leftsin;
-		backPlane0 += backsin;
+		if (hpos == -1)
+			continue;
 
-		/* the window corners: 4 cells clipped in the first and last 4 rows */
-		clip = 0;
+		hcount = arc[2 * vloop + 3] + hpos;
+		dz = vloop - MAP_ARC_HALF;
+		cz = camz + dz;
 
-		if (row < 4)
-			clip = 4 - row;
-		else if (18 - row < 4)
-			clip = row - 14;
-
-		if (clip != 0)
+		for (hloop = hpos; hloop < hcount; hloop++)
 		{
-			rightPlane += clip * rightcos;
-			leftPlane += clip * leftcos;
-			backPlane += clip * backcos;
-		}
+			dx = hloop - MAP_ARC_HALF;
+			cx = camx + dx;
 
-		cx = cellx + clip;
-		barrel_region_x = cx / region_size;
-		xcell = cx - (cx / region_size) * region_size;
+			if (cx < 0 || cz < 0 || cx >= cells_across || cz >= cells_down)
+				continue;
 
-		col_end = 19 - clip;
-
-		for (col = clip; col < col_end; col++, cx++)
-		{
-			if (rightPlane < 0 && leftPlane > 0 && backPlane > 0 &&
-				cx >= 0 && cellz >= 0 && cx < cells_across && cellz < cells_down &&
-				PVS_ptr[col] != 0)
+			/* the PVS of the PSX: its 19 x 19 window; the cells past it are visible */
+			if (dx >= -MAP_PSX_HALF && dx <= MAP_PSX_HALF && dz >= -MAP_PSX_HALF && dz <= MAP_PSX_HALF)
 			{
-				target_barrel_region = (barrel_region_x & 1) + (barrel_region_z & 1) * 2;
-				cell_index = cell_ptrs[target_barrel_region * region_cells + xcell + zcell * region_size];
+				PVS_ptr = &CurrentPVS[(dz + MAP_PSX_HALF) * pvs_square + dx + MAP_PSX_HALF];
+
+				if (*PVS_ptr == 0)
+					continue;
+			}
+
+			psx_cell = InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes);
+
+			rx = cx / region_size;
+			rz = cz / region_size;
+			slot = (rx & 1) + (rz & 1) * 2;
+
+			/* outside the PSX window, a region that is loaded */
+			if (!psx_cell && (regions_unpacked[slot] != rx + rz * (cells_across / region_size) || loading_region[slot] != -1))
+				continue;
+
+			barrel_region_x = rx;
+			barrel_region_z = rz;
+			target_barrel_region = slot;
+
+			if (psx_cell)
+			{
+				last_target = slot;
 
 				/* NOTE: the original reloads anim_ptr here from anim_objs */
-				anim_ptr = &anim_obj_buffer[anim_objs];
+				map_anim_ptr = &anim_obj_buffer[map_anim_objs];
+			}
 
-				while (cell_index != 0xFFFF)
+			cell_index = cell_ptrs[slot * region_size * region_size + (cx % region_size) + (cz % region_size) * region_size];
+
+			while (cell_index != 0xFFFF)
+			{
+				cell_ptr = &cells[cell_index];
+				cop = (CELL_OBJECT *)cell_objects + cell_ptr->num;
+				cell_index = cell_ptr->next;
+
+				/* the PSX window: the game state, once a frame (cop->pad) */
+				if (psx_cell && cop->pad != (unsigned char)current_object_computed_value)
 				{
-					cell_ptr = &cells[cell_index];
-					cop = (CELL_OBJECT *)cell_objects + cell_ptr->num;
-
-					if (cop->pad != (unsigned char)current_object_computed_value)
-					{
-						model = modelpointers[cop->type];
-						shape_flags = model->shape_flags;
-
-						if (cop->pos.vx != -45678912 && (shape_flags & SHAPE_FLAG_NOCOLLIDE) == 0 &&
-							FrustrumCheck(cop, model->bounding_sphere) != -1)
-						{
-							if (shape_flags & SHAPE_FLAG_SPRITE)
-							{
-								/* a sprite */
-								/* NOTE: [A] psx-pc: no prim buffer and OT in memory (current->primptr / ot) */
-								Asm_PlotSprite(model, NULL, NULL, cop->yang);
-
-								sprite_z = draw_tr.vz;		/* gte_sttr */
-
-								if (wetness == 0 && gNight == 0 && (cop->yang & 0x20) == 0 && sprite_z < 10000)
-								{
-									PD_SetRotMatrix(&inv_camera_matrix);
-									PD_SetObjectRot(NULL);	/* [A] psx-pc: the 3D path (the translation is the sprite's) */
-
-									spr = modelpointers[cop->type];
-
-									if (sprite_z < 2000)
-									{
-										addSubdivSpriteShadow((POLYFT4LIT *)spr->poly_block, (SVECTOR *)spr->vertices);
-
-										if (model->num_polys == 2)
-											addSubdivSpriteShadow((POLYFT4LIT *)(spr->poly_block + 20), (SVECTOR *)spr->vertices);
-									}
-									else
-									{
-										addSpriteShadow((POLYFT4LIT *)spr->poly_block, (SVECTOR *)spr->vertices);
-
-										if (model->num_polys == 2)
-											addSpriteShadow((POLYFT4LIT *)(spr->poly_block + 20), (SVECTOR *)spr->vertices);
-									}
-
-									PD_SetRotMatrix(&face_camera);
-								}
-
-								/* trees leave ground debris, one in 16 */
-								if ((model->flags2 & MODEL_FLAG_TREE) && (treecount++ & 0xF) == 0)
-								{
-									if (groundDebrisPtr < &ground_debris[16])
-										*groundDebrisPtr++ = cop;
-								}
-
-								if (shape_flags & SHAPE_FLAG_ANIMOBJ)
-								{
-									if (anim_objs == 20)
-									{
-										anim_ptr = &anim_obj_buffer[19];
-										anim_objs = 19;
-									}
-
-									*anim_ptr++ = cop;
-									anim_objs++;
-								}
-							}
-							else if ((shape_flags & (SHAPE_FLAG_WATER | SHAPE_FLAG_TILE)) || (model->flags2 & (MODEL_FLAG_PATH | MODEL_FLAG_GRASS)))
-							{
-								/* a building */
-
-								/* alleys leave ground debris, one in 16 */
-								if ((model->flags2 & MODEL_FLAG_ALLEY) && (alleycount++ & 0xF) == 0)
-								{
-									if (groundDebrisPtr < &ground_debris[16])
-										*groundDebrisPtr++ = cop;
-								}
-
-								if (tiles_found < 128)
-									scratchpad.plot.tiles[tiles_found] = cop;
-								else
-									tile_overflow_buffer[tiles_found - 128] = cop;
-
-								tiles_found++;
-							}
-							else if (shape_flags & SHAPE_FLAG_TRANS)
-							{
-								transparent_buffer[shiny_found++] = cop;
-							}
-							else
-							{
-								if (cop->yang & 0xF)
-								{
-									cmat = &CompoundMatrix[cop->yang];
-
-									if (cmat->computed != (short)current_object_computed_value)
-									{
-										cmat->computed = current_object_computed_value;
-										Draw_MulMatrix0(&inv_camera_matrix, &matrixtable[cop->yang], (IMATRIX *)cmat);
-									}
-
-									PD_SetRotMatrix(&face_camera);
-								}
-
-								if (shape_flags & SHAPE_FLAG_ANIMOBJ)
-								{
-									*anim_ptr++ = cop;
-									anim_objs++;
-
-									if (anim_objs >= 11)
-									{
-										anim_ptr = &anim_obj_buffer[11];
-										anim_objs = 11;
-									}
-								}
-
-								/* 32 at a time through the scratchpad */
-								scratch_models[other_models_found & 0x1F] = cop;
-								other_models_found++;
-
-								if ((other_models_found & 0x1F) == 0)
-								{
-									CopyBlocks32(&model_object_ptrs[copied / 4], scratch_models, 128);
-									copied += 128;
-								}
-							}
-						}
-
-						cop->pad = current_object_computed_value;
-					}
-
-					cell_index = cell_ptr->next;
+					MapPsxObject(cop);
+					cop->pad = current_object_computed_value;
 				}
+
+				/* the drawing: once a frame (the PC's cop->computed) */
+				index = cop - (CELL_OBJECT *)cell_objects;
+				draw_new = 1;
+
+				if (index >= 0 && index < MAP_MAX_MARKS)
+				{
+					draw_new = map_draw_mark[index] != mark;
+					map_draw_mark[index] = mark;
+				}
+
+				if (draw_new)
+					MapDrawObject(cop);
 			}
-
-			if (++xcell == region_size)
-			{
-				xcell = 0;
-				barrel_region_x++;
-			}
-
-			rightPlane += rightcos;
-			leftPlane += leftcos;
-			backPlane += backcos;
-		}
-
-		if (++zcell == region_size)
-		{
-			zcell = 0;
-			barrel_region_z++;
-		}
-
-		PVS_ptr += pvs_square;
-		cellz++;
-	}
-
-	if (other_models_found & 0x1F)
-		CopyBlocks32(&model_object_ptrs[copied / 4], scratch_models, (other_models_found & 0x1F) * 4);
-
-	if (tiles_found != 0)
-	{
-		scratchpad.plot.tiles_poly_mode[0] = (void (*)())TilesPolyMode0;
-		scratchpad.plot.tiles_poly_mode[1] = (void (*)())TilesPolyMode1;
-		scratchpad.plot.tiles_poly_mode[2] = (void (*)())TilesPolyMode2;
-		scratchpad.plot.tiles_poly_mode[3] = (void (*)())TilesPolyMode3;
-		scratchpad.plot.tiles_poly_mode[4] = (void (*)())TilesPolyMode4;
-		scratchpad.plot.tiles_poly_mode[5] = (void (*)())TilesPolyMode5;
-
-		DrawTILES(tiles_found);
-	}
-
-
-	if (other_models_found != 0)
-	{
-		if (gInMotel == 1)
-		{
-			DrawMotelModel(model_object_ptrs, other_models_found);
-		}
-		else
-		{
-			/* NOTE: [A] psx-pc: scratchpad.plot.tile.ot_first (the address field of the OT tag
-			   current->ot[4222]) is not written: nothing reads it and the OT is not in memory. */
-
-			if (gRainCount != 0 || gNight != 0)
-			{
-				scratchpad.plot.planeColours[0] = ambient;
-				scratchpad.plot.planeColours[1] = ambient + 0x10101;
-				scratchpad.plot.planeColours[2] = ambient + 0x20202;
-				scratchpad.plot.planeColours[3] = ambient + 0x30303;
-				scratchpad.plot.planeColours[4] = ambient + 0x40404;
-				scratchpad.plot.planeColours[5] = ambient + 0x30303;
-				scratchpad.plot.planeColours[6] = ambient + 0x20202;
-				scratchpad.plot.planeColours[7] = ambient + 0x10101;
-			}
-			else
-			{
-				scratchpad.plot.planeColours[0] = 0x808080;
-				scratchpad.plot.planeColours[1] = 0x707070;
-				scratchpad.plot.planeColours[2] = 0x606060;
-				scratchpad.plot.planeColours[3] = 0x505050;
-				scratchpad.plot.planeColours[4] = 0x404040;
-				scratchpad.plot.planeColours[5] = 0x505050;
-				scratchpad.plot.planeColours[6] = 0x606060;
-				scratchpad.plot.planeColours[7] = 0x707070;
-			}
-
-			scratchpad.plot.tile_poly[0] = (void (*)())TilePolyF3;
-			scratchpad.plot.tile_poly[1] = (void (*)())TilePolyF4;
-			scratchpad.plot.tile_poly[2] = (void (*)())TilePolyFT3;
-			scratchpad.plot.tile_poly[3] = (void (*)())TilePolyFT4;
-			scratchpad.plot.tile_poly[4] = (void (*)())Tile_NullPoly;
-			scratchpad.plot.tile_poly[5] = (void (*)())Tile_NullPoly;
-			scratchpad.plot.tile_poly[6] = (void (*)())TilePolyFT3_Sub1;
-			scratchpad.plot.tile_poly[7] = (void (*)())TilePolyFT4_Sub1;
-			scratchpad.plot.tile_poly[8] = (void (*)())Tile_NullPoly;
-			scratchpad.plot.tile_poly[9] = (void (*)())Tile_NullPoly;
-			scratchpad.plot.tile_poly[10] = (void (*)())TilePolyFT3_Sub2;
-			scratchpad.plot.tile_poly[11] = (void (*)())TilePolyFT4_Sub2;
-
-			/* NOTE: [A] psx-pc: scratchpad.plot.ot is the OT index tile_ot_base */
-			if (GameLevel == 1 || GameLevel == 5)
-				tile_ot_base = 50;
-			else
-				tile_ot_base = 0;
-
-			/* NOTE: the subdivision edge table, stored as 4 dwords in the original */
-			scratchpad.plot.subdiv_edges[0] = 0x1C609D8E;
-			scratchpad.plot.subdiv_edges[1] = 0x01F3C596;
-			scratchpad.plot.subdiv_edges[2] = 0x3D8B1B2C;
-			scratchpad.plot.subdiv_edges[3] = 0x00000330;
-			scratchpad.plot.subdiv_edges[4] = 0x182FC2C6;
-			scratchpad.plot.subdiv_edges[5] = 0x0A54BD50;
-			scratchpad.plot.subdiv_edges[6] = 0x41492398;
-			scratchpad.plot.subdiv_edges[7] = 0x00002B62;
-
-			DrawAllBuildings(model_object_ptrs, other_models_found, current);	/* NOTE: [A] psx-pc: no primptr */
 		}
 	}
 
-	for (j = 0; j < anim_objs; j++)
+	/* the barrel globals as DrawMapPSX leaves them */
+	SetPsxBarrelEnd(cellx, cellz);
+
+	if (last_target != -1)
+		target_barrel_region = last_target;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	/* the animated objects of the PSX window: their lights (rand()), as DrawMapPSX */
+
+	for (j = 0; j < map_anim_objs; j++)
 	{
 		cop = anim_obj_buffer[j];
 
@@ -617,13 +1013,145 @@ void DrawMapPSX(void)
 
 		Apply_Inv_CameraMatrix(&newpos);
 
-		PD_SetRotMatrix(&matrixtable[cop->yang]);
-
 		DrawAnimatingObject(modelpointers[cop->type], cop);
 	}
+#if 0
+	/* the PC DrawMap, normal view (the lists of the PC draw types) */
+	for (vloop = vpos; vloop < vcount; vloop++)
+	{
+		hpos = arc[2 * vloop + 2];
 
-	if (shiny_found != 0)
-		DrawShinyObjects(shiny_found);
+		if (hpos != -1)
+		{
+			cellx = cellxpos + hpos;
+			hcount = arc[2 * vloop + 3] + hpos;
+
+			camera.barrel_region_x = (cellxpos + hpos) / region_size;
+			camx = cellxpos + hpos - region_size * camera.barrel_region_x;
+
+			for (hloop = hpos; hloop < hcount; hloop++)
+			{
+				if (cellx >= 0 && cellz >= 0 && cellx < cells_across && cellz < cells_down && PVS_ptr[hloop])
+				{
+					camera.current_barrel_region = (camera.barrel_region_x & 1) + 2 * (camera.barrel_region_z & 1);
+
+					for (i = cell_ptrs[region_size * camz + camx + cell_region_size * camera.current_barrel_region]; i != -1; i = cdp->next)
+					{
+						cdp = &cells[i];
+						cop = &cell_objects[cdp->num];
+
+						if (cop->computed == current_object_computed_value || cop->ghost)
+							continue;
+
+						if (ModelActive[cop->type])
+						{
+							switch (draw_type[cop->type])
+							{
+								case DRAW_NORMAL:
+									DrawCellObjectCheckIfRoad(cop);
+									break;
+								case DRAW_WATER:
+									water_objects[water_count++] = cop;
+									break;
+								case DRAW_SHADOW:
+									shadow_objects[shadow_count++] = cop;
+									break;
+								case DRAW_ALPHA:
+									alpha_objects[alpha_count++] = cop;
+									break;
+								case DRAW_SUBMERGED:
+									if (DrawSubmergedObjects)
+										DrawCellObjectCheckIfRoad(cop);
+									break;
+								case DRAW_TRANS:
+									trans_objects[trans_count++] = cop;
+									break;
+								case DRAW_NEON:
+									neon_objects[neon_count++] = cop;
+									break;
+							}
+						}
+
+						cop->computed = current_object_computed_value;
+					}
+				}
+
+				if (++camx == region_size)
+				{
+					camx = 0;
+					camera.barrel_region_x++;
+				}
+
+				cellx++;
+			}
+		}
+
+		if (++camz == region_size)
+		{
+			camz = 0;
+			camera.barrel_region_z++;
+		}
+
+		PVS_ptr += pvs_square;
+		cellz++;
+	}
+#endif
+}
+
+// [0x4f1429] [D] [A]
+// NOTE: [A] psx-pc: the PSX water objects of DrawMap (DrawCellObject: DrawBoatModel).
+void DrawWater(void)
+{
+	CELL_OBJECT **list;
+	int count;
+
+	if (water_count)
+	{
+		CurrentRotationMatrix = &inv_camera_matrix_f;
+
+		count = water_count;
+		list = water_objects;
+
+		while (count--)
+			DrawCellObject(*list++);
+	}
+}
+
+// [0x4f1484] [D] [A]
+// NOTE: [A] psx-pc: the PSX SHAPE_FLAG_TRANS objects are the shiny window reflections, drawn by
+// the PSX DrawShinyObjects (the PD path, transparent_buffer pointing at trans_objects meanwhile)
+// for now; the PC draws its trans objects by DrawCellObject with force_transparency 2 (below).
+// TODO: psx-pc stage 4 - the shine of the PSX shiny objects on the PC drawing.
+void DrawTransparentObjects(void)
+{
+	CELL_OBJECT **save_list;
+
+	if (trans_count)
+	{
+		save_list = transparent_buffer;
+		transparent_buffer = trans_objects;
+		DrawShinyObjects(trans_count);
+		transparent_buffer = save_list;
+	}
+#if 0
+	CELL_OBJECT **list;
+	int count;
+
+	if (trans_count)
+	{
+		CurrentRotationMatrix = &inv_camera_matrix;
+
+		count = trans_count;
+		list = trans_objects;
+
+		force_transparency = 2;
+
+		while (count--)
+			DrawCellObject(*list++);
+
+		force_transparency = 0;
+	}
+#endif
 }
 
 // [0x2D79C] [D]
@@ -639,8 +1167,8 @@ void SetupDrawMap(void)
 // [0x2D7C4] [D] [A]
 // ControlMap, the PVS of the camera cell, the window corner (cellx/cellz), the compound
 // matrices of the 4 main angles and the ambient colour.
-// NOTE: [A] psx-pc: MulMatrix0 is Draw_MulMatrix0 and gte_SetRotMatrix PD_SetRotMatrix (the
-// drawing's GTE, not the step's).
+// NOTE: [A] psx-pc: MulMatrix0 is Draw_MulMatrix0 (the drawing's GTE, not the step's);
+// gte_SetRotMatrix(face_camera) is not made (the PC drawing takes its transforms itself).
 void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient)
 {
 	int cx;
@@ -683,7 +1211,6 @@ void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient)
 	SetFrustrumMatrix();
 
 	scratchpad.plot.matrix = face_camera;
-	PD_SetRotMatrix(&face_camera);
 #if 0
 	for (i = 0; i < 64; i += 16)
 		MulMatrix0(&inv_camera_matrix, &matrixtable[i], (IMATRIX *)&CompoundMatrix[i]);
@@ -782,12 +1309,6 @@ void CalcObjectRotationMatrices(void)
 #endif
 }
 
-// [0x31048] [D]
-// Empty: the unused slots of the tile polygon table.
-void Tile_NullPoly(void)
-{
-}
-
 // [0x35B5C] [D]
 // Unpacks a 32 KB image backwards from its end: a signed count byte, then -count + 2
 // copies of the next byte, or count + 1 literal bytes.
@@ -829,1440 +1350,14 @@ char *decomp_asm(char *destBuffer, char *compressedData)
 	return compressedData;
 }
 
-/* ---- Buildings (DrawAllBuildings -> DrawTile) -------------------------------------------
-   The original is hand-written asm: DrawTile and its fragments share registers instead of
-   arguments. The registers they share are the tile_* statics below; the poly handlers are
-   called through scratchpad.plot.tile_poly (set up by DrawMapPSX) with the poly in
-   tile_polys.
-
-   Model layout used here (D1 PSX tile models):
-   - vertices (SVECTOR), all transformed once into tile_sxy;
-   - point_normals: the plane groups. Word 0: bits 0-7 the group count, bits 16-31 the byte
-     offset of the group headers after the table; then one 24-byte light matrix block per 3
-     groups: 3 plane normals (L) and their distances (BK);
-   - each group header word: bits 0-7 the poly count, 8-15 the bytes of run words to skip
-     when the group faces away, 16-25 the bytes of its polys, bit 30 no colour rotation by
-     yang, bits 24-28 the colour index, bit 31 draw at the model depth; then the run words:
-     bits 0-15 a signed distance * 2, 0-4 the polys in the run, 16-25 (>> 14) their bytes,
-     24-31 the bytes left to the next group header;
-   - polys: word 0 bits 0-2 the type (F3 F4 FT3 FT4), 5-6 the subdivision bits. */
-
-static char *tile_prim;					/* $v0: primptr */
-static unsigned int *tile_polys;		/* $a1: the current poly */
-static unsigned int tile_colour;		/* scratch 0xC: plane colour of the group */
-static unsigned short tile_tpage;		/* $t4 >> 16 after Tile_GetPolyTPage */
-static unsigned short tile_clut;		/* $t5 >> 16 after Tile_GetPolyTPage */
-static int tile_near;					/* $s5 - scratch: 4 for each bit-31 group */
-static int tile_ot_near;				/* scratch 0x78: OT entry at the model depth (psx-pc: an index) */
-static int tile_ot_far;					/* scratch 0x1EC: OT entry 0x400 further back (an index) */
-static unsigned int tile_sxy[256];		/* scratch 0x1F0: screen xy of every vertex */
-static PD_VIEW tile_view[256];			/* [A] psx-pc: the same vertices in view space (the 3D path) */
-static PD_VIEW tile_rtpt_view[3];		/* [A] psx-pc: of the last rtpt */
-static unsigned int *tile_sxy_next;		/* $s0 */
-static int tile_verts_left;				/* $t7 */
-static SVECTOR *tile_verts;				/* $a0 */
-static unsigned int *tile_lights;		/* $a3: light matrix blocks */
-static SVECTOR *tile_model_verts;		/* scratch 0x74: the model's vertices */
-static unsigned int tile_mesh_clut;		/* RGB0: clut << 16 of the subdivided quad */
-static unsigned int tile_mesh_tpage;	/* RGB1: tpage << 16 of the subdivided quad */
-static unsigned int tile_clip_out[8][2];	/* scratch 0x3C0: the clipped polygon, xy and uv words */
-static int tile_clip_count;				/* $s2: its vertex count */
-static int tile_clip_delta[3];			/* scratch 0x324..0x32C: dy, du, dv of the clipped edge */
-static unsigned int tile_rtpt[3];		/* [A] SXY0-2 of the last rtpt of Tile_LoadVerts */
-static SVECTOR tile_campos;				/* [A] V0: the camera in model space */
-static int tile_plane[3];				/* [A] MAC1-3 of Tile_SetLightMatrix: the plane distances */
-static int tile_clip_entry;				/* [A] the OT index Tile_ClipQuad passes to Tile_AddClipped* */
-
-/* the quads of the meshes, 4 mesh indices of 5 bits each from bit 1 (corners 0, 1, 3, 2) */
-static const unsigned int tile_mesh_quads1[4] =		/* 0x89444 */
-{
-	0x00041840, 0x00052082, 0x00073106, 0x00083948
-};
-
-static const unsigned int tile_mesh_quads2[16] =	/* 0x89454 */
-{
-	0x00051040, 0x000428C2, 0x00092186, 0x000849CC, 0x000B5212, 0x000A6248, 0x000E6A98, 0x000D8B20,
-	0x000C810A, 0x00107944, 0x0011941E, 0x00149C64, 0x0018A362, 0x0017C39A, 0x0016BD5C, 0x001572D4
-};
-
-// NOTE: [A] helper: the FT3/FT4 handlers link to the model-depth OT entry when a bit-31 group
-// was seen ($s5 & 0xF), else to the far entry (the original keeps that list in scratch[0] and
-// writes it back after the model, which is the same as linking to it directly).
-static int Tile_PolyOT(void)
-{
-	return (tile_near & 0xF) != 0 ? tile_ot_near : tile_ot_far;
-}
-
-// [0x30380] [D] [A]
-// word 0: type, vertex indices in bits 8, 16, 24; word 1: colour and GPU code.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-// The code byte of word 1 gives the semi-transparency, as on the GPU.
-void TilePolyF3(void)
-{
-	unsigned int w0 = tile_polys[0];
-	unsigned int c = tile_polys[1];
-	PD_VERT v[3];
-
-	PD_VIEW p[3];
-
-	PD_SetVert(&v[0], tile_sxy[(w0 >> 8) & 0x7F], 0, c);
-	PD_SetVert(&v[1], tile_sxy[(w0 >> 16) & 0x7F], 0, c);
-	PD_SetVert(&v[2], tile_sxy[(w0 >> 24) & 0x7F], 0, c);
-	p[0] = tile_view[(w0 >> 8) & 0x7F];
-	p[1] = tile_view[(w0 >> 16) & 0x7F];
-	p[2] = tile_view[(w0 >> 24) & 0x7F];
-	PD_AddPoly3(tile_ot_near, 3, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v, p);
-	tile_polys += 2;
-#if 0
-	POLY_F3 *prim = (POLY_F3 *)tile_prim;
-	unsigned int w0 = tile_polys[0];
-
-	setPolyF3(prim);
-	*(unsigned int *)&prim->r0 = tile_polys[1];
-	*(unsigned int *)&prim->x0 = tile_sxy[(w0 >> 8) & 0x7F];
-	*(unsigned int *)&prim->x1 = tile_sxy[(w0 >> 16) & 0x7F];
-	*(unsigned int *)&prim->x2 = tile_sxy[(w0 >> 24) & 0x7F];
-	addPrim(tile_ot_near, prim);
-	tile_prim += sizeof(POLY_F3);
-	tile_polys += 2;
-#endif
-}
-
-// [0x303E8] [D] [A]
-// word 1: vertex indices 0..3 (the original orders them 0, 1, 3, 2); word 2: colour and code.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-void TilePolyF4(void)
-{
-	unsigned int w1 = tile_polys[1];
-	unsigned int c = tile_polys[2];
-	PD_VERT v[4];
-
-	PD_VIEW p[4];
-
-	PD_SetVert(&v[0], tile_sxy[w1 & 0x7F], 0, c);
-	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0x7F], 0, c);
-	PD_SetVert(&v[2], tile_sxy[(w1 >> 24) & 0x7F], 0, c);
-	PD_SetVert(&v[3], tile_sxy[(w1 >> 16) & 0x7F], 0, c);
-	p[0] = tile_view[w1 & 0x7F];
-	p[1] = tile_view[(w1 >> 8) & 0x7F];
-	p[2] = tile_view[(w1 >> 24) & 0x7F];
-	p[3] = tile_view[(w1 >> 16) & 0x7F];
-	PD_AddPoly3(tile_ot_near, 4, PD_CodeFlags(c) & (PD_SEMITRANS | PD_SHADETEX), 0, 0, v, p);
-	tile_polys += 3;
-#if 0
-	POLY_F4 *prim = (POLY_F4 *)tile_prim;
-	unsigned int w1 = tile_polys[1];
-
-	setPolyF4(prim);
-	*(unsigned int *)&prim->r0 = tile_polys[2];
-	*(unsigned int *)&prim->x0 = tile_sxy[w1 & 0x7F];
-	*(unsigned int *)&prim->x1 = tile_sxy[(w1 >> 8) & 0x7F];
-	*(unsigned int *)&prim->x2 = tile_sxy[(w1 >> 24) & 0x7F];
-	*(unsigned int *)&prim->x3 = tile_sxy[(w1 >> 16) & 0x7F];
-	addPrim(tile_ot_near, prim);
-	tile_prim += sizeof(POLY_F4);
-	tile_polys += 3;
-#endif
-}
-
-// [0x30474] [D] [A]
-// NOTE: [A] shared asm fragment of TilePolyFT3/FT4, results in tile_tpage and tile_clut: word 0
-// bits 8-15 the texture page, 16-22 the clut (indexed from that page's clut row, unchecked as
-// in the original). The OT link and the uv/xy loads it also does are in the callers.
-void Tile_GetPolyTPage(void)
-{
-	unsigned int w0 = tile_polys[0];
-	int page = (w0 >> 8) & 0xFF;
-
-	tile_tpage = texture_pages[page];
-	tile_clut = texture_cluts[0][page * 32 + ((w0 >> 16) & 0x7F)];
-}
-
-// [0x30520] [D] [A]
-// word 1: vertex indices 0..2; word 2: uv0, uv1; word 3: uv2.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-void TilePolyFT3(void)
-{
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-	PD_VERT v[3];
-
-	Tile_GetPolyTPage();
-	PD_VIEW p[3];
-
-	PD_SetVert(&v[0], tile_sxy[w1 & 0xFF], w2, tile_colour);
-	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0xFF], w2 >> 16, tile_colour);
-	PD_SetVert(&v[2], tile_sxy[(w1 >> 16) & 0xFF], w3, tile_colour);
-	p[0] = tile_view[w1 & 0xFF];
-	p[1] = tile_view[(w1 >> 8) & 0xFF];
-	p[2] = tile_view[(w1 >> 16) & 0xFF];
-	PD_AddPoly3(Tile_PolyOT(), 3, PD_CodeFlags(tile_colour | 0x24000000), tile_tpage, tile_clut, v, p);
-	tile_polys += 4;
-#if 0
-	POLY_FT3 *prim = (POLY_FT3 *)tile_prim;
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-
-	Tile_GetPolyTPage();
-	setPolyFT3(prim);
-	*(unsigned int *)&prim->r0 = tile_colour | 0x24000000;
-	*(unsigned int *)&prim->x0 = tile_sxy[w1 & 0xFF];
-	*(unsigned int *)&prim->x1 = tile_sxy[(w1 >> 8) & 0xFF];
-	*(unsigned int *)&prim->x2 = tile_sxy[(w1 >> 16) & 0xFF];
-	*(unsigned short *)&prim->u0 = w2;
-	*(unsigned short *)&prim->u1 = w2 >> 16;
-	*(unsigned short *)&prim->u2 = w3;
-	prim->clut = tile_clut;
-	prim->tpage = tile_tpage;
-	addPrim(Tile_PolyOT(), prim);
-	tile_prim += sizeof(POLY_FT3);
-	tile_polys += 4;
-#endif
-}
-
-// [0x3056C] [D] [A]
-// word 1: vertex indices 0..3 (drawn 0, 1, 3, 2); word 2: uv0, uv1; word 3: uv3, uv2.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-void TilePolyFT4(void)
-{
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-	PD_VERT v[4];
-
-	Tile_GetPolyTPage();
-	PD_VIEW p[4];
-
-	PD_SetVert(&v[0], tile_sxy[w1 & 0xFF], w2, tile_colour);
-	PD_SetVert(&v[1], tile_sxy[(w1 >> 8) & 0xFF], w2 >> 16, tile_colour);
-	PD_SetVert(&v[2], tile_sxy[(w1 >> 24) & 0xFF], w3 >> 16, tile_colour);
-	PD_SetVert(&v[3], tile_sxy[(w1 >> 16) & 0xFF], w3, tile_colour);
-	p[0] = tile_view[w1 & 0xFF];
-	p[1] = tile_view[(w1 >> 8) & 0xFF];
-	p[2] = tile_view[(w1 >> 24) & 0xFF];
-	p[3] = tile_view[(w1 >> 16) & 0xFF];
-	PD_AddPoly3(Tile_PolyOT(), 4, PD_CodeFlags(tile_colour | 0x2C000000), tile_tpage, tile_clut, v, p);
-	tile_polys += 4;
-#if 0
-	POLY_FT4 *prim = (POLY_FT4 *)tile_prim;
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-
-	Tile_GetPolyTPage();
-	setPolyFT4(prim);
-	*(unsigned int *)&prim->r0 = tile_colour | 0x2C000000;
-	*(unsigned int *)&prim->x0 = tile_sxy[w1 & 0xFF];
-	*(unsigned int *)&prim->x1 = tile_sxy[(w1 >> 8) & 0xFF];
-	*(unsigned int *)&prim->x2 = tile_sxy[(w1 >> 24) & 0xFF];
-	*(unsigned int *)&prim->x3 = tile_sxy[(w1 >> 16) & 0xFF];
-	*(unsigned short *)&prim->u0 = w2;
-	*(unsigned short *)&prim->u1 = w2 >> 16;
-	*(unsigned short *)&prim->u2 = w3 >> 16;
-	*(unsigned short *)&prim->u3 = w3;
-	prim->clut = tile_clut;
-	prim->tpage = tile_tpage;
-	addPrim(Tile_PolyOT(), prim);
-	tile_prim += sizeof(POLY_FT4);
-	tile_polys += 4;
-#endif
-}
-
-// [0x30464] [D] [A]
-// NOTE: FT3 is never subdivided; the original only writes 0x8080 to the unused GTE RES1.
-// NOTE: [A] psx-pc: the write to the unused GTE RES1 is left out.
-void TilePolyFT3_Sub1(void)
-{
-	TilePolyFT3();
-#if 0
-	MTC2(0x8080, 23);
-	TilePolyFT3();
-#endif
-}
-
-// [0x307E8] [D] [A]
-// NOTE: as TilePolyFT3_Sub1 with 0x408080.
-// NOTE: [A] psx-pc: the write to the unused GTE RES1 is left out.
-void TilePolyFT3_Sub2(void)
-{
-	TilePolyFT3();
-#if 0
-	MTC2(0x408080, 23);
-	TilePolyFT3();
-#endif
-}
-
-// [0x30718] [D] [A]
-// NOTE: [A] asm fragment: the quad as a 3x3 mesh (Tile_MakeMesh_Sub1) of 4 quads. The mesh goes
-// through rtpt 3 vertices at a time, but the original stores SZ0-SZ2 (SZ0 is the last vertex
-// of the previous rtpt), so each vertex gets the depth of the one before it; kept.
-// NOTE: [A] psx-pc: rtpt is Draw_Rtps; the SZ FIFO (SZ0) is draw_last_sz, the screen z of the
-// last projection of this file.
-void TilePolyFT4_Sub1(void)
-{
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	unsigned int xy[3];
-	int z[3];
-	int sz0;
-	int i;
-	int k;
-
-	Tile_GetTPageClut();
-	tile_mesh_clut = tile_clut << 16;
-	tile_mesh_tpage = tile_tpage << 16;
-	Tile_MakeMesh_Sub1();
-
-	for (i = 0; i < 9; i += 3)
-	{
-		sz0 = draw_last_sz;		/* SZ0 after the rtpt: the last screen z before it */
-
-		for (k = 0; k < 3; k++)
-			xy[k] = Draw_Rtps(&scratchpad.plot.mesh[i + k], &z[k]);
-
-		mesh[i * 2] = xy[0];
-		mesh[i * 2 + 1] = sz0;
-		mesh[i * 2 + 2] = xy[1];
-		mesh[i * 2 + 3] = z[0];
-		mesh[i * 2 + 4] = xy[2];
-		mesh[i * 2 + 5] = z[1];
-	}
-
-	Tile_SubdivQuad(tile_mesh_quads1, 4);
-	tile_polys += 4;
-#if 0
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	int i;
-
-	Tile_GetTPageClut();
-	tile_mesh_clut = tile_clut << 16;
-	tile_mesh_tpage = tile_tpage << 16;
-	Tile_MakeMesh_Sub1();
-
-	for (i = 0; i < 9; i += 3)
-	{
-		gte_ldv3((SVECTOR *)&scratchpad.plot.mesh[i], (SVECTOR *)&scratchpad.plot.mesh[i + 1], (SVECTOR *)&scratchpad.plot.mesh[i + 2]);
-		gte_rtpt();
-		mesh[i * 2] = MFC2(12);
-		mesh[i * 2 + 1] = MFC2(16);
-		mesh[i * 2 + 2] = MFC2(13);
-		mesh[i * 2 + 3] = MFC2(17);
-		mesh[i * 2 + 4] = MFC2(14);
-		mesh[i * 2 + 5] = MFC2(18);
-	}
-
-	Tile_SubdivQuad(tile_mesh_quads1, 4);
-	tile_polys += 4;
-#endif
-}
-
-// [0x30F60] [D] [A]
-// NOTE: [A] asm fragment: the quad as a 5x5 mesh (Tile_MakeMesh_Sub2) of 16 quads; 8 rtpt
-// (SXY0-2, SZ1-3) and one rtps for the 25 vertices.
-// NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps.
-void TilePolyFT4_Sub2(void)
-{
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	unsigned int xy[3];
-	int z[3];
-	int i;
-	int k;
-
-	Tile_GetTPageClut();
-	tile_mesh_clut = tile_clut << 16;
-	tile_mesh_tpage = tile_tpage << 16;
-	Tile_MakeMesh_Sub2();
-
-	for (i = 0; i < 24; i += 3)
-	{
-		for (k = 0; k < 3; k++)
-			xy[k] = Draw_Rtps(&scratchpad.plot.mesh[i + k], &z[k]);
-
-		mesh[i * 2] = xy[0];
-		mesh[i * 2 + 1] = z[0];
-		mesh[i * 2 + 2] = xy[1];
-		mesh[i * 2 + 3] = z[1];
-		mesh[i * 2 + 4] = xy[2];
-		mesh[i * 2 + 5] = z[2];
-	}
-
-	xy[0] = Draw_Rtps(&scratchpad.plot.mesh[24], &z[0]);
-	mesh[48] = xy[0];
-	mesh[49] = z[0];
-
-	Tile_SubdivQuad(tile_mesh_quads2, 16);
-	tile_polys += 4;
-#if 0
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	int i;
-
-	Tile_GetTPageClut();
-	tile_mesh_clut = tile_clut << 16;
-	tile_mesh_tpage = tile_tpage << 16;
-	Tile_MakeMesh_Sub2();
-
-	for (i = 0; i < 24; i += 3)
-	{
-		gte_ldv3((SVECTOR *)&scratchpad.plot.mesh[i], (SVECTOR *)&scratchpad.plot.mesh[i + 1], (SVECTOR *)&scratchpad.plot.mesh[i + 2]);
-		gte_rtpt();
-		mesh[i * 2] = MFC2(12);
-		mesh[i * 2 + 1] = MFC2(17);
-		mesh[i * 2 + 2] = MFC2(13);
-		mesh[i * 2 + 3] = MFC2(18);
-		mesh[i * 2 + 4] = MFC2(14);
-		mesh[i * 2 + 5] = MFC2(19);
-	}
-
-	gte_ldv0((SVECTOR *)&scratchpad.plot.mesh[24]);
-	gte_rtps();
-	mesh[48] = MFC2(14);
-	mesh[49] = MFC2(19);
-
-	Tile_SubdivQuad(tile_mesh_quads2, 16);
-	tile_polys += 4;
-#endif
-}
-
-// NOTE: [A] helper: a corner of the mesh, vertex vi of the model.
-static void Tile_MeshCorner(int mi, int vi)
-{
-	MVERTEX *m = &scratchpad.plot.mesh[mi];
-	SVECTOR *v = &tile_model_verts[vi];
-
-	m->vx = v->vx;
-	m->vy = v->vy;
-	m->vz = v->vz;
-}
-
-// NOTE: [A] helper: the midpoints of the mesh. Each step is the next source point s and the point d
-// it makes: d = (previous source + s) / 2, starting from corner 0. mask clears bit 0 of v again in
-// each new uv (Tile_MakeMesh_Sub2 only).
-static void Tile_MeshMidpoints(int s, int d, unsigned short *prevuv, MVERTEX *prev, int mask)
-{
-	unsigned short *uv = scratchpad.plot.mesh_uv;
-	MVERTEX *mesh = scratchpad.plot.mesh;
-	unsigned short cur = uv[s];
-
-	uv[d] = ((*prevuv + cur) >> 1) & mask;
-	*prevuv = cur;
-
-	mesh[d].vx = (prev->vx + mesh[s].vx) >> 1;
-	mesh[d].vy = (prev->vy + mesh[s].vy) >> 1;
-	mesh[d].vz = (prev->vz + mesh[s].vz) >> 1;
-	prev->vx = mesh[s].vx;
-	prev->vy = mesh[s].vy;
-	prev->vz = mesh[s].vz;
-}
-
-// [0x305D0] [D] [A]
-// NOTE: [A] asm fragment: the 3x3 mesh of the quad: corners 0, 2, 8, 6 are poly vertices 0-3 (word 1)
-// and uv 0, 1, 3, 2 (words 2, 3; bit 0 of v cleared so that two uv words add without a carry into
-// v), then 1 = (0 + 2) / 2, 5 = (2 + 8) / 2, 7 = (8 + 6) / 2, 3 = (6 + 0) / 2, 4 = (0 + 8) / 2.
-void Tile_MakeMesh_Sub1(void)
-{
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-	unsigned short *uv = scratchpad.plot.mesh_uv;
-	unsigned int src = 0x100D04;
-	unsigned int dst = 0x86EA2;
-	unsigned short prevuv;
-	MVERTEX prev;
-	int i;
-
-	Tile_MeshCorner(0, w1 & 0xFF);
-	Tile_MeshCorner(2, (w1 >> 8) & 0xFF);
-	Tile_MeshCorner(8, (w1 >> 16) & 0xFF);
-	Tile_MeshCorner(6, (w1 >> 24) & 0xFF);
-
-	uv[0] = w2 & 0xFEFF;
-	uv[2] = (w2 >> 16) & 0xFEFF;
-	uv[6] = (w3 >> 16) & 0xFEFF;
-	uv[8] = w3 & 0xFEFF;
-
-	prevuv = uv[0];
-	prev = scratchpad.plot.mesh[0];
-
-	for (i = 0; i < 5; i++)
-	{
-		Tile_MeshMidpoints((src & 0x1E) >> 1, (dst & 0x1E) >> 1, &prevuv, &prev, 0xFFFF);
-		src >>= 4;
-		dst >>= 4;
-	}
-}
-
-// [0x3110C] [D] [A]
-// NOTE: [A] asm fragment: the 5x5 mesh as Tile_MakeMesh_Sub1: corners 0, 7, 22, 19, then 21
-// midpoints from scratchpad.plot.subdiv_edges (sources in words 0-3, points in 4-7, 6 indices of
-// 5 bits per word from bit 1), each uv masked again.
-void Tile_MakeMesh_Sub2(void)
-{
-	unsigned int w1 = tile_polys[1];
-	unsigned int w2 = tile_polys[2];
-	unsigned int w3 = tile_polys[3];
-	unsigned short *uv = scratchpad.plot.mesh_uv;
-	unsigned int *edges = scratchpad.plot.subdiv_edges;
-	unsigned int src = 0;
-	unsigned int dst = 0;
-	unsigned short prevuv;
-	MVERTEX prev;
-	int i;
-
-	uv[0] = w2 & 0xFEFF;
-	uv[7] = (w2 >> 16) & 0xFEFF;
-	uv[19] = (w3 >> 16) & 0xFEFF;
-	uv[22] = w3 & 0xFEFF;
-
-	Tile_MeshCorner(0, w1 & 0xFF);
-	Tile_MeshCorner(7, (w1 >> 8) & 0xFF);
-	Tile_MeshCorner(22, (w1 >> 16) & 0xFF);
-	Tile_MeshCorner(19, (w1 >> 24) & 0xFF);
-
-	prevuv = uv[0];
-	prev = scratchpad.plot.mesh[0];
-
-	for (i = 0; i < 21; i++)
-	{
-		if (i % 6 == 0)
-		{
-			src = edges[i / 6];
-			dst = edges[i / 6 + 4];
-		}
-
-		Tile_MeshMidpoints((src & 0x3E) >> 1, (dst & 0x3E) >> 1, &prevuv, &prev, 0xFEFF);
-		src >>= 5;
-		dst >>= 5;
-	}
-}
-
-// [0x30BF0] [D] [A]
-// NOTE: [A] asm fragment, the same as Tile_GetPolyTPage (texture_cluts follows texture_pages, the
-// original indexes both from $s6): results in tile_tpage and tile_clut.
-void Tile_GetTPageClut(void)
-{
-	unsigned int w0 = tile_polys[0];
-	int page = (w0 >> 8) & 0xFF;
-
-	tile_tpage = texture_pages[page];
-	tile_clut = texture_cluts[0][page * 32 + ((w0 >> 16) & 0x7F)];
-}
-
-// [0x30C20] [D] [A]
-// NOTE: [A] asm fragment: draws the quads of the transformed mesh (table: 4 mesh indices per
-// quad). A quad is dropped when its depth (the sum of the 4 SZ / 8) is under 32 or it is off
-// one side of the screen. Near ones (depth <= 320) that reach past x -128..640 are clipped
-// there (Tile_ClipQuad). Bit-31 groups sort each quad by its own depth in scratchpad.plot.ot,
-// the rest go to the far entry as TilePolyFT4.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-// scratchpad.plot.ot is the OT index tile_ot_base.
-void Tile_SubdivQuad(const unsigned int *table, int count)
-{
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	unsigned short *uv = scratchpad.plot.mesh_uv;
-	unsigned int colour = tile_colour | 0x2C000000;
-
-	do
-	{
-		unsigned int w = *table++;
-		int a = (w >> 1) & 0x1F;
-		int b = (w >> 6) & 0x1F;
-		int c = (w >> 11) & 0x1F;
-		int d = (w >> 16) & 0x1F;
-		unsigned int uv0 = uv[a] | tile_mesh_clut;
-		unsigned int uv1 = uv[b] | tile_mesh_tpage;
-		unsigned int xa = mesh[a * 2];
-		unsigned int xb = mesh[b * 2];
-		unsigned int xc = mesh[c * 2];
-		unsigned int xd = mesh[d * 2];
-		unsigned int all = xa & xb & xc & xd;
-		unsigned int any = (xa | xb | xc | xd) & 0x80008000;
-		int depth = (int)(mesh[a * 2 + 1] + mesh[b * 2 + 1] + mesh[c * 2 + 1] + mesh[d * 2 + 1]) >> 3;
-		unsigned int uvc, uvd;
-		int entry;
-		PD_VERT v[4];
-
-		if (depth < 0x20)
-			continue;
-
-		/* all left (x < 0) or all above (y < 0), else all right (x >= 512) or below (y >= 256) */
-		if ((all & 0x80008000) != 0)
-			continue;
-		if (any == 0)
-		{
-			if ((all & 0x1000200) != 0)
-				continue;
-		}
-		else if ((any & 0x8000) == 0)
-		{
-			if ((all & 0x200) != 0)
-				continue;
-		}
-		else if ((any >> 16) == 0)
-		{
-			if ((all & 0x1000000) != 0)
-				continue;
-		}
-
-		uvc = uv[c];
-		uvd = uv[d];
-
-		if (depth <= 0x140 &&
-			((short)xa < -128 || (short)xa > 640 || (short)xb < -128 || (short)xb > 640 ||
-			 (short)xc < -128 || (short)xc > 640 || (short)xd < -128 || (short)xd > 640))
-		{
-			/* the corners in drawing order a, b, d, c */
-			scratchpad.plot.clip[0] = xa;
-			scratchpad.plot.clip[1] = xb;
-			scratchpad.plot.clip[2] = xd;
-			scratchpad.plot.clip[3] = xc;
-			scratchpad.plot.clip[4] = uv0;
-			scratchpad.plot.clip[5] = uv1;
-			scratchpad.plot.clip[6] = uvd | (uvc << 16);
-			Tile_ClipQuad(depth);
-			continue;
-		}
-
-		if ((tile_near & 0xF) == 0)
-			entry = tile_ot_far;
-		else
-			entry = tile_ot_base + ((depth & 0x3FFC) >> 2);
-
-		PD_SetVert(&v[0], xa, uv0, colour);
-		PD_SetVert(&v[1], xb, uv1, colour);
-		PD_SetVert(&v[2], xc, uvc, colour);
-		PD_SetVert(&v[3], xd, uvd, colour);
-		PD_AddPoly(entry, 4, PD_CodeFlags(colour), (unsigned short)(tile_mesh_tpage >> 16), (unsigned short)(tile_mesh_clut >> 16), v);
-	}
-	while (--count > 0);
-#if 0
-	unsigned int *mesh = (unsigned int *)scratchpad.plot.mesh;
-	unsigned short *uv = scratchpad.plot.mesh_uv;
-	unsigned int colour = tile_colour | 0x2C000000;
-
-	do
-	{
-		unsigned int w = *table++;
-		int a = (w >> 1) & 0x1F;
-		int b = (w >> 6) & 0x1F;
-		int c = (w >> 11) & 0x1F;
-		int d = (w >> 16) & 0x1F;
-		unsigned int uv0 = uv[a] | tile_mesh_clut;
-		unsigned int uv1 = uv[b] | tile_mesh_tpage;
-		unsigned int xa = mesh[a * 2];
-		unsigned int xb = mesh[b * 2];
-		unsigned int xc = mesh[c * 2];
-		unsigned int xd = mesh[d * 2];
-		unsigned int all = xa & xb & xc & xd;
-		unsigned int any = (xa | xb | xc | xd) & 0x80008000;
-		int depth = (int)(mesh[a * 2 + 1] + mesh[b * 2 + 1] + mesh[c * 2 + 1] + mesh[d * 2 + 1]) >> 3;
-		unsigned int uvc, uvd;
-		OTTYPE *entry;
-		POLY_FT4 *prim;
-
-		if (depth < 0x20)
-			continue;
-
-		/* all left (x < 0) or all above (y < 0), else all right (x >= 512) or below (y >= 256) */
-		if ((all & 0x80008000) != 0)
-			continue;
-		if (any == 0)
-		{
-			if ((all & 0x1000200) != 0)
-				continue;
-		}
-		else if ((any & 0x8000) == 0)
-		{
-			if ((all & 0x200) != 0)
-				continue;
-		}
-		else if ((any >> 16) == 0)
-		{
-			if ((all & 0x1000000) != 0)
-				continue;
-		}
-
-		uvc = uv[c];
-		uvd = uv[d];
-
-		if (depth <= 0x140 &&
-			((short)xa < -128 || (short)xa > 640 || (short)xb < -128 || (short)xb > 640 ||
-			 (short)xc < -128 || (short)xc > 640 || (short)xd < -128 || (short)xd > 640))
-		{
-			/* the corners in drawing order a, b, d, c */
-			scratchpad.plot.clip[0] = xa;
-			scratchpad.plot.clip[1] = xb;
-			scratchpad.plot.clip[2] = xd;
-			scratchpad.plot.clip[3] = xc;
-			scratchpad.plot.clip[4] = uv0;
-			scratchpad.plot.clip[5] = uv1;
-			scratchpad.plot.clip[6] = uvd | (uvc << 16);
-			Tile_ClipQuad(depth);
-			continue;
-		}
-
-		if ((tile_near & 0xF) == 0)
-			entry = tile_ot_far;
-		else
-			entry = (OTTYPE *)scratchpad.plot.ot + ((depth & 0x3FFC) >> 2);
-
-		prim = (POLY_FT4 *)tile_prim;
-		setPolyFT4(prim);
-		*(unsigned int *)&prim->r0 = colour;
-		*(unsigned int *)&prim->x0 = xa;
-		*(unsigned int *)&prim->u0 = uv0;
-		*(unsigned int *)&prim->x1 = xb;
-		*(unsigned int *)&prim->u1 = uv1;
-		*(unsigned int *)&prim->x2 = xc;
-		*(unsigned int *)&prim->u2 = uvc;
-		*(unsigned int *)&prim->x3 = xd;
-		*(unsigned int *)&prim->u3 = uvd;
-		addPrim(entry, prim);
-		tile_prim += sizeof(POLY_FT4);
-	}
-	while (--count > 0);
-#endif
-}
-
-// [0x31050] [D] [A]
-// NOTE: [A] the asm fragment stores SXY0-2 of the last rtpt and counts tile_verts_left down by
-// 3 (-1 when done); Tile_StoreSXYNext also starts the next rtpt (loc_31094).
-// NOTE: [A] psx-pc: the SXY registers of the last rtpt are tile_rtpt.
-void Tile_StoreSXY(void)
-{
-	tile_verts_left -= 3;
-	tile_sxy_next[0] = tile_rtpt[0];
-	tile_sxy_next[1] = tile_rtpt[1];
-	tile_sxy_next[2] = tile_rtpt[2];
-	memcpy(&tile_view[tile_sxy_next - tile_sxy], tile_rtpt_view, sizeof(tile_rtpt_view));
-	tile_sxy_next += 3;
-	if (tile_verts_left <= 0)
-		tile_verts_left = -1;
-#if 0
-	tile_verts_left -= 3;
-	gte_stsxy3(&tile_sxy_next[0], &tile_sxy_next[1], &tile_sxy_next[2]);
-	tile_sxy_next += 3;
-	if (tile_verts_left <= 0)
-		tile_verts_left = -1;
-#endif
-}
-
-// NOTE: loc_31094 of Tile_StoreSXYNext: the next 3 vertices through rtpt.
-// NOTE: [A] psx-pc: rtpt is Draw_Rtps into tile_rtpt.
-static void Tile_LoadVerts(void)
-{
-	tile_rtpt[0] = Draw_RtpsV(&tile_verts[0], NULL, &tile_rtpt_view[0]);
-	tile_rtpt[1] = Draw_RtpsV(&tile_verts[1], NULL, &tile_rtpt_view[1]);
-	tile_rtpt[2] = Draw_RtpsV(&tile_verts[2], NULL, &tile_rtpt_view[2]);
-	tile_verts += 3;
-#if 0
-	gte_ldv3(&tile_verts[0], &tile_verts[1], &tile_verts[2]);
-	tile_verts += 3;
-	gte_rtpt();
-#endif
-}
-
-// [0x31074] [D] [A]
-// NOTE: [A] psx-pc: the SXY registers of the last rtpt are tile_rtpt.
-void Tile_StoreSXYNext(void)
-{
-	tile_verts_left -= 3;
-	tile_sxy_next[0] = tile_rtpt[0];
-	tile_sxy_next[1] = tile_rtpt[1];
-	tile_sxy_next[2] = tile_rtpt[2];
-	memcpy(&tile_view[tile_sxy_next - tile_sxy], tile_rtpt_view, sizeof(tile_rtpt_view));
-	tile_sxy_next += 3;
-	if (tile_verts_left > 0)
-		Tile_LoadVerts();
-	else
-		tile_verts_left = -1;
-#if 0
-	tile_verts_left -= 3;
-	gte_stsxy3(&tile_sxy_next[0], &tile_sxy_next[1], &tile_sxy_next[2]);
-	tile_sxy_next += 3;
-	if (tile_verts_left > 0)
-		Tile_LoadVerts();
-	else
-		tile_verts_left = -1;
-#endif
-}
-
-// [0x310B8] [D] [A]
-// NOTE: [A] asm fragment: loads 3 plane normals into the light matrix and their distances into
-// the back colour, then MAC1..3 = BK + L * V0 (V0 = the camera in model space).
-// NOTE: [A] psx-pc: the result (MAC1..3) is tile_plane, V0 tile_campos.
-void Tile_SetLightMatrix(void)
-{
-	unsigned int *l = tile_lights;
-	short lm[3][3];
-	int bk[3];
-	int i;
-
-	/* the light matrix registers 8-12 hold L11 L12, L13 L21, L22 L23, L31 L32, L33 */
-	lm[0][0] = (short)l[0];
-	lm[0][1] = (short)(l[0] >> 16);
-	lm[0][2] = (short)l[1];
-	lm[1][0] = (short)(l[1] >> 16);
-	lm[1][1] = (short)l[2];
-	lm[1][2] = (short)(l[2] >> 16);
-	lm[2][0] = (short)l[3];
-	lm[2][1] = (short)(l[3] >> 16);
-	lm[2][2] = (short)l[4];
-	bk[0] = (int)l[4] >> 16;
-	bk[1] = (short)l[5];
-	bk[2] = (int)l[5] >> 16;
-	tile_lights += 6;
-
-	/* llv0bk: MAC = (BK << 12 + L * V0) >> 12 */
-	for (i = 0; i < 3; i++)
-		tile_plane[i] = (int)((((long long)bk[i] << 12) + (long long)lm[i][0] * tile_campos.vx
-			+ (long long)lm[i][1] * tile_campos.vy + (long long)lm[i][2] * tile_campos.vz) >> 12);
-#if 0
-	unsigned int *l = tile_lights;
-
-	CTC2(l[0], 8);
-	CTC2(l[1], 9);
-	CTC2(l[2], 10);
-	CTC2(l[3], 11);
-	CTC2(l[4], 12);
-	CTC2((int)l[4] >> 16, 13);
-	CTC2((int)l[5] >> 16, 15);
-	CTC2((short)l[5], 14);
-	tile_lights += 6;
-	gte_llv0bk();
-#endif
-}
-
-// [0x307FC] [D] [A]
-// NOTE: [A] the asm keeps its state in GTE registers and the scratchpad; here the shared
-// registers are the tile_* statics. The camera position is in RFC/GFC/BFC and the inverse
-// camera matrix in the colour matrix (SetCameraVector, Set_Inv_CameraMatrix).
-// NOTE: [A] psx-pc: the GTE work is the drawing's: lcir and llir are Draw_MulVec (IR), the
-// translation Draw_SetTrans, the rotation PD_SetRotMatrix, V0 tile_campos; the OT entries are
-// indices (ot is the OT of current, index 0).
-char *DrawTile(CELL_OBJECT *cop, char *primptr, OTTYPE *ot)
-{
-	int dx, dy, dz;
-	int yang;
-	int depth;
-	int otz;
-	int subdiv;
-	int yangrot;
-	int groups;
-	int planes;
-	int dist;
-	int mac[2];
-	int mi;
-	int count;
-	int view[3];
-	int campos[3];
-	unsigned int hdr;
-	unsigned int run;
-	unsigned int hi;
-	unsigned int *table;
-	unsigned int *groupdata;
-	MODEL *model;
-
-	yang = cop->yang & 0x3F;
-
-	/* view-space position of the model: inverse camera matrix * (pos - camera) */
-	dx = cop->pos.vx - camera_position.vx;
-	dy = cop->pos.vy - camera_position.vy;
-	dz = cop->pos.vz - camera_position.vz;
-	Draw_MulVec(&inv_camera_matrix, dx, dy, dz, NULL, view);
-	Draw_SetTrans(view[0], view[1], view[2]);
-	depth = view[2];
-
-	/* the camera in model space (V0), for the plane tests */
-	Draw_MulVec(&inv_matrixtable[yang], dx, dy, dz, NULL, campos);
-	PD_SetRotMatrix((IMATRIX *)&CompoundMatrix[yang]);
-
-	/* [A] psx-pc: the 3D path: the same transform in float from the world */
-	PD_SetObjectRot(&matrixtable[yang]);
-	PD_SetObjectPos(cop->pos.vx, cop->pos.vy, cop->pos.vz);
-
-	tile_campos.vx = campos[0];
-	tile_campos.vy = campos[1];
-	tile_campos.vz = campos[2];
-
-	model = modelpointers[cop->type];
-	yangrot = (yang << 5) >> 6;
-
-	if (depth - model->bounding_sphere >= 9000)
-		subdiv = 0;
-	else if (depth - model->bounding_sphere < 6000)
-		subdiv = 0x20;
-	else
-		subdiv = 0x10;
-
-	/* [A] psx-pc: no subdivision, the 3D path draws the polygons whole with perspective-correct
-	   textures and clips them at the near plane, as the PC */
-	subdiv = 0;
-	scratchpad.plot.subdiv = subdiv;
-
-	/* OT byte offsets in the original: depth / 2, clamped, and 0x1000 bytes further back */
-	otz = depth >> 1;
-	if (otz < 0x80)
-		otz = 0x80;
-	else if (otz > 0x3FFC)
-		otz = 0x3FFC;
-	otz &= 0xFFFC;
-	tile_ot_near = otz >> 2;
-	otz += 0x1000;
-	if (otz > 0x3FFC)
-		otz = 0x3FFC;
-	tile_ot_far = (otz & 0xFFFC) >> 2;
-
-	if ((model->shape_flags & 0x8000) != 0 || subdiv == 0)
-		tile_verts_left = model->num_vertices;
-	else
-		tile_verts_left = model->tri_verts;
-
-	tile_prim = primptr;
-	tile_polys = (unsigned int *)model->poly_block;
-	tile_verts = (SVECTOR *)model->vertices;
-	tile_model_verts = tile_verts;
-	tile_sxy_next = tile_sxy;
-	tile_near = 0;
-
-	table = (unsigned int *)model->point_normals;
-	groups = table[0] & 0xFF;
-	tile_lights = table + 1;
-	groupdata = (unsigned int *)((char *)tile_lights + (table[0] >> 16));
-
-	Tile_SetLightMatrix();
-
-	for (;;)
-	{
-		/* 30a2c: the plane distances of the next 3 groups */
-		dist = tile_plane[0];
-		mac[0] = tile_plane[1];
-		mac[1] = tile_plane[2];
-		mi = 0;
-
-		if (tile_verts_left >= 0)
-		{
-			Tile_LoadVerts();
-			do
-				Tile_StoreSXYNext();
-			while (tile_verts_left >= 0);
-		}
-
-		for (planes = 3; ; )
-		{
-			hdr = *groupdata++;
-			hi = hdr >> 16;
-
-			if (dist <= 0)
-			{
-				/* facing away: skip the run words and the polys */
-				groupdata = (unsigned int *)((char *)groupdata + ((hdr >> 8) & 0xFF));
-				if ((hi & 0x8000) != 0)
-					tile_near += 4;
-				tile_polys = (unsigned int *)((char *)tile_polys + (hi & 0x3FF));
-			}
-			else
-			{
-				int idx;
-
-				run = *groupdata;
-				if ((hi & 0x8000) != 0)
-					tile_near += 4;
-				count = hdr & 0xFF;
-
-				idx = hi >> 8;
-				if ((hi & 0x4000) == 0)
-					idx += yangrot;
-				tile_colour = scratchpad.plot.planeColours[(idx & 0x1C) >> 2];
-
-				/* the runs are sorted by distance: skip the ones the camera is past */
-				while (((int)(run << 16) >> 17) + dist <= 0)
-				{
-					count -= run & 0x1F;
-					tile_polys = (unsigned int *)((char *)tile_polys + ((run >> 14) & 0x3FC));
-					run = *++groupdata;
-					if (count <= 0)
-					{
-						// NOTE: the original loops on "break 1" here
-						printError("DrawTile: bad run list in model %d\n", cop->type);
-						return tile_prim;
-					}
-				}
-				groupdata = (unsigned int *)((char *)groupdata + (run >> 24));
-
-				if (scratchpad.plot.subdiv == 0)
-				{
-					do
-						scratchpad.plot.tile_poly[tile_polys[0] & 7]();
-					while (--count > 0);
-				}
-				else
-				{
-					do
-					{
-						unsigned int w0 = tile_polys[0];
-						int level = 0;
-
-						if ((w0 & 0x60) != 0)
-							level = (w0 & 0x40) != 0 ? 0x10 : scratchpad.plot.subdiv;
-						scratchpad.plot.tile_poly[(w0 & 7) + (level >> 2)]();
-					}
-					while (--count > 0);
-				}
-			}
-
-			if (--groups <= 0)
-				return tile_prim;
-
-			if (--planes <= 0)
-				break;
-			dist = mac[mi++];
-		}
-
-		/* 30bb4: the next 3 plane normals; V0 back to the camera position */
-		Tile_SetLightMatrix();
-	}
-#if 0
-	int dx, dy, dz;
-	int yang;
-	int depth;
-	int otz;
-	int subdiv;
-	int yangrot;
-	int groups;
-	int planes;
-	int dist;
-	int mac[2];
-	int mi;
-	int count;
-	unsigned int hdr;
-	unsigned int run;
-	unsigned int hi;
-	unsigned int *table;
-	unsigned int *groupdata;
-	MODEL *model;
-	SVECTOR campos;
-
-	yang = cop->yang & 0x3F;
-
-	/* view-space position of the model: inverse camera matrix * (pos - camera) */
-	dx = cop->pos.vx - CFC2_S(21);
-	dy = cop->pos.vy - CFC2_S(22);
-	dz = cop->pos.vz - CFC2_S(23);
-	MTC2(dx, 9);
-	MTC2(dy, 10);
-	MTC2(dz, 11);
-	gte_lcir();
-	gte_SetLightMatrix(&inv_matrixtable[yang]);
-	CTC2(MFC2(9), 5);
-	CTC2(MFC2(10), 6);
-	CTC2(MFC2(11), 7);
-	depth = MFC2_S(11);
-
-	/* the camera in model space (V0), for the plane tests */
-	MTC2(dx, 9);
-	MTC2(dy, 10);
-	MTC2(dz, 11);
-	gte_llir();
-	gte_SetRotMatrix((IMATRIX *)&CompoundMatrix[yang]);
-	campos.vx = MFC2(9);
-	campos.vy = MFC2(10);
-	campos.vz = MFC2(11);
-	gte_ldv0(&campos);
-
-	model = modelpointers[cop->type];
-	yangrot = (yang << 5) >> 6;
-
-	if (depth - model->bounding_sphere >= 9000)
-		subdiv = 0;
-	else if (depth - model->bounding_sphere < 6000)
-		subdiv = 0x20;
-	else
-		subdiv = 0x10;
-	scratchpad.plot.subdiv = subdiv;
-
-	/* OT byte offsets in the original: depth / 2, clamped, and 0x1000 bytes further back */
-	otz = depth >> 1;
-	if (otz < 0x80)
-		otz = 0x80;
-	else if (otz > 0x3FFC)
-		otz = 0x3FFC;
-	otz &= 0xFFFC;
-	tile_ot_near = ot + (otz >> 2);
-	otz += 0x1000;
-	if (otz > 0x3FFC)
-		otz = 0x3FFC;
-	tile_ot_far = ot + ((otz & 0xFFFC) >> 2);
-
-	if ((model->shape_flags & 0x8000) != 0 || subdiv == 0)
-		tile_verts_left = model->num_vertices;
-	else
-		tile_verts_left = model->tri_verts;
-
-	tile_prim = primptr;
-	tile_polys = (unsigned int *)model->poly_block;
-	tile_verts = (SVECTOR *)model->vertices;
-	tile_model_verts = tile_verts;
-	tile_sxy_next = tile_sxy;
-	tile_near = 0;
-
-	table = (unsigned int *)model->point_normals;
-	groups = table[0] & 0xFF;
-	tile_lights = table + 1;
-	groupdata = (unsigned int *)((char *)tile_lights + (table[0] >> 16));
-
-	Tile_SetLightMatrix();
-
-	for (;;)
-	{
-		/* 30a2c: the plane distances of the next 3 groups */
-		dist = MFC2_S(25);
-		mac[0] = MFC2_S(26);
-		mac[1] = MFC2_S(27);
-		mi = 0;
-
-		if (tile_verts_left >= 0)
-		{
-			Tile_LoadVerts();
-			do
-				Tile_StoreSXYNext();
-			while (tile_verts_left >= 0);
-		}
-
-		for (planes = 3; ; )
-		{
-			hdr = *groupdata++;
-			hi = hdr >> 16;
-
-			if (dist <= 0)
-			{
-				/* facing away: skip the run words and the polys */
-				groupdata = (unsigned int *)((char *)groupdata + ((hdr >> 8) & 0xFF));
-				if ((hi & 0x8000) != 0)
-					tile_near += 4;
-				tile_polys = (unsigned int *)((char *)tile_polys + (hi & 0x3FF));
-			}
-			else
-			{
-				int idx;
-
-				run = *groupdata;
-				if ((hi & 0x8000) != 0)
-					tile_near += 4;
-				count = hdr & 0xFF;
-
-				idx = hi >> 8;
-				if ((hi & 0x4000) == 0)
-					idx += yangrot;
-				tile_colour = scratchpad.plot.planeColours[(idx & 0x1C) >> 2];
-
-				/* the runs are sorted by distance: skip the ones the camera is past */
-				while (((int)(run << 16) >> 17) + dist <= 0)
-				{
-					count -= run & 0x1F;
-					tile_polys = (unsigned int *)((char *)tile_polys + ((run >> 14) & 0x3FC));
-					run = *++groupdata;
-					if (count <= 0)
-					{
-						// NOTE: the original loops on "break 1" here
-						printError("DrawTile: bad run list in model %d\n", cop->type);
-						return tile_prim;
-					}
-				}
-				groupdata = (unsigned int *)((char *)groupdata + (run >> 24));
-
-				if (scratchpad.plot.subdiv == 0)
-				{
-					do
-						scratchpad.plot.tile_poly[tile_polys[0] & 7]();
-					while (--count > 0);
-				}
-				else
-				{
-					do
-					{
-						unsigned int w0 = tile_polys[0];
-						int level = 0;
-
-						if ((w0 & 0x60) != 0)
-							level = (w0 & 0x40) != 0 ? 0x10 : scratchpad.plot.subdiv;
-						scratchpad.plot.tile_poly[(w0 & 7) + (level >> 2)]();
-					}
-					while (--count > 0);
-				}
-			}
-
-			if (--groups <= 0)
-				return tile_prim;
-
-			if (--planes <= 0)
-				break;
-			dist = mac[mi++];
-		}
-
-		/* 30bb4: the next 3 plane normals; V0 back to the camera position */
-		gte_ldv0(&campos);
-		Tile_SetLightMatrix();
-	}
-#endif
-}
-
-// [0x30ED0] [D] [A]
-// NOTE: the original saves $ra and s0-s7 in a fixed area (0x89494, IDB "tileDrawFunc") because
-// the DrawTile fragments use every register; the final "jr $ra" returns DrawTile's last
-// primptr. The list holds at least one object (the loop tests after the call).
-// NOTE: [A] psx-pc: DB has no members on the PC (no prim buffer, no OT in memory).
-char *DrawAllBuildings(CELL_OBJECT **list, int count, DB *db)
-{
-	char *primptr = NULL;	/* NOTE: [A] psx-pc: no prim buffer and OT in memory (db->primptr, db->ot) */
-	OTTYPE *ot = NULL;
-
-	do
-		primptr = DrawTile(*list++, primptr, ot);
-	while (--count > 0);
-
-	return primptr;
-#if 0
-	char *primptr = db->primptr;
-	OTTYPE *ot = db->ot;
-
-	do
-		primptr = DrawTile(*list++, primptr, ot);
-	while (--count > 0);
-
-	return primptr;
-#endif
-}
-
-// [0x31260] [D] [A]
-// NOTE: [A] asm fragment: the square root, as ISquareRoot0 (the same table, 0x94430); x is never 0
-// here (the edge crosses a clip line).
-int Tile_Recip(int x)
-{
-	return ISquareRoot0(x);
-}
-
-// [0x312C4] [D] [A]
-// NOTE: [A] asm fragment: the edge P-Q in tile_clip_delta (dy, du, dv) and dist (<< 12) over its
-// length; the GTE registers it saves around the call are not needed here.
-int Tile_ClipEdge(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv, int dist)
-{
-	int dx = (short)qxy - (short)pxy;
-	int dy = ((int)qxy >> 16) - ((int)pxy >> 16);
-
-	tile_clip_delta[0] = dy;
-	tile_clip_delta[1] = (quv & 0xFF) - (puv & 0xFF);
-	tile_clip_delta[2] = (quv >> 8) - (puv >> 8);
-
-	return dist / Tile_Recip(dx * dx + dy * dy);
-}
-
-// NOTE: [A] helper (loc_3140C, loc_314C4): a point on the clip line x (-128 or 640) at t along
-// the edge from the point xy, uv (gpl12 with the 16-bit IR0).
-static void Tile_ClipAddPoint(unsigned int xy, unsigned int uv, int t, int x)
-{
-	short ir0 = t;
-	int y = ((int)xy >> 16) + ((ir0 * tile_clip_delta[0]) >> 12);
-	int u = (uv & 0xFF) + ((ir0 * tile_clip_delta[1]) >> 12);
-	int v = (uv >> 8) + ((ir0 * tile_clip_delta[2]) >> 12);
-
-	tile_clip_out[tile_clip_count][0] = (y << 16) | (x & 0xFFFF);
-	tile_clip_out[tile_clip_count][1] = ((v & 0xFF) << 8) | (u & 0xFF);
-	tile_clip_count++;
-}
-
-// [0x3134C] [D] [A]
-// NOTE: [A] asm fragment: one edge P-Q of the polygon against x -128 and 640 (Sutherland-Hodgman):
-// P when inside, and where the edge crosses a line. When both ends are outside on different
-// sides the original divides the second distance by P's x instead of the edge length; kept.
-void Tile_ClipPoly(unsigned int pxy, unsigned int puv, unsigned int qxy, unsigned int quv)
-{
-	int px = (short)pxy;
-	int qx = (short)qxy;
-	int t;
-
-	if (px < -128)
-	{
-		if (qx < -128)
-			return;
-		t = Tile_ClipEdge(pxy, puv, qxy, quv, (-128 - px) << 12);
-	}
-	else if (px <= 640)
-	{
-		tile_clip_out[tile_clip_count][0] = pxy;
-		tile_clip_out[tile_clip_count][1] = puv;
-		tile_clip_count++;
-
-		if (qx > 640)
-			t = Tile_ClipEdge(pxy, puv, qxy, quv, (qx - 640) << 12);
-		else if (qx < -128)
-			t = Tile_ClipEdge(pxy, puv, qxy, quv, (-128 - qx) << 12);
-		else
-			return;
-
-		Tile_ClipAddPoint(qxy, quv, -t, qx > 0 ? 640 : -128);
-		return;
-	}
-	else
-	{
-		if (qx > 640)
-			return;
-		t = Tile_ClipEdge(pxy, puv, qxy, quv, (px - 640) << 12);
-	}
-
-	Tile_ClipAddPoint(pxy, puv, t, px > 0 ? 640 : -128);
-
-	if (qx > 640)
-		t = ((qx - 640) << 12) / px;
-	else if (qx < -128)
-		t = ((-128 - qx) << 12) / px;
-	else
-		return;
-
-	Tile_ClipAddPoint(qxy, quv, -t, qx > 0 ? 640 : -128);
-}
-
-// [0x316C8] [D] [A]
-// NOTE: [A] asm fragment: a POLY_FT3 of 3 points of the clipped polygon.
-// NOTE: [A] psx-pc: a PD_AddPoly at the OT index tile_clip_entry (entry is not used: the OT is not
-// in memory).
-void Tile_AddClippedFT3(OTTYPE *entry, int i0, int i1, int i2)
-{
-	unsigned int colour = tile_colour | 0x24000000;
-	PD_VERT v[3];
-
-	PD_SetVert(&v[0], tile_clip_out[i0][0], tile_clip_out[i0][1], colour);
-	PD_SetVert(&v[1], tile_clip_out[i1][0], tile_clip_out[i1][1], colour);
-	PD_SetVert(&v[2], tile_clip_out[i2][0], tile_clip_out[i2][1], colour);
-	PD_AddPoly(tile_clip_entry, 3, PD_CodeFlags(colour), (unsigned short)(tile_mesh_tpage >> 16), (unsigned short)(tile_mesh_clut >> 16), v);
-#if 0
-	POLY_FT3 *prim = (POLY_FT3 *)tile_prim;
-
-	setPolyFT3(prim);
-	*(unsigned int *)&prim->r0 = tile_colour | 0x24000000;
-	*(unsigned int *)&prim->x0 = tile_clip_out[i0][0];
-	*(unsigned int *)&prim->u0 = (tile_clip_out[i0][1] & 0xFFFF) | tile_mesh_clut;
-	*(unsigned int *)&prim->x1 = tile_clip_out[i1][0];
-	*(unsigned int *)&prim->u1 = (tile_clip_out[i1][1] & 0xFFFF) | tile_mesh_tpage;
-	*(unsigned int *)&prim->x2 = tile_clip_out[i2][0];
-	*(unsigned int *)&prim->u2 = tile_clip_out[i2][1] & 0xFFFF;
-	addPrim(entry, prim);
-	tile_prim += sizeof(POLY_FT3);
-#endif
-}
-
-// [0x31734] [D] [A]
-// NOTE: [A] asm fragment: a POLY_FT4 of 4 points of the clipped polygon in drawing order (the
-// prim takes them as 0, 1, 3, 2).
-// NOTE: [A] psx-pc: see Tile_AddClippedFT3.
-void Tile_AddClippedFT4(OTTYPE *entry, int i0, int i1, int i2, int i3)
-{
-	unsigned int colour = tile_colour | 0x2C000000;
-	PD_VERT v[4];
-
-	PD_SetVert(&v[0], tile_clip_out[i0][0], tile_clip_out[i0][1], colour);
-	PD_SetVert(&v[1], tile_clip_out[i1][0], tile_clip_out[i1][1], colour);
-	PD_SetVert(&v[2], tile_clip_out[i3][0], tile_clip_out[i3][1], colour);
-	PD_SetVert(&v[3], tile_clip_out[i2][0], tile_clip_out[i2][1], colour);
-	PD_AddPoly(tile_clip_entry, 4, PD_CodeFlags(colour), (unsigned short)(tile_mesh_tpage >> 16), (unsigned short)(tile_mesh_clut >> 16), v);
-#if 0
-	POLY_FT4 *prim = (POLY_FT4 *)tile_prim;
-
-	setPolyFT4(prim);
-	*(unsigned int *)&prim->r0 = tile_colour | 0x2C000000;
-	*(unsigned int *)&prim->x0 = tile_clip_out[i0][0];
-	*(unsigned int *)&prim->u0 = (tile_clip_out[i0][1] & 0xFFFF) | tile_mesh_clut;
-	*(unsigned int *)&prim->x1 = tile_clip_out[i1][0];
-	*(unsigned int *)&prim->u1 = (tile_clip_out[i1][1] & 0xFFFF) | tile_mesh_tpage;
-	*(unsigned int *)&prim->x2 = tile_clip_out[i3][0];
-	*(unsigned int *)&prim->u2 = tile_clip_out[i3][1] & 0xFFFF;
-	*(unsigned int *)&prim->x3 = tile_clip_out[i2][0];
-	*(unsigned int *)&prim->u3 = tile_clip_out[i2][1] & 0xFFFF;
-	addPrim(entry, prim);
-	tile_prim += sizeof(POLY_FT4);
-#endif
-}
-
-// [0x31550] [D] [A]
-// NOTE: [A] asm fragment: clips the quad in scratchpad.plot.clip (corners a, b, d, c, uv words
-// with the clut and tpage in the first two) at x -128 and 640, then draws 3-6 points as FT3/FT4
-// sorted as Tile_SubdivQuad; other counts are dropped.
-// NOTE: [A] psx-pc: the OT entry is the index tile_clip_entry.
-void Tile_ClipQuad(int depth)
-{
-	unsigned int *clip = (unsigned int *)scratchpad.plot.clip;
-
-	tile_clip_count = 0;
-	Tile_ClipPoly(clip[0], clip[4] & 0xFFFF, clip[1], clip[5] & 0xFFFF);
-	Tile_ClipPoly(clip[1], clip[5] & 0xFFFF, clip[2], clip[6] & 0xFFFF);
-	Tile_ClipPoly(clip[2], clip[6] & 0xFFFF, clip[3], clip[6] >> 16);
-	Tile_ClipPoly(clip[3], clip[6] >> 16, clip[0], clip[4] & 0xFFFF);
-
-	if ((tile_near & 0xF) == 0)
-		tile_clip_entry = tile_ot_far;
-	else
-		tile_clip_entry = tile_ot_base + ((depth & 0x3FFC) >> 2);
-
-	tile_mesh_clut = clip[4] & 0xFFFF0000;
-	tile_mesh_tpage = clip[5] & 0xFFFF0000;
-
-	switch (tile_clip_count)
-	{
-	case 3:
-		Tile_AddClippedFT3(NULL, 0, 1, 2);
-		break;
-	case 4:
-		Tile_AddClippedFT4(NULL, 0, 1, 2, 3);
-		break;
-	case 5:
-		Tile_AddClippedFT3(NULL, 0, 1, 4);
-		Tile_AddClippedFT4(NULL, 1, 2, 3, 4);
-		break;
-	case 6:
-		Tile_AddClippedFT4(NULL, 0, 1, 2, 5);
-		Tile_AddClippedFT4(NULL, 5, 2, 3, 4);
-		break;
-	}
-#if 0
-	unsigned int *clip = (unsigned int *)scratchpad.plot.clip;
-	OTTYPE *entry;
-
-	tile_clip_count = 0;
-	Tile_ClipPoly(clip[0], clip[4] & 0xFFFF, clip[1], clip[5] & 0xFFFF);
-	Tile_ClipPoly(clip[1], clip[5] & 0xFFFF, clip[2], clip[6] & 0xFFFF);
-	Tile_ClipPoly(clip[2], clip[6] & 0xFFFF, clip[3], clip[6] >> 16);
-	Tile_ClipPoly(clip[3], clip[6] >> 16, clip[0], clip[4] & 0xFFFF);
-
-	if ((tile_near & 0xF) == 0)
-		entry = tile_ot_far;
-	else
-		entry = (OTTYPE *)scratchpad.plot.ot + ((depth & 0x3FFC) >> 2);
-
-	tile_mesh_clut = clip[4] & 0xFFFF0000;
-	tile_mesh_tpage = clip[5] & 0xFFFF0000;
-
-	switch (tile_clip_count)
-	{
-	case 3:
-		Tile_AddClippedFT3(entry, 0, 1, 2);
-		break;
-	case 4:
-		Tile_AddClippedFT4(entry, 0, 1, 2, 3);
-		break;
-	case 5:
-		Tile_AddClippedFT3(entry, 0, 1, 4);
-		Tile_AddClippedFT4(entry, 1, 2, 3, 4);
-		break;
-	case 6:
-		Tile_AddClippedFT4(entry, 0, 1, 2, 5);
-		Tile_AddClippedFT4(entry, 5, 2, 3, 4);
-		break;
-	}
-#endif
-}
+/* [A] psx-pc: the PSX drawing of the buildings (DrawAllBuildings, DrawTile, TilePoly*, Tile_*,
+   0x30380-0x31734) and the model polygon handlers with their tables (DrawPOLY*_1 / _2 / _CAR,
+   PolygonDrawFunction, modelPolyDrawFuncs, 0x35BC8-0x390C8) are not here: the PC drawing draws the
+   buildings (Engine/3dfx/object.c) and the models (polydraw.c tables, Draw_GenericModel). The PSX
+   code is in src_rebuild/psx/game/draw.c. */
 
 // [0x14A8C] [D] [A]
-// NOTE: [A] psx-pc: the primitives go to the PD lists (Engine/psxdraw.c), there is no primitive
+// NOTE: [A] psx-pc: the cars are drawn through Glide (DrawCar, object.c), there is no primitive
 // buffer, so spacefree never runs low: no car is cut and gForceLowDetailCars stays 0 here. On the
 // PSX a full primitive buffer switches the far cars to low detail (and so skips their smoke rand()).
 // NOTE: D1 has no view argument. It collects the visible civilian cars within 27000 (Manhattan
@@ -2410,6 +1505,424 @@ void DrawAllTheCars(void)
 	}
 }
 
+/* ---- [A] psx-pc: the PC drawing of the world objects (docs/psx_pc_render.md, wave 2 B) --------
+   The generic models (events, smashables, the garage door, the guitar, the crate, hubcaps, heads)
+   are drawn as the PC DrawObject (object.c 0x4290d9) draws a model with a matrix: the float draw
+   matrix (the model rotation times the camera), the translation in view space, the clip mode of
+   FrustrumCheckFar, the polygons through the generic Glide tables of Engine/3dfx/polydraw.c (by
+   the PSX type byte, as object.c DrawGenericPolys). The polygons the PSX builds itself (the sprite
+   shadows, the shiny windows, the targets, the stop zone, the level 5 mesh) are made here as PSX
+   generic polygons in the layouts polydraw reads (ReadModelPoly) over their own vertices and drawn
+   through the same tables (DrawGlidePoly). Nothing here calls PD or writes game state. */
+#include "Engine/3dfx/polydraw.h"
+
+void MulMatrix(MATRIX *a, MATRIX *b, MATRIX *c);
+
+#define DRAW_PSX_ONE		4096.0f
+/* NOTE: guess: the depth bias of the polygons lying on a surface drawn before (shadows, the stop
+   zone, the shiny windows): polydraw.c's DECAL_DEPTH_BIAS */
+#define DRAW_DECAL_BIAS		(-256)
+/* the level 5 mesh: as far as the depth bias goes (the PSX draws it in the farthest OT entry, under
+   everything) */
+#define DRAW_BACKDROP_BIAS	32767
+
+/* the PSX generic polygon types made here (polydraw.c ReadModelPoly, the draw.c handlers) */
+#define GPOLY_G3			2		/* bytes 1-3 the vertices, colour words 1-3 */
+#define GPOLY_G4			3		/* bytes 4-7, colour words 2-5 (in the prim order 4 5 7 6) */
+#define GPOLY_FT3			4		/* bytes 4-6; texture set byte 1, texture u16 at 2; uvs from 8 */
+#define GPOLY_FT4			5		/* bytes 4-7; uvs from 8 */
+#define GPOLY_F3			18		/* bytes 1-3, one colour bytes 8-10 */
+#define GPOLY_F4			19		/* bytes 4-7, one colour bytes 12-14 */
+#define GPOLY_WORDS			6		/* the largest: G4, 24 bytes */
+
+#define DRAW_RGB(r, g, b)	((unsigned int)(r) | ((unsigned int)(g) << 8) | ((unsigned int)(b) << 16))
+
+static MATRIX draw_cur_matrix;		/* the draw matrix of the model being drawn here (FlipX in it) */
+static int draw_glide_clip;			/* its clip mode: 0 none, 1 near, 2 far */
+
+/* the transform of the next PlotMDL_less_than_128 / Asm_PlotSprite (SetModelDrawObject /
+   SetModelDrawView): the draw matrix and the position in view space */
+static MATRIX plot_matrix;
+static VECTOR4 plot_view;
+static int plot_set;
+
+// [A]
+// NOTE: [A] psx-pc: the x scale of the PSX view space (the aspect matrix in inv_camera_matrix: the
+// 512 pixel wide screen), which the float camera does not have (testmath.c BuildWorldMatrix)
+static float Draw_AspectX(void)
+{
+	return (float)aspect.m[0][0] / DRAW_PSX_ONE;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the float draw matrix of a model rotation obj in the world: obj (applied as
+// m * v, 4096 = 1.0) in the PC row form times inv_camera_matrix_f, as object.c ObjectDrawMatrix;
+// NULL: the camera alone
+static void Draw_ObjectMatrix(const IMATRIX *obj, MATRIX *out)
+{
+	MATRIX objf;
+	int j;
+	int k;
+
+	if (obj == NULL)
+	{
+		*out = inv_camera_matrix_f;
+		return;
+	}
+
+	memset(&objf, 0, sizeof(objf));
+
+	for (j = 0; j < 3; j++)
+		for (k = 0; k < 3; k++)
+			objf.m[j][k] = (float)obj->m[k][j] / DRAW_PSX_ONE;
+
+	MulMatrix(&objf, &inv_camera_matrix_f, out);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the float draw matrix of a PSX GTE rotation that is already in view space
+// (the PSX loads it without the camera: norot, the smashables' face-camera matrix): in the row
+// form, the view x without the PSX aspect
+static void Draw_ViewMatrix(const IMATRIX *m, MATRIX *out)
+{
+	float ax;
+	int i;
+	int j;
+
+	ax = Draw_AspectX();
+
+	memset(out, 0, sizeof(*out));
+
+	for (i = 0; i < 3; i++)
+	{
+		for (j = 0; j < 3; j++)
+			out->m[i][j] = (float)m->m[j][i] / DRAW_PSX_ONE;
+
+		out->m[i][0] /= ax;
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: a PSX view space position (Apply_Inv_CameraMatrix / IMatrixRotate with
+// inv_camera_matrix: the aspect in x) in the float view space
+static void Draw_PsxViewPos(const IVECTOR *pos, VECTOR4 *view)
+{
+	view->vx = (float)pos->vx / Draw_AspectX();
+	view->vy = (float)pos->vy;
+	view->vz = (float)pos->vz;
+	view->vw = 0.0f;
+}
+
+// [A]
+// NOTE: [A] psx-pc: a world position in the float view space (as DrawMap's MapViewPos)
+static void Draw_WorldViewPos(int wx, int wy, int wz, VECTOR4 *view)
+{
+	view->vx = (float)(wx - camera_position.vx);
+	view->vy = (float)(wy - camera_position.vy);
+	view->vz = (float)(wz - camera_position.vz);
+	view->vw = 0.0f;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+	MatrixRotate(view);
+}
+
+// [A]
+// NOTE: [A] psx-pc: sets up the drawing of a model as the PC DrawObject does: FrustrumCheckFar of
+// its world position (from view) with radius (the clip mode, do_clipping; radius < 0: no check,
+// clip 0 with the screen clipping on), the translation, the draw matrix (FlipX), the vertices.
+// Returns 0 when it is not drawn; else Draw_EndModel after the polygons.
+static int Draw_BeginModel(const MATRIX *drawmat, const VECTOR4 *view, float radius, SVECTOR *verts)
+{
+	VECTOR4 world;
+	int clip;
+
+	if (radius >= 0.0f)
+	{
+		world = *view;
+		CurrentRotationMatrix = &camera_matrix_f;
+		MatrixRotate(&world);
+
+		world.vx += camera_position_f.vx;
+		world.vy += camera_position_f.vy;
+		world.vz += camera_position_f.vz;
+
+		clip = FrustrumCheckFar(&world, radius);
+
+		CurrentRotationMatrix = &inv_camera_matrix_f;
+
+		if (clip == 0)
+			return 0;
+
+		draw_glide_clip = clip == 2 ? 1 : clip == 3 ? 2 : 0;
+	}
+	else
+	{
+		do_clipping = 1;
+		draw_glide_clip = 0;
+	}
+
+	draw_cur_matrix = *drawmat;
+
+	if (FlipX)
+	{
+		x_trans = -view->vx;
+		draw_cur_matrix.m[0][0] = -draw_cur_matrix.m[0][0];
+		draw_cur_matrix.m[1][0] = -draw_cur_matrix.m[1][0];
+		draw_cur_matrix.m[2][0] = -draw_cur_matrix.m[2][0];
+	}
+	else
+	{
+		x_trans = view->vx;
+	}
+
+	y_trans = view->vy;
+	z_trans = view->vz;
+
+	CurrentRotationMatrix = &draw_cur_matrix;
+	input_vertices_ptr = verts;
+
+	return 1;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the end of a model (the vertices made again for the next, as the PC)
+static void Draw_EndModel(void)
+{
+	current_vertex_computed_value++;
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the Glide polygon table of the clip mode
+static void (**Draw_PolyTable(int clip))(int)
+{
+	if (clip == 1)
+		return ClipNearPolygonDrawFunction_Glide;
+
+	if (clip)
+		return ClipFarPolygonDrawFunction_Glide;
+
+	return PolygonDrawFunction_Glide;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the polygons of a generic model in the clip mode of Draw_BeginModel, as object.c
+// DrawGenericPolys; the table index is the type byte & mask (0x1F as PlotMDL_less_than_128, 0xFF
+// as RenderModel / DrawEventModel), stopping at a type without a handler (the PSX loops do not
+// get past one either: its size is 0)
+static void Draw_ModelPolys(MODEL *model, int mask)
+{
+	void (**fn)(int);
+	int type;
+	int i;
+
+	fn = Draw_PolyTable(draw_glide_clip);
+	polyblock = model->poly_block;
+
+	for (i = 0; i < model->num_polys; i++)
+	{
+		type = *(unsigned char *)polyblock & mask;
+
+		if (type >= 56 || fn[type] == NULL || PolySizes[type] == 0)
+			break;
+
+		fn[type](0);
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: a whole generic model at view with the draw matrix drawmat; 0 when culled
+static int Draw_GenericModel(MODEL *model, const MATRIX *drawmat, const VECTOR4 *view, int mask)
+{
+	if (!Draw_BeginModel(drawmat, view, (float)model->bounding_sphere, (SVECTOR *)model->vertices))
+		return 0;
+
+	Draw_ModelPolys(model, mask);
+	Draw_EndModel();
+	return 1;
+}
+
+// [A]
+// NOTE: [A] psx-pc: dp as a PSX generic polygon (GPOLY_*) with its vertices in the order given
+static void Draw_BuildPoly(const DRAW_POLY *dp, const int *order, unsigned int *words)
+{
+	unsigned char *poly;
+	int i;
+	int k;
+
+	memset(words, 0, GPOLY_WORDS * sizeof(unsigned int));
+	poly = (unsigned char *)words;
+
+	for (i = 0; i < dp->n; i++)
+	{
+		k = order[i];
+
+		if (dp->textured)
+		{
+			poly[4 + i] = (unsigned char)dp->vi[k];
+			*(unsigned short *)(poly + 8 + i * 2) = dp->uv[k];
+		}
+		else if (dp->gouraud)
+		{
+			if (dp->n == 3)
+			{
+				poly[1 + i] = (unsigned char)dp->vi[k];
+				words[1 + i] = dp->rgb[k];
+			}
+			else
+			{
+				poly[4 + i] = (unsigned char)dp->vi[k];
+				words[2 + (i < 2 ? i : 5 - i)] = dp->rgb[k];
+			}
+		}
+		else if (dp->n == 3)
+		{
+			poly[1 + i] = (unsigned char)dp->vi[k];
+		}
+		else
+		{
+			poly[4 + i] = (unsigned char)dp->vi[k];
+		}
+	}
+
+	if (dp->textured)
+	{
+		poly[0] = dp->n == 4 ? GPOLY_FT4 : GPOLY_FT3;
+		poly[1] = (unsigned char)dp->tset;
+		*(unsigned short *)(poly + 2) = (unsigned short)dp->tex;
+	}
+	else if (dp->gouraud)
+	{
+		poly[0] = dp->n == 4 ? GPOLY_G4 : GPOLY_G3;
+	}
+	else
+	{
+		poly[0] = dp->n == 4 ? GPOLY_F4 : GPOLY_F3;
+		i = dp->n == 4 ? 12 : 8;
+		poly[i] = dp->rgb[0] & 0xFF;
+		poly[i + 1] = (dp->rgb[0] >> 8) & 0xFF;
+		poly[i + 2] = (dp->rgb[0] >> 16) & 0xFF;
+	}
+}
+
+// [A]
+// The PC transparency of a PSX tpage's ABR (as polydraw.c PsxTransparency): 0 B/2 + F/2, 1 B + F,
+// 2 B - F (the PC subtractive B * (1 - F)), 3 B + F/4.
+int GlideAbrTrans(unsigned int tpage)
+{
+	switch ((tpage >> 5) & 3)
+	{
+		case 0:
+			return TRANS_HALF;
+		case 1:
+			return 3;
+		case 2:
+			return 2;
+	}
+
+	return TRANS_QUARTER;
+}
+
+// [A]
+// NOTE: [A] psx-pc: sets up the drawing of polygons the PSX builds itself (DrawGlidePoly) over the
+// vertices verts: rot the rotation (rot_in_view: a PSX GTE rotation already in view space, as
+// norot; else the model's rotation in the world; NULL: none), wx..wz the world position, radius
+// the bounding sphere for FrustrumCheckFar (< 0: no check). Returns 0 when not drawn; else
+// EndGlideModel after the polygons.
+int BeginGlideModel(const IMATRIX *rot, int rot_in_view, int wx, int wy, int wz, int radius, SVECTOR *verts)
+{
+	MATRIX drawmat;
+	VECTOR4 view;
+
+	if (rot != NULL && rot_in_view)
+		Draw_ViewMatrix(rot, &drawmat);
+	else
+		Draw_ObjectMatrix(rot, &drawmat);
+
+	Draw_WorldViewPos(wx, wy, wz, &view);
+
+	return Draw_BeginModel(&drawmat, &view, (float)radius, verts);
+}
+
+// [A]
+void EndGlideModel(void)
+{
+	Draw_EndModel();
+}
+
+// [A]
+// NOTE: [A] psx-pc: one polygon of BeginGlideModel through the Glide tables of its clip mode: trans
+// the PC transparency (0 opaque), the colour of a textured one rgb[0] (as combointensity).
+// GLIDEPOLY_TWOSIDED: also drawn in the other winding (polydraw culls the back faces as the PSX
+// NormalClip, the PSX did not test these); GLIDEPOLY_DECAL: it lies on a surface drawn before
+// (depth bias, no depth write); GLIDEPOLY_BACKDROP: behind everything drawn (the largest depth
+// bias, no depth write).
+void DrawGlidePoly(const DRAW_POLY *dp, int trans, int flags)
+{
+	static const int fwd[4] = { 0, 1, 2, 3 };
+	static const int rev3[3] = { 0, 2, 1 };
+	static const int rev4[4] = { 0, 3, 2, 1 };
+	unsigned int words[GPOLY_WORDS];
+	void (**fn)(int);
+	int save_intensity;
+	int depth_mask;
+
+	fn = Draw_PolyTable(draw_glide_clip);
+	save_intensity = combointensity;
+	depth_mask = 1;
+
+	if (dp->textured)
+		combointensity = dp->rgb[0];
+
+	if (flags & (GLIDEPOLY_DECAL | GLIDEPOLY_BACKDROP))
+	{
+		grDepthBiasLevel((flags & GLIDEPOLY_BACKDROP) ? DRAW_BACKDROP_BIAS : DRAW_DECAL_BIAS);
+		depth_mask = EnableDepthMask(0);
+	}
+
+	Draw_BuildPoly(dp, fwd, words);
+	polyblock = (int)(size_t)words;
+	fn[words[0] & 0x1F](trans);
+
+	if (flags & GLIDEPOLY_TWOSIDED)
+	{
+		Draw_BuildPoly(dp, dp->n == 4 ? rev4 : rev3, words);
+		polyblock = (int)(size_t)words;
+		fn[words[0] & 0x1F](trans);
+	}
+
+	if (flags & (GLIDEPOLY_DECAL | GLIDEPOLY_BACKDROP))
+	{
+		grDepthBiasLevel(0);
+		EnableDepthMask(depth_mask);
+	}
+
+	combointensity = save_intensity;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the transform the PSX callers of PlotMDL_less_than_128 load into the GTE, for
+// the PC drawing: obj the model's rotation in the world (the PSX MulMatrix0(inv_camera_matrix,
+// obj) + ISetRotMatrix; NULL: the camera alone), wx..wz its world position (the PSX gte_ldtr of
+// pos - camera turned by inv_camera_matrix). Used by the next PlotMDL_less_than_128.
+void SetModelDrawObject(const IMATRIX *obj, int wx, int wy, int wz)
+{
+	Draw_ObjectMatrix(obj, &plot_matrix);
+	Draw_WorldViewPos(wx, wy, wz, &plot_view);
+	plot_set = 1;
+}
+
+// [A]
+// NOTE: [A] psx-pc: as SetModelDrawObject with a rotation already in view space (the PSX
+// ISetRotMatrix of a matrix not multiplied by the camera: the smashables); also the rotation of
+// the next Asm_PlotSprite.
+void SetModelDrawView(const IMATRIX *view, int wx, int wy, int wz)
+{
+	Draw_ViewMatrix(view, &plot_matrix);
+	Draw_WorldViewPos(wx, wy, wz, &plot_view);
+	plot_set = 1;
+}
+
 /* Sprite shadows: the sprite quad laid flat on the ground (x = vz - vy, z = vx), drawn black
    and additive-semitransparent behind the near part of the OT. */
 #define SPRITE_SHADOW_OT		256		/* the OT index offset (0x400 bytes) */
@@ -2422,20 +1935,51 @@ static void Spr_ShadowVertex(SVECTOR *out, SVECTOR *v)
 	out->vz = v->vx;
 }
 
-// [A] a shadow POLY_FT4 (black, semi-transparent) of the packed screen points and uvs in prim order
-// NOTE: [A] psx-pc: a PD_AddPoly3 at the OT index ot (the 3D path, the view vertices p in prim
-// order), a PD_DECAL: it lies on the ground drawn before it; the prim code is kept below.
-static void Spr_ShadowPoly(int ot, const unsigned int *xy, const unsigned short *uv, unsigned short clut,
-	unsigned short tpage, const PD_VIEW *p)
+// [A]
+// NOTE: [A] psx-pc: the shadow quad of a sprite polygon on the PC drawing (DrawGlidePoly, the
+// transform DrawSpriteShadows set up: the camera rotation at the sprite position): the 4 vertices
+// flattened, in perimeter order v0 v1 v2 v3 (the prims of addSpriteShadow / addSubdivSpriteShadow
+// are this quad), black, the semi-transparency of the page's ABR, lying on the ground drawn before
+// (GLIDEPOLY_DECAL), both windings (the PSX did not test the facing).
+// NOTE: [A] psx-pc: the PSX blends only the texels with the STP bit and draws the others opaque
+// black; the PC has no STP bit (package T): all the texels drawn blend.
+static void Spr_ShadowGlide(POLYFT4LIT *poly, SVECTOR *verts)
 {
-	PD_VERT v[4];
+	SVECTOR v[4];
+	DRAW_POLY dp;
 	int i;
 
-	for (i = 0; i < 4; i++)
-		PD_SetVert(&v[i], xy[i], uv[i], 0);
+	Spr_ShadowVertex(&v[0], &verts[poly->v0]);
+	Spr_ShadowVertex(&v[1], &verts[poly->v1]);
+	Spr_ShadowVertex(&v[2], &verts[poly->v2]);
+	Spr_ShadowVertex(&v[3], &verts[poly->v3]);
 
-	PD_AddPoly3(ot, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, tpage, clut, v, p);
+	memset(&dp, 0, sizeof(dp));
+	dp.n = 4;
+	dp.textured = 1;
+	dp.tset = poly->texture_set;
+	dp.tex = *(unsigned short *)&poly->texture_id;
+	dp.uv[0] = *(unsigned short *)&poly->uv0;
+	dp.uv[1] = *(unsigned short *)&poly->uv1;
+	dp.uv[2] = *(unsigned short *)&poly->uv2;
+	dp.uv[3] = *(unsigned short *)&poly->uv3;
+
+	for (i = 0; i < 4; i++)
+		dp.vi[i] = i;
+
+	input_vertices_ptr = v;
+	DrawGlidePoly(&dp, GlideAbrTrans(texture_pages[poly->texture_set]), GLIDEPOLY_TWOSIDED | GLIDEPOLY_DECAL);
+
+	/* the next quad's vertices are other ones under the same indices */
+	current_vertex_computed_value++;
+}
+
+
 #if 0
+// the PSX prim of the shadow (Spr_ShadowPoly of the PSX code below)
+static void Spr_ShadowPoly(POLY_FT4 *p, unsigned short uv0, unsigned short uv1, unsigned short uv2,
+	unsigned short uv3, unsigned short clut, unsigned short tpage)
+{
 	setPolyFT4(p);
 	setSemiTrans(p, 1);
 	setRGB0(p, 0, 0, 0);
@@ -2447,8 +1991,8 @@ static void Spr_ShadowPoly(int ot, const unsigned int *xy, const unsigned short 
 	p->pad1 = 0;
 	*(unsigned short *)&p->u3 = uv3;
 	p->pad2 = 0;
-#endif
 }
+#endif
 
 /* addSubdivSpriteShadow: the two halves of the quad, by the screen points
    A B C D, mid(A, B), mid(C, D) */
@@ -2465,45 +2009,12 @@ static const int spr_shadow_quads[2][4] =	/* 0x890DC */
 // overwrites them with 0, so the midpoints are (avg vx, 0, 0); kept (for a sprite symmetric in
 // x the averages are 0 anyway).
 // NOTE: the clut index is the halfword texture_id | spare << 8, as the original's lhu.
-// NOTE: [A] psx-pc: the 3D path: the quad A D B C is drawn once (as addSpriteShadow draws it, the
-// halves are the split of that quad for the PSX rasteriser), with the uvs uv0 uv3 uv1 uv2, through
-// Spr_ShadowPoly (PD_AddPoly3, PD_DECAL); the midpoints and their uvs are not made.
-// NOTE: [A] psx-pc: guess: the OT index of the whole quad is that of the halves' formula over its 4
-// corners ((zA + zB + zC + zD) >> 5, + SPRITE_SHADOW_OT).
+// NOTE: [A] psx-pc: on the PC drawing the quad A D B C is drawn once (the halves are the split of
+// that quad for the PSX rasteriser) by Spr_ShadowGlide, with the transform the caller
+// (DrawSpriteShadows, BeginGlideModel) set up; the midpoints and their uvs are not made.
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
-	SVECTOR v[4];
-	unsigned int xy[4];
-	int z[4];
-	PD_VIEW pv[4];
-	unsigned int pxy[4];
-	unsigned short puv[4];
-	PD_VIEW p[4];
-	unsigned short clut, tpage;
-	static const int order[4] = { 0, 3, 1, 2 };	/* A D B C: the corners of the halves */
-	int i, otz;
-
-	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
-	tpage = texture_pages[poly->texture_set];
-
-	Spr_ShadowVertex(&v[0], &verts[poly->v0]);
-	Spr_ShadowVertex(&v[1], &verts[poly->v1]);
-	Spr_ShadowVertex(&v[2], &verts[poly->v2]);
-	Spr_ShadowVertex(&v[3], &verts[poly->v3]);
-
-	for (i = 0; i < 4; i++)
-		xy[i] = Draw_RtpsV(&v[i], &z[i], &pv[i]);
-
-	for (i = 0; i < 4; i++)
-	{
-		pxy[i] = xy[order[i]];
-		puv[i] = ((unsigned short *)&poly->uv0)[order[i]];
-		p[i] = pv[order[i]];
-	}
-
-	otz = (z[0] + z[1] + z[2] + z[3]) >> 5;
-	Spr_ShadowPoly(otz + SPRITE_SHADOW_OT, pxy, puv, clut, tpage, p);
-
+	Spr_ShadowGlide(poly, verts);
 	return 0;
 #if 0
 	SVECTOR v[6];
@@ -2581,37 +2092,12 @@ BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 // NOTE: the screen points are A -> x3, C D B -> x0 x1 x2; the OT index from B's depth; the clut
 // index is the halfword texture_id | spare << 8, as the original's lhu.
 // NOTE: the returned pointer is what the original leaves in $v0 (the caller ignores it).
-// NOTE: [A] psx-pc: rtps / rtpt are Draw_Rtps, the prim Spr_ShadowPoly (PD_AddPoly3) at the same OT
-// index; returns NULL (there is no prim; the caller ignores it). The 3D path: the view vertices go
-// with it (PD_AddPoly3, PD_DECAL).
+// NOTE: [A] psx-pc: on the PC drawing the quad (C D A B in the prim's perimeter, the same as
+// v0 v1 v2 v3) is drawn by Spr_ShadowGlide with the transform the caller (DrawSpriteShadows,
+// BeginGlideModel) set up; returns NULL (there is no prim; the caller ignores it).
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
-	SVECTOR a, b, c, d;
-	unsigned int xy[4];
-	unsigned short uv[4];
-	PD_VIEW p[4];
-	unsigned short clut, tpage;
-	int z;
-
-	Spr_ShadowVertex(&a, &verts[poly->v0]);
-	Spr_ShadowVertex(&b, &verts[poly->v1]);
-	Spr_ShadowVertex(&c, &verts[poly->v2]);
-	Spr_ShadowVertex(&d, &verts[poly->v3]);
-
-	xy[3] = Draw_RtpsV(&a, NULL, &p[3]);
-	xy[0] = Draw_RtpsV(&c, NULL, &p[0]);
-	xy[1] = Draw_RtpsV(&d, NULL, &p[1]);
-	xy[2] = Draw_RtpsV(&b, &z, &p[2]);
-
-	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
-	tpage = texture_pages[poly->texture_set];
-	uv[0] = *(unsigned short *)&poly->uv2;
-	uv[1] = *(unsigned short *)&poly->uv3;
-	uv[2] = *(unsigned short *)&poly->uv1;
-	uv[3] = *(unsigned short *)&poly->uv0;
-
-	Spr_ShadowPoly((z >> 3) + SPRITE_SHADOW_OT, xy, uv, clut, tpage, p);
-
+	Spr_ShadowGlide(poly, verts);
 	return NULL;
 #if 0
 	SVECTOR a, b, c, d;
@@ -2667,88 +2153,41 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 // position) is set anyway, the caller reads its depth. yang 48: a fixed far OT slot (0x3E68).
 // The poly words: 0 tpage/clut, 2 uv2 uv3, 3 uv1 uv0 (5, 7, 8 for the second quad).
 // NOTE: ot is an OTTYPE list (the original indexes it in bytes: otz & 0xFFFC).
-// NOTE: [A] psx-pc: lcir is Draw_MulVec (IR), TR Draw_SetTrans (read back by DrawMapPSX), rtpt
-// Draw_Rtps, the POLY_FT4s PD_AddPoly3 at the same OT index (relative to ot, current's OT); prim is
-// returned unchanged. The 3D path: the sprite's quads in view space (Draw_RtpsV), with the float
-// transform PD_SetObjectRot(&face_camera_work) (face_camera is camera x face_camera_work) and
-// PD_SetObjectPos(camera + frustrum_delta: the object's world position). The face-camera rotation is
-// the one the PSX uses, so the sprites still turn with the camera's yaw only (not screen-aligned).
+// NOTE: [A] psx-pc: on the PC drawing (the sprites of the map are polydraw's DrawSpriteModel by
+// object.c; this one draws the smashable sprites): the sprite drawn by DrawSpriteModel at the
+// object's world position (camera + frustrum_delta), FrustrumCheckFar for the clip mode, under the
+// rotation the caller loads into the GTE on the PSX (SetModelDrawView of the smashables; without
+// one the face-camera rotation of DrawMapPSX, face_camera = camera x face_camera_work). The view z
+// test (lcir of frustrum_delta) is kept; the OT slot (yang 48) is not
+// used. The colour is DrawSpriteModel's (the tile colour 0: 0x808080, NightAmbient at night or in
+// the rain), the value the callers put in scratchpad colours[0]. prim is returned unchanged.
 char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 {
-	SVECTOR *verts;
-	unsigned int *poly;
-	int entry;
-	unsigned int sxy0, sxy1, sxy2, sxy3;
-	unsigned int sxy4, sxy5, sxy6, sxy7;
-	unsigned int colour;
-	unsigned short tpage, clut;
+	MATRIX drawmat;
+	VECTOR4 fview;
 	int view[3];
-	int z;
-	int otz;
-	PD_VERT v[4];
-	PD_VIEW pv[8];
-	PD_VIEW p[4];
 
 	Draw_MulVec(&inv_camera_matrix, frustrum_delta.vx, frustrum_delta.vy, frustrum_delta.vz, NULL, view);
-	verts = (SVECTOR *)model->vertices;
-	z = view[2];
-	Draw_SetTrans(view[0], view[1], view[2]);
 
-	/* [A] psx-pc: the 3D path */
-	PD_SetObjectRot(&face_camera_work);
-	PD_SetObjectPos(camera_position.vx + frustrum_delta.vx, camera_position.vy + frustrum_delta.vy,
-		camera_position.vz + frustrum_delta.vz);
+	if (plot_set)
+		drawmat = plot_matrix;
+	else
+		Draw_ObjectMatrix(&face_camera_work, &drawmat);
 
-	if (z - 100 <= 0)
+	plot_set = 0;
+
+	if (view[2] - 100 <= 0)
 		return prim;
 
-	sxy0 = Draw_RtpsV(&verts[0], NULL, &pv[0]);
-	sxy1 = Draw_RtpsV(&verts[1], NULL, &pv[1]);
-	sxy2 = Draw_RtpsV(&verts[2], NULL, &pv[2]);
-	otz = yang == 48 ? 0x3E68 : z >> 1;
-	entry = (otz & 0xFFFC) >> 2;
-	poly = (unsigned int *)model->poly_block;
-	colour = scratchpad.plot.colours[0];
+	Draw_WorldViewPos(camera_position.vx + frustrum_delta.vx, camera_position.vy + frustrum_delta.vy,
+		camera_position.vz + frustrum_delta.vz, &fview);
 
-	if ((model->num_vertices & 4) == 0)
+	if (Draw_BeginModel(&drawmat, &fview, (float)model->bounding_sphere, (SVECTOR *)model->vertices))
 	{
-		/* two quads: vertices 4-7 (poly words 5, 7, 8) first, under vertices 0-3 */
-		sxy4 = Draw_RtpsV(&verts[4], NULL, &pv[4]);
-		sxy5 = Draw_RtpsV(&verts[5], NULL, &pv[5]);
-		sxy6 = Draw_RtpsV(&verts[6], NULL, &pv[6]);
-		tpage = SPR_TPAGE(poly[5]);
-		clut = SPR_CLUT(poly[5]);
-		/* V1 keeps vertex 5: SXY0 is vertex 7, SXY2 vertex 3 */
-		sxy7 = Draw_RtpsV(&verts[7], NULL, &pv[7]);
-		Draw_Rtps(&verts[5], NULL);
-		sxy3 = Draw_RtpsV(&verts[3], NULL, &pv[3]);
-
-		PD_SetVert(&v[0], sxy5, poly[7] >> 16, colour);
-		PD_SetVert(&v[1], sxy4, poly[7], colour);
-		PD_SetVert(&v[2], sxy6, poly[8], colour);
-		PD_SetVert(&v[3], sxy7, poly[8] >> 16, colour);
-		p[0] = pv[5];
-		p[1] = pv[4];
-		p[2] = pv[6];
-		p[3] = pv[7];
-		PD_AddPoly3(entry, 4, PD_CodeFlags(colour), tpage, clut, v, p);
-	}
-	else
-	{
-		sxy3 = Draw_RtpsV(&verts[3], NULL, &pv[3]);
+		DrawSpriteModel(model, draw_glide_clip);
+		Draw_EndModel();
 	}
 
-	tpage = SPR_TPAGE(poly[0]);
-	clut = SPR_CLUT(poly[0]);
-	PD_SetVert(&v[0], sxy3, poly[3] >> 16, colour);
-	PD_SetVert(&v[1], sxy2, poly[3], colour);
-	PD_SetVert(&v[2], sxy0, poly[2], colour);
-	PD_SetVert(&v[3], sxy1, poly[2] >> 16, colour);
-	p[0] = pv[3];
-	p[1] = pv[2];
-	p[2] = pv[0];
-	p[3] = pv[1];
-	PD_AddPoly3(entry, 4, PD_CodeFlags(colour), tpage, clut, v, p);
 	return prim;
 #if 0
 	SVECTOR *verts;
@@ -2838,43 +2277,23 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	return prim + sizeof(POLY_FT4);
 #endif
 }
+
 // [0x2DCAC] [D] [A]
 /* Draws a model with the current GTE matrix: the vertices are transformed into
    scratchpad.model.verts/depth, then each polygon goes to its PolygonDrawFunction handler. */
-// NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps with the drawing's matrix (PD_SetRotMatrix /
-// PD_SetTransVector of the caller, from its integer matrix); the handlers add PD prims on the 3D
-// path, with the view vertices kept in mdl_view.
+// NOTE: [A] psx-pc: on the PC drawing, with the transform the caller gave by SetModelDrawObject /
+// SetModelDrawView (what the PSX caller loads into the GTE): FrustrumCheckFar for the clip mode,
+// the polygons through the generic Glide tables of polydraw.c by the type & 0x1F (the PSX table
+// PolygonDrawFunction), as object.c DrawGenericPolys. The screen points and depths of the
+// scratchpad (the OT) are not made. A caller without that transform draws nothing (every
+// caller gives one).
 void PlotMDL_less_than_128(MODEL *model)
 {
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
-	int i, n, type;
-	int z0;
+	if (!plot_set)
+		return;
 
-	vertices = (SVECTOR *)model->vertices;
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
-	n = model->num_vertices;
-
-	for (i = 0; i < n; i++)
-	{
-		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
-		depth[i] = z0 >> 3;
-	}
-
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
-
-	for ( i = 0; i < model->num_polys; i++ )
-	{
-		type = *poly_block & 0x1F;
-		scratchpad.model.poly = poly_block;
-		PolygonDrawFunction[type]();
-		poly_block += PolySizes[type];
-	}
+	plot_set = 0;
+	Draw_GenericModel(model, &plot_matrix, &plot_view, 0x1F);
 #if 0
 	SVECTOR *vertices;
 	DVECTOR *verts;
@@ -2933,77 +2352,30 @@ void PlotMDL_less_than_128(MODEL *model)
 // fewer than three vertices it also writes three stale shorts just before
 // scratchpad.model.depth; that write is left out here. A single leftover vertex gets its depth
 // without zBias, as in the original.
-// NOTE: [A] psx-pc: gte_ldtr is Draw_SetTrans, MulMatrix0 + ISetRotMatrix Draw_MulMatrix0 +
-// PD_SetRotMatrix (the drawing's GTE, not the step's), rtpt / rtps Draw_Rtps.
-// The 3D path: the rotation is PD_SetObjectRot(matrix) (camera x matrix in float); the translation
-// is PD_SetObjectPos of the world position when the caller came through RenderModelWorld, else
-// (the fallback) the integer view-space pos of the caller through PD_SetTransVector (Draw_SetTrans);
-// the view vertices go to mdl_view for the handlers (Mdl_AddPoly, PD_AddPoly3).
+// NOTE: [A] psx-pc: on the PC drawing as the PC DrawObject: the draw matrix is matrix times the
+// camera in float, the translation the caller's view space pos (without the PSX aspect; the world
+// position of RenderModelWorld when given), FrustrumCheckFar of its world position for the clip
+// mode, the polygons through the generic Glide tables of polydraw.c by the type byte (the PSX
+// table PolygonDrawFunction). zBias and the depths only order the OT: not used. gTempCarUVPtr
+// steps once per polygon and transparent is cleared, as on the PSX. The car low detail models
+// (gCarPalette set: the PSX table modelPolyDrawFuncs, the palette cluts and dent uvs of
+// DrawPOLYGT3_CAR / DrawPOLYGT4_CAR) do not come here: DrawCar draws them by object.c
+// DrawCarLowModel.
 void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 {
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
-	IMATRIX combined;
-	int i, n;
-	int z0;
+	MATRIX drawmat;
+	VECTOR4 view;
 
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
+	Draw_ObjectMatrix(matrix, &drawmat);
 
-	Draw_SetTrans(pos->vx, pos->vy, pos->vz);
-	Draw_MulMatrix0(&inv_camera_matrix, matrix, &combined);
-	PD_SetRotMatrix(&combined);
-	PD_SetObjectRot(matrix);	/* [A] psx-pc: the 3D path */
 	if (draw_model_world != NULL)
-		PD_SetObjectPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz);
-
-	vertices = (SVECTOR *)model->vertices;
-	n = model->num_vertices;
-
-	for (i = 0; i < n; i++)
-	{
-		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
-
-		/* a single leftover vertex gets no zBias */
-		if (i == n - 1 && n % 3 == 1)
-			depth[i] = z0 >> 3;
-		else
-			depth[i] = (z0 >> 3) + zBias;
-	}
-
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
-
-	if (gCarPalette != 0)
-	{
-		for (i = 0; i < model->num_polys; i++)
-		{
-			scratchpad.model.poly = poly_block;
-
-			if (modelPolyDrawFuncs[*poly_block & 7] != NULL)
-				modelPolyDrawFuncs[*poly_block & 7]();
-
-			gTempCarUVPtr++;
-			poly_block += PolySizes[*poly_block];
-		}
-	}
+		Draw_WorldViewPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz, &view);
 	else
-	{
-		for (i = 0; i < model->num_polys; i++)
-		{
-			scratchpad.model.poly = poly_block;
+		Draw_PsxViewPos(pos, &view);
 
-			if (PolygonDrawFunction[*poly_block] != NULL)
-				PolygonDrawFunction[*poly_block]();
+	Draw_GenericModel(model, &drawmat, &view, 0xFF);
 
-			gTempCarUVPtr++;
-			poly_block += PolySizes[*poly_block];
-		}
-	}
-
+	gTempCarUVPtr += model->num_polys;
 	transparent = 0;
 #if 0
 	SVECTOR *vertices;
@@ -3112,68 +2484,63 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 // scratchpad.model.depth; that is left out here. A single leftover vertex is not added to the
 // depth sum, as in the original (the sum is still divided by all the vertices).
 // NOTE: the original passes 1 to the handlers in $a0; they take no arguments.
-// NOTE: [A] psx-pc: as RenderModel (the 3D path: PD_SetObjectRot(matrix), the world position of
-// DrawEventModelWorld or else the integer pos, mdl_view).
+// NOTE: [A] psx-pc: on the PC drawing as RenderModel (the draw matrix of matrix, the view space pos
+// or the world position of DrawEventModelWorld, FrustrumCheckFar, the generic Glide tables by the
+// type byte). The PSX cull by the average depth stays: the screen z of each vertex as the GTE rtps
+// gives it (TRZ + row 3 of inv_camera_matrix x matrix, limited to 0..0xFFFF), >> 3, summed and
+// divided as on the PSX; the pull-in of the far depths only kept the OT index in range: not used.
 int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 {
 	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
 	IMATRIX combined;
+	MATRIX drawmat;
+	VECTOR4 view;
 	int i, n;
-	int z0;
+	int z;
 	int sum;
 
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
-	sum = 0;
-
-	Draw_SetTrans(pos->vx, pos->vy, pos->vz);
 	Draw_MulMatrix0(&inv_camera_matrix, matrix, &combined);
-	PD_SetRotMatrix(&combined);
-	PD_SetObjectRot(matrix);	/* [A] psx-pc: the 3D path */
-	if (draw_model_world != NULL)
-		PD_SetObjectPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz);
 
 	vertices = (SVECTOR *)model->vertices;
 	n = model->num_vertices;
+	sum = 0;
 
 	for (i = 0; i < n; i++)
 	{
-		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
-		depth[i] = z0 >> 3;
-
 		/* a single leftover vertex is not summed */
-		if (!(i == n - 1 && n % 3 == 1))
-			sum += depth[i];
+		if (i == n - 1 && n % 3 == 1)
+			break;
+
+		z = (int)(((long long)pos->vz * 4096 + (long long)combined.m[2][0] * vertices[i].vx
+			+ (long long)combined.m[2][1] * vertices[i].vy + (long long)combined.m[2][2] * vertices[i].vz) >> 12);
+
+		if (z < 0)
+			z = 0;
+		else if (z > 0xFFFF)
+			z = 0xFFFF;
+
+		sum += z >> 3;
 	}
 
-	sum /= model->num_vertices;
+	/* NOTE: [A] psx-pc: a model without vertices (the PSX would divide by 0) is not drawn */
+	if (n == 0)
+		return 0;
+
+	sum /= n;
 
 	if (sum >= EVENT_MODEL_MAX_DEPTH)
 		return 0;
 
-	if (sum >= EVENT_MODEL_FAR_DEPTH)
-	{
-		for (i = 0; i < model->num_vertices; i++)
-			depth[i] += EVENT_MODEL_FAR_DEPTH - 1 - sum;
-	}
+	Draw_ObjectMatrix(matrix, &drawmat);
 
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
+	if (draw_model_world != NULL)
+		Draw_WorldViewPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz, &view);
+	else
+		Draw_PsxViewPos(pos, &view);
 
-	for (i = 0; i < model->num_polys; i++)
-	{
-		scratchpad.model.poly = poly_block;
+	Draw_GenericModel(model, &drawmat, &view, 0xFF);
 
-		if (PolygonDrawFunction[*poly_block] != NULL)
-			PolygonDrawFunction[*poly_block]();
-
-		gTempCarUVPtr++;
-		poly_block += PolySizes[*poly_block];
-	}
+	gTempCarUVPtr += model->num_polys;
 
 	return 1;
 #if 0
@@ -3267,9 +2634,8 @@ int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 }
 
 // [A]
-// NOTE: [A] psx-pc: RenderModel on the 3D path with the float translation from the world: pos is
-// the view-space position the PSX code passes (kept for the integer results), world the model's
-// world position (PD_SetObjectPos). For the callers that have it (low-detail cars, hubcaps, heads).
+// NOTE: [A] psx-pc: RenderModel with the float translation from the world: pos is the view-space
+// position the PSX code passes (kept for the integer results), world the model's world position. For the callers that have it (low-detail cars, hubcaps, heads).
 void RenderModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECTOR *world, int zBias)
 {
 	draw_model_world = world;
@@ -3309,7 +2675,7 @@ int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECT
 #define SHINY_V(y, off)		((off) + ((y) + SHINY_V_ORIGIN) / (1 << SHINY_V_SHIFT))
 
 // [0x2EB94] [D] [A]
-// The window reflections: the shiny objects DrawMapPSX collected in transparent_buffer. The
+// The window reflections: the shiny objects DrawMap collected in transparent_buffer. The
 // first polygon of each model gets a subtracted grey underlay (POLY_F3/F4) and the
 // ShinyTexturePage reflection on top (POLY_FT3/FT4, additive), behind a DR_MODE that sets the
 // underlay's subtract mode; the uvs come from the model x/y and scroll with the camera.
@@ -3317,116 +2683,68 @@ int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECT
 // the original); the others are drawn with them too.
 // NOTE: the original keeps the screen points, uvs and scroll in the scratchpad
 // (SCRATCHPAD.shiny: verts, uv, u_offset/v_offset); locals here.
-// NOTE: [A] psx-pc: Apply_InvCameraMatrixSetTrans sets the drawing's translation, rtpt / rtps are
-// Draw_Rtps, the prims PD_AddPoly3 / PD_AddDrawMode at the same OT index and in the same order.
-// The 3D path: the float transform PD_SetObjectRot(&matrixtable[yang]) / PD_SetObjectPos(pos) of
-// the first object, as the PSX one; the underlay and the reflection are PD_DECAL (they lie on the
-// building's windows, drawn before them).
-// NOTE: guess: avsz3 / avsz4 with the PsyQ default ZSF3 0x555 / ZSF4 0x400 (SetGeomScreen does not set
-// them; not checked against the game's values).
+// NOTE: [A] psx-pc: on the PC drawing (DrawTransparentObjects of DrawMap calls it with its trans
+// objects in transparent_buffer): each object at its own matrixtable[yang] and position
+// (BeginGlideModel), with its own uv scroll - the PSX set these up for the first object only, which
+// its 19 x 19 window got away with; the PC draw distance collects several. Its first polygon (the
+// model's vertices 0-2 or 0-3) is drawn as the PSX made it: the grey underlay (one colour,
+// subtractive: the DR_MODE's ABR 2, the PC B * (1 - F) for the PSX B - F), then the reflection of
+// ShinyTexturePage (textured, the tint as its colour, additive), both lying on the windows drawn
+// before (GLIDEPOLY_DECAL) and in both windings (the PSX did not test the facing). The PSX screen
+// tests (all corners left of 0 or right of 512, the OT index below 10) are polydraw's off screen
+// test and the frustum here.
 void DrawShinyObjects(int count)
 {
 	CELL_OBJECT **list;
 	CELL_OBJECT *cop;
 	MODEL *model;
 	SVECTOR *verts;
-	unsigned char *poly_block;
-	unsigned int sxy[4];
-	int z[4];
-	unsigned char uv[4][2];
+	DRAW_POLY under;
+	DRAW_POLY shine;
 	int u_offset, v_offset;
-	unsigned short clut, tpage;
-	PD_VERT fv[4];
-	PD_VERT tv[4];
-	PD_VIEW pv[4];
-	PD_VIEW p[4];
-	int index, otz, k, n;
-	unsigned int under, tint;
-	static const int order[4] = { 0, 1, 3, 2 };	/* the prim corners: 0, 1, 3, 2 of the model */
+	int index, k;
 
 	list = transparent_buffer;
-	u_offset = v_offset = 0;
-	clut = tpage = 0;
-	under = PD_RGB(SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
-	tint = PD_RGB(SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
+
+	memset(&under, 0, sizeof(under));
+	memset(&shine, 0, sizeof(shine));
+
+	under.rgb[0] = DRAW_RGB(SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
+
+	shine.textured = 1;
+	shine.tset = ShinyTexturePage;
+	shine.tex = 0;
+	shine.rgb[0] = DRAW_RGB(SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
 
 	for (index = 0; index < count; index++)
 	{
 		cop = list[index];
 		model = modelpointers[cop->type];
-		poly_block = (unsigned char *)model->poly_block;
 		verts = (SVECTOR *)model->vertices;
 
-		if (index == 0)
-		{
-			if (cop->yang & SHINY_YANG_X)
-				u_offset = (camera_position.vx >> 7) & SHINY_SCROLL_MASK;
-			else
-				u_offset = (camera_position.vz >> 7) & SHINY_SCROLL_MASK;
-
-			v_offset = (camera_position.vy >> 5) & SHINY_SCROLL_MASK;
-
-			Apply_InvCameraMatrixSetTrans((IVECTOR *)&cop->pos);
-			PD_SetRotMatrix((IMATRIX *)&CompoundMatrix[cop->yang]);
-
-			/* [A] psx-pc: the 3D path */
-			PD_SetObjectRot(&matrixtable[cop->yang]);
-			PD_SetObjectPos(cop->pos.vx, cop->pos.vy, cop->pos.vz);
-
-			clut = texture_cluts[ShinyTexturePage][0];
-			tpage = texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD;
-		}
-
-		n = (*poly_block & 1) ? 4 : 3;
-
-		for (k = 0; k < n; k++)
-		{
-			sxy[k] = Draw_RtpsV(&verts[k], &z[k], &pv[k]);
-			uv[k][0] = SHINY_U(verts[k].vx, u_offset);
-			uv[k][1] = SHINY_V(verts[k].vy, v_offset);
-		}
-
-		if (n == 4)
-		{
-			if ((short)sxy[0] < 0 && (short)sxy[1] < 0 && (short)sxy[2] < 0 && (short)sxy[3] < 0)
-				continue;
-
-			if ((short)sxy[0] > SHINY_SCREEN_RIGHT && (short)sxy[1] > SHINY_SCREEN_RIGHT &&
-				(short)sxy[2] > SHINY_SCREEN_RIGHT && (short)sxy[3] > SHINY_SCREEN_RIGHT)
-				continue;
-
-			otz = (z[0] + z[1] + z[2] + z[3]) >> 2;		/* avsz4, ZSF4 0x400 */
-		}
+		if (cop->yang & SHINY_YANG_X)
+			u_offset = (camera_position.vx >> 7) & SHINY_SCROLL_MASK;
 		else
-		{
-			if ((short)sxy[0] < 0 && (short)sxy[1] < 0 && (short)sxy[2] < 0)
-				continue;
+			u_offset = (camera_position.vz >> 7) & SHINY_SCROLL_MASK;
 
-			if ((short)sxy[0] > SHINY_SCREEN_RIGHT && (short)sxy[1] > SHINY_SCREEN_RIGHT &&
-				(short)sxy[2] > SHINY_SCREEN_RIGHT)
-				continue;
+		v_offset = (camera_position.vy >> 5) & SHINY_SCROLL_MASK;
 
-			otz = ((z[0] + z[1] + z[2]) * 0x555) >> 12;	/* avsz3, ZSF3 0x555 */
-		}
-
-		otz = (otz >> 1) + SHINY_OT_BIAS;
-
-		if (otz < SHINY_OT_MIN)
+		if (!BeginGlideModel(&matrixtable[cop->yang], 0, cop->pos.vx, cop->pos.vy, cop->pos.vz, model->bounding_sphere, verts))
 			continue;
 
-		for (k = 0; k < n; k++)
-		{
-			int c = n == 4 ? order[k] : k;
+		under.n = shine.n = (*(unsigned char *)model->poly_block & 1) ? 4 : 3;
 
-			PD_SetVert(&tv[k], sxy[c], uv[c][0] | (uv[c][1] << 8), tint);
-			PD_SetVert(&fv[k], sxy[c], 0, under);
-			p[k] = pv[c];
+		for (k = 0; k < under.n; k++)
+		{
+			under.vi[k] = shine.vi[k] = k;
+			shine.uv[k] = (unsigned char)SHINY_U(verts[k].vx, u_offset) | ((unsigned char)SHINY_V(verts[k].vy, v_offset) << 8);
 		}
 
-		/* addPrim of the FT, the F, then the DR_MODE: drawn mode, F, FT */
-		PD_AddPoly3(otz, n, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, tpage, clut, tv, p);
-		PD_AddPoly3(otz, n, PD_SEMITRANS | PD_DECAL, 0, 0, fv, p);
-		PD_AddDrawMode(otz, SHINY_MODE_TPAGE);
+		/* the PSX draws the DR_MODE, the underlay, then the reflection */
+		DrawGlidePoly(&under, GlideAbrTrans(SHINY_MODE_TPAGE), GLIDEPOLY_TWOSIDED | GLIDEPOLY_DECAL);
+		DrawGlidePoly(&shine, GlideAbrTrans(TPAGE_SEMITRANS_ADD), GLIDEPOLY_TWOSIDED | GLIDEPOLY_DECAL);
+
+		EndGlideModel();
 	}
 #if 0
 	CELL_OBJECT **list;
@@ -3627,16 +2945,15 @@ static const unsigned char lvl5_mesh_end_east[3][5] =	/* inv_camera_matrix.m[2][
 };
 
 // [A] one quad of DrawLevel5FixedMesh (the original repeats this code nine times)
-// NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps, the POLY_F4 a PD_AddPoly3 at the same OT index (the
-// 3D path, the view vertices of the points). The box is a backdrop scaled down by 16 (so nearer
-// than it is) that the PSX draws first and everything covers: PD_NODEPTHTEST, as the sky, so it
-// neither hides nor is hidden by the world through the depth buffer.
+// NOTE: [A] psx-pc: on the PC drawing: the POLY_F4 (rtpt / rtps of the points, the PSX order
+// 0 1 2 3, perimeter 0 1 3 2) is a flat DrawGlidePoly over the points DrawLevel5FixedMesh set up.
+// The box is a backdrop scaled down by 16 (so nearer than it is) that the PSX puts in the farthest
+// OT entry so everything covers it: GLIDEPOLY_BACKDROP (the largest depth bias, no depth write);
+// both windings, the PSX did not test the facing.
 static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 {
-	PD_VERT v[4];
-	PD_VIEW pv[4];
+	DRAW_POLY dp;
 	int colour;
-	int k;
 
 	colour = q[4] == 0 ? lvl5MeshColour0 : q[4] == 1 ? lvl5MeshColour1 : lvl5MeshColour2;
 
@@ -3647,10 +2964,15 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 		p[q[2]].vz < LVL5_MESH_MIN_Z || p[q[3]].vz < LVL5_MESH_MIN_Z)
 		return;
 
-	for (k = 0; k < 4; k++)
-		PD_SetVert(&v[k], Draw_RtpsV(&p[q[k]], NULL, &pv[k]), 0, colour);
+	memset(&dp, 0, sizeof(dp));
+	dp.n = 4;
+	dp.vi[0] = q[0];
+	dp.vi[1] = q[1];
+	dp.vi[2] = q[3];
+	dp.vi[3] = q[2];
+	dp.rgb[0] = colour & 0xFFFFFF;
 
-	PD_AddPoly3(OTSIZE - 1, 4, PD_NODEPTHTEST, 0, 0, v, pv);
+	DrawGlidePoly(&dp, 0, GLIDEPOLY_TWOSIDED | GLIDEPOLY_BACKDROP);
 #if 0
 	POLY_F4 *poly;
 	int colour;
@@ -3689,12 +3011,15 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 // the three quads of the end faced are drawn flat, in the farthest OT entry; darker at night.
 // NOTE: the original returns whatever is in $v0 (current, or a compare result); the caller
 // ignores it. Here current.
-// NOTE: [A] psx-pc: ISetRotMatrix / gte_ldtr are PD_SetRotMatrix / Draw_SetTrans (the drawing's GTE).
-// The 3D path (Lvl5MeshQuad): the points are already in view space (identity matrix), so the float
-// transform from these integer loads is the PSX one.
+// NOTE: [A] psx-pc: on the PC drawing: ISetRotMatrix / gte_ldtr are the draw matrix of
+// fixedMeshMatrix (a rotation in view space, Draw_ViewMatrix) and the translation dummy (a PSX
+// view position) of Draw_BeginModel over the points (already in PSX view space); no frustum check
+// (the PSX has none), the screen clipping on.
 DB *DrawLevel5FixedMesh(void)
 {
 	SVECTOR p[LVL5_MESH_POINTS];
+	MATRIX drawmat;
+	VECTOR4 view;
 	IVECTOR v;
 	const unsigned char (*end)[5];
 	int i;
@@ -3732,16 +3057,21 @@ DB *DrawLevel5FixedMesh(void)
 		p[i].vz = v.vz;
 	}
 
-	PD_SetRotMatrix(&fixedMeshMatrix);
-	Draw_SetTrans(dummy.vx, dummy.vy, dummy.vz);
+	Draw_ViewMatrix(&fixedMeshMatrix, &drawmat);
+	Draw_PsxViewPos(&dummy, &view);
 
-	for (i = 0; i < 4; i++)
-		Lvl5MeshQuad(p, lvl5_mesh_sides[i]);
+	if (Draw_BeginModel(&drawmat, &view, -1.0f, p))
+	{
+		for (i = 0; i < 4; i++)
+			Lvl5MeshQuad(p, lvl5_mesh_sides[i]);
 
-	end = inv_camera_matrix.m[2][0] <= 0 ? lvl5_mesh_end_west : lvl5_mesh_end_east;
+		end = inv_camera_matrix.m[2][0] <= 0 ? lvl5_mesh_end_west : lvl5_mesh_end_east;
 
-	for (i = 0; i < 3; i++)
-		Lvl5MeshQuad(p, end[i]);
+		for (i = 0; i < 3; i++)
+			Lvl5MeshQuad(p, end[i]);
+
+		Draw_EndModel();
+	}
 
 	return current;
 #if 0
@@ -3797,898 +3127,6 @@ DB *DrawLevel5FixedMesh(void)
 	return current;
 #endif
 }
-
-/* The model polygon handlers. They take no arguments: the polygon is scratchpad.model.poly,
-   the screen vertices scratchpad.model.verts and their depths scratchpad.model.depth_ptr
-   (see PlotMDL_less_than_128). Triangles with flat/gouraud colour use vertices poly[1..3],
-   all others poly[4..6] or poly[4..7]; quads are drawn in the vertex order 4, 5, 7, 6.
-   The textured ones take texture set poly[1], texture id u16 at poly + 2 and combointensity. */
-#define MDL_SXY(n)		(*(int *)&scratchpad.model.verts[poly[n]])
-#define MDL_DEPTH3(a, b, c)	((depth_ptr[poly[a]] + depth_ptr[poly[b]] + depth_ptr[poly[c]]) / 3)
-#define MDL_DEPTH4		((depth_ptr[poly[4]] + depth_ptr[poly[5]] + depth_ptr[poly[6]] + depth_ptr[poly[7]]) / 4)
-#define MDL_UV(o)		(poly[o] | (poly[(o) + 1] << 8))		/* [A] the uv halfword at byte o */
-#define MDL_TPAGE		texture_pages[poly[1]]
-#define MDL_CLUT		texture_cluts[poly[1]][*(unsigned short *)(poly + 2)]
-
-// [A]
-// NOTE: [A] psx-pc: the prim of a model polygon handler as a PD_AddPoly3 (the 3D path): n vertices
-// with the model vertex indices vi (their view vertices mdl_view, made beside
-// scratchpad.model.verts by PlotMDL_less_than_128 / RenderModel / DrawEventModel), uv halfwords uv
-// (NULL: untextured) and colours rgb (one, or per vertex with PD_GOURAUD).
-static void Mdl_AddPoly(int ot, int n, int flags, const int *vi, const unsigned int *uv, const unsigned int *rgb,
-	unsigned short tpage, unsigned short clut)
-{
-	PD_VERT v[4];
-	PD_VIEW p[4];
-	int k;
-
-	for (k = 0; k < n; k++)
-	{
-		PD_SetVert(&v[k], *(unsigned int *)&scratchpad.model.verts[vi[k]], uv ? uv[k] : 0,
-			(flags & PD_GOURAUD) ? rgb[k] : rgb[0]);
-		p[k] = mdl_view[vi[k] & (MDL_MAX_VIEW - 1)];
-	}
-
-	PD_AddPoly3(ot, n, flags, tpage, clut, v, p);
-}
-
-// [0x35BC8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYF3_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[1], poly[2], poly[3] };
-	unsigned int rgb[1] = { 0 };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		Mdl_AddPoly(ot_index, 3, 0, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_F3 *prim = (POLY_F3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = 0;
-		setPolyF3(prim);
-		*(int *)&prim->x0 = MDL_SXY(1);
-		*(int *)&prim->x1 = MDL_SXY(2);
-		*(int *)&prim->x2 = MDL_SXY(3);
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_F3);
-	}
-#endif
-}
-
-// [0x35DA8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYF4_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int rgb[1] = { 0 };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, 0, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_F4 *prim = (POLY_F4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = 0;
-		setPolyF4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_F4);
-	}
-#endif
-}
-
-// [0x35FF4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYG3_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[1], poly[2], poly[3] };
-	unsigned int rgb[3] = { ((unsigned int *)poly)[1], ((unsigned int *)poly)[2], ((unsigned int *)poly)[3] };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		Mdl_AddPoly(ot_index, 3, PD_GOURAUD, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_G3 *prim = (POLY_G3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		/* a colour per vertex: words 1..3 */
-		*(unsigned int *)&prim->r0 = ((unsigned int *)poly)[1];
-		*(unsigned int *)&prim->r1 = ((unsigned int *)poly)[2];
-		*(unsigned int *)&prim->r2 = ((unsigned int *)poly)[3];
-		setPolyG3(prim);
-		*(int *)&prim->x0 = MDL_SXY(1);
-		*(int *)&prim->x1 = MDL_SXY(2);
-		*(int *)&prim->x2 = MDL_SXY(3);
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_G3);
-	}
-#endif
-}
-
-// [0x36218] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYG4_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int rgb[4] = { ((unsigned int *)poly)[2], ((unsigned int *)poly)[3], ((unsigned int *)poly)[4], ((unsigned int *)poly)[5] };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_GOURAUD, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_G4 *prim = (POLY_G4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		/* a colour per vertex: words 2..5 */
-		*(unsigned int *)&prim->r0 = ((unsigned int *)poly)[2];
-		*(unsigned int *)&prim->r1 = ((unsigned int *)poly)[3];
-		*(unsigned int *)&prim->r2 = ((unsigned int *)poly)[4];
-		*(unsigned int *)&prim->r3 = ((unsigned int *)poly)[5];
-		setPolyG4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_G4);
-	}
-#endif
-}
-
-// [0x36490] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYFT3_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[4], poly[5], poly[6] };
-	unsigned int uv[3] = { MDL_UV(8), MDL_UV(10), MDL_UV(12) };
-	unsigned int rgb[1] = { combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		Mdl_AddPoly(ot_index, 3, PD_TEXTURED, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		setPolyFT3(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(6);
-		prim->u0 = poly[8];
-		prim->v0 = poly[9];
-		prim->u1 = poly[10];
-		prim->v1 = poly[11];
-		prim->u2 = poly[12];
-		prim->v2 = poly[13];
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_FT3);
-	}
-#endif
-}
-
-// [0x36724] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYFT4_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int uv[4] = { MDL_UV(8), MDL_UV(10), MDL_UV(14), MDL_UV(12) };
-	unsigned int rgb[1] = { combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_TEXTURED, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		setPolyFT4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		prim->u0 = poly[8];
-		prim->v0 = poly[9];
-		prim->u1 = poly[10];
-		prim->v1 = poly[11];
-		prim->u2 = poly[14];
-		prim->v2 = poly[15];
-		prim->u3 = poly[12];
-		prim->v3 = poly[13];
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_FT4);
-	}
-#endif
-}
-
-// [0x36A18] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT3_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[4], poly[5], poly[6] };
-	unsigned int uv[3] = { MDL_UV(8), MDL_UV(10), MDL_UV(12) };
-	unsigned int rgb[3] = { combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		Mdl_AddPoly(ot_index, 3, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		setPolyGT3(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(6);
-		prim->u0 = poly[8];
-		prim->v0 = poly[9];
-		prim->u1 = poly[10];
-		prim->v1 = poly[11];
-		prim->u2 = poly[12];
-		prim->v2 = poly[13];
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT3);
-	}
-#endif
-}
-
-// [0x36CB4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT4_1(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int uv[4] = { MDL_UV(8), MDL_UV(10), MDL_UV(14), MDL_UV(12) };
-	unsigned int rgb[4] = { combointensity, combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		*(unsigned int *)&prim->r3 = combointensity;
-		setPolyGT4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		prim->u0 = poly[8];
-		prim->v0 = poly[9];
-		prim->u1 = poly[10];
-		prim->v1 = poly[11];
-		prim->u2 = poly[14];
-		prim->v2 = poly[15];
-		prim->u3 = poly[12];
-		prim->v3 = poly[13];
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT4);
-	}
-#endif
-}
-
-// [0x36FB4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-// The off-screen POLY_FT3 that only sets its tpage is a PD_AddDrawMode.
-void DrawPOLYF3_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[1], poly[2], poly[3] };
-	unsigned int rgb[1] = { 0 };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		Mdl_AddPoly(ot_index, 3, transparent != 0 ? PD_SEMITRANS : 0, vi, NULL, rgb, 0, 0);
-
-		if ( transparent != 0 )
-		{
-			/* the off-screen FT3 at the same depth, drawn before the F3: its tpage 0x20 sets the
-			   semi-transparency mode (abr 1, additive) */
-			PD_AddDrawMode(ot_index, 0x20);
-		}
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_F3 *prim = (POLY_F3 *)current->primptr;
-	POLY_FT3 *null;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = 0;
-		setPolyF3(prim);
-		*(int *)&prim->x0 = MDL_SXY(1);
-		*(int *)&prim->x1 = MDL_SXY(2);
-		*(int *)&prim->x2 = MDL_SXY(3);
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		setSemiTrans(prim, transparent != 0);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_F3);
-
-		if ( transparent != 0 )
-		{
-			/* an off-screen FT3 at the same depth, drawn before the F3: its tpage 0x20
-			   sets the semi-transparency mode (abr 1, additive) the F3 is drawn with */
-			null = (POLY_FT3 *)current->primptr;
-			setPolyFT3(null);
-			null->x0 = -1;
-			null->y0 = -1;
-			null->x1 = -1;
-			null->y1 = -1;
-			null->x2 = -1;
-			null->y2 = -1;
-			null->tpage = 0x20;
-			addPrim(current->ot + ot_index, null);
-			current->primptr += sizeof(POLY_FT3);
-		}
-	}
-#endif
-}
-
-// [0x37274] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYF4_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int rgb[1] = { 0 };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, 0, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_F4 *prim = (POLY_F4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = 0;
-		setPolyF4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_F4);
-	}
-#endif
-}
-
-// [0x374C0] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYG3_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[1], poly[2], poly[3] };
-	unsigned int rgb[3] = { PD_RGB(poly[8], poly[9], poly[10]), PD_RGB(poly[8], poly[9], poly[10]), PD_RGB(poly[8], poly[9], poly[10]) };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		Mdl_AddPoly(ot_index, 3, PD_GOURAUD, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_G3 *prim = (POLY_G3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(1), MDL_SXY(2), MDL_SXY(3)) > 0 )
-	{
-		/* one colour (bytes 8..10) for all vertices */
-		setRGB0(prim, poly[8], poly[9], poly[10]);
-		setRGB1(prim, poly[8], poly[9], poly[10]);
-		setRGB2(prim, poly[8], poly[9], poly[10]);
-		setPolyG3(prim);
-		*(int *)&prim->x0 = MDL_SXY(1);
-		*(int *)&prim->x1 = MDL_SXY(2);
-		*(int *)&prim->x2 = MDL_SXY(3);
-		ot_index = MDL_DEPTH3(1, 2, 3);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_G3);
-	}
-#endif
-}
-
-// [0x3772C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYG4_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int rgb[4] = { PD_RGB(poly[12], poly[13], poly[14]), PD_RGB(poly[12], poly[13], poly[14]), PD_RGB(poly[12], poly[13], poly[14]), PD_RGB(poly[12], poly[13], poly[14]) };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_GOURAUD, vi, NULL, rgb, 0, 0);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_G4 *prim = (POLY_G4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		/* one colour (bytes 12..14) for all vertices */
-		setRGB0(prim, poly[12], poly[13], poly[14]);
-		setRGB1(prim, poly[12], poly[13], poly[14]);
-		setRGB2(prim, poly[12], poly[13], poly[14]);
-		setRGB3(prim, poly[12], poly[13], poly[14]);
-		setPolyG4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_G4);
-	}
-#endif
-}
-
-// [0x37A04] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYFT3_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[4], poly[5], poly[6] };
-	unsigned int uv[3] = { MDL_UV(8), MDL_UV(10), MDL_UV(12) };
-	unsigned int rgb[1] = { combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(4, 5, 6);
-
-		if ( ot_index > 0 )
-			Mdl_AddPoly(ot_index, 3, PD_TEXTURED, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		setPolyFT3(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(6);
-		prim->u0 = poly[8];
-		prim->v0 = poly[9];
-		prim->u1 = poly[10];
-		prim->v1 = poly[11];
-		prim->u2 = poly[12];
-		prim->v2 = poly[13];
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH3(4, 5, 6);
-
-		if ( ot_index > 0 )
-		{
-			addPrim(current->ot + ot_index, prim);
-			current->primptr += sizeof(POLY_FT3);
-		}
-	}
-#endif
-}
-
-// [0x37C9C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYFT4_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int uv[4] = { MDL_UV(8), MDL_UV(10), MDL_UV(14), MDL_UV(12) };
-	unsigned int rgb[1] = { combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-
-		if ( ot_index > 0 )
-			Mdl_AddPoly(ot_index, 4, PD_TEXTURED, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		setPolyFT4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 8);
-		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 10);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 12);
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH4;
-
-		if ( ot_index > 0 )
-		{
-			addPrim(current->ot + ot_index, prim);
-			current->primptr += sizeof(POLY_FT4);
-		}
-	}
-#endif
-}
-
-// [0x37EF8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT3_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[4], poly[5], poly[6] };
-	unsigned int uv[3] = { MDL_UV(12), MDL_UV(14), MDL_UV(16) };
-	unsigned int rgb[3] = { combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		Mdl_AddPoly(ot_index, 3, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		setPolyGT3(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(6);
-		/* uv at bytes 12, 14, 16 */
-		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
-		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 16);
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT3);
-	}
-#endif
-}
-
-// [0x3811C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT4_2(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned int uv[4] = { MDL_UV(12), MDL_UV(14), MDL_UV(18), MDL_UV(16) };
-	unsigned int rgb[4] = { combointensity, combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, MDL_CLUT);
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
-	int ot_index;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		*(unsigned int *)&prim->r3 = combointensity;
-		setPolyGT4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		/* uv at bytes 12..19 */
-		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
-		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 18);
-		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 16);
-		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT4);
-	}
-#endif
-}
-
-/* indexed by the polygon type (poly[0] & 0x1F); types 32..55 repeat 0..23 */
-void (*PolygonDrawFunction[56])(void) = {
-	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYG3_1, DrawPOLYG4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_1, DrawPOLYGT4_1,
-	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, NULL, NULL, NULL, NULL,
-	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_1, DrawPOLYFT4_1, DrawPOLYGT3_2, DrawPOLYGT4_2,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	DrawPOLYF3_1, DrawPOLYF4_1, DrawPOLYG3_1, DrawPOLYG4_1, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_1, DrawPOLYGT4_1,
-	NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_2, DrawPOLYGT4_2
-};	/* 0x89FFC */
-
-// [A]
-// NOTE: added - the clut of a car polygon (texture set poly[1], texture id u16 at poly + 2) in
-// the palette gCarPalette: texture_cluts for palette 1, else the civ_clut entry made by
-// ProcessCarModelLump (CIV_CLUT_PER_PAGE per page, CIV_CLUT_PER_TEXTURE per texture, two per
-// palette from palette 2); inline in DrawPOLYGT3_CAR and DrawPOLYGT4_CAR.
-static unsigned short CarPolyClut(unsigned char *poly)
-{
-	int texture = *(unsigned short *)(poly + 2);
-
-	if (gCarPalette == 1)
-		return texture_cluts[poly[1]][texture];
-
-	return civ_clut[(poly[1] - first_paletised_page) * CIV_CLUT_PER_PAGE
-		+ texture * CIV_CLUT_PER_TEXTURE + (gCarPalette - 2) * 2];
-}
-
-// [0x38DA4] [D] [A]
-// A car low detail model triangle (modelPolyDrawFuncs[6]): as DrawPOLYGT3_2, but the u values
-// are moved by the car's dent uv offset (gTempCarUVPtr) and the clut is the car palette
-// (texture_cluts with gCarPalette 1, else civ_clut).
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT3_CAR(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[3] = { poly[4], poly[5], poly[6] };
-	unsigned char du;
-	unsigned int uv[3];
-	unsigned int rgb[3] = { combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		du = gTempCarUVPtr->u3;
-		uv[0] = (unsigned char)(poly[12] + du) | (poly[13] << 8);
-		uv[1] = (unsigned char)(poly[14] + du) | (poly[15] << 8);
-		uv[2] = (unsigned char)(poly[16] + du) | (poly[17] << 8);
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		Mdl_AddPoly(ot_index, 3, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, CarPolyClut(poly));
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT3 *prim = (POLY_GT3 *)current->primptr;
-	int ot_index;
-	unsigned char du;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		setPolyGT3(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(6);
-		/* uv at bytes 12, 14, 16 */
-		du = gTempCarUVPtr->u3;
-		prim->u0 = poly[12] + du;
-		prim->v0 = poly[13];
-		prim->u1 = poly[14] + du;
-		prim->v1 = poly[15];
-		prim->u2 = poly[16] + du;
-		prim->v2 = poly[17];
-		prim->clut = CarPolyClut(poly);
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH3(4, 5, 6);
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT3);
-	}
-#endif
-}
-
-// [0x390C8] [D] [A]
-// A car low detail model quad (modelPolyDrawFuncs[7]), see DrawPOLYGT3_CAR.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
-void DrawPOLYGT4_CAR(void)
-{
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	int vi[4] = { poly[4], poly[5], poly[7], poly[6] };
-	unsigned char du;
-	unsigned int uv[4];
-	unsigned int rgb[4] = { combointensity, combointensity, combointensity, combointensity };
-	int ot_index;
-
-	if ( PD_NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		du = gTempCarUVPtr->u3;
-		uv[0] = (unsigned char)(poly[12] + du) | (poly[13] << 8);
-		uv[1] = (unsigned char)(poly[14] + du) | (poly[15] << 8);
-		uv[2] = (unsigned char)(poly[18] + du) | (poly[19] << 8);
-		uv[3] = (unsigned char)(poly[16] + du) | (poly[17] << 8);
-		ot_index = MDL_DEPTH4;
-		Mdl_AddPoly(ot_index, 4, PD_TEXTURED | PD_GOURAUD, vi, uv, rgb, MDL_TPAGE, CarPolyClut(poly));
-	}
-#if 0
-	unsigned char *poly = scratchpad.model.poly;
-	short *depth_ptr = scratchpad.model.depth_ptr;
-	POLY_GT4 *prim = (POLY_GT4 *)current->primptr;
-	int ot_index;
-	unsigned char du;
-
-	if ( NormalClip(MDL_SXY(4), MDL_SXY(5), MDL_SXY(6)) > 0 )
-	{
-		*(unsigned int *)&prim->r0 = combointensity;
-		*(unsigned int *)&prim->r1 = combointensity;
-		*(unsigned int *)&prim->r2 = combointensity;
-		*(unsigned int *)&prim->r3 = combointensity;
-		setPolyGT4(prim);
-		*(int *)&prim->x0 = MDL_SXY(4);
-		*(int *)&prim->x1 = MDL_SXY(5);
-		*(int *)&prim->x2 = MDL_SXY(7);
-		*(int *)&prim->x3 = MDL_SXY(6);
-		/* uv at bytes 12..19 */
-		du = gTempCarUVPtr->u3;
-		prim->u0 = poly[12] + du;
-		prim->v0 = poly[13];
-		prim->u1 = poly[14] + du;
-		prim->v1 = poly[15];
-		prim->u2 = poly[18] + du;
-		prim->v2 = poly[19];
-		prim->u3 = poly[16] + du;
-		prim->v3 = poly[17];
-		prim->clut = CarPolyClut(poly);
-		prim->tpage = texture_pages[poly[1]];
-		ot_index = MDL_DEPTH4;
-		addPrim(current->ot + ot_index, prim);
-		current->primptr += sizeof(POLY_GT4);
-	}
-#endif
-}
-
-/* indexed by poly[0] & 7 for the car low detail models (RenderModel with gCarPalette set) */
-void (*modelPolyDrawFuncs[8])(void) = {
-	DrawPOLYF3_2, DrawPOLYF4_2, DrawPOLYG3_2, DrawPOLYG4_2, DrawPOLYFT3_2, DrawPOLYFT4_2, DrawPOLYGT3_CAR, DrawPOLYGT4_CAR
-};	/* 0x8A1BC */
-
-#undef MDL_SXY
-#undef MDL_DEPTH3
-#undef MDL_DEPTH4
-#undef MDL_UV
-#undef MDL_TPAGE
-#undef MDL_CLUT
 
 // [0x3837C] DrawPOLYGT3_nolight
 // [0x3881C] DrawPOLYGT4_nolight

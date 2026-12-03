@@ -1,5 +1,6 @@
 #include "driver.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
+#include "game/draw2d.h"		/* [A] psx-pc: the 2D through Glide */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct MAPTEX MAPTEX;
@@ -72,8 +73,8 @@ static void MapRotTrans(IMATRIX *m, SVECTOR *v, IVECTOR *out)
 }
 
 // [A]
-// A PD_VERT at x, y with a colour and u, v.
-static void MapVert(PD_VERT *v, int x, int y, int r, int g, int b, int u, int tv)
+// A D2_VERT at x, y with a colour and u, v.
+static void MapVert(D2_VERT *v, int x, int y, int r, int g, int b, int u, int tv)
 {
 	v->x = (short)x;
 	v->y = (short)y;
@@ -87,7 +88,7 @@ static void MapVert(PD_VERT *v, int x, int y, int r, int g, int b, int u, int tv
 
 // [A]
 // The 4 corners of light_texture (a blip) on the rectangle x0, y0 .. x1, y1.
-static void MapBlipQuad(PD_VERT *v, int x0, int y0, int x1, int y1, char *colour)
+static void MapBlipQuad(D2_VERT *v, int x0, int y0, int x1, int y1, char *colour)
 {
 	MapVert(&v[0], x0, y0, (unsigned char)colour[0], (unsigned char)colour[1], (unsigned char)colour[2], light_texture.coords.u0, light_texture.coords.v0);
 	MapVert(&v[1], x1, y0, 0, 0, 0, light_texture.coords.u1, light_texture.coords.v1);
@@ -113,15 +114,14 @@ static void MapTileLoadCallback(void *data)
 	MAP_TILE_LOAD *load;
 
 	load = (MAP_TILE_LOAD *)data;
-	LoadTPageImage(&load->rect, load->data);
-	PD_UseTPage(texture_pages[icon_tpage]);
+	LoadTPageImage(&load->rect, load->data);	/* SetPsxTexture makes the page's texture again */
 }
 
 // [A]
 // NOTE: [A] psx-pc: the PSX full screen map loads every tile into map tile 0 and draws it at once
 // (DrawPrim). The PC drawing comes at the end of the frame, so the load is put into the drawing
 // order too: the pixels of map tile 'tile' as the texture store has them now are loaded again by
-// a callback made immediate (PD_MakeImmediate), right before the primitives drawn after it.
+// a D2_DRAWPRIM callback (game/draw2d.c), right before the primitives drawn after it.
 void QueueMapTileLoad(int tile)
 {
 	MAP_TILE_LOAD *load;
@@ -150,8 +150,7 @@ void QueueMapTileLoad(int tile)
 		}
 	}
 
-	PD_AddCallback(0, MapTileLoadCallback, load);
-	PD_MakeImmediate();
+	D2_AddCallback(D2_DRAWPRIM, MapTileLoadCallback, load);
 }
 
 // [0x539C8] [D] [A]
@@ -314,8 +313,10 @@ void InitOverheadMap(void)
 }
 
 // [0x5474C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4s are PD_AddPoly, the POLY_F4 a PD_AddTile of the same rectangle, the
-// off-screen POLY_FT3 a PD_AddDrawMode and the DR_AREAs PD_AddDrawArea (the screen rectangle, without
+// NOTE: [A] psx-pc: drawn through Glide (game/draw2d.c), point sampled as the PC draws its overhead map
+// (DisplayOverlays sets grTexFilterMode around DisplayOverheadMap): the POLY_FT4s are D2_AddPoly, the
+// POLY_F4 a D2_AddTile of the same rectangle, the off-screen POLY_FT3 a D2_AddDrawMode and the DR_AREAs
+// D2_AddDrawArea (the screen rectangle, without
 // the VRAM buffer offset), all at OT index 0. RotMatrixXYZ (only z is not 0) is the matrix of the
 // rotation about z built here, gte_SetRotMatrix / gte_ldtr / RotTrans are MapRotTrans: the same
 // integers without the step's GTE.
@@ -336,7 +337,7 @@ void DrawOverheadMap(void)
 	MAPTEX MapTex[4];
 	IMATRIX matrix;
 	int angle;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	translate = map_translate;
 
@@ -344,6 +345,8 @@ void DrawOverheadMap(void)
 
 	x_mod = x_map & 0x1F;
 	y_mod = y_map & 0x1F;
+
+	D2_SetPointSampled(1);	/* [A] psx-pc: as the PC overhead map */
 
 	draw_box();
 
@@ -371,7 +374,8 @@ void DrawOverheadMap(void)
 	}
 
 	/* DR_AREA: the whole screen (0, 0 or 256 of the VRAM buffer, 512 x 240) */
-	PD_AddDrawArea(0, 0, 0, 512, 240);
+	D2_AddDrawArea(0, 0, 0, 512, 240);
+	D2_End();
 
 	map_dot_flash++;
 
@@ -567,16 +571,19 @@ void DrawOverheadMap(void)
 			MapVert(&v[3], MapMeshO[j + 1][i + 1].vx, MapMeshO[j + 1][i + 1].vy, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y + th);
 
-			PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
+			D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
 		}
 	}
 
-	PD_AddTile(0, PD_SEMITRANS, 400, 160, 96, 60, PD_RGB(60, 60, 60));	/* the POLY_F4 400,160 .. 496,220 */
+	D2_AddTile(0, D2_SEMITRANS, 400, 160, 96, 60, D2_RGB(60, 60, 60));	/* the POLY_F4 400,160 .. 496,220 */
 
-	PD_AddDrawMode(0, 0);	/* the off-screen POLY_FT3, tpage 0 */
+	D2_AddDrawMode(0, 0);	/* the off-screen POLY_FT3, tpage 0 */
 
 	/* DR_AREA: the map box (400, 160 or 416 of the VRAM buffer, 96 x 60) */
-	PD_AddDrawArea(0, 400, 160, 96, 60);
+	D2_AddDrawArea(0, 400, 160, 96, 60);
+	D2_End();
+
+	D2_SetPointSampled(0);
 #if 0 // the PSX code
 	int i, j;
 	int x_mod, y_mod;
@@ -927,7 +934,8 @@ void DrawCopIndicators(void)
 }
 
 // [0x55A20] [D] [A]
-// NOTE: [A] psx-pc: the POLY_G3s are PD_AddPoly, the DR_TPAGE a PD_AddDrawMode, at OT index 0.
+// NOTE: [A] psx-pc: the POLY_G3s are D2_AddPoly, the DR_TPAGE a D2_AddDrawMode, at OT index 0 (Glide,
+// game/draw2d.c).
 void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direction)
 {
 	int angle;
@@ -939,7 +947,7 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 	IVECTOR *pVertex;
 	IVECTOR *pNextVertex;
 	IVECTOR vertex[9];
-	PD_VERT v[3];
+	D2_VERT v[3];
 
 	frontViewAngle = pCopSightData->frontViewAngle;
 	frontViewDistance = pCopSightData->frontViewDistance;
@@ -979,10 +987,11 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 		MapVert(&v[0], vertex[0].vx, vertex[0].vz, 96, 96, 96, 0, 0);
 		MapVert(&v[1], pVertex->vx, pVertex->vz, 0, 0, 0, 0, 0);
 		MapVert(&v[2], pNextVertex->vx, pNextVertex->vz, 0, 0, 0, 0, 0);
-		PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+		D2_AddPoly(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
 	}
 
-	PD_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+	D2_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
+	D2_End();
 #if 0 // the PSX code
 	int angle;
 	int dir;
@@ -1135,10 +1144,10 @@ void SetMapPos(void)
 }
 
 // [0x564A4] [D] [A]
-// NOTE: [A] psx-pc: the LINE_F4 and LINE_F2 are PD_AddLine at OT index 1.
+// NOTE: [A] psx-pc: the LINE_F4 and LINE_F2 are D2_AddLine at OT index 1 (Glide, game/draw2d.c).
 void draw_box(void)
 {
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	MapVert(&v[0], 399, 159, 0, 0, 128, 0, 0);
 	MapVert(&v[1], 496, 159, 0, 0, 128, 0, 0);
@@ -1146,12 +1155,13 @@ void draw_box(void)
 	MapVert(&v[3], 399, 220, 0, 0, 128, 0, 0);
 
 	/* the LINE_F4, its segments added last first so they are drawn in its order */
-	PD_AddLine(1, 0, &v[2], &v[3]);
-	PD_AddLine(1, 0, &v[1], &v[2]);
-	PD_AddLine(1, 0, &v[0], &v[1]);
+	D2_AddLine(1, 0, &v[2], &v[3]);
+	D2_AddLine(1, 0, &v[1], &v[2]);
+	D2_AddLine(1, 0, &v[0], &v[1]);
 
 	/* the LINE_F2 399,159 .. 399,220 */
-	PD_AddLine(1, 0, &v[0], &v[3]);
+	D2_AddLine(1, 0, &v[0], &v[3]);
+	D2_End();
 #if 0 // the PSX code
 	LINE_F4 *linef4;
 	LINE_F2 *linef2;
@@ -1229,11 +1239,11 @@ void load_civ_palettes(RECT16 *clutRect)
 }
 
 // [0x5717C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly at OT index 0.
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at OT index 0 (Glide, game/draw2d.c).
 void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags)
 {
 	int xsize, ysize;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	while (count-- != 0)
 	{
@@ -1247,11 +1257,13 @@ void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, ch
 			xsize = (ysize << 9) / 320;
 
 			MapBlipQuad(v, position->vx - xsize, position->vz - ysize, position->vx + xsize, position->vz + ysize, colour);
-			PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
+			D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
 		}
 
 		position++;
 	}
+
+	D2_End();
 #if 0 // the PSX code
 	int xsize, ysize;
 	POLY_FT4 *poly;
@@ -1317,17 +1329,17 @@ void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char s
 }
 
 // [0x5813C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly made immediate (DrawPrim: PD_MakeImmediate).
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
 void DrawFullscreenBlip(char *colour, IVECTOR *position)
 {
 	int size;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	size = (rcossin_tbl[((FrameCnt << 8) & 0xF00) * 2] + 5000) >> 11;
 
 	MapBlipQuad(v, position->vx - size, position->vy - size, position->vx + size, position->vy + size, colour);
-	PD_AddPoly(0, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | 0x20, light_texture.clutid, v);
-	PD_MakeImmediate();		/* DrawPrim */
+	D2_AddPoly(D2_DRAWPRIM, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | 0x20, light_texture.clutid, v);
+	D2_End();
 #if 0 // the PSX code
 	int size;
 	POLY_FT4 *poly;
@@ -1395,26 +1407,25 @@ void WorldToFullscreenMap(IVECTOR *position)
 }
 
 // [0x5847C] [D] [A]
-// NOTE: [A] psx-pc: the null POLY_FT3 is a PD_AddDrawMode, the POLY_G3 a PD_AddPoly, both made
-// immediate (DrawPrim: PD_MakeImmediate).
+// NOTE: [A] psx-pc: the null POLY_FT3 is a D2_AddDrawMode, the POLY_G3 a D2_AddPoly, both at
+// D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
 void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 {
 	int dx, dy;
-	PD_VERT v[3];
+	D2_VERT v[3];
 
 	dy = player->vy - target->vy;
 	dx = player->vx - target->vx;
 
 	ratan2(dy, dx);
 
-	PD_AddDrawMode(0, 64);	/* the off-screen POLY_FT3, tpage 64 */
-	PD_MakeImmediate();
+	D2_AddDrawMode(D2_DRAWPRIM, 64);	/* the off-screen POLY_FT3, tpage 64 */
 
 	MapVert(&v[0], player->vx + ((dy * 3) >> 4), player->vy - (dx >> 3), 0, 0, 0, 0, 0);
 	MapVert(&v[1], player->vx - ((dy * 3) >> 4), player->vy + (dx >> 3), 0, 0, 0, 0, 0);
 	MapVert(&v[2], target->vx, target->vy, 64, 64, 64, 0, 0);
-	PD_AddPoly(0, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
-	PD_MakeImmediate();
+	D2_AddPoly(D2_DRAWPRIM, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+	D2_End();
 #if 0 // the PSX code
 	int dx, dy;
 	POLY_FT3 *null;
@@ -1465,7 +1476,7 @@ void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 }
 
 // [0x585D8] [D] [A]
-// NOTE: [A] psx-pc: the LINE_G2s are PD_AddLine made immediate (DrawPrim: PD_MakeImmediate).
+// NOTE: [A] psx-pc: the LINE_G2s are D2_AddLine at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
 BOOL DrawBigCompass(IVECTOR *root)
 {
 	int i;
@@ -1473,7 +1484,7 @@ BOOL DrawBigCompass(IVECTOR *root)
 	int tipX, tipY;
 	IVECTOR position;
 	IVECTOR vertex[3];
-	PD_VERT v[2];
+	D2_VERT v[2];
 
 	ang = fullscreen_map_angles[GameLevel];
 
@@ -1498,8 +1509,7 @@ BOOL DrawBigCompass(IVECTOR *root)
 	{
 		MapVert(&v[0], tipX, tipY, 255, 255, 255, 0, 0);
 		MapVert(&v[1], vertex[i].vx, vertex[i].vy, 64, 64, 64, 0, 0);
-		PD_AddLine(0, PD_GOURAUD | PD_SEMITRANS, &v[0], &v[1]);
-		PD_MakeImmediate();		/* DrawPrim */
+		D2_AddLine(D2_DRAWPRIM, D2_GOURAUD | D2_SEMITRANS, &v[0], &v[1]);
 	}
 
 	return DrawN(&position, 1);

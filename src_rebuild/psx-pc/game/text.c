@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
+#include "game/draw2d.h"		/* [A] psx-pc: the 2D through Glide */
 
 unsigned short fontclutid;		/* 0x97684 */
 unsigned short fonttpage;		/* 0x97694 */
@@ -35,7 +36,7 @@ char *gLangBuffer[164];	/* 0xBF7EC */
 // [A]
 // A POLY_FT4 of a font glyph: the PSX setXY4 / setUV4 corners (0 top left, 1 top right,
 // 2 bottom left, 3 bottom right) of the glyph rectangle.
-static void FontGlyphQuad(PD_VERT *v, int x0, int y0, int x1, int y1, OUT_FONTINFO *fontInfo, unsigned char r, unsigned char g, unsigned char b)
+static void FontGlyphQuad(D2_VERT *v, int x0, int y0, int x1, int y1, OUT_FONTINFO *fontInfo, unsigned char r, unsigned char g, unsigned char b)
 {
 	int i;
 
@@ -318,9 +319,9 @@ int SetCLUT16Flags(unsigned short clutId, unsigned short mask, unsigned char tra
 }
 
 // [0x5CC68] [D] [A]
-// NOTE: [A] psx-pc: each SPRT is a PD_AddSprite at OT index 0 (DrawPrim with gShowMap: PD_MakeImmediate),
-// the off-screen POLY_FT3 that sets the font tpage a PD_AddDrawMode. The current == 0 test (no
-// draw buffers yet) is left out: the PC drawing has no DB.
+// NOTE: [A] psx-pc: drawn through Glide (game/draw2d.c): each SPRT is a D2_AddSprite at OT index 0
+// (DrawPrim with gShowMap: D2_DRAWPRIM), the off-screen POLY_FT3 that sets the font tpage a
+// D2_AddDrawMode. The current == 0 test (no draw buffers yet) is left out: the PC drawing has no DB.
 int PrintString(char *string, int x, int y)
 {
 	unsigned int index;
@@ -342,19 +343,17 @@ int PrintString(char *string, int x, int y)
 		if ( index == 255 )
 			index = AsciiTable[63];
 
-		PD_AddSprite(0, PD_SEMITRANS, width, fontinfo[index].offy + y,
+		D2_AddSprite(showMap != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, width, fontinfo[index].offy + y,	/* DrawPrim / addPrim */
 			fontinfo[index].width, fontinfo[index].height,
 			fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontclutid,
-			PD_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
-
-		if ( showMap != 0 )
-			PD_MakeImmediate();		/* DrawPrim */
+			D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
 
 		width += fontinfo[index].width;
 	}
 
 	/* Invisible polygon that terminates the glyph list in the OT: it sets the font tpage. */
-	PD_AddDrawMode(0, fonttpage);
+	D2_AddDrawMode(0, fonttpage);
+	D2_End();
 
 	return width;
 #if 0 // the PSX code
@@ -421,7 +420,8 @@ int PrintString(char *string, int x, int y)
 }
 
 // [0x5CF10] [D] [A]
-// NOTE: [A] psx-pc: each SPRT is a PD_AddSprite at OT index 0, the null POLY_FT3 a PD_AddDrawMode.
+// NOTE: [A] psx-pc: each SPRT is a D2_AddSprite at OT index 0, the null POLY_FT3 a D2_AddDrawMode
+// (Glide, game/draw2d.c).
 int PrintDigit(short x, short y, char *string)
 {
 	int chr;
@@ -456,15 +456,16 @@ int PrintDigit(short x, short y, char *string)
 			height = 28;
 		}
 
-		PD_AddSprite(0, PD_SEMITRANS, (short)(x + ((cellWidth - width) >> 1)), y, width, height,
+		D2_AddSprite(0, D2_SEMITRANS, (short)(x + ((cellWidth - width) >> 1)), y, width, height,
 			(unsigned char)(digit_texture.coords.u0 + pDigit->xOffset),
 			(unsigned char)(digit_texture.coords.v0 + vOffset),
-			digit_texture.clutid, PD_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+			digit_texture.clutid, D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
 		x += cellWidth;
 	}
 
 	/* null polygon setting the digit tpage for the sprites above */
-	PD_AddDrawMode(0, digit_texture.tpageid);
+	D2_AddDrawMode(0, digit_texture.tpageid);
+	D2_End();
 
 	return x;
 #if 0 // the PSX code
@@ -535,8 +536,8 @@ int PrintDigit(short x, short y, char *string)
 }
 
 // [0x5D164] [D] [A]
-// NOTE: [A] psx-pc: each POLY_FT4 is a PD_AddPoly at OT index gFontOTIndex. The current == 0 test is
-// left out (no DB in the PC drawing).
+// NOTE: [A] psx-pc: each POLY_FT4 is a D2_AddPoly at OT index gFontOTIndex (Glide, game/draw2d.c). The
+// current == 0 test is left out (no DB in the PC drawing).
 int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent)
 {
 	int chr;
@@ -544,7 +545,7 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 	int penY;
 	int top, bottom, right;
 	OUT_FONTINFO *fontInfo;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	penX = x;
 	penY = y;
@@ -568,12 +569,13 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 			bottom = top + ((fontInfo->height * h) >> 12);
 			right = penX + ((fontInfo->width * w) >> 12);
 			FontGlyphQuad(v, penX, top, right, bottom, fontInfo, gFontColour.r, gFontColour.g, gFontColour.b);
-			PD_AddPoly(gFontOTIndex, 4, PD_TEXTURED | (transparent ? PD_SEMITRANS : 0), fonttpage, fontclutid, v);
+			D2_AddPoly(gFontOTIndex, 4, D2_TEXTURED | (transparent ? D2_SEMITRANS : 0), fonttpage, fontclutid, v);
 
 			penX += (fontInfo->width * w) >> 12;
 		}
 	}
 
+	D2_End();
 	return penX;
 #if 0 // the PSX code
 	int chr;
@@ -635,15 +637,15 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 }
 
 // [0x5D4C0] [D] [A]
-// NOTE: [A] psx-pc: each POLY_FT4 is a PD_AddPoly at OT index gFontOTIndex, the null POLY_FT3 at OT 6 a
-// PD_AddDrawMode. The current == 0 test is left out (no DB in the PC drawing).
+// NOTE: [A] psx-pc: each POLY_FT4 is a D2_AddPoly at OT index gFontOTIndex, the null POLY_FT3 at OT 6 a
+// D2_AddDrawMode (Glide, game/draw2d.c). The current == 0 test is left out (no DB in the PC drawing).
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags)
 {
 	int x;
 	int i;
 	int top, bottom, right;
 	OUT_FONTINFO *fontInfo;
-	PD_VERT v[4];
+	D2_VERT v[4];
 
 	x = startX;
 
@@ -664,7 +666,7 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 		else
 			FontGlyphQuad(v, x, top, right, bottom, fontInfo, 255, 255, 255);
 
-		PD_AddPoly(gFontOTIndex, 4, PD_TEXTURED, fonttpage | 0x20, fontclutid, v);
+		D2_AddPoly(gFontOTIndex, 4, D2_TEXTURED, fonttpage | 0x20, fontclutid, v);
 
 		if ( fontInfo->width != 0 )
 			x += 16;
@@ -675,7 +677,8 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 		}
 	}
 
-	PD_AddDrawMode(6, fonttpage);
+	D2_AddDrawMode(6, fonttpage);
+	D2_End();
 #if 0 // the PSX code
 	int x;
 	int i;

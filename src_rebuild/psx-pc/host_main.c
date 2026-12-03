@@ -13,12 +13,11 @@
 #include "shell.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/tset.h"
-#include "D3DGlide/psx_gl.h"
 
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
 // -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall; -stepdump <file> [steps]
-// (stepdump.c); -screenshot <file> <frame> (Engine/psxdraw.c).
+// (stepdump.c); -screenshot <file> <frame> (game/system.c SwapDrawBuffers).
 int main(int argc, char **argv)
 {
 	ini_t *config;
@@ -26,6 +25,7 @@ int main(int argc, char **argv)
 	const char *dataFolderStr;
 	int len;
 	int filter;
+	float farClip;
 	int i;
 
 	setvbuf(stdout, NULL, _IONBF, 0);		// the log reaches the console before a crash
@@ -81,6 +81,9 @@ int main(int argc, char **argv)
 	// filtered; on by default as in the psx-port config
 	filter = 1;
 
+	// [A] [render] drawDistance: the PC's far_clip, 15000 - 45000 (F1 / F2 in the game)
+	farClip = FAR_CLIP_DEFAULT;
+
 	config = ini_load(configFilename);
 	if (config)
 	{
@@ -88,6 +91,7 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "windowWidth", "%d", &display_width);
 		ini_sget(config, "render", "windowHeight", "%d", &display_height);
 		ini_sget(config, "render", "bilinearFiltering", "%d", &filter);
+		ini_sget(config, "render", "drawDistance", "%f", &farClip);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
@@ -103,12 +107,19 @@ int main(int argc, char **argv)
 		ini_free(config);
 	}
 
-	psxgl_SetFilter(filter);
+	gBilinearFiltering = filter != 0;
+
+	// [A] far_clip within the range of the PC keys; InitEngineGlobals keeps it
+	if (farClip < FAR_CLIP_MIN)
+		farClip = FAR_CLIP_MIN;
+	if (farClip > FAR_CLIP_MAX)
+		farClip = FAR_CLIP_MAX;
+	far_clip = farClip;
 
 	InitMemoryMap();
 
-	// [A] psx-pc stage 4: the PC window and the OpenGL device (shell.c, gfxinit.c), then the PSX
-	// drawing on it (Engine/psxdraw.c). Without them the game runs as before, without a picture.
+	// [A] psx-pc stage 4: the PC window and the OpenGL device (shell.c, gfxinit.c), the first frame
+	// cleared. Without them the game runs as before, without a picture.
 	// NOTE: [A] the window size is set above (the PC default is 640 x 480); the PSX screen is
 	// scaled to it
 	if (display_width < 320 || display_height < 240)
@@ -119,7 +130,7 @@ int main(int argc, char **argv)
 	InitTextureStore();
 
 	if (InitWindow() && InitDisplay(2))
-		PD_Init();
+		StartOfFrame();
 	else
 		printWarning("no OpenGL display: the game runs without a picture\n");
 

@@ -7,6 +7,19 @@
 #include <math.h>
 #include <string.h>
 
+/* [A] psx-pc: the PC drawing (docs/psx_pc_render.md, wave 2 package S): the car shadows, tyre
+   tracks and light pools through Glide as the PC shadow.c draws them */
+#include "pc_types.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "Engine/3dfx/polydraw.h"
+#include "Engine/3dfx/tset.h"
+#include "game/testmath.h"
+#include "D3DGlide/glide_ptrs.h"
+
+/* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
+void MatrixRotate(VECTOR4 *v);
+
 
 /* tyre tracks */
 #define TRACK_HALF_WIDTH		40		/* p1/p3 are offset this far sideways from p2/p4 */
@@ -45,10 +58,20 @@
 int numcv;							/* 0x97160 */
 int lastcv;							/* 0x97170 */
 
-/* [A] psx-pc: the 3D path helpers of debris.c (docs/psx_render.md, "The 3D path") */
-extern void FxReadCamera(void);
-extern void FxCamView(float x, float y, float z, PD_VIEW *out);
-extern int FxRtpsCam(const SVECTOR *v, PD_VERT *out, PD_VIEW *view);
+/* [A] psx-pc: the Glide state of the PC drawing (polydraw.c: its last_state values and
+   SetTransparency modes, set the same way so polydraw and these share last_state / last_trans_on) */
+#define PC_STATE_FLAT3			0x0
+#define PC_STATE_TEXT3			0x4
+#define PC_TRANS_NONE			0
+#define PC_TRANS_SUBTRACT		2		/* B * (1 - F): the PC shadows and tyre tracks */
+#define PC_TRANS_ADD			3		/* B + F */
+#define PC_NEAR_Z				50.0f	/* the PC near plane (polydraw NEAR_CLIP_Z, DrawShadow, DrawTyreTracks) */
+#define PC_FAR_Z				45000.0f	/* DrawShadow, DrawTyreTracks: nothing farther */
+#define PC_MAX_POLY_POINTS		8
+#define PSX_COLOUR_SCALE		2.0f	/* the PSX textured colour 128 = 1.0 (the Glide 255) */
+#define SHADOW_DEPTH_BIAS		(-768)	/* DrawShadow: the detailed shadow grid */
+/* NOTE: psx-pc: guess: the light pools lie on the ground as the detailed shadow does */
+#define POOL_DEPTH_BIAS			(-768)
 
 // [A] writes a packed 32-bit screen x/y pair (x low, y high) as the original's sw does
 static void SetPackedXY(short *xy, unsigned int packed)
@@ -85,18 +108,14 @@ IVECTOR tyre_new_positions[4];	/* 0xA211C */
 #if 0 // [A] psx-pc: a PSX platform type (stage 4)
 POLY_FT4 shadowPolys[2][25];	/* 0xA216C */
 #endif
-/* [A] psx-pc: the car shadow quads (shadowPolys of the PSX, one per car; the PD commands copy the
-   vertices, so the second buffer of the PSX is not needed): the PD vertices with the colour and
-   u/v InitShadow sets, and the tpage / clut words of all of them. */
-static PD_VERT shadowVerts[MAX_SHADOW_CARS][4];
+/* [A] psx-pc: the tpage / clut words of the car shadow quads (shadowPolys of the PSX), set by
+   InitShadow; the colour and u/v are SHADOW_GREY and shadowuv (PlaceShadowForCar) */
 static unsigned short shadowTPage;
 static unsigned short shadowClut;
-/* [A] psx-pc: the 3D path: the view vertices of the shadow quad PlaceShadowForCar made (in the
-   order of shadowVerts), for SubdivShadow */
-static PD_VIEW shadowView[4];
-/* [A] psx-pc: the 3D path: the view vertices of the light pool points (sQuadSetViews) */
+/* [A] psx-pc: the view vertices of the light pool points (sQuadSetViews, debris.c
+   PlacePoolForCar): the PC view space (inv_camera_matrix_f, no PSX aspect) */
 static const SVECTOR *poolBase;
-static const PD_VIEW *poolViews;
+static const VECTOR4 *poolViews;
 static int poolCount;
 int smoke_count[4];	/* 0xA294C */
 TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
@@ -116,13 +135,10 @@ TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
 #define PCTRACK_LIFT			20		/* the quad is this far above the ground */
 #define PCTRACK_SKID_VEL		15000	/* a wheel velocity above this lays down tracks */
 #define PCTRACK_DRAW_DIST		6000.0f	/* tracks farther than this from the camera (x or z) are not drawn */
-#define PCTRACK_FAR_Z			45000.0f
 #define PCTRACK_MAX_STEP		2000	/* a longer move (a new car, a camera cut) starts a new run */
 
 #define SHADOW_GRID_LIFT		10		/* the detailed shadow is this far above the ground */
 #define SHADOW_GRID_UNEVEN		10		/* shadow points this far apart in height make the grid */
-#define SHADOW_FAR_Z			45000.0f
-#define VIEW_NEAR_Z				8.0f	/* the near plane of the device (PSXGL_NEAR) */
 
 // [A] a tyre track quad of the PC: p1 p2 the old end (p1 across), p3 p4 the new one, in world
 // x / drawn y (down, as -height) / z
@@ -142,6 +158,188 @@ static float pcTrackOld[PCTRACK_SETS][4][3];	/* the wheel positions of the last 
 static int pcTrackOldValid[PCTRACK_SETS];
 static int pcTrackState[PCTRACK_SETS][4];		/* -1: the wheel laid no track last step */
 static int pcSmokeCount[PCTRACK_SETS][4];		/* smoke_count of the PSX for the front wheels */
+
+//------------------------------------------------------------------------------------------
+// [A] psx-pc: the Glide drawing of sky.c and shadow.c
+// NOTE: not functions in the PC: its draw functions write these blocks out (DrawTyreTracks,
+// DrawShadow, DrawLensFlare, DisplayFlare)
+
+// [A]
+// The colour combine of the textured polygons (polydraw.c SetTexturedColorCombine: texture x
+// iterated colour, the texel 0x0000 cut by the alpha test) and the texture of the PSX page tpage
+// with the CLUT clut (SetPsxTexture).
+void PcSetTexturedState(int tpage, int clut)
+{
+	if (last_state != PC_STATE_TEXT3)
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_LOCAL, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXFALSE);
+		grAlphaCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_ONE, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXTRUE);
+		grAlphaTestFunction(GR_CMP_GREATER);
+		last_state = PC_STATE_TEXT3;
+	}
+
+	SetPsxTexture(tpage, clut);
+}
+
+// [A]
+// The colour combine of the untextured polygons (polydraw.c SetFlatColorCombine).
+void PcSetFlatState(void)
+{
+	if (last_state != PC_STATE_FLAT3)
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+		grAlphaCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_CONSTANT, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+		last_state = PC_STATE_FLAT3;
+	}
+}
+
+// [A]
+// The blend of polydraw.c SetTransparency: 0 opaque, 2 subtractive (1 - src colour), 3 additive.
+void PcSetTrans(int trans)
+{
+	if (last_trans_on != trans)
+	{
+		switch (trans)
+		{
+			case PC_TRANS_NONE:
+				grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ZERO, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+			case PC_TRANS_SUBTRACT:
+				grAlphaBlendFunction(GR_BLEND_ZERO, GR_BLEND_ONE_MINUS_SRC_COLOR, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+			case PC_TRANS_ADD:
+				grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+		}
+
+		last_trans_on = trans;
+	}
+}
+
+// [A]
+// A screen quad in the PSX vertex order (0 1 2 3: two triangles 0 1 2 and 1 3 2), as the PC
+// draws its screen quads (DisplayFlare: guDrawTriangleWithClip).
+void PcScreenQuad(GrVertex *v)
+{
+	guDrawTriangleWithClip(&v[0], &v[1], &v[2]);
+	guDrawTriangleWithClip(&v[1], &v[3], &v[2]);
+}
+
+// [A]
+// A polygon of n view space points p[] (perimeter order; a fan from p[0]) with the texel u, v
+// s[] / t[] and the Glide colours rgb[n * 3]: clipped at the PC near plane (as ClipTestScale*),
+// projected as VertexRotatePers does (DIST, ooz_table, screen_xmid / screen_ymid,
+// VERTEX_SNAPPER) and drawn as Glide triangles (guDrawTriangleWithClip) in the state set before.
+// s / t NULL: untextured.
+void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const float *rgb)
+{
+	VECTOR4 cp[PC_MAX_POLY_POINTS];
+	float cs[PC_MAX_POLY_POINTS];
+	float ct[PC_MAX_POLY_POINTS];
+	float cc[PC_MAX_POLY_POINTS][3];
+	GrVertex gv[PC_MAX_POLY_POINTS];
+	float f;
+	float scale;
+	int in_i, in_j;
+	int count;
+	int iz;
+	int i, j, k;
+
+	count = 0;
+
+	for (i = 0; i < n; i++)
+	{
+		j = i + 1 == n ? 0 : i + 1;
+
+		in_i = p[i].vz >= PC_NEAR_Z;
+		in_j = p[j].vz >= PC_NEAR_Z;
+
+		if (in_i)
+		{
+			cp[count] = p[i];
+			cs[count] = s ? s[i] : 0.0f;
+			ct[count] = t ? t[i] : 0.0f;
+
+			for (k = 0; k < 3; k++)
+				cc[count][k] = rgb[i * 3 + k];
+
+			count++;
+		}
+
+		if (in_i != in_j && count < PC_MAX_POLY_POINTS)
+		{
+			// the edge crosses the near plane
+			f = (PC_NEAR_Z - p[i].vz) / (p[j].vz - p[i].vz);
+
+			cp[count].vx = p[i].vx + (p[j].vx - p[i].vx) * f;
+			cp[count].vy = p[i].vy + (p[j].vy - p[i].vy) * f;
+			cp[count].vz = PC_NEAR_Z;
+			cp[count].vw = 0.0f;
+			cs[count] = s ? s[i] + (s[j] - s[i]) * f : 0.0f;
+			ct[count] = t ? t[i] + (t[j] - t[i]) * f : 0.0f;
+
+			for (k = 0; k < 3; k++)
+				cc[count][k] = rgb[i * 3 + k] + (rgb[j * 3 + k] - rgb[i * 3 + k]) * f;
+
+			count++;
+		}
+
+		if (count >= PC_MAX_POLY_POINTS)
+			break;
+	}
+
+	if (count < 3)
+		return;
+
+	memset(gv, 0, sizeof(gv));
+
+	for (i = 0; i < count; i++)
+	{
+		iz = (int)cp[i].vz;
+
+		if (iz < 0)
+			iz = 0;
+		else if (iz >= OOZ_TABLE_SIZE)
+			iz = OOZ_TABLE_SIZE - 1;
+
+		gv[i].oow = ooz_table[iz];
+
+		scale = gv[i].oow * DIST;
+
+		gv[i].x = cp[i].vx * scale + screen_xmid - VERTEX_SNAPPER;
+		gv[i].y = cp[i].vy * scale + screen_ymid - VERTEX_SNAPPER;
+		gv[i].r = cc[i][0];
+		gv[i].g = cc[i][1];
+		gv[i].b = cc[i][2];
+		gv[i].tmuvtx[0].sow = cs[i] * gv[i].oow;
+		gv[i].tmuvtx[0].tow = ct[i] * gv[i].oow;
+	}
+
+	for (i = 1; i + 1 < count; i++)
+		guDrawTriangleWithClip(&gv[0], &gv[i], &gv[i + 1]);
+}
+
+// [A]
+// psx-pc: a world point (x, the drawn y: -height, z) relative to the camera in view space
+// (CurrentRotationMatrix = &inv_camera_matrix_f), as the PC's "- camera_position; MatrixRotate"
+static void PcCamView(float x, float y, float z, VECTOR4 *out)
+{
+	out->vx = x - camera_position_f.vx;
+	out->vy = y - camera_position_f.vy;
+	out->vz = z - camera_position_f.vz;
+	out->vw = 0.0f;
+
+	MatrixRotate(out);
+}
+
+// [A]
+// psx-pc: a PSX colour component in Glide (textured 128 = 1.0)
+static float PcColour(int c)
+{
+	float f = (float)c * PSX_COLOUR_SCALE;
+
+	return f > 255.0f ? 255.0f : f;
+}
 
 // [A]
 // MapHeight for the drawing: MapHeight also sets savemapinfo, which the director reads; it is
@@ -401,33 +599,72 @@ void PcTyreTracks_Update(int set, int id)
 }
 
 // [A]
-// The PC's DrawTyreTracks / DrawOtherTyreTracks: each ring as strips within PCTRACK_DRAW_DIST of
-// the camera, a continuing quad reusing the far end of the one before; the first quad of a run
-// fades in and the newest fades out (colour 0 at the open end). The PSX look: the SKID texture,
-// subtractive, grey on the road and less red on grass (TRACK_ROAD_GREY, TRACK_GRASS_*), on the
-// 3D path (PD_DECAL); the OT index is the depth of p3 as the PSX's.
+// psx-pc: whether a track point is within PCTRACK_DRAW_DIST of the camera in x and z (the PC's
+// 6000 box)
+static int PcTrackNear(const float *p)
+{
+	float x, z;
+
+	x = p[0] - camera_position_f.vx;
+	z = p[2] - camera_position_f.vz;
+
+	return x <= PCTRACK_DRAW_DIST && x >= -PCTRACK_DRAW_DIST && z <= PCTRACK_DRAW_DIST && z >= -PCTRACK_DRAW_DIST;
+}
+
+// [A]
+// The PC's DrawTyreTracks (0x520a0a) / DrawOtherTyreTracks (0x52172e) for the PC tracks of both
+// sets: the camera rotation (CurrentRotationMatrix = &inv_camera_matrix_f), no depth write, the
+// SKID texture with the subtractive blend (last_state TEXT3, last_trans_on 2); each ring as
+// strips: a quad within 6000 of the camera (x, z) with no corner nearer than 50 or farther than
+// 45000 is drawn, a continuing quad after a drawn one reuses its far end (the PC "broken"); the
+// first quad of a run fades in and the newest fades out (colour 0 at the open end). Two
+// triangles p1 p2 p3 and p2 p3 p4 (a fan from p2: p2 p1 p3 p4), the texture corners as the PC
+// (p4 left top, p3 right top, p1 right bottom, p2 left bottom, one texel in at the top and the
+// bottom).
+// NOTE: [A] psx-pc: the PSX data: the SKID texture of the PSX (gTyreTexture coords, tpage | 0x40,
+// clut, SetPsxTexture) and the PSX track colours (grey on the road, less red on grass:
+// TRACK_ROAD_GREY, TRACK_GRASS_*) x 2 (textured 128 = 1.0), in place of the PC's 25 / (54, 76, 93)
+// for its own texture.
 static void DrawPcTyreTracks(void)
 {
 	int set;
 	int w;
 	int k;
 	int i;
-	int have_prev;
-	int depth;
+	int broken;
+	int depth_mask;
 	PC_TRACK *tt;
-	PD_VERT poly[4];
-	PD_VIEW view[4];
-	PD_VIEW prev[2];
-	unsigned char r, gb;
-	float x, z;
+	VECTOR4 view[4];
+	VECTOR4 fan[4];
+	float s[4], t[4];
+	float rgb[12];
+	float col[3];
+	float u_left, u_right, v_top, v_bottom;
 
-	FxReadCamera();
+	u_left = (float)gTyreTexture.coords.u0;
+	u_right = (float)gTyreTexture.coords.u1;
+	v_top = (float)gTyreTexture.coords.v0 + 1.0f;
+	v_bottom = (float)gTyreTexture.coords.v2 - 1.0f;
+
+	// the fan p2 p1 p3 p4: u, v of p2 (left bottom), p1 (right bottom), p3 (right top), p4 (left top)
+	s[0] = u_left;	t[0] = v_bottom;
+	s[1] = u_right;	t[1] = v_bottom;
+	s[2] = u_right;	t[2] = v_top;
+	s[3] = u_left;	t[3] = v_top;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	depth_mask = EnableDepthMask(0);
+
+	PcSetTexturedState(gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid);
+	PcSetTrans(PC_TRANS_SUBTRACT);
 
 	for (set = 0; set < PCTRACK_SETS; set++)
 	{
 		for (w = 0; w < 4; w++)
 		{
-			have_prev = 0;
+			// broken: the quad before was not drawn, so a continuing quad can not reuse its end
+			broken = 1;
 
 			for (k = 0; k < pcTrackCount[set][w]; k++)
 			{
@@ -438,81 +675,97 @@ static void DrawPcTyreTracks(void)
 
 				tt = &pcTracks[set][w][i];
 
-				x = tt->p[2][0] - (float)camera_position.vx;
-				z = tt->p[2][2] - (float)camera_position.vz;
-
-				if (x > PCTRACK_DRAW_DIST || x < -PCTRACK_DRAW_DIST || z > PCTRACK_DRAW_DIST || z < -PCTRACK_DRAW_DIST)
+				if (tt->type && !broken)
 				{
-					have_prev = 0;
-					continue;
-				}
+					// continues the quad before: its end is this one's start
+					broken = 1;
 
-				if (tt->type && have_prev)
-				{
-					view[0] = prev[0];
-					view[1] = prev[1];
+					view[0] = view[2];
+					view[1] = view[3];
+
+					if (!PcTrackNear(tt->p[2]))
+						continue;
+
+					PcCamView(tt->p[2][0], tt->p[2][1], tt->p[2][2], &view[2]);
+
+					if (view[2].vz <= PC_NEAR_Z)
+						continue;
+
+					PcCamView(tt->p[3][0], tt->p[3][1], tt->p[3][2], &view[3]);
+
+					if (view[3].vz <= PC_NEAR_Z)
+						continue;
+
+					broken = 0;
 				}
 				else
 				{
-					FxCamView(tt->p[0][0] - camera_position.vx, tt->p[0][1] - camera_position.vy, tt->p[0][2] - camera_position.vz, &view[0]);
-					FxCamView(tt->p[1][0] - camera_position.vx, tt->p[1][1] - camera_position.vy, tt->p[1][2] - camera_position.vz, &view[1]);
+					broken = 1;
+
+					if (!PcTrackNear(tt->p[0]))
+						continue;
+
+					PcCamView(tt->p[0][0], tt->p[0][1], tt->p[0][2], &view[0]);
+
+					if (view[0].vz <= PC_NEAR_Z || view[0].vz > PC_FAR_Z)
+						continue;
+
+					if (!PcTrackNear(tt->p[2]))
+						continue;
+
+					PcCamView(tt->p[2][0], tt->p[2][1], tt->p[2][2], &view[2]);
+
+					if (view[2].vz <= PC_NEAR_Z || view[2].vz > PC_FAR_Z)
+						continue;
+
+					PcCamView(tt->p[1][0], tt->p[1][1], tt->p[1][2], &view[1]);
+
+					if (view[1].vz <= PC_NEAR_Z || view[1].vz > PC_FAR_Z)
+						continue;
+
+					PcCamView(tt->p[3][0], tt->p[3][1], tt->p[3][2], &view[3]);
+
+					if (view[3].vz <= PC_NEAR_Z || view[3].vz > PC_FAR_Z)
+						continue;
+
+					broken = 0;
 				}
-
-				FxCamView(tt->p[2][0] - camera_position.vx, tt->p[2][1] - camera_position.vy, tt->p[2][2] - camera_position.vz, &view[2]);
-				FxCamView(tt->p[3][0] - camera_position.vx, tt->p[3][1] - camera_position.vy, tt->p[3][2] - camera_position.vz, &view[3]);
-
-				prev[0] = view[2];
-				prev[1] = view[3];
-				have_prev = 1;
-
-				if ((view[0].z < VIEW_NEAR_Z && view[1].z < VIEW_NEAR_Z && view[2].z < VIEW_NEAR_Z && view[3].z < VIEW_NEAR_Z)
-					|| view[2].z > PCTRACK_FAR_Z)
-					continue;
 
 				if (tt->shade)
 				{
-					r = TRACK_GRASS_R;
-					gb = TRACK_GRASS_GB;
+					col[0] = PcColour(TRACK_GRASS_R);
+					col[1] = PcColour(TRACK_GRASS_GB);
+					col[2] = PcColour(TRACK_GRASS_GB);
 				}
 				else
 				{
-					r = TRACK_ROAD_GREY;
-					gb = TRACK_ROAD_GREY;
+					col[0] = col[1] = col[2] = PcColour(TRACK_ROAD_GREY);
 				}
+
+				// the fan p2 p1 p3 p4; surface 0 fades in from p1 p2, 2 out to p3 p4
+				fan[0] = view[1];
+				fan[1] = view[0];
+				fan[2] = view[2];
+				fan[3] = view[3];
 
 				for (i = 0; i < 4; i++)
 				{
-					// surface 0 fades in from p1 p2, 2 out to p3 p4
 					if ((tt->surface == 0 && i < 2) || (tt->surface == 2 && i >= 2))
-					{
-						poly[i].r = 0;
-						poly[i].g = 0;
-						poly[i].b = 0;
-					}
+						rgb[i * 3 + 0] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 0.0f;
 					else
 					{
-						poly[i].r = r;
-						poly[i].g = gb;
-						poly[i].b = gb;
+						rgb[i * 3 + 0] = col[0];
+						rgb[i * 3 + 1] = col[1];
+						rgb[i * 3 + 2] = col[2];
 					}
 				}
 
-				FxSetQuadUV(poly, &gTyreTexture);
-
-				depth = (int)view[2].z;
-
-				if (depth < 0)
-					depth = 0;
-
-				depth >>= 3;
-
-				if (depth >= PD_OT_SIZE)
-					depth = PD_OT_SIZE - 1;
-
-				PD_AddPoly3(depth, 4, PD_TEXTURED | PD_SEMITRANS | PD_GOURAUD | PD_DECAL, gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid, poly, view);
+				PcViewPoly(4, fan, s, t, rgb);
 			}
 		}
 	}
+
+	EnableDepthMask(depth_mask);
 }
 
 // [0x29980] [D] [A]
@@ -698,143 +951,13 @@ void AddTyreTrack(int wheel)
 // [0x2a084] [D] [A]
 // A continuing track (type 1) after a drawn quad reuses that quad's far edge (x2/x3) as its near
 // edge (x0/x1) and transforms only p3/p4. All other tracks transform p1..p4.
-// NOTE: [A] psx-pc: the GTE work is the PD projection (FxRtps), the POLY_FT4 a PD_AddPoly at the
-// same OT index; the last drawn quad is kept as a copy of its vertices (last_poly).
-// NOTE: [A] psx-pc: the 3D path: the points also in view space with the float camera
-// (FxRtpsCam, last_view beside last_poly), the quad a PD_AddPoly3 on the road (PD_DECAL); the
-// integer projection stays for the culling and the OT index.
-// NOTE: [A] psx-pc: draws the PC tyre tracks of all 4 wheels (DrawPcTyreTracks) in place of
-// the PSX ones; the PSX drawing is kept below.
+// NOTE: [A] psx-pc: draws the PC tyre tracks of all 4 wheels through Glide (DrawPcTyreTracks: the
+// PC DrawTyreTracks / DrawOtherTyreTracks) in place of the PSX ones; the PSX tracks (track_buffer)
+// are still made by the step (AddTyreTrack) but not drawn. Nothing of the step is read or written
+// here (no rand, no GTE). The PSX drawing is kept below.
 void DrawTyreTracks(void)
 {
 	DrawPcTyreTracks();
-#if 0 // [A] psx-pc: the PSX tracks (the 2 rear wheels) on the 3D path
-	int wheel;
-	int track_loop;
-	int track_index;
-	int broken;
-	int depth;
-	int have_last;
-	TYRE_TRACK *tt_p;
-	PD_VERT poly[4];
-	PD_VERT last_poly[4];
-	PD_VIEW view[4];
-	PD_VIEW last_view[4];
-	unsigned char gb;
-	SVECTOR old_points[2];
-	SVECTOR point3;
-	SVECTOR point4;
-
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
-
-	for (wheel = 0; wheel < NUM_TRACK_WHEELS; wheel++)
-	{
-		if (num_tyre_tracks[wheel] == 0)
-			continue;
-
-		have_last = 0;
-		broken = 1;
-		track_index = tyre_track_offset[wheel];
-
-		for (track_loop = 0; track_loop < num_tyre_tracks[wheel]; track_loop++)
-		{
-			tt_p = &track_buffer[wheel][track_index];
-
-			if (++track_index == MAX_TYRE_TRACKS)
-				track_index = 0;
-
-			if (have_last && tt_p->type != 0 && !broken)
-			{
-				broken = 1;
-
-				if ((unsigned int)(tt_p->p3.vx - camera_position.vx + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE ||
-					(unsigned int)(tt_p->p3.vz - camera_position.vz + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE)
-					continue;
-
-				point3.vx = tt_p->p3.vx - camera_position.vx;
-				point3.vz = tt_p->p3.vz - camera_position.vz;
-				point3.vy = -tt_p->p3.vy - camera_position.vy;
-
-				depth = FxRtpsCam(&point3, &poly[2], &view[2]);
-
-				point4.vx = tt_p->p4.vx - camera_position.vx;
-				point4.vy = -tt_p->p4.vy - camera_position.vy;
-				point4.vz = tt_p->p4.vz - camera_position.vz;
-
-				if (depth < TRACK_MIN_Z)
-					continue;
-
-				poly[0].x = last_poly[2].x;
-				poly[0].y = last_poly[2].y;
-				broken = 0;
-				poly[1].x = last_poly[3].x;
-				poly[1].y = last_poly[3].y;
-				view[0] = last_view[2];
-				view[1] = last_view[3];
-
-				FxRtpsCam(&point4, &poly[3], &view[3]);
-			}
-			else
-			{
-				broken = 1;
-
-				if ((unsigned int)(tt_p->p1.vx - camera_position.vx + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE ||
-					(unsigned int)(tt_p->p1.vz - camera_position.vz + TRACK_DRAW_DIST) >= TRACK_DRAW_RANGE)
-					continue;
-
-				old_points[0].vx = tt_p->p1.vx - camera_position.vx;
-				old_points[0].vz = tt_p->p1.vz - camera_position.vz;
-				old_points[0].vy = -tt_p->p1.vy - camera_position.vy;
-
-				point3.vx = tt_p->p3.vx - camera_position.vx;
-				point3.vz = tt_p->p3.vz - camera_position.vz;
-				point3.vy = -tt_p->p3.vy - camera_position.vy;
-
-				old_points[1].vx = tt_p->p2.vx - camera_position.vx;
-				old_points[1].vy = -tt_p->p2.vy - camera_position.vy;
-				old_points[1].vz = tt_p->p2.vz - camera_position.vz;
-
-				FxRtpsCam(&old_points[0], &poly[0], &view[0]);
-				FxRtpsCam(&old_points[1], &poly[1], &view[1]);
-				depth = FxRtpsCam(&point3, &poly[2], &view[2]);
-
-				point4.vx = tt_p->p4.vx - camera_position.vx;
-				point4.vy = -tt_p->p4.vy - camera_position.vy;
-				point4.vz = tt_p->p4.vz - camera_position.vz;
-
-				FxRtpsCam(&point4, &poly[3], &view[3]);
-
-				if (depth < TRACK_MIN_Z)
-					continue;
-
-				broken = 0;
-			}
-
-			if (tt_p->surface == TRACK_SURFACE_ROAD)
-			{
-				gb = TRACK_ROAD_GREY;
-				poly[0].r = TRACK_ROAD_GREY;
-			}
-			else
-			{
-				poly[0].r = TRACK_GRASS_R;
-				gb = TRACK_GRASS_GB;
-			}
-
-			poly[0].g = gb;
-			poly[0].b = gb;
-
-			FxSetQuadUV(poly, &gTyreTexture);
-
-			PD_AddPoly3(depth >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid, poly, view);
-
-			memcpy(last_poly, poly, sizeof(poly));
-			memcpy(last_view, view, sizeof(view));
-			have_last = 1;
-		}
-	}
 #if 0 // the PSX primitives
 	int wheel;
 	int track_loop;
@@ -986,17 +1109,14 @@ void DrawTyreTracks(void)
 		}
 	}
 #endif
-#endif
 }
 
 // [0x2a5cc] [D] [A]
-// NOTE: [A] psx-pc: the shadow quads are the PD vertices shadowVerts (colour and u/v) and the
-// words shadowTPage / shadowClut, one quad per car, in place of shadowPolys[2][25].
+// NOTE: [A] psx-pc: the shadow quads are drawn through Glide (PlaceShadowForCar): only the words
+// shadowTPage / shadowClut are kept, in place of shadowPolys[2][25].
 void InitShadow(void)
 {
 	TEXINF *texinf;
-	PD_VERT *poly;
-	int i;
 	TPAN tpan;
 
 	if (gInMotel == 1)
@@ -1024,24 +1144,6 @@ void InitShadow(void)
 
 	shadowTPage = texture_pages[gShadowTexturePage] | TPAGE_SEMITRANS_SUB;
 	shadowClut = texture_cluts[gShadowTexturePage][gShadowTextureNum];
-
-	for (i = 0; i < MAX_SHADOW_CARS; i++)
-	{
-		poly = shadowVerts[i];
-
-		poly[0].r = SHADOW_GREY;
-		poly[0].g = SHADOW_GREY;
-		poly[0].b = SHADOW_GREY;
-
-		poly[0].u = shadowuv.u0;
-		poly[0].v = shadowuv.v0;
-		poly[1].u = shadowuv.u1;
-		poly[1].v = shadowuv.v1;
-		poly[2].u = shadowuv.u2;
-		poly[2].v = shadowuv.v2;
-		poly[3].u = shadowuv.u3;
-		poly[3].v = shadowuv.v3;
-	}
 #if 0 // the PSX primitives
 	TEXINF *texinf;
 	POLY_FT4 *poly;
@@ -1100,150 +1202,16 @@ void InitShadow(void)
 #endif
 }
 
-// [A]
-// psx-pc: the 3D path: the midpoint of two view vertices
-static PD_VIEW ShadowMid(const PD_VIEW *a, const PD_VIEW *b)
-{
-	PD_VIEW m;
-
-	m.x = (a->x + b->x) * 0.5f;
-	m.y = (a->y + b->y) * 0.5f;
-	m.z = (a->z + b->z) * 0.5f;
-
-	return m;
-}
-
 // [0x2a808] [D] [A]
 // Splits the shadow quad sps into 2 x 4 quads (x0-x1 halved, x0-x2 quartered) and sorts each
 // strip by its own depth. Screen x/y and u/v are averaged as packed pairs, as the original does.
 // NOTE: the return value is a guess: v0 holds the 24-bit address of the last quad at the end.
-// NOTE: [A] psx-pc: sps points to the 4 PD vertices of the shadow (shadowVerts, the prototype
-// keeps the PSX type); the 8 POLY_FT4s are PD_AddPoly calls at the same OT indices, in the same
-// order, with shadowTPage / shadowClut. Returns 0.
-// NOTE: [A] psx-pc: the 3D path: the 8 quads are PD_AddPoly3 on the road (PD_DECAL), their view
-// vertices split from shadowView as the screen x/y are (midpoints); the split stays for the
-// sorting of the strips (OT indices), not for the rasteriser.
+// NOTE: [A] psx-pc: not called: PlaceShadowForCar draws the PC shadow (DrawShadow), which has
+// no subdivision (it only sorted the strips into the PSX OT); draws nothing and returns 0. The PSX
+// body is kept below.
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 {
-	PD_VERT *src;
-	PD_VERT spd[SHADOW_SUBDIV_POLYS][4];
-	PD_VIEW vmid01, vmid02, vmid13, vmid23;
-	PD_VIEW vq02From0, vq02From2, vq13From1, vq13From3;
-	PD_VIEW vinner01, vinner23, vcenter;
-	PD_VIEW vw[SHADOW_SUBDIV_POLYS][4];
-	int i;
-	int k;
-	unsigned int p0, p1, p2, p3;
-	unsigned int mid01, mid02, mid13, mid23;
-	unsigned int quarter02From0, quarter02From2, quarter13From1, quarter13From3;
-	unsigned int inner01, inner23, center;
-	unsigned int uv0, uv1, uv2, uv3;
-	unsigned int uvMid01, uvMid02, uvMid13, uvMid23;
-	unsigned int uvQuarter02From0, uvQuarter02From2, uvQuarter13From1, uvQuarter13From3;
-	unsigned int uvInner01, uvInner23, uvCenter;
-	unsigned int xy[SHADOW_SUBDIV_POLYS][4];
-	unsigned int uv[SHADOW_SUBDIV_POLYS][4];
-
-	src = (PD_VERT *)sps;
-
-	// screen x/y
-	p0 = GetPackedXY(&src[0].x) + SHADOW_XY_BIAS;
-	p1 = GetPackedXY(&src[1].x) + SHADOW_XY_BIAS;
-	p2 = GetPackedXY(&src[2].x) + SHADOW_XY_BIAS;
-	p3 = GetPackedXY(&src[3].x) + SHADOW_XY_BIAS;
-
-	mid01 = (p0 + p1) >> 1;
-	mid02 = (p0 + p2) >> 1;
-	mid13 = (p1 + p3) >> 1;
-	mid23 = (p2 + p3) >> 1;
-	quarter02From0 = (p0 + mid02) >> 1;
-	quarter13From1 = (p1 + mid13) >> 1;
-	quarter02From2 = (p2 + mid02) >> 1;
-	quarter13From3 = (p3 + mid13) >> 1;
-	inner01 = (quarter02From0 + quarter13From1) >> 1;
-	center = (mid02 + mid13) >> 1;
-	inner23 = (quarter02From2 + quarter13From3) >> 1;
-
-	xy[0][0] = p0; xy[0][1] = mid01; xy[0][2] = quarter02From0; xy[0][3] = inner01;
-	xy[1][0] = quarter02From0; xy[1][1] = inner01; xy[1][2] = mid02; xy[1][3] = center;
-	xy[2][0] = mid02; xy[2][1] = center; xy[2][2] = quarter02From2; xy[2][3] = inner23;
-	xy[3][0] = quarter02From2; xy[3][1] = inner23; xy[3][2] = p2; xy[3][3] = mid23;
-	xy[4][0] = mid01; xy[4][1] = p1; xy[4][2] = inner01; xy[4][3] = quarter13From1;
-	xy[5][0] = inner01; xy[5][1] = quarter13From1; xy[5][2] = center; xy[5][3] = mid13;
-	xy[6][0] = center; xy[6][1] = mid13; xy[6][2] = inner23; xy[6][3] = quarter13From3;
-	xy[7][0] = inner23; xy[7][1] = quarter13From3; xy[7][2] = mid23; xy[7][3] = p3;
-
-	// [A] psx-pc: the same points in view space
-	vmid01 = ShadowMid(&shadowView[0], &shadowView[1]);
-	vmid02 = ShadowMid(&shadowView[0], &shadowView[2]);
-	vmid13 = ShadowMid(&shadowView[1], &shadowView[3]);
-	vmid23 = ShadowMid(&shadowView[2], &shadowView[3]);
-	vq02From0 = ShadowMid(&shadowView[0], &vmid02);
-	vq13From1 = ShadowMid(&shadowView[1], &vmid13);
-	vq02From2 = ShadowMid(&shadowView[2], &vmid02);
-	vq13From3 = ShadowMid(&shadowView[3], &vmid13);
-	vinner01 = ShadowMid(&vq02From0, &vq13From1);
-	vcenter = ShadowMid(&vmid02, &vmid13);
-	vinner23 = ShadowMid(&vq02From2, &vq13From3);
-
-	vw[0][0] = shadowView[0]; vw[0][1] = vmid01; vw[0][2] = vq02From0; vw[0][3] = vinner01;
-	vw[1][0] = vq02From0; vw[1][1] = vinner01; vw[1][2] = vmid02; vw[1][3] = vcenter;
-	vw[2][0] = vmid02; vw[2][1] = vcenter; vw[2][2] = vq02From2; vw[2][3] = vinner23;
-	vw[3][0] = vq02From2; vw[3][1] = vinner23; vw[3][2] = shadowView[2]; vw[3][3] = vmid23;
-	vw[4][0] = vmid01; vw[4][1] = shadowView[1]; vw[4][2] = vinner01; vw[4][3] = vq13From1;
-	vw[5][0] = vinner01; vw[5][1] = vq13From1; vw[5][2] = vcenter; vw[5][3] = vmid13;
-	vw[6][0] = vcenter; vw[6][1] = vmid13; vw[6][2] = vinner23; vw[6][3] = vq13From3;
-	vw[7][0] = vinner23; vw[7][1] = vq13From3; vw[7][2] = vmid23; vw[7][3] = shadowView[3];
-
-	// texture u/v
-	uv0 = (src[0].u | (src[0].v << 8)) & SHADOW_UV_MASK;
-	uv1 = (src[1].u | (src[1].v << 8)) & SHADOW_UV_MASK;
-	uv2 = (src[2].u | (src[2].v << 8)) & SHADOW_UV_MASK;
-	uv3 = (src[3].u | (src[3].v << 8)) & SHADOW_UV_MASK;
-
-	uvMid01 = (uv0 + uv1) >> 1;
-	uvMid02 = ((uv0 + uv2) >> 1) & SHADOW_UV_MASK;
-	uvMid13 = ((uv1 + uv3) >> 1) & SHADOW_UV_MASK;
-	uvMid23 = (uv2 + uv3) >> 1;
-	uvQuarter02From0 = (uv0 + uvMid02) >> 1;
-	uvQuarter13From1 = (uv1 + uvMid13) >> 1;
-	uvQuarter02From2 = (uv2 + uvMid02) >> 1;
-	uvQuarter13From3 = (uv3 + uvMid13) >> 1;
-	uvInner01 = (uvQuarter02From0 + uvQuarter13From1) >> 1;
-	uvCenter = (uvMid02 + uvMid13) >> 1;
-	uvInner23 = (uvQuarter02From2 + uvQuarter13From3) >> 1;
-
-	uv[0][0] = uv0; uv[0][1] = uvMid01; uv[0][2] = uvQuarter02From0; uv[0][3] = uvInner01;
-	uv[1][0] = uvQuarter02From0; uv[1][1] = uvInner01; uv[1][2] = uvMid02; uv[1][3] = uvCenter;
-	uv[2][0] = uvMid02; uv[2][1] = uvCenter; uv[2][2] = uvQuarter02From2; uv[2][3] = uvInner23;
-	uv[3][0] = uvQuarter02From2; uv[3][1] = uvInner23; uv[3][2] = uv2; uv[3][3] = uvMid23;
-	uv[4][0] = uvMid01; uv[4][1] = uv1; uv[4][2] = uvInner01; uv[4][3] = uvQuarter13From1;
-	uv[5][0] = uvInner01; uv[5][1] = uvQuarter13From1; uv[5][2] = uvCenter; uv[5][3] = uvMid13;
-	uv[6][0] = uvCenter; uv[6][1] = uvMid13; uv[6][2] = uvInner23; uv[6][3] = uvQuarter13From3;
-	uv[7][0] = uvInner23; uv[7][1] = uvQuarter13From3; uv[7][2] = uvMid23; uv[7][3] = uv3;
-
-	for (i = 0; i < SHADOW_SUBDIV_POLYS; i++)
-	{
-		for (k = 0; k < 4; k++)
-		{
-			SetPackedXY(&spd[i][k].x, xy[i][k] - SHADOW_XY_BIAS);
-			SetPackedUV(&spd[i][k].u, uv[i][k]);
-		}
-
-		spd[i][0].r = src[0].r;
-		spd[i][0].g = src[0].g;
-		spd[i][0].b = src[0].b;
-	}
-
-	// the x0-x2 strip sorts by z0/z3, the x1-x3 strip by z1/z2
-	PD_AddPoly3((7 * z0 + z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[0], vw[0]);
-	PD_AddPoly3((5 * z0 + 3 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[1], vw[1]);
-	PD_AddPoly3((3 * z0 + 5 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[2], vw[2]);
-	PD_AddPoly3((z0 + 7 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[3], vw[3]);
-	PD_AddPoly3((7 * z1 + z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[4], vw[4]);
-	PD_AddPoly3((5 * z1 + 3 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[5], vw[5]);
-	PD_AddPoly3((3 * z1 + 5 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[6], vw[6]);
-	PD_AddPoly3((z1 + 7 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[7], vw[7]);
+	(void)z0; (void)z1; (void)z2; (void)z3; (void)sps;
 
 	return 0;
 #if 0 // the PSX primitives
@@ -1414,29 +1382,33 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 }
 
 // [A]
-// The detailed shadow of the PC's DrawShadow: a grid of cols x rows quads spanning shadowPoints
-// 0 -> 1 (across) and 0 -> 2 (along), each grid point on the ground height (MapHeight, as the
-// PC's MapHeightShadow), the CARSHAD texture spread over it. 8 x 10 for the player, 5 x 6 for the
-// others. The PSX look: shadowuv, SHADOW_GREY, subtractive; on the 3D path (PD_DECAL), each quad
-// at the OT index of its farthest corner.
-// NOTE: the u/v of the PSX vertices are whole texels, so the inner grid points are rounded to
-// the nearest texel.
+// The detailed shadow of the PC's DrawShadow (0x52263c): a grid of cols x rows quads spanning
+// shadowPoints 0 -> 1 (across) and 0 -> 2 (along), 8 x 10 for the player, 5 x 6 for the others,
+// each grid point SHADOW_GRID_LIFT above the ground height, the texture spread over the grid;
+// none of it when a point is past 45000, a quad only with all its corners past 50; drawn with
+// grDepthBiasLevel(-768) and no depth write, subtractive, in the camera rotation
+// (CurrentRotationMatrix, set by the caller).
+// NOTE: [A] psx-pc: the PSX data: the ground height is MapHeight (PcGroundHeight, savemapinfo kept)
+// in place of the PC's MapHeightShadow; the texture the PSX CARSHAD (shadowuv, shadowTPage /
+// shadowClut of InitShadow, SetPsxTexture), the colour the PSX SHADOW_GREY x 2 (textured
+// 128 = 1.0) in place of the PC's 255 for its own texture.
 static void PlaceShadowGrid(int id)
 {
 	CAR_DATA *cp;
-	PD_VERT vert[11][9];
-	PD_VIEW view[11][9];
-	PD_VERT poly[4];
-	PD_VIEW pv[4];
+	VECTOR4 view[11][9];
+	VECTOR4 p[4];
+	float s[4], t[4];
+	float rgb[12];
 	float x0, z0;
 	float ax, az, lx, lz;
 	float fx, fz;
 	float wx, wz;
-	float maxZ;
+	float su, tv;
+	float col;
 	int cols, rows;
 	int height;
+	int depth_mask;
 	int i, j, k;
-	int ot;
 
 	cp = &car_data[id];
 
@@ -1458,8 +1430,6 @@ static void PlaceShadowGrid(int id)
 	lx = (float)cp->shadowPoints[2].vx - x0;
 	lz = (float)cp->shadowPoints[2].vz - z0;
 
-	FxReadCamera();
-
 	for (j = 0; j <= rows; j++)
 	{
 		fz = (float)j / (float)rows;
@@ -1473,159 +1443,132 @@ static void PlaceShadowGrid(int id)
 
 			height = PcGroundHeight((int)wx, (int)wz);
 
-			FxCamView(wx - (float)camera_position.vx, (float)(-height - SHADOW_GRID_LIFT - camera_position.vy),
-				wz - (float)camera_position.vz, &view[j][i]);
+			PcCamView(wx, (float)(-height - SHADOW_GRID_LIFT), wz, &view[j][i]);
 
 			// the PC draws none of a shadow that reaches past its far plane
-			if (view[j][i].z > SHADOW_FAR_Z)
+			if (view[j][i].vz > PC_FAR_Z)
 				return;
-
-			vert[j][i].r = SHADOW_GREY;
-			vert[j][i].g = SHADOW_GREY;
-			vert[j][i].b = SHADOW_GREY;
-			vert[j][i].u = (unsigned char)(shadowuv.u0 + (shadowuv.u1 - shadowuv.u0) * fx + 0.5f);
-			vert[j][i].v = (unsigned char)(shadowuv.v0 + (shadowuv.v2 - shadowuv.v0) * fz + 0.5f);
 		}
 	}
+
+	su = (float)(shadowuv.u1 - shadowuv.u0) / (float)cols;
+	tv = (float)(shadowuv.v2 - shadowuv.v0) / (float)rows;
+
+	col = PcColour(SHADOW_GREY);
+
+	for (k = 0; k < 12; k++)
+		rgb[k] = col;
+
+	depth_mask = EnableDepthMask(0);
+	grDepthBiasLevel(SHADOW_DEPTH_BIAS);
+
+	PcSetTexturedState(shadowTPage, shadowClut);
+	PcSetTrans(PC_TRANS_SUBTRACT);
 
 	for (j = 0; j < rows; j++)
 	{
 		for (i = 0; i < cols; i++)
 		{
-			// the PSX quad order: corner, across, along, the far corner
-			poly[0] = vert[j][i];
-			poly[1] = vert[j][i + 1];
-			poly[2] = vert[j + 1][i];
-			poly[3] = vert[j + 1][i + 1];
-			pv[0] = view[j][i];
-			pv[1] = view[j][i + 1];
-			pv[2] = view[j + 1][i];
-			pv[3] = view[j + 1][i + 1];
+			// v0 the corner, v1 across, v2 the far corner, v3 along (the PC's index, index + 1,
+			// index + stride + 1, index + stride)
+			p[0] = view[j][i];
+			p[1] = view[j][i + 1];
+			p[2] = view[j + 1][i + 1];
+			p[3] = view[j + 1][i];
 
-			maxZ = pv[0].z;
-
-			for (k = 1; k < 4; k++)
-			{
-				if (pv[k].z > maxZ)
-					maxZ = pv[k].z;
-			}
-
-			if (maxZ < VIEW_NEAR_Z)
+			if (p[0].vz <= PC_NEAR_Z || p[1].vz <= PC_NEAR_Z || p[2].vz <= PC_NEAR_Z || p[3].vz <= PC_NEAR_Z)
 				continue;
 
-			ot = (int)maxZ >> 3;
+			s[0] = (float)shadowuv.u0 + su * (float)i;
+			s[1] = s[0] + su;
+			s[2] = s[1];
+			s[3] = s[0];
+			t[0] = (float)shadowuv.v0 + tv * (float)j;
+			t[1] = t[0];
+			t[2] = t[0] + tv;
+			t[3] = t[2];
 
-			if (ot >= PD_OT_SIZE)
-				ot = PD_OT_SIZE - 1;
-
-			PD_AddPoly3(ot, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, poly, pv);
+			PcViewPoly(4, p, s, t, rgb);
 		}
 	}
+
+	grDepthBiasLevel(0);
+	EnableDepthMask(depth_mask);
 }
 
 // [0x2adec] [D] [A]
 // shadowPoints 0, 1, 3 go to x0, x1, x3 and shadowPoint 2 to x2
-// NOTE: [A] psx-pc: the GTE work is the PD projection (FxRtps) into shadowVerts[id], the
-// POLY_FT4 a PD_AddPoly at the same OT index (or SubdivShadow).
-// NOTE: [A] psx-pc: the 3D path: the corners also in view space with the float camera
-// (shadowView), the quad a PD_AddPoly3 on the road (PD_DECAL); the integer projection stays for
-// the OT indices.
-// NOTE: [A] psx-pc: the detailed shadow of the PC (PlaceShadowGrid) for the player and for a car
-// on uneven ground (shadow point heights SHADOW_GRID_UNEVEN apart), not on water; the PSX quad
-// for the rest.
+// NOTE: [A] psx-pc: draws the car shadow through Glide as the PC's DrawShadow (0x52263c): none on
+// water (ROADS_GetRouteData, as the PC's ROADS_GetRoadInfo); the detailed grid (PlaceShadowGrid)
+// for the player and for a car on uneven ground (shadow point heights SHADOW_GRID_UNEVEN apart),
+// else one quad of the 4 shadow points (corners 0 1 3 2, SHADOW_GRID_LIFT above them as the PC's
+// -10) in the camera rotation (inv_camera_matrix_f), none if a corner is past 45000, clipped at
+// the near plane, no depth write, subtractive (the PC's DrawPOLYFT4(2) / DrawClippedPOLYFT4(2)).
+// The PSX data: the CARSHAD texture (shadowuv, shadowTPage / shadowClut, SetPsxTexture) and
+// SHADOW_GREY x 2. The PSX subdivision of the quad (SubdivShadow, GameLevel 1 / 5) only sorted
+// it into the OT and is left out; nothing of the step is read or written here (no rand, no GTE).
+// NOTE: psx-pc: the PC also draws the detailed shadow for its truck (cp->model == 1); the PSX car
+// models are numbered otherwise, so that test is left out.
 void PlaceShadowForCar(int id)
 {
 	CAR_DATA *cp;
-	PD_VERT *sps;
-	int maxZ;
-	int zSum;
+	VECTOR4 p[4];
+	float s[4], t[4];
+	float rgb[12];
+	float col;
+	int depth_mask;
 	int grass;
-	SVECTOR points[4];
-	int depths[4];
+	int i;
+	static const int corner[4] = { 0, 1, 3, 2 };
 
 	if (id == 0 && gTrainingDemo == 1)
 		return;
 
 	cp = &car_data[id];
 
-	if ((id == 0
+	// none on water
+	if (PcGroundType(cp->location.vx, cp->location.vz, &grass))
+		return;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	if (id == 0
 		|| ABS(cp->shadowPoints[0].vy - cp->shadowPoints[1].vy) >= SHADOW_GRID_UNEVEN
 		|| ABS(cp->shadowPoints[1].vy - cp->shadowPoints[2].vy) >= SHADOW_GRID_UNEVEN
 		|| ABS(cp->shadowPoints[2].vy - cp->shadowPoints[3].vy) >= SHADOW_GRID_UNEVEN)
-		&& !PcGroundType(cp->location.vx, cp->location.vz, &grass))
 	{
 		PlaceShadowGrid(id);
 		return;
 	}
 
-	points[0].vx = cp->shadowPoints[0].vx - camera_position.vx;
-	points[0].vy = -cp->shadowPoints[0].vy - camera_position.vy;
-	points[0].vz = cp->shadowPoints[0].vz - camera_position.vz;
-
-	points[1].vx = cp->shadowPoints[1].vx - camera_position.vx;
-	points[1].vy = -cp->shadowPoints[1].vy - camera_position.vy;
-	points[1].vz = cp->shadowPoints[1].vz - camera_position.vz;
-
-	points[2].vx = cp->shadowPoints[3].vx - camera_position.vx;
-	points[2].vy = -cp->shadowPoints[3].vy - camera_position.vy;
-	points[2].vz = cp->shadowPoints[3].vz - camera_position.vz;
-
-	FxReadCamera();
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
-	PD_SetRotMatrix(&inv_camera_matrix);
-
-	sps = shadowVerts[id];
-
-	depths[0] = FxRtpsCam(&points[0], &sps[0], &shadowView[0]);
-	depths[1] = FxRtpsCam(&points[1], &sps[1], &shadowView[1]);
-	depths[2] = FxRtpsCam(&points[2], &sps[3], &shadowView[3]);
-
-	points[3].vx = cp->shadowPoints[2].vx - camera_position.vx;
-	points[3].vy = -cp->shadowPoints[2].vy - camera_position.vy;
-	points[3].vz = cp->shadowPoints[2].vz - camera_position.vz;
-
-	depths[3] = FxRtpsCam(&points[3], &sps[2], &shadowView[2]);
-
-	maxZ = depths[0];
-
-	if (depths[0] < depths[1])
-		maxZ = depths[1];
-
-	if (maxZ < depths[2])
-		maxZ = depths[2];
-
-	if (maxZ < depths[3])
-		maxZ = depths[3];
-
-	if ((GameLevel == 1 || GameLevel == 5) &&
-		((cp->shadowPoints[0].vy | cp->shadowPoints[1].vy | cp->shadowPoints[2].vy | cp->shadowPoints[3].vy) & 1) != 0)
+	// the corners 0 1 3 2 (around the quad), above the ground
+	for (i = 0; i < 4; i++)
 	{
-		// pull the far depth of each edge halfway to the near one
-		zSum = depths[0] + depths[1];
+		PcCamView((float)cp->shadowPoints[corner[i]].vx, (float)(-cp->shadowPoints[corner[i]].vy - SHADOW_GRID_LIFT),
+			(float)cp->shadowPoints[corner[i]].vz, &p[i]);
 
-		if (depths[0] >= depths[1])
-			depths[1] = zSum / 2;
-		else
-			depths[0] = zSum / 2;
-
-		zSum = depths[2] + depths[3];
-
-		if (depths[2] >= depths[3])
-			depths[3] = zSum / 2;
-		else
-			depths[2] = zSum / 2;
-
-		depths[0] = depths[0] >= SHADOW_Z_NEAR ? depths[0] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
-		depths[1] = depths[1] >= SHADOW_Z_NEAR ? depths[1] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
-		depths[2] = depths[2] >= SHADOW_Z_NEAR ? depths[2] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
-		depths[3] = depths[3] >= SHADOW_Z_NEAR ? depths[3] - SHADOW_Z_BIAS : SHADOW_Z_MIN;
-
-		SubdivShadow(depths[0], depths[1], depths[2], depths[3], (POLY_FT4 *)sps);
+		if (p[i].vz > PC_FAR_Z)
+			return;
 	}
-	else
-	{
-		PD_AddPoly3((unsigned int)maxZ >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, sps, shadowView);
-	}
+
+	// the PSX u/v of shadowPoints 0, 1, 3, 2
+	s[0] = shadowuv.u0; t[0] = shadowuv.v0;
+	s[1] = shadowuv.u1; t[1] = shadowuv.v1;
+	s[2] = shadowuv.u3; t[2] = shadowuv.v3;
+	s[3] = shadowuv.u2; t[3] = shadowuv.v2;
+
+	col = PcColour(SHADOW_GREY);
+
+	for (i = 0; i < 12; i++)
+		rgb[i] = col;
+
+	depth_mask = EnableDepthMask(0);
+
+	PcSetTexturedState(shadowTPage, shadowClut);
+	PcSetTrans(PC_TRANS_SUBTRACT);
+	PcViewPoly(4, p, s, t, rgb);
+
+	EnableDepthMask(depth_mask);
 #if 0 // the PSX primitives
 	CAR_DATA *cp;
 	POLY_FT4 *sps;
@@ -1778,9 +1721,9 @@ int clipAgainstZ(void)
 }
 
 // [A]
-// psx-pc: the 3D path: the view vertices of the light pool points that PlacePoolForCar passes to
-// sQuad (base[0 .. count - 1] -> views[]); NULL: none.
-void sQuadSetViews(const SVECTOR *base, const PD_VIEW *views, int count)
+// psx-pc: the view vertices (the PC float camera, EfxCamView) of the light pool points that
+// PlacePoolForCar passes to sQuad (base[0 .. count - 1] -> views[]); NULL: none.
+void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count)
 {
 	poolBase = base;
 	poolViews = views;
@@ -1788,50 +1731,73 @@ void sQuadSetViews(const SVECTOR *base, const PD_VIEW *views, int count)
 }
 
 // [A]
-// psx-pc: the view vertex of a light pool point: from sQuadSetViews, else the point itself (it is
-// in view space already, with the integer camera).
-static void PoolView(const SVECTOR *v, PD_VIEW *out)
+// psx-pc: the PC view vertex (inv_camera_matrix_f space) of a light pool point: from
+// sQuadSetViews, else the point itself (in the PSX view space already, with the integer camera),
+// which has the PSX aspect matrix in x that the PC view space does not (testmath.c
+// BuildWorldMatrix), so x is divided by it.
+static void PoolView(const SVECTOR *v, VECTOR4 *out)
 {
+	float aspect_x;
+
 	if (poolViews != NULL && v >= poolBase && v < poolBase + poolCount)
 	{
 		*out = poolViews[v - poolBase];
+		out->vw = 0.0f;
 		return;
 	}
 
-	out->x = v->vx;
-	out->y = v->vy;
-	out->z = v->vz;
+	out->vx = (float)v->vx;
+	out->vy = (float)v->vy;
+	out->vz = (float)v->vz;
+	out->vw = 0.0f;
+
+	aspect_x = (float)aspect.m[0][0] / (float)ONE;
+
+	if (aspect_x != 0.0f)
+		out->vx /= aspect_x;
 }
 
-/* [A] psx-pc: the 3D path: the light pool triangle sQuad gives clippedPoly, unclipped: its view
-   vertices and colours (cv[0..2] and their pads before the clipping) */
-static PD_VIEW poolTriView[3];
+/* [A] psx-pc: the light pool triangle sQuad gives clippedPoly, unclipped: its PC view vertices and
+   colours (cv[0..2] and their pads before the clipping) */
+static VECTOR4 poolTriView[3];
 static unsigned char poolTriCol[3];
+
+// [A]
+// psx-pc: a light pool polygon (PoolView vertices, perimeter order) through Glide: untextured,
+// additive (the PSX semi-transparent POLY_G3 / G4 after the null POLY_FT3 that sets ABR 1), the
+// colours as they are (untextured), no depth write, on the ground by the depth bias.
+static void PoolDraw(int n, const VECTOR4 *p, const unsigned char *c)
+{
+	float rgb[12];
+	int depth_mask;
+	int i;
+
+	for (i = 0; i < n; i++)
+		rgb[i * 3 + 0] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = (float)c[i];
+
+	depth_mask = EnableDepthMask(0);
+	grDepthBiasLevel(POOL_DEPTH_BIAS);
+
+	PcSetFlatState();
+	PcSetTrans(PC_TRANS_ADD);
+	PcViewPoly(n, p, NULL, NULL, rgb);
+
+	grDepthBiasLevel(0);
+	EnableDepthMask(depth_mask);
+}
 
 // [0x2b560] [D] [A]
 // Clips the light pool polygon in cv[] against the four view frustum planes (each one turned
 // into z > 0 for clipAgainstZ, then turned back) and draws it as a fan of POLY_G3s at spolys.
-// NOTE: [A] psx-pc: the projection the caller set (PD), each POLY_G3 a PD_AddPoly and its null
-// POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order; spolys and primptr (the
-// primitive buffer) are not kept.
-// NOTE: [A] psx-pc: the 3D path: the clipping stays (it decides whether the triangle is seen and
-// gives the sort depth), but the fan is not drawn: the unclipped triangle sQuad gave
-// (poolTriView) is one PD_AddPoly3 on the ground (PD_DECAL) and the device clips it. Its OT index
-// is the mean of the fan triangles' depths (the PSX formula per triangle).
-// NOTE: psx-pc: the mean of the fan depths for the one triangle is a guess of the best single
-// sort depth.
+// NOTE: [A] psx-pc: the clipping stays (it decides whether the triangle is seen; cv, numcv and
+// lastcv as the PSX leaves them), but the fan is not drawn: the unclipped triangle sQuad gave
+// (poolTriView, poolTriCol) is drawn through Glide (PoolDraw), clipped at the near plane and by
+// the device. The null POLY_FT3s (the draw mode), the OT indices and spolys / primptr (the
+// primitive buffer) are left out.
 void clippedPoly(void)
 {
-	PD_VERT p[3];
 	SVECTOR *v;
 	int i;
-	int count;
-	int index;
-	int depth;
-	int depthSum;
-	int tris;
-	unsigned int otIndex;
-	int z[3];
 
 	// left plane: z - x > 0
 	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
@@ -1873,70 +1839,7 @@ void clippedPoly(void)
 	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
 		v->vz -= 2 * v->vy;
 
-	index = lastcv;
-	depthSum = 0;
-	tris = 0;
-
-	for (count = numcv - 3; count >= 0; count--)
-	{
-		z[0] = FxRtps(&cv[lastcv], &p[0]);
-		z[1] = FxRtps(&cv[index - 1], &p[1]);
-		z[2] = FxRtps(&cv[index - 2], &p[2]);
-
-		depth = (z[0] + z[1] + z[2]) / 3 + LightSortCorrect;
-		depthSum += depth;
-		tris++;
-
-		index--;
-	}
-
-	if (tris == 0)
-		return;
-
-	depth = depthSum / tris;
-	otIndex = depth >= POOL_MIN_OT ? depth >> 3 : POOL_NEAR_OT;
-
-	for (i = 0; i < 3; i++)
-	{
-		p[i].r = poolTriCol[i];
-		p[i].g = poolTriCol[i];
-		p[i].b = poolTriCol[i];
-	}
-
-	PD_AddPoly3(otIndex, 3, PD_GOURAUD | PD_SEMITRANS | PD_DECAL, 0, 0, p, poolTriView);
-
-	// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
-	PD_AddDrawMode(otIndex, NULL_TPAGE);
-#if 0 // the 2D path: the clipped fan
-	index = lastcv;
-
-	for (count = numcv - 3; count >= 0; count--)
-	{
-		z[0] = FxRtps(&cv[lastcv], &p[0]);
-		z[1] = FxRtps(&cv[index - 1], &p[1]);
-		z[2] = FxRtps(&cv[index - 2], &p[2]);
-
-		p[0].r = cv[lastcv].pad;
-		p[0].g = cv[lastcv].pad;
-		p[0].b = cv[lastcv].pad;
-		p[1].r = cv[index - 1].pad;
-		p[1].g = cv[index - 1].pad;
-		p[1].b = cv[index - 1].pad;
-		p[2].r = cv[index - 2].pad;
-		p[2].g = cv[index - 2].pad;
-		p[2].b = cv[index - 2].pad;
-
-		depth = (z[0] + z[1] + z[2]) / 3 + LightSortCorrect;
-		otIndex = depth >= POOL_MIN_OT ? depth >> 3 : POOL_NEAR_OT;
-
-		index--;
-
-		PD_AddPoly(otIndex, 3, PD_GOURAUD | PD_SEMITRANS, 0, 0, p);
-
-		// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
-		PD_AddDrawMode(otIndex, NULL_TPAGE);
-	}
-#endif
+	PoolDraw(3, poolTriView, poolTriCol);
 #if 0 // the PSX primitives
 	POLY_G3 *poly;
 	POLY_FT3 *null;
@@ -2050,20 +1953,15 @@ void clippedPoly(void)
 // [0x2b9bc] [D] [A]
 // a light pool quad: v0 dark, v1 lit, v2/v3 dark. Quads too near the camera are clipped as two
 // triangles (v0 v1 v3, v2 v1 v3).
-// NOTE: [A] psx-pc: the projection the caller set (PD), the POLY_G4 a PD_AddPoly and the null
-// POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order; spolys and primptr are not
-// kept.
-// NOTE: [A] psx-pc: the 3D path: the view vertices of the points come from PlacePoolForCar
-// (sQuadSetViews, the float camera); the quad is a PD_AddPoly3 on the ground (PD_DECAL), a near
-// one two triangles that clippedPoly draws unclipped (poolTriView).
+// NOTE: [A] psx-pc: drawn through Glide (PoolDraw: additive, on the ground), the view vertices
+// from PoolView (sQuadSetViews of PlacePoolForCar, else the PSX view points); the quad from its
+// vertex v1 (v1 v2 v3 v0), so the fan splits it along v1-v3 as the PSX POLY_G4 (v0 v1 v3 v2) is
+// split. A near quad goes to clippedPoly as two triangles, as the PSX. The null POLY_FT3, the OT
+// index and spolys / primptr are left out.
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 {
-	PD_VERT p[4];
-	PD_VIEW view[4];
-	int depth;
-	unsigned int otIndex;
-	int z[4];
-	int i;
+	VECTOR4 view[4];
+	unsigned char col[4];
 
 	if (v0->vz < POOL_NEAR_Z || v1->vz < POOL_NEAR_Z || v2->vz < POOL_NEAR_Z || v3->vz < POOL_NEAR_Z)
 	{
@@ -2109,38 +2007,17 @@ void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 		return;
 	}
 
-	z[0] = FxRtps(v0, &p[0]);
-	z[1] = FxRtps(v1, &p[1]);
-	z[2] = FxRtps(v3, &p[2]);
-	z[3] = FxRtps(v2, &p[3]);
-
-	PoolView(v0, &view[0]);
-	PoolView(v1, &view[1]);
+	PoolView(v1, &view[0]);
+	PoolView(v2, &view[1]);
 	PoolView(v3, &view[2]);
-	PoolView(v2, &view[3]);
+	PoolView(v0, &view[3]);
 
-	for (i = 0; i < 4; i++)
-	{
-		p[i].r = 0;
-		p[i].g = 0;
-		p[i].b = 0;
-	}
+	col[0] = (unsigned char)light_col;
+	col[1] = 0;
+	col[2] = 0;
+	col[3] = 0;
 
-	p[1].r = (unsigned char)light_col;
-	p[1].g = (unsigned char)light_col;
-	p[1].b = (unsigned char)light_col;
-
-	depth = ((z[0] + z[1] + z[2] + z[3]) >> 2) + LightSortCorrect;
-
-	if (depth < 0)
-		depth = 0;
-
-	otIndex = depth >> 3;
-
-	PD_AddPoly3(otIndex, 4, PD_GOURAUD | PD_SEMITRANS | PD_DECAL, 0, 0, p, view);
-
-	// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
-	PD_AddDrawMode(otIndex, NULL_TPAGE);
+	PoolDraw(4, view, col);
 #if 0 // the PSX primitives
 	POLY_G4 *poly;
 	POLY_FT3 *null;

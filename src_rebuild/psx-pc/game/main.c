@@ -347,7 +347,7 @@ void StepSim(void)
 }
 
 // [0x244B0] [D]
-// NOTE: empty; StartOfMotelFrame calls it after DrawMapPSX. IDB name kept.
+// NOTE: empty; StartOfMotelFrame calls it after DrawMap. IDB name kept.
 void nullsub_12(void)
 {
 }
@@ -543,7 +543,13 @@ int driver_main(void)
 	return 0;
 }
 
-// [0x25748] [D]
+// [0x25748] [D] [A]
+// NOTE: [A] psx-pc: the world is the PC's (DrawMap, game/draw.c) and its lists are drawn in the
+// PC frame order (glaunch.c Game_Draw): DrawWater after the cars, events and pedestrians are
+// asked for, DrawTransparentObjects after the effects, before the lens flare. Neither calls rand()
+// or writes game state, so the PSX calls keep their order. The world, the cars, the sky and the
+// shiny objects go to the Glide device at once; the effects list after it (DisplayEffects, DrawGame)
+// and the 2D at the end of the frame (D2_DrawFrame, SwapDrawBuffers), on the same depth buffer.
 void RenderGame(void)
 {
 	int i;
@@ -554,7 +560,7 @@ void RenderGame(void)
 	SetFrustrumMatrix();
 	Set_Inv_CameraMatrix();
 	SetCameraVector();
-	DrawMapPSX();
+	DrawMap();
 	if (GameLevel == 5 && camera_position.vz < -445000 && camera_position.vx > -123000)
 		DrawLevel5FixedMesh();
 	DrawSmashable_sprites();
@@ -586,6 +592,7 @@ void RenderGame(void)
 		DrawCrate();
 	AddGroundDebris();
 	DrawEvents(GameLevel);
+	DrawWater();			/* [A] psx-pc: the PC frame order */
 	if (gRainCount)
 	{
 		DoWeather();
@@ -602,6 +609,7 @@ void RenderGame(void)
 	if (gLoadedMotionCapture)
 		DrawAllPedestrians();
 	DrawTyreTracks();
+	DrawTransparentObjects();	/* [A] psx-pc: the PC frame order */
 	if (!gNight && FastForward == 0 && GameLevel != 2)
 		DrawLensFlare();
 
@@ -658,6 +666,9 @@ void RenderGame(void)
 // NOTE: [A] with gFastLoadingScreens the fade step is 128 instead of 8 (REDRIVER2 FadeScreen).
 // NOTE: [A] psx-pc: VSync(0) waits for the next VBlankCount; DrawSync(0) left out (the PC drawing has
 // no queue). Used by the pause menu loop (ShowPauseMenu).
+// NOTE: [A] psx-pc: the effects RenderGame adds go to the PC effects list (debris.c), which the
+// game loop draws at the end of HandleDebris; here it is drawn after RenderGame (the PSX drew
+// them through the OT of the frame).
 int DrawGame(void)
 {
 	int vbl;
@@ -665,6 +676,7 @@ int DrawGame(void)
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
+	DisplayEffects();
 	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
 
 	/* VSync(0) */

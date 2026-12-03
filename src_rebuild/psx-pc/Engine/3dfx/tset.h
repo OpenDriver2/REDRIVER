@@ -31,13 +31,16 @@ extern void ReplaceTextureSet(int num, void *tmem);
 #define PSX_CLUT_ROWS		512		// 64 clut words a row
 
 extern unsigned int tpage_version[PSX_TPAGE_COUNT];	// counts the loads into each page area
-extern unsigned char clut_row_dirty[PSX_CLUT_ROWS];		// a CLUT of the row was loaded
-extern int clut_dirty;
 
 extern void InitTextureStore(void);
 extern void LoadTPageImage(RECT16 *rect, void *data);
 extern void LoadClutImage(RECT16 *rect, void *data);
 extern unsigned short *GetTPageArea(int page);
 extern unsigned short *GetClutData(int clut);
+
+// [A] psx-pc: the texture of a PSX polygon for the PC drawing (docs/psx_pc_render.md, package T):
+// the Glide texture of the page tpage (the tpage word: page, colour mode, ABR) drawn with the CLUT
+// word clut is made the current one (grTexSource)
+extern void SetPsxTexture(int tpage, int clut);
 
 #endif // ENGINE_3DFX_TSET_H

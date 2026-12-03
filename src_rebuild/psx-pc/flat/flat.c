@@ -452,7 +452,7 @@ void FadeMotel(int fade_in, int frames)
 		}
 		InitFrustrumMatrix();
 		SetFrustrumMatrix();
-		DrawMapPSX();
+		DrawMap();
 		++FrameCnt;
 		DrawSync(0);
 		VSync(0);

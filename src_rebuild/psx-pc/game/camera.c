@@ -6,6 +6,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "game/draw2d.h"	/* [A] psx-pc: the fly-by bars */
 
 /* Data in address order. */
 IVECTOR CameraPos = { -45, -380, -125 };	/* 0x8A1DC */
@@ -676,7 +677,7 @@ void InitFlyByBars(void)
 // [A]
 // A screen quad for DrawFlyByBars, the vertices in the PSX order (top left, top right, bottom left,
 // bottom right), all in one colour.
-static void SetFlyByQuad(PD_VERT *v, int y0, int y1, int level)
+static void SetFlyByQuad(D2_VERT *v, int y0, int y1, int level)
 {
 	int i;
 
@@ -694,20 +695,20 @@ static void SetFlyByQuad(PD_VERT *v, int y0, int y1, int level)
 }
 
 // [0x6E040] [D] [A]
-// NOTE: [A] psx-pc: the primitives through PD at OT index 0, added in the original addPrim order:
+// NOTE: [A] psx-pc: the primitives through the 2D drawing (game/draw2d.c) at OT index 0, added in the original addPrim order:
 // the fade (POLY_G4 with the tpage POLY_GT4 that sets subtraction, abr 2) in modes 1-3, then the
 // black bars (POLY_F4). The bars are 42 - flyby_bar_height high, as the PSX primitives hold them
 // (flyby_bar_height is 0 until mode 4). The PSX code is kept under #if 0.
 void DrawFlyByBars(void)
 {
-	PD_VERT v[4];
+	D2_VERT v[4];
 	int height;
 
 	if ( (unsigned int)(CurrentGameMode - 1) < 3 )
 	{
 		SetFlyByQuad(v, 0, 256, flyby_fade_level);
-		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
-		PD_AddDrawMode(0, GetTPage(0, 2, 0, 0));
+		D2_AddPoly(0, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+		D2_AddDrawMode(0, GetTPage(0, 2, 0, 0));
 	}
 	else if ( CurrentGameMode == 4 )
 	{
@@ -722,9 +723,10 @@ void DrawFlyByBars(void)
 
 	height = flyby_bar_height;
 	SetFlyByQuad(v, 0, 42 - height, 0);
-	PD_AddPoly(0, 4, 0, 0, 0, v);
+	D2_AddPoly(0, 4, 0, 0, 0, v);
 	SetFlyByQuad(v, height + 214, 256, 0);
-	PD_AddPoly(0, 4, 0, 0, 0, v);
+	D2_AddPoly(0, 4, 0, 0, 0, v);
+	D2_End();
 
 	if ( CurrentGameMode == 3 )
 		flyby_fade_level -= 4;

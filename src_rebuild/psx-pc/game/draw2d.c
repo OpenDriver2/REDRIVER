@@ -1,0 +1,827 @@
+// [A]
+/*
+ * game/draw2d.c - [A] psx-pc: the 2D drawing of the HUD, the maps and the text through Glide
+ *
+ * Not an original file; see draw2d.h. The PSX 2D primitives are kept as commands and drawn by the PC
+ * Glide device at their place of the frame's order: the same calls the PC 2D makes (overlay.c
+ * DrawMapTPage, the text of the PC): grDrawTriangle / grDrawPolygonVertexList at oow 1 with the
+ * colour combine and blend of the PC polygon drawing (polydraw.c), the PSX texture pages by
+ * SetPsxTexture.
+ */
+
+#include <stdint.h>
+#include <stdlib.h>
+#include <math.h>
+
+#include "pc_types.h"		// before driver.h, as polydraw.c
+#include "driver.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/tset.h"
+#include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/glide_gl.h"
+#include "game/draw2d.h"
+
+#define D2_MAX_COMMANDS		16384	// a ring; more than a frame of the full screen map and its text
+#define D2_MAX_GROUPS		4096
+
+#define D2_SCREEN_W			512		// the PSX draw area (SetDefDrawEnv 512 x 240)
+#define D2_SCREEN_H			240
+
+// command types
+#define D2_CMD_POLY			0
+#define D2_CMD_LINE			1
+#define D2_CMD_TILE			2
+#define D2_CMD_SPRITE		3
+#define D2_CMD_DRAWMODE		4
+#define D2_CMD_DRAWAREA		5
+#define D2_CMD_CALLBACK		6
+
+// the transparencies of the PC polygon drawing (polydraw.c SetTransparency, PsxTransparency)
+#define D2_TRANS_OPAQUE		0
+#define D2_TRANS_SUBTRACT	2		// ABR 2, B - F: the PC subtractive B * (1 - F)
+#define D2_TRANS_ADD		3		// ABR 1, B + F
+#define D2_TRANS_HALF		4		// ABR 0, B / 2 + F / 2 (polydraw.h TRANS_HALF)
+#define D2_TRANS_QUARTER	5		// ABR 3, B + F / 4 (polydraw.h TRANS_QUARTER)
+
+typedef struct D2_CMD
+{
+	unsigned char type;
+	unsigned char flags;
+	unsigned char count;		// vertices of a polygon
+	unsigned char point;		// point sampled
+	unsigned short tpage;
+	unsigned short clut;
+	D2_VERT v[4];				// a tile / sprite: v[0] x, y, u, v, colour; v[1] x, y = w, h
+	void (*func)(void *data);
+	void *data;
+} D2_CMD;
+
+typedef struct D2_GROUP
+{
+	unsigned int serial;		// which group this is (the slots are reused)
+	unsigned int first;			// the serial of its first command
+	unsigned int count;
+	int ot;						// D2_DRAWPRIM: drawn in the order of the calls
+} D2_GROUP;
+
+static D2_CMD d2_cmds[D2_MAX_COMMANDS];
+static unsigned int d2_cmd_serial;			// the commands added so far
+static D2_GROUP d2_groups[D2_MAX_GROUPS];
+static unsigned int d2_group_serial;		// the groups opened so far
+static int d2_open;							// a group takes the calls
+static unsigned int d2_open_group;			// its serial
+static unsigned int d2_frame_first;		// the first group of the frame not drawn yet (D2_DrawFrame)
+static int d2_point;						// D2_SetPointSampled
+
+// the GPU state as the drawing goes (kept from one group to the next, as the GPU keeps it)
+static unsigned short d2_tpage;
+static short d2_area[4] = { 0, 0, D2_SCREEN_W, D2_SCREEN_H };
+static int d2_filter;						// the filter set, -1 none yet in this group
+
+// the PSX screen on the PC one
+static float d2_x0;
+static float d2_y0;
+static float d2_sx;
+static float d2_sy;
+
+//------------------------------------------------------------------------------------------
+// Adding
+
+// [A]
+static void D2_Replay(unsigned int serial);
+
+// [A]
+// A new command in the group of ot (a new group when the open one is of another ot); the groups
+// are drawn in the order of the frame by D2_DrawFrame.
+static D2_CMD *D2_NewCommand(int ot, int type)
+{
+	D2_GROUP *group;
+	D2_CMD *cmd;
+
+	if (!d2_open || d2_groups[d2_open_group % D2_MAX_GROUPS].ot != ot)
+	{
+		d2_open_group = d2_group_serial++;
+		d2_open = 1;
+
+		group = &d2_groups[d2_open_group % D2_MAX_GROUPS];
+		group->serial = d2_open_group;
+		group->first = d2_cmd_serial;
+		group->count = 0;
+		group->ot = ot;
+	}
+
+	group = &d2_groups[d2_open_group % D2_MAX_GROUPS];
+	group->count++;
+
+	cmd = &d2_cmds[d2_cmd_serial % D2_MAX_COMMANDS];
+	d2_cmd_serial++;
+
+	memset(cmd, 0, sizeof(D2_CMD));
+	cmd->type = (unsigned char)type;
+	cmd->point = (unsigned char)d2_point;
+
+	return cmd;
+}
+
+// [A]
+void D2_AddPoly(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const D2_VERT *v)
+{
+	D2_CMD *cmd;
+	int i;
+
+	cmd = D2_NewCommand(ot, D2_CMD_POLY);
+	cmd->flags = (unsigned char)flags;
+	cmd->count = (unsigned char)(nverts == 4 ? 4 : 3);
+	cmd->tpage = tpage;
+	cmd->clut = clut;
+
+	for (i = 0; i < cmd->count; i++)
+		cmd->v[i] = v[i];
+}
+
+// [A]
+void D2_AddLine(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_LINE);
+	cmd->flags = (unsigned char)(flags & ~D2_TEXTURED);
+	cmd->count = 2;
+	cmd->v[0] = *v0;
+	cmd->v[1] = *v1;
+}
+
+// [A]
+void D2_AddTile(int ot, int flags, int x, int y, int w, int h, unsigned int rgb)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_TILE);
+	cmd->flags = (unsigned char)(flags & ~(D2_TEXTURED | D2_GOURAUD));
+	cmd->v[0].x = (short)x;
+	cmd->v[0].y = (short)y;
+	cmd->v[0].r = (unsigned char)rgb;
+	cmd->v[0].g = (unsigned char)(rgb >> 8);
+	cmd->v[0].b = (unsigned char)(rgb >> 16);
+	cmd->v[1].x = (short)w;
+	cmd->v[1].y = (short)h;
+}
+
+// [A]
+void D2_AddSprite(int ot, int flags, int x, int y, int w, int h, int u, int v, unsigned short clut, unsigned int rgb)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_SPRITE);
+	cmd->flags = (unsigned char)(flags & ~(D2_TEXTURED | D2_GOURAUD));
+	cmd->clut = clut;
+	cmd->v[0].x = (short)x;
+	cmd->v[0].y = (short)y;
+	cmd->v[0].u = (unsigned char)u;
+	cmd->v[0].v = (unsigned char)v;
+	cmd->v[0].r = (unsigned char)rgb;
+	cmd->v[0].g = (unsigned char)(rgb >> 8);
+	cmd->v[0].b = (unsigned char)(rgb >> 16);
+	cmd->v[1].x = (short)w;
+	cmd->v[1].y = (short)h;
+}
+
+// [A]
+void D2_AddDrawMode(int ot, unsigned short tpage)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_DRAWMODE);
+	cmd->tpage = tpage;
+}
+
+// [A]
+void D2_AddDrawArea(int ot, int x, int y, int w, int h)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_DRAWAREA);
+	cmd->v[0].x = (short)x;
+	cmd->v[0].y = (short)y;
+	cmd->v[1].x = (short)w;
+	cmd->v[1].y = (short)h;
+}
+
+// [A]
+void D2_AddCallback(int ot, void (*func)(void *data), void *data)
+{
+	D2_CMD *cmd;
+
+	cmd = D2_NewCommand(ot, D2_CMD_CALLBACK);
+	cmd->func = func;
+	cmd->data = data;
+}
+
+// [A]
+void D2_SetPointSampled(int point)
+{
+	d2_point = point != 0;
+}
+
+// [A]
+void D2_End(void)
+{
+	d2_open = 0;
+}
+
+//------------------------------------------------------------------------------------------
+// Drawing
+
+// [A]
+// The PSX screen on the PC one: the 512 x 240 of the PSX stretched over the viewport of the 3D (the
+// clip window ResetViewport sets, screen_scale), as the PC 2D follows the viewport; the whole window
+// when there is none yet.
+// NOTE: [A] psx-pc: stretched as the PSX picture is on a 4:3 TV; a screen wider than 4:3 stretches
+// it too (the PC keeps its HUD in proportion there; the PSX layout has no place for it)
+static void D2_SetScreen(void)
+{
+	if (clipxmax > clipxmin && clipymax > clipymin)
+	{
+		d2_x0 = clipxmin;
+		d2_y0 = clipymin;
+		d2_sx = (clipxmax - clipxmin) / (float)D2_SCREEN_W;
+		d2_sy = (clipymax - clipymin) / (float)D2_SCREEN_H;
+	}
+	else
+	{
+		d2_x0 = 0.0f;
+		d2_y0 = 0.0f;
+		d2_sx = (float)display_width / (float)D2_SCREEN_W;
+		d2_sy = (float)display_height / (float)D2_SCREEN_H;
+	}
+}
+
+// [A]
+// The clip window of the viewport, as ResetViewport sets it.
+static void D2_ViewportClip(void)
+{
+	if (clipxmax > clipxmin && clipymax > clipymin)
+		grClipWindow((FxU32)(int)clipxmin, (FxU32)(int)clipymin, (FxU32)(int)clipxmax, (FxU32)(int)clipymax);
+	else
+		grClipWindow(0, 0, display_width, display_height);
+}
+
+// [A]
+// DR_AREA: the clip window of the area on the PC screen.
+static void D2_AreaClip(void)
+{
+	int x0, y0, x1, y1;
+
+	x0 = (int)floor(d2_x0 + d2_area[0] * d2_sx + 0.5f);
+	y0 = (int)floor(d2_y0 + d2_area[1] * d2_sy + 0.5f);
+	x1 = (int)floor(d2_x0 + (d2_area[0] + d2_area[2]) * d2_sx + 0.5f);
+	y1 = (int)floor(d2_y0 + (d2_area[1] + d2_area[3]) * d2_sy + 0.5f);
+
+	if (x0 < 0)
+		x0 = 0;
+	if (y0 < 0)
+		y0 = 0;
+	if (x1 > display_width)
+		x1 = display_width;
+	if (y1 > display_height)
+		y1 = display_height;
+	if (x1 < x0)
+		x1 = x0;
+	if (y1 < y0)
+		y1 = y0;
+
+	grClipWindow(x0, y0, x1, y1);
+}
+
+// [A]
+// Whether a semi-transparent textured primitive blends: on the PSX only the texels with the STP bit
+// do, the others are drawn opaque. The PC blends a polygon as a whole (polydraw.c, package T), so the
+// texture's CLUT decides: it blends when at least half of its drawn colours have the STP bit.
+// NOTE: [A] psx-pc: a guess for the PC model (one blend a polygon); exact only for a CLUT with all or
+// none of its colours STP. The font (LoadFont: STP on colours 5 and 13 only) is drawn opaque. A 15 bit
+// page blends.
+static int D2_TextureBlends(int tpage, int clut)
+{
+	unsigned short *colours;
+	int mode;
+	int count;
+	int stp;
+	int opaque;
+	int i;
+
+	mode = (tpage >> 7) & 3;
+
+	if (mode >= 2)
+		return 1;
+
+	count = mode == 0 ? 16 : 256;
+
+	if ((clut & (PSX_CLUT_COUNT - 1)) + count / 16 > PSX_CLUT_COUNT)
+		return 1;
+
+	colours = GetClutData(clut);
+	stp = 0;
+	opaque = 0;
+
+	for (i = 0; i < count; i++)
+	{
+		if (colours[i] == 0)
+			continue;
+
+		if (colours[i] & 0x8000)
+			stp++;
+		else
+			opaque++;
+	}
+
+	return stp != 0 && stp >= opaque;
+}
+
+// [A]
+// The PC transparency of a primitive: the PSX semi-transparency bit and the ABR of its tpage.
+static int D2_Transparency(int flags, int tpage, int textured, int clut)
+{
+	if ((flags & D2_SEMITRANS) == 0)
+		return D2_TRANS_OPAQUE;
+
+	if (textured && !D2_TextureBlends(tpage, clut))
+		return D2_TRANS_OPAQUE;
+
+	switch ((tpage >> 5) & 3)
+	{
+		case 0:
+			return D2_TRANS_HALF;
+		case 1:
+			return D2_TRANS_ADD;
+		case 2:
+			return D2_TRANS_SUBTRACT;
+	}
+
+	return D2_TRANS_QUARTER;
+}
+
+// [A]
+// The colour combine, alpha and blend of a primitive, as polydraw.c sets them for its polygons
+// (SetFlatColorCombine / SetTexturedColorCombine, SetTransparency), and its texture.
+static void D2_SetState(int textured, int trans, int tpage, int clut, int point)
+{
+	int filter;
+
+	if (textured)
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_LOCAL, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXFALSE);
+		grAlphaCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_ONE, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXTRUE);
+		grAlphaTestFunction(GR_CMP_GREATER);
+
+		// NOTE: [A] psx-pc: the 2D is point sampled, as the PSX GPU reads the texel as it is: with
+		// the bilinear filter the cut-out alpha of the PSX texels (the alpha test at half) gave the
+		// font and the icons rough edges. (The PC filtered its own 2D textures but the overhead map.)
+		(void)point;
+		filter = 0;
+
+		if (filter != d2_filter)
+		{
+			if (filter)
+				grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_BILINEAR, GR_TEXTUREFILTER_BILINEAR);
+			else
+				grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_POINT_SAMPLED, GR_TEXTUREFILTER_POINT_SAMPLED);
+
+			d2_filter = filter;
+		}
+
+		SetPsxTexture(tpage, clut);
+	}
+	else
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+		grAlphaCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_CONSTANT, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+	}
+
+	switch (trans)
+	{
+		case D2_TRANS_OPAQUE:
+			grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ZERO, GR_BLEND_ONE, GR_BLEND_ZERO);
+			break;
+		case D2_TRANS_SUBTRACT:
+			grAlphaBlendFunction(GR_BLEND_ZERO, GR_BLEND_ONE_MINUS_SRC_COLOR, GR_BLEND_ONE, GR_BLEND_ZERO);
+			break;
+		case D2_TRANS_ADD:
+		case D2_TRANS_QUARTER:
+			grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ZERO);
+			break;
+		case D2_TRANS_HALF:
+			// glide_gl.c blends it half and half (a constant alpha)
+			grAlphaBlendFunction(GR_BLEND_SRC_ALPHA, GR_BLEND_ONE_MINUS_SRC_ALPHA, GR_BLEND_ONE, GR_BLEND_ZERO);
+			break;
+	}
+}
+
+// [A]
+// A Glide vertex at x, y of the PSX screen (continuous: a pixel's corner at its whole numbers), the
+// PSX colour of the primitive (textured: 128 is 1.0, as polydraw.c SetPsxColour) and u, v in texels.
+static void D2_MakeVertex(GrVertex *out, float x, float y, const D2_VERT *c, int textured, int shadetex, int trans, float u, float v)
+{
+	float scale;
+	float r, g, b;
+
+	memset(out, 0, sizeof(GrVertex));
+
+	out->x = d2_x0 + x * d2_sx;
+	out->y = d2_y0 + y * d2_sy;
+	out->oow = 1.0f;		// as the PC 2D with Glide (DrawMapTPage)
+
+	if (textured && shadetex)
+	{
+		r = g = b = 255.0f;
+	}
+	else
+	{
+		scale = textured ? 2.0f : 1.0f;
+		r = c->r * scale;
+		g = c->g * scale;
+		b = c->b * scale;
+
+		if (r > 255.0f)
+			r = 255.0f;
+		if (g > 255.0f)
+			g = 255.0f;
+		if (b > 255.0f)
+			b = 255.0f;
+	}
+
+	if (trans == D2_TRANS_QUARTER)
+	{
+		r *= 0.25f;
+		g *= 0.25f;
+		b *= 0.25f;
+	}
+
+	out->r = r;
+	out->g = g;
+	out->b = b;
+	out->a = trans == D2_TRANS_HALF ? 128.0f : 0.0f;		// as polydraw.c SetAlpha
+	out->tmuvtx[0].sow = u;
+	out->tmuvtx[0].tow = v;
+}
+
+// [A]
+// The u, v of the n vertices: with the bilinear filter half a texel in from the edges of their
+// rectangle, so a filtered texel does not take the next one of the page (as DrawMapTPage does).
+static void D2_TexCoords(const D2_VERT *v, int n, int filtered, float *u, float *t)
+{
+	int umin, umax, vmin, vmax;
+	int i;
+
+	umin = umax = v[0].u;
+	vmin = vmax = v[0].v;
+
+	for (i = 1; i < n; i++)
+	{
+		if (v[i].u < umin)
+			umin = v[i].u;
+		if (v[i].u > umax)
+			umax = v[i].u;
+		if (v[i].v < vmin)
+			vmin = v[i].v;
+		if (v[i].v > vmax)
+			vmax = v[i].v;
+	}
+
+	for (i = 0; i < n; i++)
+	{
+		u[i] = (float)v[i].u;
+		t[i] = (float)v[i].v;
+
+		if (!filtered)
+			continue;
+
+		if (umax > umin)
+			u[i] += v[i].u == umin ? 0.5f : (v[i].u == umax ? -0.5f : 0.0f);
+
+		if (vmax > vmin)
+			t[i] += v[i].v == vmin ? 0.5f : (v[i].v == vmax ? -0.5f : 0.0f);
+	}
+}
+
+// [A]
+// A polygon: 3 vertices, or 4 in the PSX order (0, 1, 2 and 1, 3, 2).
+static void D2_DrawPoly(D2_CMD *cmd)
+{
+	GrVertex gv[4];
+	float u[4];
+	float t[4];
+	int textured;
+	int trans;
+	int tpage;
+	int i;
+
+	textured = (cmd->flags & D2_TEXTURED) != 0;
+
+	if (textured)
+	{
+		d2_tpage = cmd->tpage;		// a textured polygon sets the texture page of the GPU
+		tpage = cmd->tpage;
+	}
+	else
+	{
+		tpage = d2_tpage;
+	}
+
+	trans = D2_Transparency(cmd->flags, tpage, textured, cmd->clut);
+	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point);
+
+	if (textured)
+		D2_TexCoords(cmd->v, cmd->count, d2_filter == 1, u, t);
+
+	for (i = 0; i < cmd->count; i++)
+	{
+		D2_MakeVertex(&gv[i], (float)cmd->v[i].x, (float)cmd->v[i].y, (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
+			textured, cmd->flags & D2_SHADETEX, trans, textured ? u[i] : 0.0f, textured ? t[i] : 0.0f);
+	}
+
+	grDrawTriangle(&gv[0], &gv[1], &gv[2]);
+
+	if (cmd->count == 4)
+		grDrawTriangle(&gv[1], &gv[3], &gv[2]);
+}
+
+// [A]
+// A rectangle: a tile, or a sprite of the current texture page.
+static void D2_DrawRect(D2_CMD *cmd, int sprite)
+{
+	GrVertex gv[4];
+	D2_VERT corner[4];
+	float u[4];
+	float t[4];
+	int trans;
+	int w, h;
+	int i;
+
+	w = cmd->v[1].x;
+	h = cmd->v[1].y;
+
+	if (w <= 0 || h <= 0)
+		return;
+
+	trans = D2_Transparency(cmd->flags, d2_tpage, sprite, cmd->clut);
+	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point);
+
+	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
+	for (i = 0; i < 4; i++)
+	{
+		corner[i] = cmd->v[0];
+		corner[i].x = (short)(cmd->v[0].x + ((i & 1) ? w : 0));
+		corner[i].y = (short)(cmd->v[0].y + ((i & 2) ? h : 0));
+	}
+
+	// the texels u .. u + w - 1, v .. v + h - 1 (u + w may be 256, past the byte); filtered half a
+	// texel in from the edges, as D2_TexCoords
+	for (i = 0; i < 4; i++)
+	{
+		u[i] = (i & 1) ? cmd->v[0].u + w - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].u + (d2_filter == 1 ? 0.5f : 0.0f);
+		t[i] = (i & 2) ? cmd->v[0].v + h - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].v + (d2_filter == 1 ? 0.5f : 0.0f);
+	}
+
+	for (i = 0; i < 4; i++)
+	{
+		D2_MakeVertex(&gv[i], (float)corner[i].x, (float)corner[i].y, &cmd->v[0], sprite, cmd->flags & D2_SHADETEX, trans,
+			sprite ? u[i] : 0.0f, sprite ? t[i] : 0.0f);
+	}
+
+	grDrawTriangle(&gv[0], &gv[1], &gv[2]);
+	grDrawTriangle(&gv[1], &gv[3], &gv[2]);
+}
+
+// [A]
+// A line: a quad one PSX pixel wide on the PC screen, through the centres of the end pixels and
+// half a width past them (the PSX draws both end pixels), as the PC HUD draws its lines of a width
+// (grDrawLine is one pixel, and not in the order of the batched polygons).
+static void D2_DrawLine(D2_CMD *cmd)
+{
+	GrVertex a, b;
+	GrVertex gv[4];
+	float dx, dy;
+	float len;
+	float width;
+	int trans;
+
+	trans = D2_Transparency(cmd->flags, d2_tpage, 0, 0);
+	D2_SetState(0, trans, d2_tpage, 0, cmd->point);
+
+	D2_MakeVertex(&a, cmd->v[0].x + 0.5f, cmd->v[0].y + 0.5f, &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
+	D2_MakeVertex(&b, cmd->v[1].x + 0.5f, cmd->v[1].y + 0.5f, (cmd->flags & D2_GOURAUD) ? &cmd->v[1] : &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
+
+	width = (float)floor((d2_sx < d2_sy ? d2_sx : d2_sy) + 0.5f);
+
+	if (width < 1.0f)
+		width = 1.0f;
+
+	dx = b.x - a.x;
+	dy = b.y - a.y;
+	len = (float)sqrt(dx * dx + dy * dy);
+
+	if (len == 0.0f)
+	{
+		dx = width * 0.5f;
+		dy = 0.0f;
+	}
+	else
+	{
+		dx = dx / len * width * 0.5f;
+		dy = dy / len * width * 0.5f;
+	}
+
+	gv[0] = a;
+	gv[1] = b;
+	gv[2] = b;
+	gv[3] = a;
+
+	gv[0].x = a.x - dx + dy;
+	gv[0].y = a.y - dy - dx;
+	gv[1].x = b.x + dx + dy;
+	gv[1].y = b.y + dy - dx;
+	gv[2].x = b.x + dx - dy;
+	gv[2].y = b.y + dy + dx;
+	gv[3].x = a.x - dx - dy;
+	gv[3].y = a.y - dy + dx;
+
+	grDrawTriangle(&gv[0], &gv[1], &gv[2]);
+	grDrawTriangle(&gv[0], &gv[2], &gv[3]);
+}
+
+// [A]
+static void D2_DrawCommand(D2_CMD *cmd)
+{
+	switch (cmd->type)
+	{
+		case D2_CMD_POLY:
+			D2_DrawPoly(cmd);
+			break;
+		case D2_CMD_LINE:
+			D2_DrawLine(cmd);
+			break;
+		case D2_CMD_TILE:
+			D2_DrawRect(cmd, 0);
+			break;
+		case D2_CMD_SPRITE:
+			D2_DrawRect(cmd, 1);
+			break;
+		case D2_CMD_DRAWMODE:
+			d2_tpage = cmd->tpage;
+			break;
+		case D2_CMD_DRAWAREA:
+			d2_area[0] = cmd->v[0].x;
+			d2_area[1] = cmd->v[0].y;
+			d2_area[2] = cmd->v[1].x;
+			d2_area[3] = cmd->v[1].y;
+			D2_AreaClip();
+			break;
+		case D2_CMD_CALLBACK:
+			if (cmd->func)
+				cmd->func(cmd->data);
+			break;
+	}
+}
+
+// [A]
+// A group at its place of the order (D2_DrawFrame): the Glide 2D state for it, its commands in
+// the PSX order, the state back.
+// NOTE: [A] psx-pc: last_state / last_trans_on (shared with polydraw.c) and last_filter_state are
+// left -1, so the next drawing sets its own again; the filter goes back to the one of the 3D
+// (DrawMap), the clip window to the viewport, the depth to its test (GR_CMP_LEQUAL, InitDrawingSystem)
+// and its mask as it was.
+static void D2_Replay(unsigned int serial)
+{
+	D2_GROUP *group;
+	unsigned int first;
+	unsigned int count;
+	unsigned int i;
+	int depth_mask;
+
+	group = &d2_groups[serial % D2_MAX_GROUPS];
+
+	if (group->serial != serial)
+		return;		// the slot was taken by a later group (the frame was never drawn)
+
+	// a group drawn takes no more calls
+	if (d2_open && d2_open_group == serial)
+		d2_open = 0;
+
+	count = group->count;
+	first = group->first;
+	group->count = 0;
+
+	// the commands the ring wrote over since
+	if (d2_cmd_serial - first > D2_MAX_COMMANDS)
+		return;
+
+	if (!gl_IsActive() || count == 0)
+		return;
+
+	D2_SetScreen();
+
+	depth_mask = EnableDepthMask(0);
+	grDepthBufferFunction(GR_CMP_ALWAYS);
+	d2_filter = -1;
+
+	if (d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != D2_SCREEN_W || d2_area[3] != D2_SCREEN_H)
+		D2_AreaClip();
+	else
+		D2_ViewportClip();
+
+	if (group->ot == D2_DRAWPRIM)
+	{
+		for (i = 0; i < count; i++)
+			D2_DrawCommand(&d2_cmds[(first + i) % D2_MAX_COMMANDS]);
+	}
+	else
+	{
+		for (i = count; i > 0; i--)
+			D2_DrawCommand(&d2_cmds[(first + i - 1) % D2_MAX_COMMANDS]);
+	}
+
+	grDepthBufferFunction(GR_CMP_LEQUAL);
+	EnableDepthMask(depth_mask);
+	D2_ViewportClip();
+
+	if (gBilinearFiltering)
+		grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_BILINEAR, GR_TEXTUREFILTER_BILINEAR);
+	else
+		grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_POINT_SAMPLED, GR_TEXTUREFILTER_POINT_SAMPLED);
+
+	last_filter_state = -1;
+	last_state = -1;
+	last_trans_on = -1;
+}
+
+// [A]
+// qsort order of the groups of a frame: the OT index from the highest (DrawOTag of a ClearOTagR
+// table), within one index the group added last first (addPrim links at the head).
+static int D2_CompareGroups(const void *a, const void *b)
+{
+	unsigned int sa;
+	unsigned int sb;
+	int ota;
+	int otb;
+
+	sa = *(const unsigned int *)a;
+	sb = *(const unsigned int *)b;
+	ota = d2_groups[sa % D2_MAX_GROUPS].ot;
+	otb = d2_groups[sb % D2_MAX_GROUPS].ot;
+
+	if (ota != otb)
+		return ota > otb ? -1 : 1;
+
+	return sa > sb ? -1 : (sa < sb ? 1 : 0);
+}
+
+// [A]
+// The 2D of the frame, after its 3D (SwapDrawBuffers, game/system.c): the groups in the order of
+// the PSX ordering table, then the D2_DRAWPRIM groups in the order of the calls.
+// NOTE: [A] psx-pc: the 3D (the world, the effects, the sky) is drawn before through the depth
+// buffer, so a 2D primitive is over all of it, whatever its OT index: the PSX could put one behind
+// 3D primitives of a higher index (none of the game's 2D is placed so).
+void D2_DrawFrame(void)
+{
+	static unsigned int order[D2_MAX_GROUPS];
+	unsigned int first;
+	unsigned int count;
+	unsigned int serial;
+	unsigned int n;
+	unsigned int i;
+
+	first = d2_frame_first;
+	count = d2_group_serial - first;
+
+	if (count > D2_MAX_GROUPS)
+	{
+		first = d2_group_serial - D2_MAX_GROUPS;
+		count = D2_MAX_GROUPS;
+	}
+
+	n = 0;
+
+	for (i = 0; i < count; i++)
+	{
+		serial = first + i;
+
+		if (d2_groups[serial % D2_MAX_GROUPS].ot != D2_DRAWPRIM)
+			order[n++] = serial;
+	}
+
+	qsort(order, n, sizeof(order[0]), D2_CompareGroups);
+
+	for (i = 0; i < n; i++)
+		D2_Replay(order[i]);
+
+	for (i = 0; i < count; i++)
+	{
+		serial = first + i;
+
+		if (d2_groups[serial % D2_MAX_GROUPS].ot == D2_DRAWPRIM)
+			D2_Replay(serial);
+	}
+
+	d2_frame_first = d2_group_serial;
+	d2_open = 0;
+}

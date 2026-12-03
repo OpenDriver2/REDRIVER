@@ -4,8 +4,8 @@
  * Rebuilt from Driver_sym2_94.i64 (IDA folder "Engine\3dfx\gfxinit.c").
  *
  * psx-pc: a copy of game6.4g/Engine/3dfx/gfxinit.c. What reads PC game data psx-pc does not have
- * (the frontend and night flags, the fog switches, the OOZ table, the polygon tables of polydraw.c)
- * is left out, [D] [A] with a NOTE each; the PC code of those parts stays under #if 0.
+ * (the frontend and night flags, the fog switches, the polygon tables of polydraw.c) is left out,
+ * [D] [A] with a NOTE each; the PC code of those parts stays under #if 0.
  */
 
 #include <stdio.h>
@@ -14,6 +14,7 @@
 #include "pc_types.h"		// [A] psx-pc: the PC types
 #include "D3DGlide/system.h"
 #include "Engine/3dfx/gfxinit.h"
+#include "game/testmath.h"		// [A] psx-pc: PreCalculateOOZ
 #include "shell.h"
 
 #include "D3DGlide/glide_ptrs.h"
@@ -22,8 +23,6 @@
 
 #define VIEWPORT_CLEAR_FULL		1	// clear the whole screen, then clip to the viewport
 #define VIEWPORT_CLEAR			2	// clip to the viewport and clear it
-
-#define OOZ_TABLE_SIZE			56250
 
 // [A] psx-pc: the value of polydraw.c (not compiled in psx-pc)
 #define VERTEX_SNAPPER			1048576.0f
@@ -97,12 +96,19 @@ int display_width;
 int current_object_computed_value;
 #endif
 int last_state;
+int gBilinearFiltering = 1;	// [A] psx-pc: see gfxinit.h
 int viewport_reset;
 int ooz_far_clip;
 int gUseAlphaTests;
 
+// NOTE: [A] how much wider the screen is than 4:3, 1 at 4:3 and narrower. It only widens the view:
+// the height of the picture stays as at 4:3. (game6.4g [A])
+float wide_aspect = 1.0f;
+
 // [0x425fc0] [D] [A]
-// NOTE: [A] psx-pc: far_clip is set always (the PC sets it only outside the frontend, gDoFrontend)
+// NOTE: [A] psx-pc: far_clip is kept when it is already in FAR_CLIP_MIN .. FAR_CLIP_MAX (the
+// [render] drawDistance of host_main.c, F1 / F2), so a new device keeps it; the PC sets 42000 outside
+// the frontend (gDoFrontend). DIST is made every frame from scr_z (BuildWorldMatrix).
 void InitEngineGlobals(void)
 {
 	DIST = 1152.0f;
@@ -112,7 +118,12 @@ void InitEngineGlobals(void)
 	true_screen_xmid = (float)display_width / 2.0f;
 	true_screen_ymid = (float)display_height / 2.0f;
 
-	far_clip = 42000.0f;
+	if (far_clip < FAR_CLIP_MIN || far_clip > FAR_CLIP_MAX)
+		far_clip = FAR_CLIP_DEFAULT;
+#if 0
+	if (!gDoFrontend)
+		far_clip = 42000.0f;
+#endif
 
 	true_screen_scale = 54321.0f;		// forces ResetViewport to recalculate
 	ooz_far_clip = OOZ_TABLE_SIZE;
@@ -129,19 +140,18 @@ void InitEngineGlobals(void)
 // [0x426082] [D] [A]
 // NOTE: IDA shows an int return (d3d_SetScreenScale's leftover); nothing uses it
 // NOTE: [A] tells the OpenGL device the scale
-// NOTE: [A] psx-pc: no OOZ table (PreCalculateOOZ, the PC asmmath.c) and no gGameLoading: the
-// viewport is the one of a game frame
+// NOTE: [A] the OOZ scale is divided by wide_aspect (game6.4g [A]: a wider screen widens the view)
+// NOTE: [A] psx-pc: no gGameLoading: the viewport is the one of a game frame
 void ResetViewport(int x, int y, char clear)
 {
 	if (true_screen_scale != screen_scale)
 	{
 		true_screen_scale = screen_scale;
-#if 0 // [A] psx-pc: the PC OOZ table
-		screen_scale = (float)display_width / 640.0f * screen_scale;
+
+		screen_scale = (float)display_width / 640.0f / wide_aspect * screen_scale;
 		PreCalculateOOZ();
 
 		screen_scale = true_screen_scale;
-#endif
 	}
 
 	clipxmin = (float)display_width / 2.0f + (float)x - (float)display_width * screen_scale / 2.0f;
@@ -217,6 +227,16 @@ int Detect3dfx(void)
 	return grSstQueryHardware(&hwconfig) == FXTRUE;
 }
 
+// [A]
+// How much wider than 4:3 display_width x display_height is, 1 when it is not. (game6.4g [A])
+static void SetWideAspect(void)
+{
+	wide_aspect = 1.0f;
+
+	if (display_width * 3 > display_height * 4)
+		wide_aspect = (float)(display_width * 3) / (float)(display_height * 4);
+}
+
 // [0x4264eb] [D] [A]
 // Opens the 3D window (fullscreen at display_width or windowed) and sets the default render state.
 // NOTE: [A] no window handle, the OpenGL device has the SDL window
@@ -229,6 +249,7 @@ int InitDrawingSystem(int fullscreen, int keepViewport)
 
 	// NOTE: [A] windowed mode keeps the frame and the window position
 	SetGameWindowSize(display_width, display_height);
+	SetWideAspect();		// [A] game6.4g
 
 	flipped = 0;
 

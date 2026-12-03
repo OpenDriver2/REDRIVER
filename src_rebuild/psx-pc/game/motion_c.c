@@ -1,3 +1,4 @@
+#include "pc_types.h"		// [A] psx-pc: before driver.h, so asmmath.h declares the PC float math
 #include "driver.h"
 /* Driver 1 PSX - the pedestrian motion capture lumps and the pedestrian drawing.
    IDA folder: GAME\MOTION_C.C, addresses 0x5D89C-0x5EEB0.
@@ -7,6 +8,12 @@
 #include <string.h>
 
 #include "../dr_types.h"
+
+// [A] psx-pc: the PC drawing of the pedestrians (docs/psx_pc_render.md, wave 2 package A)
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "Engine/3dfx/polydraw.h"
+#include "game/testmath.h"
 // [A] psx-pc: #include "../stubs.h" - not in psx-pc (the PsyCross host build only)
 
 
@@ -94,10 +101,11 @@ char *ProcessMotionLump(char *lumpPtr, int lumpSize)
 	return mallocptr;
 }
 
-// [A] psx-pc: the 3D path of DrawCiv (docs/psx_render.md, "The 3D path").
-// The bones in view space, beside scratchpad.ped.screen / depth (the same indices).
+// [A] psx-pc: the PC drawing of DrawCiv (docs/psx_pc_render.md, wave 2 package A).
+// The bones in the view space of the PC drawing (inv_camera_matrix_f, no PSX aspect), beside
+// scratchpad.ped.depth (the same indices).
 #define PED_MAX_PROJECTED	32		/* scratchpad.ped.screen / depth hold 32 */
-static PD_VIEW ped_view[PED_MAX_PROJECTED];
+static VECTOR4 ped_view[PED_MAX_PROJECTED];
 
 // [A]
 // gte_SetRotMatrix(m) + gte_ldv0(v) + gte_rtv0 + gte_stlvnl(out) of the drawing: out = m * v >> 12
@@ -116,20 +124,56 @@ static void Ped_RotV0(const IMATRIX *m, const SVECTOR *v, IVECTOR *out)
 }
 
 // [A]
-// The screen xy of a view space point relative to the screen centre, in float (as the device
-// projects it; the GTE's limit of the division near the eye kept), for the part angles.
-static void Ped_Screen(const PD_VIEW *p, float *sx, float *sy)
+// The x scale of the PSX screen (the aspect matrix: 512 pixels for the 320 of the PC view space).
+static float Ped_AspectX(void)
+{
+	return (float)aspect.m[0][0] / 4096.0f;
+}
+
+// [A]
+// A bone into the view space of the PC drawing (CurrentRotationMatrix: the pedestrian's rotation
+// times the camera, pos: the pedestrian relative to the camera in view space) and its screen z as
+// the GTE gives it (0..65535), for the PSX detail and near tests, the part scale and the OT index.
+static void Ped_Project(const SVECTOR *bone, const VECTOR4 *pos, VECTOR4 *view, int *depth)
+{
+	float z;
+
+	view->vx = (float)bone->vx;
+	view->vy = (float)bone->vy;
+	view->vz = (float)bone->vz;
+	view->vw = 0.0f;
+
+	MatrixRotate(view);
+
+	view->vx += pos->vx;
+	view->vy += pos->vy;
+	view->vz += pos->vz;
+
+	z = view->vz;
+
+	if (z < 0.0f)
+		z = 0.0f;
+	else if (z > 65535.0f)
+		z = 65535.0f;
+
+	*depth = (int)z;
+}
+
+// [A]
+// The PSX screen xy of a view space point relative to the screen centre, in float (the GTE's
+// limit of the division near the eye kept), for the part angles.
+static void Ped_Screen(const VECTOR4 *p, float *sx, float *sy)
 {
 	float h = (float)scr_z;
 	float q;
 
-	if (p->z * 2.0f > h)
-		q = h / p->z;
+	if (p->vz * 2.0f > h)
+		q = h / p->vz;
 	else
 		q = 131071.0f / 65536.0f;
 
-	*sx = p->x * q;
-	*sy = p->y * q;
+	*sx = p->vx * Ped_AspectX() * q;
+	*sy = p->vy * q;
 
 	if (*sx < -2048.0f) *sx = -2048.0f; else if (*sx > 2047.0f) *sx = 2047.0f;
 	if (*sy < -2048.0f) *sy = -2048.0f; else if (*sy > 2047.0f) *sy = 2047.0f;
@@ -137,27 +181,35 @@ static void Ped_Screen(const PD_VIEW *p, float *sx, float *sy)
 
 // [A]
 // A corner: e offset by (ox, oy) PSX screen pixels, turned into view x / y at the depth of e.
-static void Ped_Corner(PD_VIEW *out, const PD_VIEW *e, float ox, float oy)
+static void Ped_Corner(VECTOR4 *out, const VECTOR4 *e, float ox, float oy)
 {
-	float k = e->z / (float)scr_z;
+	float k = e->vz / (float)scr_z;
 
-	out->x = e->x + ox * k;
-	out->y = e->y + oy * k;
-	out->z = e->z;
+	out->vx = e->vx + ox * k / Ped_AspectX();
+	out->vy = e->vy + oy * k;
+	out->vz = e->vz;
+	out->vw = 0.0f;
 }
 
 // [0x5DBDC] [D] [A]
-// NOTE: [A] psx-pc: on the 3D path. The body transform is the float one (PD_SetObjectRot of the
-// pedestrian's matrix + PD_SetObjectPos of its position) in place of ISetRotMatrix /
-// IMatrixRotate / MulMatrix0 / gte_ldtr, which load the step's GTE; the bones are projected with
-// PD_RotTransPersV (the integer screen xy and z still give the detail and near tests, the scale
-// and the OT index) and kept in view space (ped_view). Each part is a PD_AddPoly3: its two ends in
-// view space, pushed out along the bone by the PSX fractions (adj), and the PSX's screen space
-// half-width (from partScale and the part angle) turned into view x / y at the depth of each end
-// (size * z / scr_z). The part angle comes from the float projection of the bones (sub-pixel).
-// The head bone is turned by Ped_RotV0 (the integer rtv0) as the PSX did, for RenderModel.
-// Dropped: the packed screen words (a negative x borrowing one from y), the 16.16 integer corner
-// arithmetic (and its overflow of offX / offY close to the camera).
+// NOTE: [A] psx-pc: the PC drawing. The body transform is the float one of the PC drawing (the
+// pedestrian's matrix PedDirMatrix as a rotation into the world times inv_camera_matrix_f, its
+// position relative to the camera in view space) in place of ISetRotMatrix / IMatrixRotate /
+// MulMatrix0 / gte_ldtr, which load the step's GTE; the bones are turned into view space
+// (Ped_Project: ped_view, and the screen z into scratchpad.ped.depth for the detail and near tests,
+// the scale and the OT index). Each part is a quad drawn by polydraw.c DrawPsxViewPoly (the PC
+// projection and near / far clip): its two ends in view space, pushed out along the bone by the
+// PSX fractions (adj), and the PSX's screen space half-width (from partScale and the part angle)
+// turned into view x / y at the depth of each end (size * z / scr_z, x through the PSX aspect).
+// The part angle comes from the float projection of the bones (sub-pixel). The head is drawn by
+// object.c DrawObject (the PC draws the pedestrian parts with it) with the head matrix as a float
+// rotation and the head position in view space (the PC frustum, FrustrumCheckFar, leaves it out
+// or clips it) in place of RenderModel; RenderModel's writes to the game globals are kept
+// (gTempCarUVPtr steps once per polygon, transparent = 0; gCarPalette is 0 here: draw.c sets it
+// only around DrawCar). The head bone is turned by Ped_RotV0 (the integer rtv0) as the PSX did.
+// Dropped: scratchpad.ped.screen (nothing but this drawing read it), the packed screen words (a
+// negative x borrowing one from y), the 16.16 integer corner arithmetic (and its overflow of
+// offX / offY close to the camera), the OT index (the PC drawing has the depth buffer).
 // NOTE: psx-pc: all bones are projected before the parts; the PSX projects three per part, one
 // batch ahead, so a part could only use bones up to 3 * part index + 2 (a later one would read
 // the previous pedestrian's values). The part lists are assumed not to do that.
@@ -176,10 +228,12 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	IMATRIX bodyRotation, headRotation;
 	IMATRIX *rotation;
 	IVECTOR relativePos, position, headOrigin;
-	SVECTOR headPosition;
 	SVECTOR *headBone, *neckBone;
 	CVECTOR colour;
 	MODEL *headModel;
+	MATRIX bodyMat, drawMat, headMat;
+	VECTOR4 pedPos, headPos, headWorld;
+	char headClip;
 
 	relativePos.vx = pPed->position.vx - camera_position.vx;
 	relativePos.vy = pPed->position.vy - camera_position.vy;
@@ -199,8 +253,18 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	}
 
 	rotation = PedDirMatrix(pPed, &bodyRotation);
-	PD_SetObjectRot(rotation);
-	PD_SetObjectPos(pPed->position.vx, pPed->position.vy, pPed->position.vz);
+
+	/* [A] psx-pc: the PC drawing transform */
+	pedPos.vx = (float)relativePos.vx;
+	pedPos.vy = (float)relativePos.vy;
+	pedPos.vz = (float)relativePos.vz;
+	pedPos.vw = 0.0f;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+	MatrixRotate(&pedPos);
+
+	PsxToFloatMatrix(rotation, &bodyMat);
+	MulMatrix(&bodyMat, &inv_camera_matrix_f, &drawMat);
 
 	// decode the bones of this frame; an odd half frame averages two frames
 	frame = pPed->frame1;
@@ -245,8 +309,12 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	if (numProjected > PED_MAX_PROJECTED)
 		numProjected = PED_MAX_PROJECTED;
 
+	CurrentRotationMatrix = &drawMat;
+
 	for (i = 0; i < numProjected; i++)
-		PD_RotTransPersV(&scratchpad.ped.bones[i], &scratchpad.ped.screen[i], &scratchpad.ped.depth[i], &ped_view[i]);
+		Ped_Project(&scratchpad.ped.bones[i], &pedPos, &ped_view[i], &scratchpad.ped.depth[i]);
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
 
 	parts = pPed->parts;
 	part = *parts++;
@@ -270,15 +338,15 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 			{
 				TEXTURE_DETAILS *texture;
 				unsigned int clut, tpage, uv0, uv1, uv2, uv3;
+				unsigned int uv[4];
 				int pal;
-				int dx, dy, depth0, depthSum;
-				int angle, nearShift, farShift, width, zBias;
+				int dx, dy, depth0;
+				int angle, nearShift, farShift, width;
 				float sx0, sy0, sx1, sy1;
 				float ox, oy, en, ef;
-				const PD_VIEW *p0, *p1;
-				PD_VIEW e0, e1;
-				PD_VERT v[4];
-				PD_VIEW q[4];
+				const VECTOR4 *p0, *p1;
+				VECTOR4 e0, e1;
+				VECTOR4 q[4];
 
 				texture = part->texture;
 
@@ -312,7 +380,6 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 				Ped_Screen(p1, &sx1, &sy1);
 				dx = (int)((sx0 - sx1) * 65536.0f);
 				dy = (int)((sy0 - sy1) * 65536.0f);
-				depthSum = depth0 + scratchpad.ped.depth[part->vertex1];
 
 				angle = -ratan2(dx, dy);
 
@@ -346,7 +413,6 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 				}
 
 				width = part->dimensions & 0x3F;
-				zBias = part->dimensions >> 5;
 
 				// the half-width in screen pixels: (offY >> 9) and (offX >> 8) of the 16.16 words,
 				// offY = spriteScale * 3 * cos * width, offX = spriteScale * sin * width
@@ -357,25 +423,27 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 				// dx >> farShift at the far one
 				en = 1.0f / (float)(1 << nearShift);
 				ef = 1.0f / (float)(1 << farShift);
-				e0.x = p0->x + (p0->x - p1->x) * en;
-				e0.y = p0->y + (p0->y - p1->y) * en;
-				e0.z = p0->z + (p0->z - p1->z) * en;
-				e1.x = p1->x - (p0->x - p1->x) * ef;
-				e1.y = p1->y - (p0->y - p1->y) * ef;
-				e1.z = p1->z - (p0->z - p1->z) * ef;
+				e0.vx = p0->vx + (p0->vx - p1->vx) * en;
+				e0.vy = p0->vy + (p0->vy - p1->vy) * en;
+				e0.vz = p0->vz + (p0->vz - p1->vz) * en;
+				e1.vx = p1->vx - (p0->vx - p1->vx) * ef;
+				e1.vy = p1->vy - (p0->vy - p1->vy) * ef;
+				e1.vz = p1->vz - (p0->vz - p1->vz) * ef;
 
+				// the prim corners 0 1 2 3 in perimeter order (0 1 3 2)
 				Ped_Corner(&q[0], &e0, ox, oy);
 				Ped_Corner(&q[1], &e0, -ox, -oy);
-				Ped_Corner(&q[2], &e1, ox, oy);
-				Ped_Corner(&q[3], &e1, -ox, -oy);
+				Ped_Corner(&q[3], &e1, ox, oy);
+				Ped_Corner(&q[2], &e1, -ox, -oy);
 
-				// the colour: the low three bytes of combointensity (setPolyFT4 sets the code byte)
-				PD_SetVert(&v[0], 0, uv0, (unsigned int)combointensity);
-				PD_SetVert(&v[1], 0, uv1, 0);
-				PD_SetVert(&v[2], 0, uv2, 0);
-				PD_SetVert(&v[3], 0, uv3, 0);
+				uv[0] = uv0;
+				uv[1] = uv1;
+				uv[2] = uv3;
+				uv[3] = uv2;
 
-				PD_AddPoly3((depthSum >> 4) + zBias, 4, PD_TEXTURED, (unsigned short)(uv1 >> 16), (unsigned short)(uv0 >> 16), v, q);
+				// the colour: the low three bytes of combointensity (setPolyFT4 sets the code byte),
+				// opaque
+				DrawPsxViewPoly(4, q, uv, (unsigned int)combointensity & 0xFFFFFF, (unsigned short)(uv1 >> 16), (unsigned short)(uv0 >> 16), 0);
 			}
 			else
 			{
@@ -416,11 +484,19 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	// the head bone in the world, then in the camera
 	Ped_RotV0(PedDirMatrix(pPed, &headRotation), headBone, &headOrigin);
 
-	headPosition.vx = headOrigin.vx + pPed->position.vx - camera_position.vx;
-	headPosition.vy = headOrigin.vy + pPed->position.vy - camera_position.vy;
-	headPosition.vz = headOrigin.vz + pPed->position.vz - camera_position.vz;
+	/* [A] psx-pc: the head in the world and in the view space of the PC drawing */
+	headWorld.vx = (float)(headOrigin.vx + pPed->position.vx);
+	headWorld.vy = (float)(headOrigin.vy + pPed->position.vy);
+	headWorld.vz = (float)(headOrigin.vz + pPed->position.vz);
+	headWorld.vw = 0.0f;
 
-	Ped_RotV0(&inv_camera_matrix, &headPosition, &position);
+	headPos.vx = (float)(headOrigin.vx + pPed->position.vx - camera_position.vx);
+	headPos.vy = (float)(headOrigin.vy + pPed->position.vy - camera_position.vy);
+	headPos.vz = (float)(headOrigin.vz + pPed->position.vz - camera_position.vz);
+	headPos.vw = 0.0f;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+	MatrixRotate(&headPos);
 
 	// the head turns to head_rot and follows the neck
 	PedAngleMatrix(&headRotation, pPed->head_rot,
@@ -428,7 +504,32 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 		(short)(pPed->dir.vx - ratan2(headBone->vz - neckBone->vz, headBone->vy - neckBone->vy)));
 
 	*(unsigned char *)&model_draw_flag = 0;		// the low byte only
-	RenderModel(headModel, &headRotation, &position, 0);
+
+	/* [A] psx-pc: the PC drawing in place of RenderModel(headModel, &headRotation, &position, 0) */
+	switch (FrustrumCheckFar(&headWorld, (float)headModel->bounding_sphere))
+	{
+		case 0:
+			headClip = -1;
+			break;
+		case 2:
+			headClip = 1;
+			break;
+		case 3:
+			headClip = 2;
+			break;
+		default:
+			headClip = 0;
+			break;
+	}
+
+	if (headClip >= 0)
+	{
+		PsxToFloatMatrix(&headRotation, &headMat);
+		DrawObject(headModel, &headMat, &headPos, headClip);
+	}
+
+	gTempCarUVPtr += headModel->num_polys;	/* RenderModel's step per polygon */
+	transparent = 0;						/* RenderModel's */
 #if 0
 	int frame, numBones, boneIndex, partIndex;
 	int partScale, spriteScale;

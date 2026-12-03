@@ -480,18 +480,15 @@ void animate_garage_door(void)
 }
 
 // [0x5347C] [D] [A]
-// NOTE: [A] psx-pc: SetRotMatrix + MatrixRotate and MulMatrix0 are FxMatrixRotate /
-// FxMulMatrix0 (no step GTE state), the model's matrix and translation the PD projection that
-// PlotMDL_less_than_128 (draw.c) projects with.
-// NOTE: [A] psx-pc: the 3D path: after the PSX loads, the float transform of the model is set
-// from the world (PD_SetObjectRot with the door's matrix, PD_SetObjectPos with its position and
-// the hinge offset), so PlotMDL_less_than_128 projects with the float camera.
+// NOTE: [A] psx-pc: on the PC drawing: ISetRotMatrix + IMatrixRotate of the hinge offset is
+// FxMatrixRotate (no step GTE state); the camera transform (IMatrixRotate of pos, MulMatrix0,
+// gte_ldtr, ISetRotMatrix) is SetModelDrawObject (draw.c) with the door's matrix at its world
+// position plus the hinge offset, which the next PlotMDL_less_than_128 draws through Glide with.
 void draw_garage_door(void)
 {
-	IVECTOR pos, offset;
+	IVECTOR offset;
 	SVECTOR angles;
 	IMATRIX m;
-	IMATRIX obj;
 
 	if (CurrentGarage.cop == NULL || PositionVisible((IVECTOR *)&CurrentGarage.pos) != 1)
 		return;
@@ -501,10 +498,6 @@ void draw_garage_door(void)
 	offset.vx = 0;
 	offset.vy = 0;
 
-	pos.vx = CurrentGarage.pos.vx - camera_position.vx;
-	pos.vy = CurrentGarage.pos.vy - camera_position.vy;
-	pos.vz = CurrentGarage.pos.vz - camera_position.vz;
-
 	// the door hinge: move back by a quarter of the rotation along the door direction
 	angles.vy = CurrentGarage.yang;
 	offset.vz = -(CurrentGarage.rotation >> 2);
@@ -512,22 +505,10 @@ void draw_garage_door(void)
 	Calc_Object_MatrixYZX(&m, &angles);
 	FxMatrixRotate(&m, &offset);
 
-	pos.vx += offset.vx;
-	pos.vz += offset.vz;
-
 	angles.vx = CurrentGarage.rotation;
 	Calc_Object_MatrixYZX(&m, &angles);
-	obj = m;
 
-	FxMatrixRotate(&inv_camera_matrix, &pos);
-	FxMulMatrix0(&inv_camera_matrix, &m, &m);
-
-	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
-	PD_SetRotMatrix(&m);
-
-	/* [A] psx-pc: the 3D path: the same transform in float from the world */
-	PD_SetObjectRot(&obj);
-	PD_SetObjectPos(CurrentGarage.pos.vx + offset.vx, CurrentGarage.pos.vy, CurrentGarage.pos.vz + offset.vz);
+	SetModelDrawObject(&m, CurrentGarage.pos.vx + offset.vx, CurrentGarage.pos.vy, CurrentGarage.pos.vz + offset.vz);
 
 	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
 #if 0 // the PSX primitives
@@ -588,15 +569,12 @@ void setup_guitar(CELL_OBJECT *cop)
 
 // [0x53644] [D] [A]
 // The guitar model spinning at GuitarPos (Miami).
-// NOTE: [A] psx-pc: as draw_garage_door (FxMatrixRotate, FxMulMatrix0, the PD projection).
-// NOTE: [A] psx-pc: the 3D path: as draw_garage_door, PD_SetObjectRot / PD_SetObjectPos from the
-// guitar's matrix and GuitarPos after the PSX loads.
+// NOTE: [A] psx-pc: on the PC drawing: as draw_garage_door, the camera transform is
+// SetModelDrawObject (draw.c) with the guitar's matrix at GuitarPos.
 void draw_guitar(void)
 {
-	IVECTOR pos;
 	SVECTOR angles;
 	IMATRIX m2;
-	IMATRIX obj;
 
 	if (GuitarModel == 0 || PositionVisible(&GuitarPos) != 1)
 		return;
@@ -604,24 +582,11 @@ void draw_guitar(void)
 	angles.vx = 0;
 	angles.vz = 0;
 
-	pos.vx = GuitarPos.vx - camera_position.vx;
-	pos.vy = GuitarPos.vy - camera_position.vy;
-	pos.vz = GuitarPos.vz - camera_position.vz;
-
 	angles.vy = (CameraCnt * 4) & (ANGLE_CIRCLE - 1);
 
-	FxMatrixRotate(&inv_camera_matrix, &pos);
-
 	Calc_Object_MatrixYZX(&m2, &angles);
-	obj = m2;
-	FxMulMatrix0(&inv_camera_matrix, &m2, &m2);
 
-	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
-	PD_SetRotMatrix(&m2);
-
-	/* [A] psx-pc: the 3D path: the same transform in float from the world */
-	PD_SetObjectRot(&obj);
-	PD_SetObjectPos(GuitarPos.vx, GuitarPos.vy, GuitarPos.vz);
+	SetModelDrawObject(&m2, GuitarPos.vx, GuitarPos.vy, GuitarPos.vz);
 
 	PlotMDL_less_than_128(modelpointers[GuitarModel]);
 #if 0 // the PSX primitives
@@ -675,7 +640,7 @@ void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset)
 }
 
 // [0x53828] [D]
-// Every frame from DrawMapPSX (outside the motel): relights the lamp models.
+// Every frame from DrawMap (outside the motel): relights the lamp models.
 void UpdateAnimObjectLampPolys(void)
 {
 	ANIMATED_OBJECT *aop;

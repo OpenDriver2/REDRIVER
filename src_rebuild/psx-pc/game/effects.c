@@ -1,3 +1,4 @@
+#include "pc_types.h"		// [A] psx-pc: the PC types (VECTOR4) of the effects drawing
 #include "driver.h"
 /* IDA folder: GAME\EFFECTS.C, addresses 0x49538-0x4A718.
    Driver 1 PSX - rain, snow, splashes, wet road light reflections and lightning. */
@@ -38,12 +39,40 @@
 #define LIGHTNING_FLASH			12		/* frames of the bright flash (lightning) */
 
 
-/* [A] psx-pc: the 3D path helpers of debris.c (docs/psx_render.md, "The 3D path") */
-extern void FxReadCamera(void);
-extern void FxCamView(float x, float y, float z, PD_VIEW *out);
-extern void FxCamObjView(const PD_VIEW *c, const IMATRIX *obj, const SVECTOR *v, PD_VIEW *out);
-extern void FxLocalView(const PD_VIEW *c, const IMATRIX *m, const SVECTOR *v, PD_VIEW *out);
-extern void FxScreenView(const PD_VIEW *c, float dx, float dy, PD_VIEW *out);
+/* [A] psx-pc: the PC effects drawing of debris.c (docs/psx_pc_render.md, package E): the integer
+   projection of the PSX drawing (EfxRtps: screen xy and z for the culling and the OT index), the
+   view space positions with the float camera of the PC drawing, the effects list drawn through
+   Glide (EfxAddPoly; DisplayEffects at the end of HandleDebris) */
+typedef struct EFX_VERT
+{
+	short x;
+	short y;
+	unsigned char u;
+	unsigned char v;
+	unsigned char r;
+	unsigned char g;
+	unsigned char b;
+	unsigned char pad;
+} EFX_VERT;
+
+#define EFX_SEMITRANS		0x01
+#define EFX_SHADETEX		0x02
+#define EFX_TEXTURED		0x04
+#define EFX_GOURAUD			0x08
+#define EFX_DECAL			0x20
+#define EFX_NODEPTHTEST		0x40
+#define EFX_SCREEN			0x80
+
+extern void EfxSetRotMatrix(const IMATRIX *m);
+extern void EfxSetTransVector(int x, int y, int z);
+extern int EfxRtps(const SVECTOR *v, EFX_VERT *out);
+extern void EfxSetQuadUV(EFX_VERT *p, const TEXTURE_DETAILS *tex);
+extern void EfxAddPoly(int ot, int n, int flags, unsigned short tpage, unsigned short clut, const EFX_VERT *v, const VECTOR4 *view);
+extern void EfxReadCamera(void);
+extern void EfxCamView(float x, float y, float z, VECTOR4 *out);
+extern void EfxCamObjView(const VECTOR4 *c, const IMATRIX *obj, const SVECTOR *v, VECTOR4 *out);
+extern void EfxLocalView(const VECTOR4 *c, const IMATRIX *m, const SVECTOR *v, VECTOR4 *out);
+extern void EfxScreenView(const VECTOR4 *c, float dx, float dy, VECTOR4 *out);
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
 int LightningTimer = 10;	/* 0x96AAC */
@@ -70,17 +99,21 @@ void SetupRain(void)
 // new one (lit). A drop seen for the first time (no last position) only records it.
 // NOTE: as in the original, the tpage word is (tpageid | 0x200000) OR u1/v1, so the tpage is
 // 0x20 and tpageid lands in u1/v1. Kept.
-// NOTE: [A] psx-pc: the PD projection (FxRtps), the POLY_GT3 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the drop is a PD_AddPoly3 at its depth: the new end its position
+// NOTE: [A] psx-pc: the PC effects drawing (debris.c): the integer projection (EfxRtps); the
+// POLY_GT3 is a triangle of the effects list (EfxAddPoly) at the same OT index, at its depth: the
+// new end its position
 // in view space with the float camera, the other corners their PSX screen offsets from it scaled
-// by z / scr_z (FxScreenView; the last position is a screen point). The integer projection stays
+// by z / scr_z (EfxScreenView; the last position is a screen point). The integer projection stays
 // for the culling, the OT index and the drop allocation.
+// NOTE: [A] psx-pc: the drop is drawn untextured (additive, dark to lit): its tpage 0x20 is VRAM
+// page 0, the PSX frame buffer, which psx-pc has no texels of (every texel would be cut); on the
+// PSX it blended whatever the frame buffer held there.
 void DrawRainDrops(void)
 {
 	RAIN_TYPE *RainPtr;
-	PD_VERT p[3];
-	PD_VIEW c;
-	PD_VIEW view[3];
+	EFX_VERT p[3];
+	VECTOR4 c;
+	VECTOR4 view[3];
 	int count;
 	int bright;
 	unsigned char col;
@@ -110,9 +143,9 @@ void DrawRainDrops(void)
 	if (NoRainIndoors == 0)
 		DisplaySplashes();
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	RainPtr = gRain;
 
@@ -131,8 +164,8 @@ void DrawRainDrops(void)
 
 		oldxy = RainPtr->oldposition.vx | RainPtr->oldposition.vy;
 
-		z = FxRtps(&pos, &p[2]);
-		FxCamView(pos.vx, pos.vy, pos.vz, &c);
+		z = EfxRtps(&pos, &p[2]);
+		EfxCamView(pos.vx, pos.vy, pos.vz, &c);
 
 		p[0].r = 0;
 		p[0].g = 0;
@@ -168,11 +201,12 @@ void DrawRainDrops(void)
 				p[1].y = p[2].y;
 				p[1].x = p[2].x - ((z >> 10) - 2);
 
-				FxScreenView(&c, (float)(p[0].x - p[2].x), (float)(p[0].y - p[2].y), &view[0]);
-				FxScreenView(&c, (float)(p[1].x - p[2].x), (float)(p[1].y - p[2].y), &view[1]);
+				EfxScreenView(&c, (float)(p[0].x - p[2].x), (float)(p[0].y - p[2].y), &view[0]);
+				EfxScreenView(&c, (float)(p[1].x - p[2].x), (float)(p[1].y - p[2].y), &view[1]);
 				view[2] = c;
 
-				PD_AddPoly3(z >> 3, 3, PD_TEXTURED | PD_GOURAUD | PD_SEMITRANS, TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
+				/* [A] psx-pc: untextured (see the NOTE above) */
+				EfxAddPoly(z >> 3, 3, EFX_GOURAUD | EFX_SEMITRANS, TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
 			}
 		}
 		else
@@ -304,17 +338,17 @@ void DrawRainDrops(void)
 // (kept in oldposition) and the bottom edge at the new one. A flake seen for the first time
 // (no last position) only records it.
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translations
-// the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the flake is a view-space quad (PD_AddPoly3), its top edge around
+// the integer projection of the PC effects drawing (EfxRtps, debris.c), the POLY_FT4 a quad of
+// the effects list (EfxAddPoly) at the same OT index: its top edge around
 // the last position and the bottom one around the new one, in view space with the float camera;
 // the integer projection stays for the culling, the OT index and the drop allocation.
 void DrawSnow(void)
 {
 	RAIN_TYPE *RainPtr;
-	PD_VERT p[4];
-	PD_VIEW c0;
-	PD_VIEW c1;
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 c0;
+	VECTOR4 c1;
+	VECTOR4 view[4];
 	int count;
 	int col;
 	int z;
@@ -330,8 +364,8 @@ void DrawSnow(void)
 
 	RainPtr = gRain;
 
-	FxReadCamera();
-	PD_SetRotMatrix(&norot);
+	EfxReadCamera();
+	EfxSetRotMatrix(&norot);
 
 	if (cameraview == 1)
 		col = SNOW_BRIGHTNESS;
@@ -367,13 +401,13 @@ void DrawSnow(void)
 		if (v.vx == 0)
 			continue;
 
-		FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c0);
-		FxCamView((short)newpos.vx, (short)newpos.vy, (short)newpos.vz, &c1);
+		EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c0);
+		EfxCamView((short)newpos.vx, (short)newpos.vy, (short)newpos.vz, &c1);
 
 		FxApplyInvCamera(&v);
 		FxApplyInvCamera(&newpos);
 
-		PD_SetTransVector(v.vx, v.vy, v.vz);
+		EfxSetTransVector(v.vx, v.vy, v.vz);
 
 		v0.vx = -SNOW_FLAKE_SIZE;
 		v0.vy = -SNOW_FLAKE_SIZE;
@@ -388,7 +422,7 @@ void DrawSnow(void)
 		v3.vy = SNOW_FLAKE_SIZE;
 		v3.vz = 0;
 
-		z = FxRtps(&v0, &p[0]);
+		z = EfxRtps(&v0, &p[0]);
 
 		if ((unsigned int)(z - DROP_MIN_Z) >= DROP_Z_RANGE ||
 			p[0].x < DROP_SCREEN_LEFT || p[0].x >= DROP_SCREEN_RIGHT ||
@@ -398,25 +432,25 @@ void DrawSnow(void)
 			continue;
 		}
 
-		FxRtps(&v1, &p[1]);
+		EfxRtps(&v1, &p[1]);
 
-		PD_SetTransVector(newpos.vx, newpos.vy, newpos.vz);
+		EfxSetTransVector(newpos.vx, newpos.vy, newpos.vz);
 
-		FxRtps(&v2, &p[2]);
-		FxRtps(&v3, &p[3]);
+		EfxRtps(&v2, &p[2]);
+		EfxRtps(&v3, &p[3]);
 
-		FxSetQuadUV(p, &light_texture);
+		EfxSetQuadUV(p, &light_texture);
 
 		p[0].r = col;
 		p[0].g = col;
 		p[0].b = col;
 
-		FxLocalView(&c0, NULL, &v0, &view[0]);
-		FxLocalView(&c0, NULL, &v1, &view[1]);
-		FxLocalView(&c1, NULL, &v2, &view[2]);
-		FxLocalView(&c1, NULL, &v3, &view[3]);
+		EfxLocalView(&c0, NULL, &v0, &view[0]);
+		EfxLocalView(&c0, NULL, &v1, &view[1]);
+		EfxLocalView(&c1, NULL, &v2, &view[2]);
+		EfxLocalView(&c1, NULL, &v3, &view[3]);
 
-		PD_AddPoly3((unsigned int)z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
+		EfxAddPoly((unsigned int)z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS, light_texture.tpageid | TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
 	}
 #if 0 // the PSX primitives
 	RAIN_TYPE *RainPtr;
@@ -553,7 +587,8 @@ void DrawSnow(void)
 // Rain splashes: drops of light scattered on the ground of the view triangle in front of
 // the camera (the camera and two points 4096 away at +-FrAng).
 // NOTE: splashColour is an int in the IDB; it holds a CVECTOR (r, g, b, cd in byte order).
-// NOTE: [A] psx-pc: the GTE rotation is the PD one (PD_SetRotMatrix); ShowLight draws.
+// NOTE: [A] psx-pc: the GTE rotation is the integer projection of the PC effects drawing
+// (EfxSetRotMatrix, debris.c); ShowLight draws.
 void DisplaySplashes(void)
 {
 	int rate;
@@ -579,7 +614,7 @@ void DisplaySplashes(void)
 	if (((gRainCount + gSnowCount) >> 2) >= SPLASH_MAX_DENSITY)
 		rate = SPLASH_MAX_RATE * FrAng;
 
-	PD_SetRotMatrix(&norot);
+	EfxSetRotMatrix(&norot);
 
 	pos.vx = camera_position.vx;
 	pos.vz = camera_position.vz;
@@ -676,16 +711,19 @@ void DisplaySplashes(void)
 // NOTE: the result is what v0 holds at the end: 1 when nothing is drawn, else &poly->x2.
 // The callers do not use it.
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
-// the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index; returns NULL when drawn.
-// NOTE: [A] psx-pc: the 3D path: the streak is a PD_AddPoly3 in view space: around the position
+// the integer projection of the PC effects drawing (EfxRtps, debris.c), the POLY_FT4 a quad of the
+// effects list (EfxAddPoly) at the same OT index; returns NULL when drawn. In view space: around
+// the position
 // in view space with the float camera, the corners turned by camera x face_camera_work (the
 // float face_camera). It hangs below the road it reflects in, so it does not test the depth
-// (PD_NODEPTHTEST) and sorts by its OT index only, as on the PSX.
+// (EFX_NODEPTHTEST) and sorts by its OT index only among the effects, as on the PSX.
+// NOTE: psx-pc: so it is drawn over what is in front of it in the world too (the PSX sorted it
+// behind what the OT put nearer).
 char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords)
 {
-	PD_VERT p[4];
-	PD_VIEW c;
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 c;
+	VECTOR4 view[4];
 	int i;
 	int z;
 	SVECTOR v[4];
@@ -693,13 +731,13 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	if (wetness < REFLECTION_MIN_WETNESS)
 		return (char *)1;
 
-	FxReadCamera();
-	FxCamView((short)position->vx, (short)position->vy, (short)position->vz, &c);
+	EfxReadCamera();
+	EfxCamView((short)position->vx, (short)position->vy, (short)position->vz, &c);
 
 	FxApplyInvCamera(position);
 
-	PD_SetTransVector(position->vx, position->vy, position->vz);
-	PD_SetRotMatrix(&face_camera);
+	EfxSetTransVector(position->vx, position->vy, position->vz);
+	EfxSetRotMatrix(&face_camera);
 
 	v[0].vx = -size;
 	v[1].vx = size;
@@ -708,7 +746,7 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	v[0].vy = 0;
 	v[0].vz = 0;
 
-	z = FxRtps(&v[0], &p[0]);
+	z = EfxRtps(&v[0], &p[0]);
 
 	v[1].vy = 0;
 	v[1].vz = 0;
@@ -721,9 +759,9 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	v[2].vy = (z >> 3) + REFLECTION_LENGTH;
 	v[3].vy = (z >> 3) + REFLECTION_LENGTH;
 
-	FxRtps(&v[1], &p[1]);
-	FxRtps(&v[2], &p[2]);
-	FxRtps(&v[3], &p[3]);
+	EfxRtps(&v[1], &p[1]);
+	EfxRtps(&v[2], &p[2]);
+	EfxRtps(&v[3], &p[3]);
 
 	// uvCoords: the u/v pairs of the 4 corners, then tpage and clut (TEXTURE_DETAILS)
 	p[0].u = uvCoords[0];
@@ -740,9 +778,9 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	p[0].b = colour->b >> 3;
 
 	for (i = 0; i < 4; i++)
-		FxCamObjView(&c, &face_camera_work, &v[i], &view[i]);
+		EfxCamObjView(&c, &face_camera_work, &v[i], &view[i]);
 
-	PD_AddPoly3((unsigned int)z >> 4, 4, PD_TEXTURED | PD_SEMITRANS | PD_NODEPTHTEST, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p, view);
+	EfxAddPoly((unsigned int)z >> 4, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_NODEPTHTEST, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p, view);
 
 	return NULL;
 #if 0 // the PSX primitives

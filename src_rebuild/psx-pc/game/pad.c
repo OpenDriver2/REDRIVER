@@ -5,6 +5,8 @@
 
 #include "../dr_types.h"
 #include "input.h"			/* [A] psx-pc: SDL fills the PADRAW */
+#include "pc_types.h"		/* [A] psx-pc: far_clip of the PC drawing */
+#include "Engine/3dfx/gfxinit.h"
 
 /* NOTE: file-local layouts from psx/types/pad.h and the IDB CAR_DATA dump. */
 
@@ -51,12 +53,28 @@ void InitControllers(void)
 // NOTE: [A] psx-pc: the keyboard and the game controller fill the pad buffer when asked (input.c),
 // as PsyX_UpdateInput does in REDRIVER2. The menu bindings are used in the frontend, the motel,
 // the pause and the cut scenes, as SwitchMappings of the psx-port.
+// NOTE: [A] psx-pc: in the game, F1 / F2 change the PC far_clip as the PC's CheckMiscKeys (general.c:
+// 3000 a frame while held, 15000 - 45000; the view arc is made every frame by DrawMap, so there is
+// no CalculateNormalViewArc call; the PC gDetailLevel is not in psx-pc). Drawing only: the step
+// does not read far_clip.
 void ReadControllers(void)
 {
 	int menu;
+	int keys;
 
 	menu = gInFrontend || gInMotel || pauseflag || (NoPlayerControl != 0 && AttractMode == 0);
 	Input_ReadPad((PADRAW *)padbuffer, menu);
+
+	if (!menu)
+	{
+		keys = Input_FarClipKeys();
+
+		if ((keys & INPUT_LESS_FAR_CLIP) && far_clip > FAR_CLIP_MIN)
+			far_clip = far_clip - FAR_CLIP_STEP;
+
+		if ((keys & INPUT_MORE_FAR_CLIP) && far_clip < FAR_CLIP_MAX)
+			far_clip = far_clip + FAR_CLIP_STEP;
+	}
 
 	MapPad(0, (PADRAW *)padbuffer);
 }

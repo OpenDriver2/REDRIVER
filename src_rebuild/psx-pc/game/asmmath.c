@@ -7,6 +7,13 @@
 
 #include "../dr_types.h"
 
+/* [A] psx-pc: the PC float math of the drawing (rule 5: the drawing is float) */
+#include "pc_types.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "Engine/3dfx/polydraw.h"
+#include "testmath.h"
+
 /* [A] psx-pc: the GTE of the step is the integer current matrix of the I functions at the end
    of this file; the GTE code of the drawing waits under #if 0 for stage 4. */
 
@@ -69,12 +76,14 @@ BOOL IPointInQuad2d(int x, int z, XYPAIR *verts)
 // the IR1..3 limited to a short (lm = 0). Not the step's GTE (rule 5).
 static void DrawLcir(int x, int y, int z, int *mac, int *ir)
 {
-	short v[3];
+	int v[3];
 	int i;
 
-	v[0] = (short)x;
-	v[1] = (short)y;
-	v[2] = (short)z;
+	/* NOTE: [A] psx-pc: the inputs are not cut to shorts: the PC draw distance (DrawMap)
+	   reaches past 32767 from the camera; within the PSX window they fit, the same result */
+	v[0] = x;
+	v[1] = y;
+	v[2] = z;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -96,17 +105,17 @@ static void DrawLcir(int x, int y, int z, int *mac, int *ir)
 // NOTE: SetCameraVector keeps camera_position in the GTE far-colour registers RFC/GFC/BFC
 // and the colour matrix holds the inverse camera matrix, so gte_lcir turns pos - camera
 // into view space; the result is the translation, the matrix the rotation.
-// NOTE: [A] psx-pc: the GTE of the drawing: the rotation and translation go to the PC drawing
-// (PD_SetRotMatrix, PD_SetTransVector), the far colour is camera_position and the colour matrix
-// inv_camera_matrix (DrawLcir) as SetCameraVector / Set_Inv_CameraMatrix load them each frame.
+// NOTE: [A] psx-pc: the GTE of the drawing: the far colour is camera_position and the colour matrix
+// inv_camera_matrix (DrawLcir) as SetCameraVector / Set_Inv_CameraMatrix load them each frame. The
+// rotation and translation are not loaded: the PC drawing takes its transform from its callers
+// (SetModelDrawObject, BeginGlideModel), so matrix is not used.
 int Apply_InvCameraMatrixAndSetMatrix(IVECTOR *pos, IMATRIX *matrix)
 {
 	int mac[3];
 	int ir[3];
 
 	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
-	PD_SetRotMatrix(matrix);
-	PD_SetTransVector(ir[0], ir[1], ir[2]);
+	(void)matrix;
 	return ir[2];
 #if 0
 	MTC2(pos->vx - CFC2(21), 9);
@@ -130,7 +139,6 @@ int Apply_InvCameraMatrixSetTrans(IVECTOR *pos)
 	int ir[3];
 
 	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
-	PD_SetTransVector(ir[0], ir[1], ir[2]);
 	return ir[2];
 #if 0
 	MTC2(pos->vx - CFC2(21), 9);
@@ -221,7 +229,7 @@ void IInvertMatrix(IMATRIX *a, IMATRIX *b)
 
 // [0x4EB7C] [D] [A]
 // NOTE: psx-pc: I prefix, the PC IBuildWorldMatrix (testmath.c) is float.
-// NOTE: [A] psx-pc: also gives the camera to the 3D path of the drawing (PD_SetCameraAngles).
+// NOTE: [A] psx-pc: also gives the camera to the PC drawing (SetFloatCameraAngles, testmath.c).
 IMATRIX *IBuildWorldMatrix(void)
 {
 	IMATRIX m;
@@ -247,9 +255,9 @@ IMATRIX *IBuildWorldMatrix(void)
 		inv_camera_matrix.m[0][2] = -inv_camera_matrix.m[0][2];
 	}
 
-	// [A] psx-pc: the same camera in float for the 3D path of the drawing (Engine/psxdraw.c); it
+	// [A] psx-pc: the same camera in float for the PC drawing (testmath.c BuildWorldMatrix); it
 	// only keeps a copy, the step does not read it
-	PD_SetCameraAngles(camera_angle.vx, camera_angle.vy, camera_angle.vz,
+	SetFloatCameraAngles(camera_angle.vx, camera_angle.vy, camera_angle.vz,
 		gCheatFlags.Australia, gCheatFlags.Australia != gCheatFlags.MagicMirror);
 
 	/* only the Y rotation part: m[1][1] keeps 4096 from the data (sprites need it) */
@@ -609,4 +617,130 @@ IVECTOR *ApplyRotMatrixLV(IVECTOR *v0, IVECTOR *v1)
 	v1->vy = rh[1] + rl[1] * 8;
 	v1->vz = rh[2] + rl[2] * 8;
 	return v1;
+}
+
+/* ---- [A] psx-pc: the PC float math of the drawing (game6.4g/asmmath.c) -------------------
+   The PC drawing (Engine/3dfx/object.c, polydraw.c, DrawMap) rotates and projects with these;
+   the step keeps the integer functions above. */
+
+static float px;		// the PC file's statics
+static int iz;
+
+// [0x52a2fc] [D]
+// c = a * b (rotation parts)
+void MulMatrix(MATRIX *a, MATRIX *b, MATRIX *c)
+{
+	c->m[0][0] = a->m[0][0] * b->m[0][0] + a->m[0][1] * b->m[1][0] + a->m[0][2] * b->m[2][0];
+	c->m[1][0] = a->m[1][0] * b->m[0][0] + a->m[1][1] * b->m[1][0] + a->m[1][2] * b->m[2][0];
+	c->m[2][0] = a->m[2][0] * b->m[0][0] + a->m[2][1] * b->m[1][0] + a->m[2][2] * b->m[2][0];
+	c->m[0][1] = a->m[0][0] * b->m[0][1] + a->m[0][1] * b->m[1][1] + a->m[0][2] * b->m[2][1];
+	c->m[1][1] = a->m[1][0] * b->m[0][1] + a->m[1][1] * b->m[1][1] + a->m[1][2] * b->m[2][1];
+	c->m[2][1] = a->m[2][0] * b->m[0][1] + a->m[2][1] * b->m[1][1] + a->m[2][2] * b->m[2][1];
+	c->m[0][2] = a->m[0][0] * b->m[0][2] + a->m[0][1] * b->m[1][2] + a->m[0][2] * b->m[2][2];
+	c->m[1][2] = a->m[1][0] * b->m[0][2] + a->m[1][1] * b->m[1][2] + a->m[1][2] * b->m[2][2];
+	c->m[2][2] = a->m[2][0] * b->m[0][2] + a->m[2][1] * b->m[1][2] + a->m[2][2] * b->m[2][2];
+}
+
+// [0x52a7d2] [D]
+// v = v * CurrentRotationMatrix (rows)
+void MatrixRotate(VECTOR4 *v)
+{
+	MATRIX *m;
+	float x;
+	float y;
+	float z;
+
+	m = CurrentRotationMatrix;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	v->vy = x * m->m[0][1] + y * m->m[1][1] + z * m->m[2][1];
+	v->vx = x * m->m[0][0] + y * m->m[1][0] + z * m->m[2][0];
+	v->vz = x * m->m[0][2] + y * m->m[1][2] + z * m->m[2][2];
+}
+
+// [0x52a832] [D]
+// v = CurrentRotationMatrix * v (columns)
+void MatrixRotateB(VECTOR4 *v)
+{
+	MATRIX *m;
+	float x;
+	float y;
+	float z;
+
+	m = CurrentRotationMatrix;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	v->vy = x * m->m[1][0] + y * m->m[1][1] + z * m->m[1][2];
+	v->vx = x * m->m[0][0] + y * m->m[0][1] + z * m->m[0][2];
+	v->vz = x * m->m[2][0] + y * m->m[2][1] + z * m->m[2][2];
+}
+
+// [0x52a892] [D]
+// Rotates (rows) and translates (x_trans ...) a model vertex in place.
+void VertexRotate(VERTEX *v)
+{
+	MATRIX *m;
+	float x;
+	float y;
+	float z;
+
+	m = CurrentRotationMatrix;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	v->vx = x * m->m[0][0] + y * m->m[1][0] + z * m->m[2][0] + x_trans;
+	v->vy = x * m->m[0][1] + y * m->m[1][1] + z * m->m[2][1] + y_trans;
+	v->vz = x * m->m[0][2] + y * m->m[1][2] + z * m->m[2][2] + z_trans;
+
+	v->computed = current_vertex_computed_value;
+}
+
+// [0x52a918] [D] [A]
+// VertexRotate into tx / ty / vz, then the perspective projection into vx / vy (Glide: the
+// screen position plus VERTEX_SNAPPER, taken off here again; see ResetViewport).
+// NOTE: [A] psx-pc: the table index is kept within ooz_table (the PC reads past it for a z beyond
+// OOZ_TABLE_SIZE or below 0; the callers clip such polygons, the vertex is still made).
+void VertexRotatePers(VERTEX *v)
+{
+	MATRIX *m;
+	float x;
+	float y;
+	float z;
+	float scale;
+
+	m = CurrentRotationMatrix;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	v->tx = x * m->m[0][0] + y * m->m[1][0] + z * m->m[2][0] + x_trans;
+	v->ty = x * m->m[0][1] + y * m->m[1][1] + z * m->m[2][1] + y_trans;
+	z = x * m->m[0][2] + y * m->m[1][2] + z * m->m[2][2] + z_trans;
+
+	iz = (int)z;
+
+	if (iz < 0)
+		iz = 0;
+	else if (iz >= OOZ_TABLE_SIZE)
+		iz = OOZ_TABLE_SIZE - 1;
+
+	v->vz = z;
+	v->computed = current_vertex_computed_value;
+
+	v->oow = ooz_table[iz];
+
+	scale = v->oow * DIST;
+	px = v->tx * scale;
+
+	v->vx = px + screen_xmid - VERTEX_SNAPPER;
+	v->vy = scale * v->ty + screen_ymid - VERTEX_SNAPPER;
 }

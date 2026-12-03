@@ -7,5 +7,9 @@
 
 void Input_Init(void);
 void Input_ReadPad(PADRAW *raw, int menu);
+// the far clip keys held (Input_FarClipKeys)
+#define INPUT_LESS_FAR_CLIP		1		// F1
+#define INPUT_MORE_FAR_CLIP		2		// F2
+int Input_FarClipKeys(void);
 
 #endif // INPUT_H

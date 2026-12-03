@@ -6,6 +6,37 @@
 #include "../dr_types.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
+/* [A] psx-pc: the PC drawing (docs/psx_pc_render.md, wave 2 package S): the sky through Glide as
+   the PC DrawHorizon (map.c 0x4f178a) draws it */
+#include "pc_types.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "Engine/3dfx/polydraw.h"
+#include "game/testmath.h"
+#include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/glide_gl.h"
+
+/* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
+void MatrixRotate(VECTOR4 *v);
+
+/* [A] psx-pc: the Glide helpers of shadow.c */
+extern void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const float *rgb);
+extern void PcSetTexturedState(int tpage, int clut);
+extern void PcSetFlatState(void);
+extern void PcSetTrans(int trans);
+extern void PcScreenQuad(GrVertex *v);
+
+#define PC_TRANS_NONE			0		/* the PC transparencies (polydraw SetTransparency) */
+#define PC_TRANS_ADD			3
+#define PC_NEAR_Z				50.0f	/* the PC near plane (polydraw NEAR_CLIP_Z, DrawLensFlare) */
+#define PSX_SCREEN_HEIGHT		240.0f	/* the PSX draw area: 512 x 240, geometry offset 256, 120 */
+#define PSX_TO_PC_X				(640.0f / 512.0f)	/* a PSX pixel in PC 640 x 480 pixels */
+#define PSX_TO_PC_Y				(480.0f / 240.0f)
+#define PSX_COLOUR_SCALE		2.0f	/* the PSX textured colour 128 = 1.0 (the Glide 255) */
+#define SKY_DEPTH_BIAS			0x7FFF	/* DrawHorizon: behind everything drawn */
+#define SUN_OOW					(1.0f / (32000 * 2.0415f))	/* DrawLensFlare: the sun's DisplayFlare */
+#define SKY_MAX_QUADS			64		/* 4 x 4 dome quads, 4 x 12 lower sky quads */
+
 /* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
 /* GTE helpers: declared until the shared PsyQ headers are available. */
 
@@ -43,99 +74,272 @@ unsigned char HorizonTextures[48] =
 unsigned int sky_dome_textures[4][4] = { { 1, 0, 2, 3 }, { 2, 3, 1 }, { 1, 0, 2, 3 }, { 1, 0, 2, 3 } };	/* 0x8AABC */
 MODEL *modelpointers[804];	/* 0xA0E20 */
 
-// [A] psx-pc: the 3D path of the sky (docs/psx_render.md, "The 3D path").
-// The view space vertices of the sky models, beside scratchpad.model.verts (the same indices).
-// PlotLowerSky projects num_vertices + 3 of them.
+// [A] psx-pc: the sky models projected for the PC drawing. The view vertices (the camera
+// rotation alone: the sky is at infinity) and their screen positions in PC pixels, by the vertex
+// index of the model (scratchpad.model.verts on the PSX). PlotLowerSky projects
+// num_vertices + 3 of them.
 #define SKY_VIEW_COUNT	(127 + 3)
-static PD_VIEW sky_view[SKY_VIEW_COUNT];
+static VECTOR4 sky_view[SKY_VIEW_COUNT];
+static float sky_sx[SKY_VIEW_COUNT];
+static float sky_sy[SKY_VIEW_COUNT];
+
+// [A] psx-pc: the sky quads of the frame, drawn by DrawSkyDome in the order the PSX OT draws them
+// (the last added first)
+typedef struct SKY_QUAD
+{
+	VECTOR4 p[4];			// perimeter order
+	float s[4];
+	float t[4];
+	float rgb[3];
+	unsigned short clut;
+} SKY_QUAD;
+
+static SKY_QUAD sky_quads[SKY_MAX_QUADS];
+static int sky_quad_count;
 
 // [A]
-// PD_RotTransPers3 for the sky: the three vertices into scratchpad.model.verts[i..i+2] and
-// sky_view[i..i+2]; the result is the quarter of the third screen z, as RotTransPers3.
+// psx-pc: the PC screen y of a PSX screen row (the PSX 240 rows over clipymin .. clipymax, the
+// framing of the PC projection)
+static float SkyPcY(int psx_y)
+{
+	return clipymin + (float)psx_y * (clipymax - clipymin) / PSX_SCREEN_HEIGHT;
+}
+
+// [A]
+// psx-pc: RotTransPers3 of the sky: the three vertices v[0..2] rotated by the camera
+// (CurrentRotationMatrix = &inv_camera_matrix_f, no translation) into sky_view[i..i+2] and
+// projected as the PC does (DIST, ooz_table) into sky_sx / sky_sy. As the GTE, the division is
+// capped where z < scr_z / 2 (behind or near the eye), so those points stay on their side of the
+// screen for the PSX tests. Returns the quarter of the third z, as RotTransPers3.
 static int Sky_RotTransPers3(const SVECTOR *v, int i)
 {
-	int z = 0;
+	VECTOR4 w;
+	float z;
+	float scale;
+	int iz;
+	int sz = 0;
 	int k;
 
 	for (k = 0; k < 3; k++)
 	{
-		if (i + k < SKY_VIEW_COUNT)
-			z = PD_RotTransPersV(&v[k], &scratchpad.model.verts[i + k], NULL, &sky_view[i + k]);
-		else
-			z = PD_RotTransPers(&v[k], &scratchpad.model.verts[i + k], NULL);
+		w.vx = (float)v[k].vx;
+		w.vy = (float)v[k].vy;
+		w.vz = (float)v[k].vz;
+		w.vw = 0.0f;
+
+		MatrixRotate(&w);
+
+		sz = (int)w.vz;
+
+		if (sz < 0)
+			sz = 0;
+		else if (sz > 0xFFFF)
+			sz = 0xFFFF;
+
+		if (i + k >= SKY_VIEW_COUNT)
+			continue;
+
+		z = w.vz;
+
+		if (z < (float)(scr_z / 2))
+			z = (float)(scr_z / 2);
+
+		iz = (int)z;
+
+		if (iz < 1)
+			iz = 1;
+		else if (iz >= OOZ_TABLE_SIZE)
+			iz = OOZ_TABLE_SIZE - 1;
+
+		scale = ooz_table[iz] * DIST;
+
+		sky_view[i + k] = w;
+		sky_sx[i + k] = w.vx * scale + screen_xmid - VERTEX_SNAPPER;
+		sky_sy[i + k] = w.vy * scale + screen_ymid - VERTEX_SNAPPER;
 	}
 
-	return z;
+	return sz >> 2;
 }
 
 // [A]
-// A screen-space corner offset (in PSX pixels) of a sprite centred on c, in view space at the
-// depth of c: the offset * z / scr_z, so it projects to the same size as the PSX drew it.
-static void Sky_SpriteCorner(PD_VIEW *out, const PD_VIEW *c, int dx, int dy)
+// psx-pc: a sky quad (the PSX vertex indices a, b, c, d in perimeter order, their texel u, v)
+// for DrawSkyDome
+static void Sky_AddQuad(const int *idx, const float *s, const float *t, int r, int g, int b, unsigned short clut)
 {
-	float k = c->z / (float)scr_z;
+	SKY_QUAD *q;
+	float c;
+	float smin, smax, tmin, tmax;
+	int filtered;
+	int k;
 
-	out->x = c->x + (float)dx * k;
-	out->y = c->y + (float)dy * k;
-	out->z = c->z;
+	if (sky_quad_count >= SKY_MAX_QUADS)
+		return;
+
+	q = &sky_quads[sky_quad_count++];
+
+	smin = smax = s[0];
+	tmin = tmax = t[0];
+
+	for (k = 1; k < 4; k++)
+	{
+		if (s[k] < smin) smin = s[k];
+		if (s[k] > smax) smax = s[k];
+		if (t[k] < tmin) tmin = t[k];
+		if (t[k] > tmax) tmax = t[k];
+	}
+
+	// NOTE: [A] psx-pc: with the bilinear filter the texture coordinates go half a texel in from
+	// the edges of the quad's texels, so the filter does not take the next picture of the sky page
+	// (the PSX samples single texels; the PC sky textures were pictures of their own)
+	filtered = gBilinearFiltering;
+
+	for (k = 0; k < 4; k++)
+	{
+		q->p[k] = sky_view[idx[k] < SKY_VIEW_COUNT ? idx[k] : 0];
+		q->s[k] = s[k];
+		q->t[k] = t[k];
+
+		if (filtered)
+		{
+			if (smax > smin)
+				q->s[k] += s[k] == smin ? 0.5f : (s[k] == smax ? -0.5f : 0.0f);
+
+			if (tmax > tmin)
+				q->t[k] += t[k] == tmin ? 0.5f : (t[k] == tmax ? -0.5f : 0.0f);
+		}
+	}
+
+	c = (float)r * PSX_COLOUR_SCALE;
+	q->rgb[0] = c > 255.0f ? 255.0f : c;
+	c = (float)g * PSX_COLOUR_SCALE;
+	q->rgb[1] = c > 255.0f ? 255.0f : c;
+	c = (float)b * PSX_COLOUR_SCALE;
+	q->rgb[2] = c > 255.0f ? 255.0f : c;
+	q->clut = clut;
+}
+
+// [A]
+// psx-pc: a screen quad of the sun (PSX order: top left, top right, bottom left, bottom right),
+// centred on cx, cy, its corners the PSX screen offsets (dx[k], dy[k] PSX pixels) in PC pixels
+static void Sky_SunQuad(float cx, float cy, const int *dx, const int *dy, const UV *uv, float r, float g, float b)
+{
+	GrVertex v[4];
+	float kx;
+	float ky;
+	int k;
+
+	// a PSX pixel in PC pixels: the PC projection's scale (ooz_table[1] = the screen scale)
+	kx = PSX_TO_PC_X * ooz_table[1];
+	ky = PSX_TO_PC_Y * ooz_table[1];
+
+	memset(v, 0, sizeof(v));
+
+	for (k = 0; k < 4; k++)
+	{
+		v[k].x = cx + (float)dx[k] * kx;
+		v[k].y = cy + (float)dy[k] * ky;
+		v[k].oow = SUN_OOW;
+		v[k].r = r;
+		v[k].g = g;
+		v[k].b = b;
+	}
+
+	v[0].tmuvtx[0].sow = (float)uv->u0 * SUN_OOW;
+	v[0].tmuvtx[0].tow = (float)uv->v0 * SUN_OOW;
+	v[1].tmuvtx[0].sow = (float)uv->u1 * SUN_OOW;
+	v[1].tmuvtx[0].tow = (float)uv->v1 * SUN_OOW;
+	v[2].tmuvtx[0].sow = (float)uv->u2 * SUN_OOW;
+	v[2].tmuvtx[0].tow = (float)(uv->v2 - 1) * SUN_OOW;
+	v[3].tmuvtx[0].sow = (float)uv->u3 * SUN_OOW;
+	v[3].tmuvtx[0].tow = (float)(uv->v3 - 1) * SUN_OOW;
+
+	PcScreenQuad(v);
 }
 
 // [0x473f0] [D] [A]
-// NOTE: [A] psx-pc: the null POLY_FT3 (tpage 0) is a PD_AddDrawMode, the sun and its flare
-// PD_AddPoly calls at the same OT indices, in the same order (Engine/psxdraw.c).
-// NOTE: [A] psx-pc: on the 3D path: the sun and the flare are view space quads
-// (PD_AddPoly3, PD_NODEPTHTEST, so they stay behind everything as the OT order puts them). The
-// centre is the sun (moon at night) by the camera rotation alone (it is at infinity), the corners
-// the PSX screen offsets turned into view x / y at that depth. pos (the integer projection of
-// DrawLensFlare) is no longer used for the placement; DrawLensFlare still reads the pixels around
-// it for the occlusion test.
+// NOTE: [A] psx-pc: drawn through Glide as the PC sun (DrawLensFlare 0x4b594d, DisplayFlare): the
+// sun (moon at night) by the float camera rotation alone (it is at infinity), projected as the PC
+// does (DIST, ooz_table; none nearer than 50), the sun and the flare screen quads of the PSX sizes
+// (PSX pixels in PC pixels) at the PC sun's depth (oow 1 / (32000 * 2.0415), depth tested: behind
+// what is drawn, over the sky, which writes no depth). The sun opaque (its texel 0 cut by the
+// alpha test), the flare additive (ABR 1 of tpage | 0x20); the textures by SetPsxTexture, the
+// PSX colours x 2 (textured 128 = 1.0), the far fade off (as the PC sun). The null POLY_FT3 that
+// set the draw mode is left out.
+// pos (the integer projection of DrawLensFlare) is not used for the placement.
+// NOTE: guess: DrawLensFlare calls this by day only (sun_position); the moon is taken at night
+// for completeness.
 void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 {
-	PD_VERT p[4];
-	PD_VIEW c;
-	PD_VIEW q[4];
+	static const int sun_dx[4] = { -12, 12, -12, 12 };
+	static const int sun_dy[4] = { -10, -10, 10, 10 };
+	VECTOR4 c;
+	SVECTOR *src;
+	float scale;
+	float cx, cy;
+	float fr, fb;
+	int fdx[4], fdy[4];
 	int dx, dy;
 	int sn, cs;
+	int iz;
 
-	// NOTE: guess: DrawLensFlare calls this by day only (sun_position); the moon is taken at night
-	// for completeness. The transform is the camera rotation without translation, as DrawLensFlare
-	// sets it (inv_camera_matrix, dummy).
-	PD_SetObjectRot(NULL);
-	PD_SetTransVector(0, 0, 0);
-	PD_TransformV(gNight ? &moon_position : &sun_position, &c);
+	(void)pos; (void)col; (void)size;
 
-	PD_AddDrawMode(4217, 0);
+	src = gNight ? &moon_position : &sun_position;
 
-	p[0].r = 0x80; p[0].g = 0x80; p[0].b = 0x80;
-	Sky_SpriteCorner(&q[0], &c, -12, -10);
-	Sky_SpriteCorner(&q[1], &c, 12, -10);
-	Sky_SpriteCorner(&q[2], &c, -12, 10);
-	Sky_SpriteCorner(&q[3], &c, 12, 10);
-	p[0].u = sun_texture.coords.u0; p[0].v = sun_texture.coords.v0;
-	p[1].u = sun_texture.coords.u1; p[1].v = sun_texture.coords.v1;
-	p[2].u = sun_texture.coords.u2; p[2].v = sun_texture.coords.v2 - 1;
-	p[3].u = sun_texture.coords.u3; p[3].v = sun_texture.coords.v3 - 1;
-	PD_AddPoly3(4217, 4, PD_TEXTURED | PD_NODEPTHTEST, sun_texture.tpageid | 0x20, sun_texture.clutid, p, q);
+	CurrentRotationMatrix = &inv_camera_matrix_f;
 
-	p[0].r = flare_col >> 1;
-	p[0].g = flare_col >> 1;
-	p[0].b = flare_col >> 2;
+	c.vx = (float)src->vx;
+	c.vy = (float)src->vy;
+	c.vz = (float)src->vz;
+	c.vw = 0.0f;
+
+	MatrixRotate(&c);
+
+	if (c.vz < PC_NEAR_Z)
+		return;
+
+	iz = (int)c.vz;
+
+	if (iz >= OOZ_TABLE_SIZE)
+		iz = OOZ_TABLE_SIZE - 1;
+
+	scale = DIST * ooz_table[iz];
+	cx = screen_xmid - VERTEX_SNAPPER + c.vx * scale;
+	cy = screen_ymid - VERTEX_SNAPPER + c.vy * scale;
+
+	/* the sun is past far_clip on purpose: no far fade, as the PC (glaunch.c SetFarFade(0) before
+	   the sun) */
+	SetFarFade(0);
+
+	PcSetTexturedState(sun_texture.tpageid | 0x20, sun_texture.clutid);
+	PcSetTrans(PC_TRANS_NONE);
+	Sky_SunQuad(cx, cy, sun_dx, sun_dy, &sun_texture.coords, 255.0f, 255.0f, 255.0f);	/* 0x80 x 2 */
 
 	/* rcossin_tbl[camera_angle.vy & 0x1ffe] and the next entry */
 	sn = RSIN(camera_angle.vy >> 1);
 	cs = RCOS(camera_angle.vy >> 1);
 	dx = (-35 * (cs - sn)) >> 12;
 	dy = (-35 * (cs + sn)) >> 12;
-	Sky_SpriteCorner(&q[0], &c, (3 * dx) >> 1, dy);
-	Sky_SpriteCorner(&q[1], &c, -((3 * dy) >> 1), dx);
-	Sky_SpriteCorner(&q[2], &c, (3 * dy) >> 1, -dx);
-	Sky_SpriteCorner(&q[3], &c, -((3 * dx) >> 1), -dy);
-	p[0].u = flare_texture.coords.u0; p[0].v = flare_texture.coords.v0;
-	p[1].u = flare_texture.coords.u1; p[1].v = flare_texture.coords.v1;
-	p[2].u = flare_texture.coords.u2; p[2].v = flare_texture.coords.v2 - 1;
-	p[3].u = flare_texture.coords.u3; p[3].v = flare_texture.coords.v3 - 1;
-	PD_AddPoly3(4216, 4, PD_TEXTURED | PD_SEMITRANS | PD_NODEPTHTEST, flare_texture.tpageid | 0x20, flare_texture.clutid, p, q);
-	(void)pos; (void)col; (void)size;
+
+	fdx[0] = (3 * dx) >> 1;		fdy[0] = dy;
+	fdx[1] = -((3 * dy) >> 1);	fdy[1] = dx;
+	fdx[2] = (3 * dy) >> 1;		fdy[2] = -dx;
+	fdx[3] = -((3 * dx) >> 1);	fdy[3] = -dy;
+
+	fr = (float)(flare_col >> 1) * PSX_COLOUR_SCALE;
+	fb = (float)(flare_col >> 2) * PSX_COLOUR_SCALE;
+
+	if (fr > 255.0f)
+		fr = 255.0f;
+
+	if (fb > 255.0f)
+		fb = 255.0f;
+
+	PcSetTexturedState(flare_texture.tpageid | 0x20, flare_texture.clutid);
+	PcSetTrans(PC_TRANS_ADD);
+	Sky_SunQuad(cx, cy, fdx, fdy, &flare_texture.coords, fr, fr, fb);
+
+	SetFarFade(1);
 #if 0 // the PSX primitives
 	POLY_FT3 *poly;
 	POLY_FT4 *sun;
@@ -347,54 +551,52 @@ void calc_sky_brightness(void)
 	}
 }
 
+// [A]
+// psx-pc: whether any of the 4 sky vertices idx[] passes a screen test (PC pixels)
+#define SKY_ANY4(idx, cond_x) \
+	((cond_x)(idx[0]) || (cond_x)(idx[1]) || (cond_x)(idx[2]) || (cond_x)(idx[3]))
+
+static int Sky_OnTop(int i)		{ return sky_sy[i] >= clipymin; }
+static int Sky_OnLeft(int i)	{ return sky_sx[i] >= clipxmin; }
+static int Sky_OnRight(int i)	{ return sky_sx[i] <= clipxmax; }
+static int Sky_InX(int i)		{ return sky_sx[i] >= clipxmin && sky_sx[i] < clipxmax; }
+static int Sky_InY256(int i)	{ return sky_sy[i] >= clipymin && sky_sy[i] < SkyPcY(256); }
+
 // [0x4f34c] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-// NOTE: [A] psx-pc: on the 3D path: a PD_AddPoly3 of the view space vertices (sky_view, the camera
-// rotation without translation), PD_NODEPTHTEST: the sky stays behind everything as the OT puts it.
-// The PSX screen tests of the projected vertices are kept.
+// NOTE: [A] psx-pc: the quad goes to the sky quads of the frame (Sky_AddQuad), which DrawSkyDome
+// draws through Glide as the PC DrawHorizon does; the view vertices of the PC projection
+// (Sky_RotTransPers3). The PSX screen tests are kept in PC pixels: y not above the top
+// (clipymin), x not all left of clipxmin or right of clipxmax (the PSX 0 and 512, so a wider
+// PC screen still gets its sides).
 void PlotSkyPoly(int skytexnum)
 {
 	unsigned char *poly = scratchpad.model.poly;
-	PD_VERT v[4];
-	PD_VIEW p[4];
+	int idx[4];
+	float s[4], t[4];
 	UV *uv;
+	int k;
 
-	/* NOTE: scratchpad.mesh.pad00[4*i+70] aliases model.verts[i].vy. */
-	if (((scratchpad.model.verts[poly[4]].vy & 0x8000) == 0
-		|| (scratchpad.model.verts[poly[5]].vy & 0x8000) == 0
-		|| (scratchpad.model.verts[poly[6]].vy & 0x8000) == 0
-		|| (scratchpad.model.verts[poly[7]].vy & 0x8000) == 0)
-		&& (scratchpad.model.verts[poly[4]].vx >= 0
-			|| scratchpad.model.verts[poly[5]].vx >= 0
-			|| scratchpad.model.verts[poly[6]].vx >= 0
-			|| scratchpad.model.verts[poly[7]].vx >= 0)
-		&& (scratchpad.model.verts[poly[4]].vx < 513
-			|| scratchpad.model.verts[poly[5]].vx < 513
-			|| scratchpad.model.verts[poly[6]].vx < 513
-			|| scratchpad.model.verts[poly[7]].vx < 513))
+	// the PSX quad poly[4] (u2 v2), poly[5] (u3 v3), poly[7] (u0 v0), poly[6] (u1 v1) in
+	// perimeter order from its vertex 1, so the fan splits it as the PSX does (1-2)
+	idx[0] = poly[5];
+	idx[1] = poly[6];
+	idx[2] = poly[7];
+	idx[3] = poly[4];
+
+	for (k = 0; k < 4; k++)
 	{
-		v[0].x = scratchpad.model.verts[poly[4]].vx;
-		v[0].y = scratchpad.model.verts[poly[4]].vy;
-		v[1].x = scratchpad.model.verts[poly[5]].vx;
-		v[1].y = scratchpad.model.verts[poly[5]].vy;
-		v[2].x = scratchpad.model.verts[poly[7]].vx;
-		v[2].y = scratchpad.model.verts[poly[7]].vy;
-		v[3].x = scratchpad.model.verts[poly[6]].vx;
-		v[3].y = scratchpad.model.verts[poly[6]].vy;
-		v[0].r = skyred;
-		v[0].g = skygreen;
-		v[0].b = skyblue;
+		if (idx[k] >= SKY_VIEW_COUNT)
+			return;
+	}
 
+	if (SKY_ANY4(idx, Sky_OnTop) && SKY_ANY4(idx, Sky_OnLeft) && SKY_ANY4(idx, Sky_OnRight))
+	{
 		uv = &skytexuv[skytexnum];
-		v[0].u = uv->u2; v[0].v = uv->v2;
-		v[1].u = uv->u3; v[1].v = uv->v3;
-		v[2].u = uv->u0; v[2].v = uv->v0;
-		v[3].u = uv->u1; v[3].v = uv->v1;
-		p[0] = sky_view[poly[4]];
-		p[1] = sky_view[poly[5]];
-		p[2] = sky_view[poly[7]];
-		p[3] = sky_view[poly[6]];
-		PD_AddPoly3(4223, 4, PD_TEXTURED | PD_NODEPTHTEST, skytpage, skyclut[skytexnum], v, p);
+		s[0] = uv->u3; t[0] = uv->v3;
+		s[1] = uv->u1; t[1] = uv->v1;
+		s[2] = uv->u0; t[2] = uv->v0;
+		s[3] = uv->u2; t[3] = uv->v2;
+		Sky_AddQuad(idx, s, t, skyred, skygreen, skyblue, skyclut[skytexnum]);
 	}
 #if 0 // the PSX primitive
 	unsigned char *poly = scratchpad.model.poly;
@@ -446,10 +648,12 @@ void PlotSkyPoly(int skytexnum)
 }
 
 // [0x4f7c8] [D] [A]
-// NOTE: [A] psx-pc: RotTransPers3 is PD_RotTransPers3, the float projection of the PC drawing
-// (Engine/psxdraw.c) with the matrix ScaleCamera set.
-// NOTE: [A] psx-pc: on the 3D path: Sky_RotTransPers3 also keeps the view space vertices
-// (sky_view) for PlotSkyPoly; the transform is DrawSkyDome's (the camera rotation alone).
+// NOTE: [A] psx-pc: RotTransPers3 is Sky_RotTransPers3, the PC projection with the float camera
+// rotation (DrawSkyDome); the screen positions are PC pixels (sky_sx / sky_sy), not written to
+// scratchpad.model.verts. The boundary (the screen y of the top of the lower sky) is in PC pixels
+// too: the PSX 256 and -1 are the PC y of those PSX rows (SkyPcY).
+// NOTE: psx-pc: guess: scratchpad.model.verts is scratch memory the step does not read after the
+// drawing, so leaving the PSX screen positions out of it does not change the step.
 int PlotLowerSky(MODEL *model, int horizontaboffset)
 {
 	int transformed = 0;
@@ -473,15 +677,15 @@ int PlotLowerSky(MODEL *model, int horizontaboffset)
 		}
 	}
 
-	if (scratchpad.model.verts[11].vy < scratchpad.model.verts[10].vy || depth[10] < 0)
+	if (sky_sy[11] < sky_sy[10] || depth[10] < 0)
 	{
 		gDrawLowerSky = 0;
-		boundary = -1;
+		boundary = (int)SkyPcY(-1);
 	}
 	else
 	{
 		gDrawLowerSky = 1;
-		boundary = 256;
+		boundary = (int)SkyPcY(256);
 	}
 	earlyBoundary = boundary;
 	if ((depth[10] & 0x8000) == 0)
@@ -489,7 +693,7 @@ int PlotLowerSky(MODEL *model, int horizontaboffset)
 		remaining = 4;
 		do
 		{
-			int y = scratchpad.model.verts[packedIndices & 0x1F].vy;
+			int y = (int)sky_sy[packedIndices & 0x1F];
 			if (gDrawLowerSky)
 			{
 				if (y < boundary) boundary = y;
@@ -519,21 +723,21 @@ int PlotLowerSky(MODEL *model, int horizontaboffset)
 }
 
 // [0x4fba0] [D] [A]
-// NOTE: [A] psx-pc: gte_rtpt is PD_RotTransPers3 (Engine/psxdraw.c), the POLY_FT4 a PD_AddPoly at
-// the same OT index.
-// NOTE: [A] psx-pc: on the 3D path: Sky_RotTransPers3 keeps the view space vertices (sky_view), the
-// quads are PD_AddPoly3 with PD_NODEPTHTEST (behind everything, as the OT puts them); the PSX
-// screen tests are kept.
+// NOTE: [A] psx-pc: gte_rtpt is Sky_RotTransPers3 (the PC projection with the float camera
+// rotation), the POLY_FT4 a quad of the frame (Sky_AddQuad) that DrawSkyDome draws through Glide.
+// The PSX screen tests are kept in PC pixels: x within clipxmin .. clipxmax (the PSX 0 .. 512),
+// y from clipymin to the PC y of the PSX row 256 (SkyPcY).
 void PlotHorizonMDL(MODEL *model, int texture_offset)
 {
 	unsigned int *texture_indices = (unsigned int *)sky_dome_textures[texture_offset];
 	int transformed = 0;
-	DVECTOR *verts = scratchpad.model.verts;
 	int red, green, blue;
-	unsigned int tpageWord;
 	int polyIndex;
 	unsigned char *polyIdx;
 	unsigned int textureId;
+	int idx[4];
+	float s[4], t[4];
+	int k;
 
 	if (model->num_vertices != 0)
 	{
@@ -541,7 +745,6 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 		{
 			Sky_RotTransPers3((SVECTOR *)((char *)model->vertices + transformed * 8), transformed);
 			transformed += 3;
-			verts += 3;
 		}
 	}
 
@@ -549,47 +752,32 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 	if (red < 0) red = 0;
 	if (green < 0) green = 0;
 	if (blue < 0) blue = 0;
-	tpageWord = skytpage << 16;
 
 	polyIdx = (unsigned char *)model->poly_block + 5;
 	for (polyIndex = 0; polyIndex < model->num_polys; ++polyIndex)
 	{
-		if ((scratchpad.model.verts[polyIdx[-1]].vx < 0x200u
-			|| scratchpad.model.verts[polyIdx[0]].vx < 0x200u
-			|| scratchpad.model.verts[polyIdx[1]].vx < 0x200u
-			|| scratchpad.model.verts[polyIdx[2]].vx < 0x200u)
-			&& (scratchpad.model.verts[polyIdx[-1]].vy < 0x100u
-				|| scratchpad.model.verts[polyIdx[0]].vy < 0x100u
-				|| scratchpad.model.verts[polyIdx[1]].vy < 0x100u
-				|| scratchpad.model.verts[polyIdx[2]].vy < 0x100u))
+		// the PSX quad idx[2] (u3 v3), idx[-1] (u2 v2), idx[1] (u1 v1), idx[0] (u0 v0) in
+		// perimeter order from its vertex 1, so the fan splits it as the PSX does (1-2)
+		idx[0] = polyIdx[-1];
+		idx[1] = polyIdx[0];
+		idx[2] = polyIdx[1];
+		idx[3] = polyIdx[2];
+
+		for (k = 0; k < 4 && idx[k] < SKY_VIEW_COUNT; k++)
+			;
+
+		if (k == 4 && SKY_ANY4(idx, Sky_InX) && SKY_ANY4(idx, Sky_InY256))
 		{
-			PD_VERT v[4];
-			PD_VIEW p[4];
 			UV *uv;
 
 			textureId = *texture_indices + 8;
 			uv = &skytexuv[textureId];
-			v[0].r = red;
-			v[0].g = green;
-			v[0].b = blue;
-			v[0].x = scratchpad.model.verts[polyIdx[2]].vx;
-			v[0].y = scratchpad.model.verts[polyIdx[2]].vy;
-			v[1].x = scratchpad.model.verts[polyIdx[-1]].vx;
-			v[1].y = scratchpad.model.verts[polyIdx[-1]].vy;
-			v[2].x = scratchpad.model.verts[polyIdx[1]].vx;
-			v[2].y = scratchpad.model.verts[polyIdx[1]].vy;
-			v[3].x = scratchpad.model.verts[polyIdx[0]].vx;
-			v[3].y = scratchpad.model.verts[polyIdx[0]].vy;
 			/* the texture is mapped mirrored: u3/v3 first */
-			v[0].u = uv->u3; v[0].v = uv->v3;
-			v[1].u = uv->u2; v[1].v = uv->v2;
-			v[2].u = uv->u1; v[2].v = uv->v1;
-			v[3].u = uv->u0; v[3].v = uv->v0;
-			p[0] = sky_view[polyIdx[2]];
-			p[1] = sky_view[polyIdx[-1]];
-			p[2] = sky_view[polyIdx[1]];
-			p[3] = sky_view[polyIdx[0]];
-			PD_AddPoly3(4223, 4, PD_TEXTURED | PD_NODEPTHTEST, (unsigned short)(tpageWord >> 16), skyclut[textureId], v, p);
+			s[0] = uv->u2; t[0] = uv->v2;
+			s[1] = uv->u0; t[1] = uv->v0;
+			s[2] = uv->u1; t[2] = uv->v1;
+			s[3] = uv->u3; t[3] = uv->v3;
+			Sky_AddQuad(idx, s, t, red, green, blue, skyclut[textureId]);
 		}
 		polyIdx += 20;
 		++texture_indices;
@@ -669,23 +857,62 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 #endif
 }
 
+// [A]
+// psx-pc: the TILE of DrawSkyDome: a flat screen rectangle (PC pixels) at the far depth
+static void Sky_FillRect(float x0, float y0, float x1, float y1, int r, int g, int b)
+{
+	GrVertex v[4];
+	float oow;
+	int k;
+
+	oow = ooz_table[OOZ_TABLE_SIZE - 1];
+
+	memset(v, 0, sizeof(v));
+
+	for (k = 0; k < 4; k++)
+	{
+		v[k].x = (k & 1) ? x1 : x0;
+		v[k].y = (k & 2) ? y1 : y0;
+		v[k].oow = oow;
+		v[k].r = (float)r;
+		v[k].g = (float)g;
+		v[k].b = (float)b;
+	}
+
+	PcSetFlatState();
+	PcSetTrans(PC_TRANS_NONE);
+	PcScreenQuad(v);
+}
+
 // [0x50024] [D] [A]
-// NOTE: [A] psx-pc: the TILE is a PD_AddTile at the same OT index (Engine/psxdraw.c).
-// NOTE: [A] psx-pc: on the 3D path the dome is projected with the float camera rotation and no
-// translation (PD_SetObjectRot(NULL), the sky at infinity) in place of the integer inv_camera_matrix
-// ScaleCamera set. The TILE that fills the screen below (or above) the horizon stays 2D, at the
-// same OT index; it is added after the lower sky quads, so it is drawn under them, and its top is
-// the floor of the projected boundary, so it overlaps them rather than leaving a gap.
+// NOTE: [A] psx-pc: drawn through Glide as the PC DrawHorizon (map.c 0x4f178a) draws the sky:
+// after the world (main.c calls it there, as the PC frame), the camera rotation alone
+// (CurrentRotationMatrix = &inv_camera_matrix_f, the PSX ScaleCamera matrix), no depth write
+// (EnableDepthMask(0)), grDepthBiasLevel(0x7FFF) (the sky's depth past the world: it shows only
+// where nothing was drawn), gl_SetFullFog around it. The PSX models and textures as they are: the
+// quads PlotHorizonMDL / PlotSkyPoly collected (the sky texture pages and CLUTs of LoadSky by
+// SetPsxTexture, opaque, the PSX colour x 2), the TILE a flat rectangle at the far depth (its
+// colour as it is: untextured). They are drawn in the order the PSX OT draws them (all at 4223:
+// the last added first), so the TILE under the lower sky quads. The boundaries are PC pixels
+// (PlotLowerSky); the TILE spans clipxmin .. clipxmax (the PSX 0 .. 512) and, as the PSX, from minY
+// down by maxY less the top of the screen, cut at clipymax.
 void DrawSkyDome(void)
 {
 	int faceCount = 0;
-	int minY = 256, maxY = 256;
+	int minY, maxY;
 	int boundaries[4];
 	int i;
+	int k;
+	int depth_mask;
+	float bottom;
+	float rgb[12];
+	SKY_QUAD *q;
 	unsigned char *colourBytes = (unsigned char *)&skycolour;
 
-	PD_SetObjectRot(NULL);
-	PD_SetTransVector(0, 0, 0);
+	minY = maxY = (int)SkyPcY(256);
+	sky_quad_count = 0;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
 
 	calc_sky_brightness();
 	/* the faces are picked by unsigned compares (lhu, sltiu): camera_angle.vy is 0..4095 */
@@ -717,11 +944,15 @@ void DrawSkyDome(void)
 	}
 	else
 	{
-		minY = 0;
-		maxY = 0;
+		minY = (int)SkyPcY(0);
+		maxY = minY;
 		for (i = 0; i < faceCount; ++i)
 			if (maxY < boundaries[i]) maxY = boundaries[i];
 	}
+
+	depth_mask = EnableDepthMask(0);
+	grDepthBiasLevel(SKY_DEPTH_BIAS);
+	gl_SetFullFog(1);
 
 	if (minY != maxY)
 	{
@@ -733,8 +964,35 @@ void DrawSkyDome(void)
 			colourBytes[2] = (skyblue * lookup[2]) >> 7;
 		}
 		/* x 0, y minY, w 512, h maxY, as the original sets them */
-		PD_AddTile(4223, 0, 0, minY, 512, maxY, PD_RGB(colourBytes[0], colourBytes[1], colourBytes[2]));
+		bottom = (float)minY + ((float)maxY - SkyPcY(0));
+
+		if (bottom > clipymax)
+			bottom = clipymax;
+
+		if (bottom > (float)minY)
+			Sky_FillRect(clipxmin, (float)minY, clipxmax, bottom, colourBytes[0], colourBytes[1], colourBytes[2]);
 	}
+
+	PcSetTrans(PC_TRANS_NONE);
+
+	for (i = sky_quad_count - 1; i >= 0; i--)
+	{
+		q = &sky_quads[i];
+
+		for (k = 0; k < 4; k++)
+		{
+			rgb[k * 3 + 0] = q->rgb[0];
+			rgb[k * 3 + 1] = q->rgb[1];
+			rgb[k * 3 + 2] = q->rgb[2];
+		}
+
+		PcSetTexturedState(skytpage, q->clut);
+		PcViewPoly(4, q->p, q->s, q->t, rgb);
+	}
+
+	gl_SetFullFog(0);
+	grDepthBiasLevel(0);
+	EnableDepthMask(depth_mask);
 #if 0 // the PSX primitive
 	if (minY != maxY)
 	{

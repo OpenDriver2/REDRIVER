@@ -48,9 +48,18 @@ extern int current_vertex_computed_value;
 extern float far_clip;
 extern int display_width;
 extern int last_state;
+extern int gBilinearFiltering;	// [A] psx-pc: [render] bilinearFiltering (host_main.c): the textures are filtered
 extern int viewport_reset;
 extern int ooz_far_clip;
 extern int gUseAlphaTests;
+extern float wide_aspect;		// [A] game6.4g: how much wider than 4:3 the screen is
+
+// [A] the PC's far_clip range (general.c CheckMiscKeys: F1 / F2 by 3000) and its default
+// (InitEngineGlobals); psx-pc: [render] drawDistance (host_main.c)
+#define FAR_CLIP_MIN		15000.0f
+#define FAR_CLIP_MAX		45000.0f
+#define FAR_CLIP_STEP		3000.0f
+#define FAR_CLIP_DEFAULT	42000.0f
 
 // functions
 extern int Detect3dfx(void);

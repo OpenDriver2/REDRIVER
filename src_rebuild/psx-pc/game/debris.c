@@ -1,3 +1,4 @@
+#include "pc_types.h"		// [A] psx-pc: before driver.h, so asmmath.h declares the PC float math
 #include "driver.h"
 /* IDA folder: GAME\DEBRIS.C, addresses 0x40BAC-0x4A064.
    Driver 1 PSX - debris, smoke, sparks, leaves, birds, light pools, lamp and car light
@@ -6,8 +7,16 @@
 
 #include "../dr_types.h"
 
-/* [A] psx-pc: the 3D path, shadow.c: the view vertices of the light pool points for sQuad */
-extern void sQuadSetViews(const SVECTOR *base, const PD_VIEW *views, int count);
+/* [A] psx-pc: the PC drawing of the effects (Glide) */
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "Engine/3dfx/polydraw.h"
+#include "Engine/3dfx/tset.h"
+#include "D3DGlide/glide_ptrs.h"
+#include "game/testmath.h"
+
+/* [A] psx-pc: shadow.c: the view vertices of the light pool points for sQuad */
+extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
 
 #define POOL_FRONT_POINTS		12		/* the front light pool: 12 ground points, 4 quads */
 #define POOL_REAR_POINTS		4		/* the rear light pool: one quad */
@@ -180,7 +189,7 @@ TEXTURE_DETAILS bird_texture2;	/* 0xBBE34 */
 
 /* [A] psx-pc: the integer GTE operations of the PSX drawing code, with the matrix given. They give
    the PSX results without loading the step's GTE state (ISetRotMatrix, asmmath.c), so the drawing
-   does not change the step (docs/psx_render.md). The projection itself is PD_RotTransPers. */
+   does not change the step (docs/psx_render.md). The projection itself is EfxRtps. */
 
 /* the GTE MVMVA sum of one row: (tr << 12) + row * v, 64-bit, then >> 12 when sf is set */
 static int FxMac(int tr, const short *row, int vx, int vy, int vz, int sf)
@@ -294,23 +303,295 @@ void FxMulMatrix0(const IMATRIX *m0, const IMATRIX *m1, IMATRIX *m2)
 	memcpy(m2->m, r, sizeof(r));
 }
 
-// [A]
-// gte_ldv0(v) + gte_rtps + gte_stsxy into a PD vertex with the projection the drawing set
-// (PD_SetRotMatrix, PD_SetTransVector); returns the screen z (gte_stsz).
-int FxRtps(const SVECTOR *v, PD_VERT *out)
-{
-	DVECTOR sxy;
-	int sz;
+/* [A] psx-pc: the PC drawing of the effects (docs/psx_pc_render.md, wave 2, package E).
+   The PSX effect functions keep their game logic (every rand(), the debris / smoke / light trail
+   writes) and their integer projection (EfxRtps: the PSX screen xy and z, for the culling, the OT
+   indices and the light trails); what they drew becomes a primitive of the frame's effects list
+   (EfxAddPoly), its vertices in view space with the float camera of the PC drawing
+   (inv_camera_matrix_f, game/testmath.h). The list is drawn through Glide as the PC draws its
+   effects (debris.c DisplayEffects / DisplaySortedEffectsList: far fade off, no depth writes for
+   the blended ones, the PC ProjectVertex / SetVertexTexCoord, guDrawTriangleWithClip), on the PSX
+   textures (SetPsxTexture), after the world of the frame. Its order is the PSX ordering table's:
+   the OT index from the highest, within one index the primitive added last first.
+   The front light pool of PlacePoolForCar is drawn by sQuad (shadow.c) with view vertices of
+   EfxCamView (sQuadSetViews). */
 
-	PD_RotTransPers(v, &sxy, &sz);
-	out->x = sxy.vx;
-	out->y = sxy.vy;
+// a vertex of an effect primitive: the PSX screen xy (the integer projection), uv and colour
+typedef struct EFX_VERT
+{
+	short x;
+	short y;
+	unsigned char u;
+	unsigned char v;
+	unsigned char r;
+	unsigned char g;
+	unsigned char b;
+	unsigned char pad;
+} EFX_VERT;
+
+// EfxAddPoly flags (the PSX primitive's)
+#define EFX_SEMITRANS		0x01	// setSemiTrans: the blend of the tpage's ABR
+#define EFX_SHADETEX		0x02	// setShadeTex: the texel as it is
+#define EFX_TEXTURED		0x04	// POLY_FT* / POLY_GT*: tpage, clut, uv
+#define EFX_GOURAUD			0x08	// a colour per vertex, else vertex 0's
+#define EFX_DECAL			0x20	// lies on (or at) a surface drawn before: moved towards the eye
+#define EFX_NODEPTHTEST		0x40	// not depth tested, sorted by its OT index only
+#define EFX_SCREEN			0x80	// a 2D primitive: the PSX screen xy of its vertices, at the depth of its OT index
+
+#define EFX_MAX_PRIMS		2048	// the primitives of a frame (more are not drawn)
+#define EFX_MAX_CLIP		8		// the points of a quad clipped by the near plane
+#define EFX_NEAR_Z			50.0f	// the near plane of the PC drawing (polydraw.c NEAR_CLIP_Z)
+// NOTE: guess: the depth bias of the decals, as polydraw.c DECAL_DEPTH_BIAS (the PC biases its
+// lights -90 .. -250, its ground effects -90 .. -768)
+#define EFX_DECAL_BIAS		(-256)
+#define EFX_SUN_OOW			(1.0f / 65320.0f)	// the PC sun test square (DrawLensFlare)
+#define EFX_SUN_TEST_SIZE	4					// half its side: 8 x 8 pixels
+#define PSX_GEOM_OFX		256		// SetGeomOffset(256, 120) of the game
+#define PSX_GEOM_OFY		120
+#define PSX_FIXED_ONE		4096.0f
+
+// the colour combine states of last_state (the PC dr_types.h POLY_TYPES, as polydraw.c)
+#define EFX_STATE_FLAT3		0x0
+#define EFX_STATE_TEXT3		0x4
+
+// a primitive of the effects list
+typedef struct EFX_PRIM
+{
+	int ot;					// the PSX OT index
+	int seq;				// the order it was added in
+	int n;					// 3 or 4 vertices, in the PSX order (a quad: 0 1 2 + 1 2 3)
+	int flags;
+	unsigned short tpage;
+	unsigned short clut;
+	EFX_VERT v[4];
+	float x[4];				// in view space (EFX_SCREEN: unused)
+	float y[4];
+	float z[4];
+	int bias;				// [A] the PC grDepthBiasLevel of the effect (efx_bias), 0 none
+} EFX_PRIM;
+
+// [A] psx-pc: the depth bias of the PC lights (its debris.c ShowLight / DisplayLightHaze): the
+// street lamp and car light flares -200, the ground haze -250, in Glide w-buffer units
+#define EFX_BIAS_LIGHT		(-200)
+#define EFX_BIAS_GROUND		(-250)
+
+static int efx_bias;		// [A] the bias of the primitives EfxAddPoly adds (EFX_BIAS_*, 0)
+
+// a point of a primitive being drawn
+typedef struct EFX_POINT
+{
+	float x;
+	float y;
+	float z;
+	float s;
+	float t;
+	float r;
+	float g;
+	float b;
+} EFX_POINT;
+
+static EFX_PRIM efx_prims[EFX_MAX_PRIMS];
+static EFX_PRIM *efx_order[EFX_MAX_PRIMS];
+static int efx_count;
+static int efx_frame;					// the FrameCnt of the primitives in the list
+
+static IMATRIX efx_rot;					// the integer projection (EfxSetRotMatrix ...)
+static int efx_trans[3];
+
+static float efx_cam[3][3];				// the float camera (EfxReadCamera)
+static float efx_aspect = 1.0f;			// the x scale of the PSX aspect matrix
+
+static VECTOR4 efx_light_c;				// the light ShowLight drew last (see fx_light_c)
+static IVECTOR *efx_light_vec;
+static IVECTOR efx_light_ivec;
+
+// [A]
+// SetRotMatrix / gte_SetRotMatrix of a drawing function, for EfxRtps (no step GTE state).
+void EfxSetRotMatrix(const IMATRIX *m)
+{
+	efx_rot = *m;
+}
+
+// [A]
+// gte_ldtr / TransMatrix of a drawing function, for EfxRtps.
+void EfxSetTransVector(int x, int y, int z)
+{
+	efx_trans[0] = x;
+	efx_trans[1] = y;
+	efx_trans[2] = z;
+}
+
+// [A]
+// gte_ldv0(v) + gte_rtps + gte_stsxy(out) + gte_stsz: v by the matrix and translation set
+// (EfxSetRotMatrix, EfxSetTransVector), projected as the GTE does (the IR limits, SZ 0..65535,
+// the division at most 0x1FFFF when sz < scr_z / 2, the screen xy in -1024..1023); returns sz.
+// NOTE: the division is H * 0x10000 / SZ rounded, not the GTE's table (unr) method: a result may
+// differ from the PSX by one pixel.
+int EfxRtps(const SVECTOR *v, EFX_VERT *out)
+{
+	int ir1;
+	int ir2;
+	int sz;
+	int h;
+	int q;
+	long long sx;
+	long long sy;
+
+	ir1 = FxLimit(FxMac(efx_trans[0], efx_rot.m[0], v->vx, v->vy, v->vz, 1));
+	ir2 = FxLimit(FxMac(efx_trans[1], efx_rot.m[1], v->vx, v->vy, v->vz, 1));
+	sz = FxMac(efx_trans[2], efx_rot.m[2], v->vx, v->vy, v->vz, 1);
+
+	if (sz < 0)
+		sz = 0;
+	else if (sz > 0xFFFF)
+		sz = 0xFFFF;
+
+	h = scr_z;
+
+	if (sz * 2 > h)
+	{
+		q = ((h << 17) / sz + 1) >> 1;
+
+		if (q > 0x1FFFF)
+			q = 0x1FFFF;
+	}
+	else
+	{
+		q = 0x1FFFF;
+	}
+
+	sx = (((long long)PSX_GEOM_OFX << 16) + (long long)ir1 * q) >> 16;
+	sy = (((long long)PSX_GEOM_OFY << 16) + (long long)ir2 * q) >> 16;
+
+	if (sx < -1024)
+		sx = -1024;
+	else if (sx > 1023)
+		sx = 1023;
+
+	if (sy < -1024)
+		sy = -1024;
+	else if (sy > 1023)
+		sy = 1023;
+
+	out->x = (short)sx;
+	out->y = (short)sy;
+
 	return sz;
 }
 
 // [A]
+// Reads the float camera of the frame (inv_camera_matrix_f, made by BuildWorldMatrix) and the
+// x scale of the PSX aspect matrix, which the PSX sprites drawn without the camera (norot, a roll
+// about the view axis, screen offsets) do not have.
+void EfxReadCamera(void)
+{
+	int i;
+	int j;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			efx_cam[i][j] = inv_camera_matrix_f.m[j][i];
+
+	efx_aspect = (float)aspect.m[0][0] / PSX_FIXED_ONE;
+
+	if (efx_aspect <= 0.0f)
+		efx_aspect = 1.0f;
+}
+
+// [A]
+// out = camera * (x, y, z): a camera-relative world vector (world - camera_position) in view
+// space (MatrixRotate with inv_camera_matrix_f).
+void EfxCamView(float x, float y, float z, VECTOR4 *out)
+{
+	out->vx = efx_cam[0][0] * x + efx_cam[0][1] * y + efx_cam[0][2] * z;
+	out->vy = efx_cam[1][0] * x + efx_cam[1][1] * y + efx_cam[1][2] * z;
+	out->vz = efx_cam[2][0] * x + efx_cam[2][1] * y + efx_cam[2][2] * z;
+	out->vw = 0.0f;
+}
+
+// [A]
+// out = c + camera * (obj * v): the vertex v of an object with the world matrix obj (NULL: none)
+// around its view position c (the PSX matrix was camera x obj).
+void EfxCamObjView(const VECTOR4 *c, const IMATRIX *obj, const SVECTOR *v, VECTOR4 *out)
+{
+	float x;
+	float y;
+	float z;
+	VECTOR4 d;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	if (obj)
+	{
+		x = (obj->m[0][0] * (float)v->vx + obj->m[0][1] * (float)v->vy + obj->m[0][2] * (float)v->vz) / PSX_FIXED_ONE;
+		y = (obj->m[1][0] * (float)v->vx + obj->m[1][1] * (float)v->vy + obj->m[1][2] * (float)v->vz) / PSX_FIXED_ONE;
+		z = (obj->m[2][0] * (float)v->vx + obj->m[2][1] * (float)v->vy + obj->m[2][2] * (float)v->vz) / PSX_FIXED_ONE;
+	}
+
+	EfxCamView(x, y, z, &d);
+
+	out->vx = c->vx + d.vx;
+	out->vy = c->vy + d.vy;
+	out->vz = c->vz + d.vz;
+	out->vw = 0.0f;
+}
+
+// [A]
+// out = c + m * v: a corner the PSX offset in its view space by the matrix m (NULL: none) around
+// the centre c, for the sprites it drew with norot or a roll about the view axis. That view space
+// has the aspect matrix's x scale in the centre only, so the offset's x is taken out of it.
+void EfxLocalView(const VECTOR4 *c, const IMATRIX *m, const SVECTOR *v, VECTOR4 *out)
+{
+	float x;
+	float y;
+	float z;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	if (m)
+	{
+		x = (m->m[0][0] * (float)v->vx + m->m[0][1] * (float)v->vy + m->m[0][2] * (float)v->vz) / PSX_FIXED_ONE;
+		y = (m->m[1][0] * (float)v->vx + m->m[1][1] * (float)v->vy + m->m[1][2] * (float)v->vz) / PSX_FIXED_ONE;
+		z = (m->m[2][0] * (float)v->vx + m->m[2][1] * (float)v->vy + m->m[2][2] * (float)v->vz) / PSX_FIXED_ONE;
+	}
+
+	out->vx = c->vx + x / efx_aspect;
+	out->vy = c->vy + y;
+	out->vz = c->vz + z;
+	out->vw = 0.0f;
+}
+
+// [A]
+// A corner the PSX placed in screen space, dx / dy PSX pixels from the screen point of c: the
+// same offset in view space at the depth of c, so the quad keeps its size on the screen.
+void EfxScreenView(const VECTOR4 *c, float dx, float dy, VECTOR4 *out)
+{
+	float k;
+
+	k = c->vz / (float)scr_z;
+
+	out->vx = c->vx + dx * k / efx_aspect;
+	out->vy = c->vy + dy * k;
+	out->vz = c->vz;
+	out->vw = 0.0f;
+}
+
+// [A]
+// EfxRtps of a camera-relative vertex (the drawing set the camera, translation dummy), and the
+// vertex in view space with the float camera.
+int EfxRtpsCam(const SVECTOR *v, EFX_VERT *out, VECTOR4 *view)
+{
+	EfxCamView(v->vx, v->vy, v->vz, view);
+	return EfxRtps(v, out);
+}
+
+// [A]
 // The texture coordinates of a TEXTURE_DETAILS into the 4 vertices of a quad.
-void FxSetQuadUV(PD_VERT *p, const TEXTURE_DETAILS *tex)
+void EfxSetQuadUV(EFX_VERT *p, const TEXTURE_DETAILS *tex)
 {
 	p[0].u = tex->coords.u0;
 	p[0].v = tex->coords.v0;
@@ -322,131 +603,648 @@ void FxSetQuadUV(PD_VERT *p, const TEXTURE_DETAILS *tex)
 	p[3].v = tex->coords.v3;
 }
 
-/* [A] psx-pc: the 3D path of the effects (docs/psx_render.md, "The 3D path"). The PSX results of
-   the drawing (the screen xy and z of FxRtps, for the culling, the OT indices, the light trails
-   and the rain drops) stay those of the integer transforms above, so nothing the step or the
-   effect tables read changes. The vertices go to the device in view space, made in float with
-   the camera of PD (the one the world is drawn with). */
-
-static float fx_cam[3][3];			/* the float camera rotation of PD (FxReadCamera) */
-
-/* the light ShowLight drew last: its view position with the float camera, and the vector it
-   turned into view space (Apply_Inv_CameraMatrix) with the integer result, for ShowLight1 and
-   ShowFlare, which draw around it */
-static PD_VIEW fx_light_c;
-static IVECTOR *fx_light_vec;
-static IVECTOR fx_light_ivec;
-
 // [A]
-// Reads the float camera of PD (PD_SetObjectRot(NULL)) into fx_cam. It sets the PD transform:
-// call it before the drawing sets its own (PD_SetRotMatrix / PD_SetTransVector).
-void FxReadCamera(void)
+// Adds a primitive to the effects list of the frame (in place of the PSX addPrim at the OT index
+// ot): n 3 or 4 vertices in the PSX order, view their view space positions (NULL with
+// EFX_SCREEN). A list left from a frame that was not drawn is dropped.
+void EfxAddPoly(int ot, int n, int flags, unsigned short tpage, unsigned short clut, const EFX_VERT *v, const VECTOR4 *view)
 {
-	SVECTOR e;
-	PD_VIEW c;
-	int j;
+	EFX_PRIM *p;
+	int i;
 
-	PD_SetObjectRot(NULL);
-	PD_SetTransVector(0, 0, 0);
-
-	for (j = 0; j < 3; j++)
+	if (efx_frame != FrameCnt)
 	{
-		e.vx = (j == 0) ? ONE : 0;
-		e.vy = (j == 1) ? ONE : 0;
-		e.vz = (j == 2) ? ONE : 0;
-		PD_TransformV(&e, &c);
-
-		fx_cam[0][j] = c.x / (float)ONE;
-		fx_cam[1][j] = c.y / (float)ONE;
-		fx_cam[2][j] = c.z / (float)ONE;
-	}
-}
-
-// [A]
-// out = camera * (x, y, z): a camera-relative world vector (world - camera_position) in view
-// space, as PD_SetObjectPos makes the positions of the world.
-void FxCamView(float x, float y, float z, PD_VIEW *out)
-{
-	out->x = fx_cam[0][0] * x + fx_cam[0][1] * y + fx_cam[0][2] * z;
-	out->y = fx_cam[1][0] * x + fx_cam[1][1] * y + fx_cam[1][2] * z;
-	out->z = fx_cam[2][0] * x + fx_cam[2][1] * y + fx_cam[2][2] * z;
-}
-
-// [A]
-// out = c + camera * (obj * v): the vertex v of an object with the matrix obj (NULL: none) around
-// its view position c (the PSX matrix was camera x obj).
-void FxCamObjView(const PD_VIEW *c, const IMATRIX *obj, const SVECTOR *v, PD_VIEW *out)
-{
-	float x, y, z;
-	PD_VIEW d;
-
-	x = v->vx;
-	y = v->vy;
-	z = v->vz;
-
-	if (obj)
-	{
-		x = (obj->m[0][0] * (float)v->vx + obj->m[0][1] * (float)v->vy + obj->m[0][2] * (float)v->vz) / (float)ONE;
-		y = (obj->m[1][0] * (float)v->vx + obj->m[1][1] * (float)v->vy + obj->m[1][2] * (float)v->vz) / (float)ONE;
-		z = (obj->m[2][0] * (float)v->vx + obj->m[2][1] * (float)v->vy + obj->m[2][2] * (float)v->vz) / (float)ONE;
+		efx_count = 0;
+		efx_frame = FrameCnt;
 	}
 
-	FxCamView(x, y, z, &d);
-
-	out->x = c->x + d.x;
-	out->y = c->y + d.y;
-	out->z = c->z + d.z;
-}
-
-// [A]
-// out = c + m * v: a vertex offset in view space by the matrix m (NULL: none) around c, for the
-// sprites the PSX drew with norot or a roll about the view axis.
-void FxLocalView(const PD_VIEW *c, const IMATRIX *m, const SVECTOR *v, PD_VIEW *out)
-{
-	if (m == NULL)
-	{
-		out->x = c->x + v->vx;
-		out->y = c->y + v->vy;
-		out->z = c->z + v->vz;
+	if (efx_count >= EFX_MAX_PRIMS)
 		return;
+
+	p = &efx_prims[efx_count];
+
+	p->ot = ot;
+	p->seq = efx_count;
+	p->n = n;
+	p->flags = flags;
+	p->tpage = tpage;
+	p->clut = clut;
+	p->bias = efx_bias;
+
+	for (i = 0; i < n; i++)
+	{
+		p->v[i] = v[i];
+
+		if (view)
+		{
+			p->x[i] = view[i].vx;
+			p->y[i] = view[i].vy;
+			p->z[i] = view[i].vz;
+		}
+		else
+		{
+			p->x[i] = 0.0f;
+			p->y[i] = 0.0f;
+			p->z[i] = 0.0f;
+		}
 	}
 
-	out->x = c->x + (m->m[0][0] * (float)v->vx + m->m[0][1] * (float)v->vy + m->m[0][2] * (float)v->vz) / (float)ONE;
-	out->y = c->y + (m->m[1][0] * (float)v->vx + m->m[1][1] * (float)v->vy + m->m[1][2] * (float)v->vz) / (float)ONE;
-	out->z = c->z + (m->m[2][0] * (float)v->vx + m->m[2][1] * (float)v->vy + m->m[2][2] * (float)v->vz) / (float)ONE;
+	efx_count++;
 }
 
 // [A]
-// A corner the PSX placed in screen space, dx / dy pixels from the screen point of c: the same
-// offset in view space at the depth of c (dx * z / scr_z), so the quad keeps its size on screen.
-void FxScreenView(const PD_VIEW *c, float dx, float dy, PD_VIEW *out)
+// The PC screen position of a PSX screen point (the PSX picture framed as the PC projection
+// frames it: VertexRotatePers, DIST).
+static void EfxScreenPoint(float px, float py, float *x, float *y)
 {
-	float k;
+	float scale;
 
-	k = c->z / (float)scr_z;
+	/* the scale of the PC projection: ooz_table[z] is its scale / z (the window size over 640 and
+	   the user's screen_scale, ResetViewport), not screen_scale alone */
+	scale = DIST * ooz_table[1] / (float)scr_z;
 
-	out->x = c->x + dx * k;
-	out->y = c->y + dy * k;
-	out->z = c->z;
+	*x = (screen_xmid - VERTEX_SNAPPER) + (px - (float)PSX_GEOM_OFX) * scale / efx_aspect;
+	*y = (screen_ymid - VERTEX_SNAPPER) + (py - (float)PSX_GEOM_OFY) * scale;
 }
 
 // [A]
-// FxRtps of a camera-relative vertex (the drawing set camera, translation dummy), and the vertex
-// in view space with the float camera.
-int FxRtpsCam(const SVECTOR *v, PD_VERT *out, PD_VIEW *view)
+// Projects a view space point to the screen as the PC effects do (debris.c ProjectVertex): x, y,
+// oow, and the texture coordinates over w (SetVertexTexCoord).
+// NOTE: not a function in the original: the PC effect draw functions repeat it
+static void EfxProjectVertex(GrVertex *out, EFX_POINT *p, int textured)
 {
-	FxCamView(v->vx, v->vy, v->vz, view);
-	return FxRtps(v, out);
+	float scale;
+	int iz;
+
+	iz = (int)p->z;
+
+	if (iz < 0)
+		iz = 0;
+	else if (iz >= OOZ_TABLE_SIZE)
+		iz = OOZ_TABLE_SIZE - 1;
+
+	out->oow = ooz_table[iz];
+	scale = DIST * out->oow;
+
+	out->x = p->x * scale + screen_xmid - VERTEX_SNAPPER;
+	out->y = p->y * scale + screen_ymid - VERTEX_SNAPPER;
+
+	if (textured)
+	{
+		out->tmuvtx[0].sow = p->s * out->oow;
+		out->tmuvtx[0].tow = p->t * out->oow;
+	}
+}
+
+// [A]
+// The part of the polygon in[] (count points, in perimeter order) at or beyond the near plane,
+// into out[]; returns its points (0: none).
+static int EfxClipNear(EFX_POINT *in, int count, EFX_POINT *out)
+{
+	EFX_POINT *a;
+	EFX_POINT *b;
+	EFX_POINT *o;
+	float t;
+	int num;
+	int i;
+
+	num = 0;
+
+	for (i = 0; i < count; i++)
+	{
+		a = &in[i];
+		b = &in[i + 1 == count ? 0 : i + 1];
+
+		if (a->z >= EFX_NEAR_Z)
+			out[num++] = *a;
+
+		if ((a->z >= EFX_NEAR_Z) != (b->z >= EFX_NEAR_Z))
+		{
+			t = (EFX_NEAR_Z - a->z) / (b->z - a->z);
+			o = &out[num++];
+
+			o->x = a->x + (b->x - a->x) * t;
+			o->y = a->y + (b->y - a->y) * t;
+			o->z = EFX_NEAR_Z;
+			o->s = a->s + (b->s - a->s) * t;
+			o->t = a->t + (b->t - a->t) * t;
+			o->r = a->r + (b->r - a->r) * t;
+			o->g = a->g + (b->g - a->g) * t;
+			o->b = a->b + (b->b - a->b) * t;
+		}
+	}
+
+	return num;
+}
+
+// [A]
+// The colour combine of the effects, as polydraw.c sets it (the same last_state values): the
+// iterated colour, or texture * iterated colour with the PC alpha test.
+static void EfxSetColorCombine(int textured)
+{
+	if (textured)
+	{
+		if (last_state != EFX_STATE_TEXT3)
+		{
+			grColorCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_LOCAL, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXFALSE);
+			grAlphaCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_ONE, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXTRUE);
+			grAlphaTestFunction(GR_CMP_GREATER);
+			last_state = EFX_STATE_TEXT3;
+		}
+	}
+	else
+	{
+		if (last_state != EFX_STATE_FLAT3)
+		{
+			grColorCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+			grAlphaCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_CONSTANT, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
+			last_state = EFX_STATE_FLAT3;
+		}
+	}
+}
+
+// [A]
+// The blend of a PSX primitive as polydraw.c SetTransparency sets it (the same last_trans_on
+// values): none unless semi-transparent, then by the ABR of the tpage: 0 B/2 + F/2 (TRANS_HALF),
+// 1 B + F (3, additive), 2 B - F (2, the PC subtractive B * (1 - F)), 3 B + F/4 (TRANS_QUARTER:
+// additive, the colour a quarter). Returns the PC transparency.
+static int EfxSetTransparency(int flags, int tpage)
+{
+	int trans;
+
+	trans = 0;
+
+	if (flags & EFX_SEMITRANS)
+	{
+		switch ((tpage >> 5) & 3)
+		{
+			case 0:
+				trans = TRANS_HALF;
+				break;
+			case 1:
+				trans = 3;
+				break;
+			case 2:
+				trans = 2;
+				break;
+			default:
+				trans = TRANS_QUARTER;
+				break;
+		}
+	}
+
+	if (last_trans_on != trans)
+	{
+		switch (trans)
+		{
+			case 0:
+				grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ZERO, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+			case 2:
+				grAlphaBlendFunction(GR_BLEND_ZERO, GR_BLEND_ONE_MINUS_SRC_COLOR, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+			case 3:
+			case TRANS_QUARTER:
+				grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+			case TRANS_HALF:
+				grAlphaBlendFunction(GR_BLEND_SRC_ALPHA, GR_BLEND_ONE_MINUS_SRC_ALPHA, GR_BLEND_ONE, GR_BLEND_ZERO);
+				break;
+		}
+
+		last_trans_on = trans;
+	}
+
+	return trans;
+}
+
+// [A]
+// Draws a primitive of the effects list through Glide: the PSX colours (textured 128 = 1.0, as
+// polydraw.c), the texture of its tpage and CLUT, its blend, the near clip, the PC projection,
+// triangles as a fan. Depth: tested (but EFX_NODEPTHTEST; EFX_SCREEN at the depth of its OT
+// index), written only by the opaque ones; EFX_DECAL biased towards the eye. Effects at or beyond ooz_far_clip are not drawn
+// (the PC: DisplaySmoke ...).
+static void EfxDrawPrim(EFX_PRIM *p)
+{
+	static const int quad_order[4] = { 0, 1, 3, 2 };
+
+	EFX_POINT in[4];
+	EFX_POINT pts[EFX_MAX_CLIP];
+	GrVertex gv[EFX_MAX_CLIP];
+	EFX_VERT *c;
+	int textured;
+	int trans;
+	int count;
+	int k;
+	int i;
+	int far_count;
+	int iz;
+	float scale;
+
+	memset(gv, 0, sizeof(gv));
+
+	textured = (p->flags & EFX_TEXTURED) != 0;
+	scale = textured ? 2.0f : 1.0f;
+	far_count = 0;
+
+	for (i = 0; i < p->n; i++)
+	{
+		k = (p->n == 4) ? quad_order[i] : i;
+		c = (p->flags & EFX_GOURAUD) ? &p->v[k] : &p->v[0];
+
+		in[i].x = p->x[k];
+		in[i].y = p->y[k];
+		in[i].z = p->z[k];
+		in[i].s = (float)p->v[k].u;
+		in[i].t = (float)p->v[k].v;
+
+		if (textured && (p->flags & EFX_SHADETEX))
+		{
+			in[i].r = 255.0f;
+			in[i].g = 255.0f;
+			in[i].b = 255.0f;
+		}
+		else
+		{
+			in[i].r = (float)c->r * scale;
+			in[i].g = (float)c->g * scale;
+			in[i].b = (float)c->b * scale;
+
+			if (in[i].r > 255.0f)
+				in[i].r = 255.0f;
+			if (in[i].g > 255.0f)
+				in[i].g = 255.0f;
+			if (in[i].b > 255.0f)
+				in[i].b = 255.0f;
+		}
+
+		if (in[i].z >= (float)ooz_far_clip)
+			far_count++;
+	}
+
+	// NOTE: [A] psx-pc: with the bilinear filter the texture coordinates go half a texel in from the
+	// edges of the primitive's texels, so the filter does not take the next picture of the page
+	// (the lens flares, the lights: the PSX pages hold many)
+	if (textured && gBilinearFiltering)
+	{
+		float smin, smax, tmin, tmax;
+
+		smin = smax = in[0].s;
+		tmin = tmax = in[0].t;
+
+		for (i = 1; i < p->n; i++)
+		{
+			if (in[i].s < smin) smin = in[i].s;
+			if (in[i].s > smax) smax = in[i].s;
+			if (in[i].t < tmin) tmin = in[i].t;
+			if (in[i].t > tmax) tmax = in[i].t;
+		}
+
+		for (i = 0; i < p->n; i++)
+		{
+			if (smax > smin)
+				in[i].s += in[i].s == smin ? 0.5f : (in[i].s == smax ? -0.5f : 0.0f);
+
+			if (tmax > tmin)
+				in[i].t += in[i].t == tmin ? 0.5f : (in[i].t == tmax ? -0.5f : 0.0f);
+		}
+	}
+
+	if (p->flags & EFX_SCREEN)
+	{
+		/* the depth of its OT index (the PSX OT index of a primitive is its screen z / 8), so the
+		   world nearer than that covers it, as the PSX drew that over it: the haze of the
+		   lightning (the far end of the OT) lights the sky only, the lens flare is over all */
+		iz = p->ot * 8;
+
+		if (iz < 1)
+			iz = 1;
+		else if (iz >= OOZ_TABLE_SIZE)
+			iz = OOZ_TABLE_SIZE - 1;
+
+		count = p->n;
+
+		for (i = 0; i < count; i++)
+		{
+			k = (p->n == 4) ? quad_order[i] : i;
+			pts[i] = in[i];
+			EfxScreenPoint((float)p->v[k].x, (float)p->v[k].y, &gv[i].x, &gv[i].y);
+			gv[i].oow = ooz_table[iz];
+
+			if (textured)
+			{
+				gv[i].tmuvtx[0].sow = pts[i].s * gv[i].oow;
+				gv[i].tmuvtx[0].tow = pts[i].t * gv[i].oow;
+			}
+		}
+	}
+	else
+	{
+		if (far_count == p->n)
+			return;
+
+		count = EfxClipNear(in, p->n, pts);
+
+		if (count < 3)
+			return;
+
+		for (i = 0; i < count; i++)
+			EfxProjectVertex(&gv[i], &pts[i], textured);
+	}
+
+	EfxSetColorCombine(textured);
+
+	if (textured)
+		SetPsxTexture(p->tpage, p->clut);
+
+	trans = EfxSetTransparency(p->flags, p->tpage);
+
+	for (i = 0; i < count; i++)
+	{
+		if (trans == TRANS_QUARTER)
+		{
+			pts[i].r *= 0.25f;
+			pts[i].g *= 0.25f;
+			pts[i].b *= 0.25f;
+		}
+
+		gv[i].r = pts[i].r;
+		gv[i].g = pts[i].g;
+		gv[i].b = pts[i].b;
+		gv[i].a = (trans == TRANS_HALF) ? 128.0f : 0.0f;
+	}
+
+	EnableDepthMask(trans == 0 && (p->flags & (EFX_DECAL | EFX_NODEPTHTEST | EFX_SCREEN)) == 0);
+
+	if (p->flags & EFX_NODEPTHTEST)
+		grDepthBufferFunction(GR_CMP_ALWAYS);
+
+	if (p->bias != 0 && (p->flags & EFX_SCREEN) == 0)
+	{
+		// NOTE: [A] psx-pc: the PC lights' bias as the 3dfx w-buffer took it: added to the 16 bit
+		// floating point w (12 bit mantissa), so it moves the polygon a share of its distance
+		// (bias / 4096 of the octave; / 6144 taken as the mean), not a fixed z as the PC's D3D path
+		// and glide_gl (negative levels x 0.03846 in z units) do; the lamp post around a light
+		// would cut it with a fixed few units
+		float zmin;
+		float level;
+
+		zmin = pts[0].z;
+
+		for (i = 1; i < count; i++)
+			if (pts[i].z < zmin)
+				zmin = pts[i].z;
+
+		level = zmin * (float)p->bias / 6144.0f / 0.03846f;
+
+		if (level < -32767.0f)
+			level = -32767.0f;
+
+		grDepthBiasLevel((FxI16)level);
+	}
+	else if (p->flags & EFX_DECAL)
+		grDepthBiasLevel(EFX_DECAL_BIAS);
+
+	for (i = 1; i + 1 < count; i++)
+		guDrawTriangleWithClip(&gv[0], &gv[i], &gv[i + 1]);
+
+	if (p->bias != 0 || (p->flags & EFX_DECAL))
+		grDepthBiasLevel(0);
+
+	if (p->flags & EFX_NODEPTHTEST)
+		grDepthBufferFunction(GR_CMP_LEQUAL);
+}
+
+// [A]
+// The order of the PSX ordering table: the highest OT index first; within one, the primitive
+// added last first (addPrim links at the head).
+static int EfxCompare(const void *a, const void *b)
+{
+	const EFX_PRIM *pa = *(const EFX_PRIM * const *)a;
+	const EFX_PRIM *pb = *(const EFX_PRIM * const *)b;
+
+	if (pa->ot != pb->ot)
+		return pa->ot > pb->ot ? -1 : 1;
+
+	return pa->seq > pb->seq ? -1 : (pa->seq < pb->seq ? 1 : 0);
+}
+
+// [0x4ac59f] [D] [A]
+// Empties the lists of lights added each frame.
+// NOTE: [A] psx-pc: the effects list of the PSX effects (EfxAddPoly); the PC lists of its own
+// lights are not kept.
+void StartOfEffectsFrame(void)
+{
+	efx_count = 0;
+	efx_frame = FrameCnt;
+#if 0 // the PC lists
+	num_light_flares = 0;
+	num_traffic_lights = 0;
+	num_brake_lights = 0;
+	smoke_table = NULL;
+	lights = lights_array;
+	tlights = tlights_array;
+	brake_lights = brake_lights_array;
+	light_flares = light_flares_array;
+#endif
+}
+
+// [0x4ac6fa] [D] [A]
+// Draws the depth sorted smoke and lights (smoke_table, see DrawSmokeEffects), additive.
+// NOTE: [A] psx-pc: the effects list of the frame (EfxAddPoly) in the order of the PSX ordering
+// table (EfxCompare), each primitive with its own PSX blend and texture (EfxDrawPrim) in place of
+// the PC's additive smoke_table; the depth mask is put back after it. last_state /
+// last_trans_on are left as polydraw.c reads them.
+void DisplaySortedEffectsList(void)
+{
+	int depth_mask;
+	int i;
+
+	if (efx_frame != FrameCnt)
+		efx_count = 0;
+
+	if (efx_count == 0 || !glide_active)
+		return;
+
+	for (i = 0; i < efx_count; i++)
+		efx_order[i] = &efx_prims[i];
+
+	qsort(efx_order, efx_count, sizeof(efx_order[0]), EfxCompare);
+
+	depth_mask = EnableDepthMask(0);
+
+	for (i = 0; i < efx_count; i++)
+		EfxDrawPrim(efx_order[i]);
+
+	EnableDepthMask(depth_mask);
+#if 0 // the PC smoke_table
+	SMOKE *sm;
+	int depth_mask;
+	int flags;
+
+	if (last_state != TEXT3)
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_LOCAL, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXFALSE);
+		last_state = TEXT3;
+	}
+
+	if (last_trans_on != 3)
+	{
+		grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ONE, GR_BLEND_ZERO, GR_BLEND_ZERO);
+		last_trans_on = 3;
+	}
+
+	depth_mask = EnableDepthMask(0);
+
+	for (sm = smoke_table; sm; sm = sm->next)
+	{
+		flags = sm->flags;
+
+		if (flags & SMOKE_SMOKE)
+			DisplaySmoke(sm);
+		else if (flags & SMOKE_LIGHTFLARE)
+			DrawLightFlare((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_HAZE)
+			DrawLightHaze((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_BACK_INDICATOR)
+			DrawBackIndicatorLight((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_REVERSE_LIGHT)
+			DrawReverseLight((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_BRAKE_LIGHT)
+			DrawBrakeLight((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_FRONT_INDICATOR)
+			DrawFrontIndicatorLight((SMOKE_LIGHT *)sm);
+		else if (flags & SMOKE_SPARK)
+			DisplaySpark(sm);
+		else if (flags & SMOKE_WATER)
+			DisplayWater(sm);
+		else if (flags & SMOKE_FLAME)
+			DisplayFlame(sm);
+	}
+
+	EnableDepthMask(depth_mask);
+
+	lastcameraview = cameraview;
+#endif
+}
+
+// [0x4ac666] [D] [A]
+// NOTE: [A] no fade to far_clip: effects go on to ooz_far_clip and searchlights are at the sky's depth
+// NOTE: [A] psx-pc: draws the effects list of the frame (DisplaySortedEffectsList) between
+// SetFarFade(0) and SetFarFade(1), as the PC, and empties it (StartOfEffectsFrame). The PSX moves
+// and draws its effects in HandleDebris, which calls this at its end; the leaves, birds, debris
+// and smoke are in the list (the PSX draws them into the OT). No palette (SwapPalette), fog or
+// spotlights (the PSX has none of these), no MoveHubcap (HandleDebris calls it).
+void DisplayEffects(void)
+{
+	if (glide_active)
+	{
+		SetFarFade(0);
+		DisplaySortedEffectsList();
+		SetFarFade(1);
+	}
+
+	StartOfEffectsFrame();
+#if 0 // the PC
+	SwapPalette(0);
+
+	if (last_state != TEXT3)
+	{
+		grColorCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_LOCAL, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXFALSE);
+		last_state = TEXT3;
+	}
+
+	if (gDoDebris)
+		MoveHubcap(1);
+
+	CurrentRotationMatrix = &inv_camera_matrix;
+
+	SetFarFade(0);
+
+	DisplayLeaves();
+	DisplayBirds();
+	DisplayDebris();
+	DisplaySmokeEffects();
+
+	if (do_fogging)
+		grFogMode(GR_FOG_DISABLE);
+
+	DisplaySortedEffectsList();
+	DrawSpotLights();
+
+	if (do_fogging)
+		grFogMode(GR_FOG_WITH_TABLE);
+
+	SetFarFade(1);
+#endif
+}
+
+// [A]
+// The sun test of the PC DrawLensFlare: how many pixels of an 8 x 8 square at the sun (its PSX
+// screen point px, py), at the far end of the depth buffer, pass the depth test of the world drawn
+// so far (grSstPerfStats). Drawn black and additive, without writing the depth, far fade off.
+static int EfxSunPixels(int px, int py)
+{
+	GrSstPerfStats_t stats;
+	GrVertex a;
+	GrVertex b;
+	GrVertex c;
+	float x;
+	float y;
+	int depth_mask;
+
+	if (!glide_active)
+		return 0;
+
+	EfxScreenPoint((float)px, (float)py, &x, &y);
+
+	SetFarFade(0);
+	EfxSetColorCombine(0);
+	EfxSetTransparency(EFX_SEMITRANS, 0x20);
+	depth_mask = EnableDepthMask(0);
+
+	memset(&a, 0, sizeof(a));
+	memset(&b, 0, sizeof(b));
+	memset(&c, 0, sizeof(c));
+
+	a.x = x + EFX_SUN_TEST_SIZE;
+	a.y = y - EFX_SUN_TEST_SIZE;
+	b.x = x - EFX_SUN_TEST_SIZE;
+	b.y = y + EFX_SUN_TEST_SIZE;
+	c.x = b.x;
+	c.y = a.y;
+	a.oow = EFX_SUN_OOW;
+	b.oow = EFX_SUN_OOW;
+	c.oow = EFX_SUN_OOW;
+
+	grSstResetPerfStats();
+
+	guDrawTriangleWithClip(&a, &b, &c);
+
+	c.x = x + EFX_SUN_TEST_SIZE;
+	c.y = y + EFX_SUN_TEST_SIZE;
+
+	guDrawTriangleWithClip(&a, &b, &c);
+
+	grSstIdle();
+	grSstPerfStats(&stats);
+
+	EnableDepthMask(depth_mask);
+	SetFarFade(1);
+
+	return (int)stats.pixelsOut;
 }
 
 // [0x40BAC] [D] [A]
 // NOTE: the rear pool colour is stored as (r, b, g) >> 1, as in the original.
-// NOTE: [A] psx-pc: the GTE work is FxMatrixRotate / FxRotTrans / FxRtps with PD_SetRotMatrix,
-// the POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c); spolys and primptr (the
-// primitive buffer) are not kept.
-// NOTE: [A] psx-pc: the 3D path: the ground points also go to view space with the float camera
-// (FxCamView); the rear pool is a PD_AddPoly3 (PD_DECAL), the front one gets its view vertices
-// to sQuad (sQuadSetViews). The integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: the GTE work is FxMatrixRotate / FxRotTrans and the integer projection
+// (EfxRtps, no step GTE state); spolys and primptr (the primitive buffer) are not kept.
+// NOTE: [A] psx-pc: the rear pool is drawn by the PC effects drawing: its ground points in view
+// space with the float camera of the PC drawing (EfxRtpsCam), a decal of the effects list
+// (EfxAddPoly, DisplayEffects); the integer projection (EfxRtps) stays for the culling and the
+// OT index. The front pool is drawn by sQuad (shadow.c) with the view vertices of its points
+// (EfxCamView, sQuadSetViews); the rotation and translation the PSX loaded for it (inv_camera_matrix,
+// then fixedMeshMatrix per quad) are not loaded, sQuad works on the points already turned.
 int PlacePoolForCar(int id, CVECTOR *col, int front)
 {
 	int inCar;
@@ -468,8 +1266,9 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 	IVECTOR averagepos;
 	IVECTOR mid_position;
 	IVECTOR toss;
-	PD_VERT p[4];
-	PD_VIEW view[POOL_FRONT_POINTS];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
+	VECTOR4 poolView[POOL_FRONT_POINTS];
 	int z;
 
 	inCar = 0;
@@ -576,28 +1375,25 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 		outPoint->vy = groundHeight - camera_position.vy;
 	}
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	if (poolMode != 0)
 	{
 		for (i = 0; i < POOL_FRONT_POINTS; i++)
 		{
 			FxRotTrans(&inv_camera_matrix, dummy.vx, dummy.vy, dummy.vz, &points[i], NULL, &sout[i]);
-			FxCamView(points[i].vx, points[i].vy, points[i].vz, &view[i]);
+			EfxCamView(points[i].vx, points[i].vy, points[i].vz, &poolView[i]);
 		}
 
 		/* [A] psx-pc: the float view vertices of sout[] for sQuad */
-		sQuadSetViews(sout, view, POOL_FRONT_POINTS);
+		sQuadSetViews(sout, poolView, POOL_FRONT_POINTS);
 
 		indices = (unsigned char *)PoolPrimData;
 
 		for (quad = 0; quad < POOL_FRONT_QUADS; quad++, indices += 4)
 		{
-			PD_SetRotMatrix(&fixedMeshMatrix);
-			PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
-
 			lightLevel = (quad & 2) ? LeftLight : RightLight;
 			light_col = (lightLevel * 4 + lightLevel) * 16;
 
@@ -614,11 +1410,11 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 	}
 	else
 	{
-		FxRtpsCam(&points[0], &p[0], &view[0]);
-		FxRtpsCam(&points[1], &p[1], &view[1]);
-		z = FxRtpsCam(&points[2], &p[2], &view[2]);
+		EfxRtpsCam(&points[0], &p[0], &view[0]);
+		EfxRtpsCam(&points[1], &p[1], &view[1]);
+		z = EfxRtpsCam(&points[2], &p[2], &view[2]);
 
-		FxSetQuadUV(p, &light_pool_texture);
+		EfxSetQuadUV(p, &light_pool_texture);
 
 		p[0].r = col->r >> 1;
 		p[0].g = col->b >> 1;
@@ -629,8 +1425,8 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 
 		if (z >= 50)
 		{
-			FxRtpsCam(&points[3], &p[3], &view[3]);
-			PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p, view);
+			EfxRtpsCam(&points[3], &p[3], &view[3]);
+			EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p, view);
 		}
 	}
 
@@ -955,10 +1751,10 @@ int CreateBirds(IVECTOR *position, int count)
 }
 
 // [0x41690] [D] [A]
-// NOTE: [A] psx-pc: the GTE work is FxApplyInvCamera / FxRtps with the PD projection, the
-// POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c).
-// NOTE: [A] psx-pc: the 3D path: the bird is a view-space quad (PD_AddPoly3) around its position
-// in view space with the float camera; the integer projection stays for the culling and the OT.
+// NOTE: [A] psx-pc: the PC effects drawing: the GTE work is FxApplyInvCamera and the integer
+// projection (EfxRtps: the culling and the OT index); the POLY_FT4 is a quad of the effects list
+// (EfxAddPoly, DisplayEffects) at the same OT index, around the bird's position in view space
+// with the float camera (EfxCamView, EfxLocalView).
 void DisplayBirds(void)
 {
 	BIRD *bird;
@@ -968,16 +1764,16 @@ void DisplayBirds(void)
 	TEXTURE_DETAILS *tex;
 	IVECTOR v;
 	SVECTOR verts[4];
-	PD_VERT p[4];
-	PD_VIEW c;
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 c;
+	VECTOR4 view[4];
 	int k;
 	int z;
 
 	if (birds[0].life == 0)
 		return;
 
-	FxReadCamera();
+	EfxReadCamera();
 
 	bird = birds;
 	for (i = numBirds - 1; i != -1; i--, bird++)
@@ -988,11 +1784,11 @@ void DisplayBirds(void)
 		v.vx = bird->position.vx - camera_position.vx;
 		v.vy = bird->position.vy - camera_position.vy;
 		v.vz = bird->position.vz - camera_position.vz;
-		FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
+		EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
 		FxApplyInvCamera(&v);
 
-		PD_SetTransVector(v.vx, v.vy, v.vz);
-		PD_SetRotMatrix(&norot);
+		EfxSetTransVector(v.vx, v.vy, v.vz);
+		EfxSetRotMatrix(&norot);
 
 		/* out of the 225..13499 depth range: all the birds go */
 		if ((unsigned int)(v.vz - 225) >= 13275)
@@ -1025,12 +1821,12 @@ void DisplayBirds(void)
 		verts[3].vy = h;
 		verts[3].vz = 0;
 
-		FxRtps(&verts[0], &p[0]);
-		FxRtps(&verts[1], &p[1]);
-		z = FxRtps(&verts[2], &p[2]);
+		EfxRtps(&verts[0], &p[0]);
+		EfxRtps(&verts[1], &p[1]);
+		z = EfxRtps(&verts[2], &p[2]);
 
 		tex = (bird->step < 4) ? &bird_texture2 : &bird_texture1;
-		FxSetQuadUV(p, tex);
+		EfxSetQuadUV(p, tex);
 
 		p[0].r = 128;
 		p[0].g = 128;
@@ -1039,12 +1835,12 @@ void DisplayBirds(void)
 		if (z < BIRD_MIN_Z)
 			return;
 
-		FxRtps(&verts[3], &p[3]);
+		EfxRtps(&verts[3], &p[3]);
 
 		for (k = 0; k < 4; k++)
-			FxLocalView(&c, NULL, &verts[k], &view[k]);
+			EfxLocalView(&c, NULL, &verts[k], &view[k]);
 
-		PD_AddPoly3(z >> 3, 4, PD_TEXTURED, tex->tpageid, tex->clutid, p, view);
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED, tex->tpageid, tex->clutid, p, view);
 
 		bird->position.vx += bird->direction.vx;
 		bird->position.vy += bird->direction.vy;
@@ -1972,15 +2768,15 @@ void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_D
 // [0x4428C] [D] [A]
 // NOTE: uses the GTE translation and rotation left by the previous ShowLight call;
 // v1 is not read. The return value is a leftover register (callers ignore it).
-// NOTE: [A] psx-pc: the projection left by ShowLight (PD_SetRotMatrix / PD_SetTransVector), the
-// POLY_FT4 a PD_AddPoly at the same OT index; returns NULL (the original: primptr).
-// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) around the float view position
-// ShowLight left (fx_light_c).
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection left by ShowLight (EfxRtps:
+// the culling and the OT index); the POLY_FT4 is a quad of the effects list (EfxAddPoly, a decal)
+// at the same OT index, around the view position ShowLight left (efx_light_c); returns NULL
+// (the original: primptr).
 char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 	int i;
 	int z;
 
@@ -1997,11 +2793,11 @@ char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *text
 	vert[3].vy = size;
 	vert[3].vz = 0;
 
-	FxRtps(&vert[0], &p[0]);
-	FxRtps(&vert[1], &p[1]);
-	z = FxRtps(&vert[2], &p[2]);
+	EfxRtps(&vert[0], &p[0]);
+	EfxRtps(&vert[1], &p[1]);
+	z = EfxRtps(&vert[2], &p[2]);
 
-	FxSetQuadUV(p, texture);
+	EfxSetQuadUV(p, texture);
 
 	p[0].r = colour->r;
 	p[0].g = colour->g;
@@ -2010,16 +2806,18 @@ char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *text
 	if (z < LIGHT_MIN_Z)
 		return NULL;
 
-	FxRtps(&vert[3], &p[3]);
+	EfxRtps(&vert[3], &p[3]);
 
 	z = (z >> 3) + LightSortCorrect;
 	if (z < 0)
 		z = 0;
 
 	for (i = 0; i < 4; i++)
-		FxLocalView(&fx_light_c, NULL, &vert[i], &view[i]);
+		EfxLocalView(&efx_light_c, NULL, &vert[i], &view[i]);
 
-	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
+	efx_bias = EFX_BIAS_LIGHT;	/* [A] psx-pc: the PC light bias */
+	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
+	efx_bias = 0;
 	return NULL;
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
@@ -2096,15 +2894,15 @@ static void SetPackedXY(short *xy, int packed)
 // [A] the light streak behind a moving lamp or car light: a POLY_G4 from the light's
 // current screen centre back to where it was two frames ago, then a null POLY_FT3 that
 // resets the texture page. Part of ShowLight in the original.
-// NOTE: psx-pc: light is the light's PD vertices; the POLY_G4 is a PD_AddPoly and the null
-// POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order.
-// NOTE: psx-pc: the 3D path: the streak is a view-space quad (PD_AddPoly3) at the depth of the
-// light (c, its float view position): each corner is its PSX screen offset from the light's
-// screen centre, scaled by z / scr_z (FxScreenView). The trails stay PSX screen positions.
-static void AddLightStreak(PD_VERT *light, const PD_VIEW *c, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
+// NOTE: psx-pc: the PC effects drawing: light is the light's vertices (EfxRtps); the streak is a
+// quad of the effects list (EfxAddPoly) at the same OT index, at the depth of the light (c, its
+// float view position): each corner is its PSX screen offset from the light's screen centre,
+// scaled by z / scr_z (EfxScreenView). Additive: the tpage 0x20 of the null POLY_FT3, which the
+// list does not need. The trails stay PSX screen positions.
+static void AddLightStreak(EFX_VERT *light, const VECTOR4 *c, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
 {
-	PD_VERT t[4];
-	PD_VIEW view[4];
+	EFX_VERT t[4];
+	VECTOR4 view[4];
 	int oldX;
 	int oldY;
 	int centreX;
@@ -2179,10 +2977,11 @@ static void AddLightStreak(PD_VERT *light, const PD_VIEW *c, CVECTOR *colour, sh
 	t[3].b = 0;
 
 	for (i = 0; i < 4; i++)
-		FxScreenView(c, (float)(t[i].x - centreX), (float)(t[i].y - centreY), &view[i]);
+		EfxScreenView(c, (float)(t[i].x - centreX), (float)(t[i].y - centreY), &view[i]);
 
-	PD_AddPoly3(otz, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, t, view);
-	PD_AddDrawMode(otz, 0x20);
+	/* [A] psx-pc: the null POLY_FT3 after it (drawn before it) gives the streak the additive
+	   tpage 0x20 */
+	EfxAddPoly(otz, 4, EFX_GOURAUD | EFX_SEMITRANS, 0x20, 0, t, view);
 #if 0 // the PSX primitives
 	POLY_G4 *trail;
 	POLY_FT3 *null;
@@ -2286,7 +3085,7 @@ static void AddLightStreak(PD_VERT *light, const PD_VIEW *c, CVECTOR *colour, sh
 
 // [A] a light that did not move on screen last frame: all its trail points to the centre.
 // NOTE: psx-pc: light is the light's PD vertices (x0/x3: light[0], light[3]).
-static void ResetLightTrails(PD_VERT *light, SXYPAIR *trails, short *clock)
+static void ResetLightTrails(EFX_VERT *light, SXYPAIR *trails, short *clock)
 {
 	int i;
 
@@ -2301,20 +3100,19 @@ static void ResetLightTrails(PD_VERT *light, SXYPAIR *trails, short *clock)
 
 // [0x4449C] [D] [A]
 // NOTE: returns 0; the original returns a leftover register (callers ignore it).
-// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
-// the PD projection (left for ShowLight1), the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the light is a view-space quad (PD_AddPoly3) around v1 in view
-// space with the float camera (kept in fx_light_c for ShowLight1 and ShowFlare), its streak a
-// view-space quad at its depth (AddLightStreak). The integer projection stays for the culling,
-// the OT index and the light trails.
-// The light quads of ShowLight, ShowLight1 and ShowFlare are PD_DECAL (moved towards the eye),
-// as the PC biases its lights and flares (grDepthBiasLevel -90 .. -250 in its debris.c), so the
-// lamp model around them does not cut them.
+// NOTE: [A] psx-pc: the PC effects drawing: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE
+// matrix and translation the integer projection (EfxRtps, left for ShowLight1: the culling, the
+// OT index and the light trails of Known_Lamps / car_data). The POLY_FT4 is a quad of the effects
+// list (EfxAddPoly) at the same OT index, around v1 in view space with the float camera (kept in
+// efx_light_c for ShowLight1 and ShowFlare); its streak a quad at its depth (AddLightStreak).
+// The light quads of ShowLight, ShowLight1 and ShowFlare take the PC light bias (efx_bias
+// EFX_BIAS_LIGHT, -200; the ground light EFX_BIAS_GROUND, -250), as the 3dfx w-buffer took it (a
+// share of the distance, EfxDrawPrim), so the lamp model around them does not cut them.
 int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 	int i;
 	int z;
 	int tail;
@@ -2322,15 +3120,15 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	LAMP_STREAK *lamp;
 	CAR_DATA *cp;
 
-	FxReadCamera();
-	FxCamView((short)v1->vx, (short)v1->vy, (short)v1->vz, &fx_light_c);
+	EfxReadCamera();
+	EfxCamView((short)v1->vx, (short)v1->vy, (short)v1->vz, &efx_light_c);
 
 	FxApplyInvCamera(v1);
-	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
-	PD_SetRotMatrix(&norot);
+	EfxSetTransVector(v1->vx, v1->vy, v1->vz);
+	EfxSetRotMatrix(&norot);
 
-	fx_light_vec = v1;
-	fx_light_ivec = *v1;
+	efx_light_vec = v1;
+	efx_light_ivec = *v1;
 
 	vert[0].vx = (-3 * size) >> 1;
 	vert[0].vy = -size;
@@ -2345,11 +3143,11 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	vert[3].vy = size;
 	vert[3].vz = 0;
 
-	FxRtps(&vert[0], &p[0]);
-	FxRtps(&vert[1], &p[1]);
-	z = FxRtps(&vert[2], &p[2]);
+	EfxRtps(&vert[0], &p[0]);
+	EfxRtps(&vert[1], &p[1]);
+	z = EfxRtps(&vert[2], &p[2]);
 
-	FxSetQuadUV(p, texture);
+	EfxSetQuadUV(p, texture);
 
 	p[0].r = colour->r;
 	p[0].g = colour->g;
@@ -2358,7 +3156,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	if (z < LIGHT_MIN_Z)
 		return 0;
 
-	FxRtps(&vert[3], &p[3]);
+	EfxRtps(&vert[3], &p[3]);
 
 	z = (z >> 3) + LightSortCorrect;
 	if (z < 0)
@@ -2367,9 +3165,11 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	tail = (z >= LIGHT_FAR_Z) ? 0 : (LIGHT_FAR_Z - z) >> 13;
 
 	for (i = 0; i < 4; i++)
-		FxLocalView(&fx_light_c, NULL, &vert[i], &view[i]);
+		EfxLocalView(&efx_light_c, NULL, &vert[i], &view[i]);
 
-	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
+	efx_bias = EFX_BIAS_LIGHT;	/* [A] psx-pc: the PC light bias */
+	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
+	efx_bias = 0;
 
 	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
 	{
@@ -2377,7 +3177,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 		lamp = &Known_Lamps[LightIndex];
 
 		if (CameraChanged == 0 && lamp->clock == FrameCnt - 1)
-			AddLightStreak(p, &fx_light_c, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
+			AddLightStreak(p, &efx_light_c, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
 		else
 			ResetLightTrails(p, lamp->light_trails, &lamp->clock);
 
@@ -2399,7 +3199,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	cp = &car_data[gcar_num];
 
 	if (CameraChanged == 0 && cp->old_clock[index] == FrameCnt - 1)
-		AddLightStreak(p, &fx_light_c, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
+		AddLightStreak(p, &efx_light_c, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
 	else
 		ResetLightTrails(p, cp->light_trails[index], &cp->old_clock[index]);
 
@@ -2512,19 +3312,19 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 
 // [0x451A8] [D] [A]
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
-// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
-// on the ground (PD_DECAL); the integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection (EfxRtps: the culling and the
+// OT index); the POLY_FT4 is a quad of the effects list (EfxAddPoly) on the ground (a decal) at the
+// same OT index, its corners in view space with the float camera (EfxRtpsCam).
 char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 {
 	SVECTOR vert[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 	int z;
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	vert[0].vx = v1->vx - size;
 	vert[0].vy = v1->vy;
@@ -2539,12 +3339,12 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	vert[3].vy = v1->vy;
 	vert[3].vz = v1->vz - size;
 
-	FxRtpsCam(&vert[0], &p[0], &view[0]);
-	FxRtpsCam(&vert[1], &p[1], &view[1]);
-	z = FxRtpsCam(&vert[2], &p[2], &view[2]);
+	EfxRtpsCam(&vert[0], &p[0], &view[0]);
+	EfxRtpsCam(&vert[1], &p[1], &view[1]);
+	z = EfxRtpsCam(&vert[2], &p[2], &view[2]);
 
 	/* the light texture's u/v with the lens flare's page and CLUT, as in the original */
-	FxSetQuadUV(p, &light_texture);
+	EfxSetQuadUV(p, &light_texture);
 
 	p[0].r = colour->r;
 	p[0].g = colour->g;
@@ -2553,8 +3353,10 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	/* only 150..10000 deep */
 	if ((unsigned int)(z - 150) < 9851)
 	{
-		FxRtpsCam(&vert[3], &p[3], &view[3]);
-		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p, view);
+		EfxRtpsCam(&vert[3], &p[3], &view[3]);
+		efx_bias = EFX_BIAS_GROUND;	/* [A] psx-pc: the PC light bias */
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p, view);
+		efx_bias = 0;
 	}
 
 	return NULL;
@@ -2624,19 +3426,20 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 }
 
 // [0x45460] [D] [A]
-// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
-// on the ground (PD_DECAL); the integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection (EfxRtps: the culling and the
+// OT index); the POLY_FT4 is a quad of the effects list (EfxAddPoly) on the ground (a decal,
+// subtractive by its tpage) at the same OT index, its corners in view space with the float camera
+// (EfxRtpsCam).
 void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 {
 	SVECTOR vert[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 	int z;
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	vert[0].vx = v1->vx - size;
 	vert[0].vy = v1->vy;
@@ -2651,12 +3454,12 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 	vert[3].vy = v1->vy;
 	vert[3].vz = v1->vz - size;
 
-	FxRtpsCam(&vert[0], &p[0], &view[0]);
-	FxRtpsCam(&vert[1], &p[1], &view[1]);
-	z = FxRtpsCam(&vert[2], &p[2], &view[2]);
+	EfxRtpsCam(&vert[0], &p[0], &view[0]);
+	EfxRtpsCam(&vert[1], &p[1], &view[1]);
+	z = EfxRtpsCam(&vert[2], &p[2], &view[2]);
 
 	/* the lens flare's u/v with the light's page (subtractive) and CLUT, as in the original */
-	FxSetQuadUV(p, &lensflare_texture);
+	EfxSetQuadUV(p, &lensflare_texture);
 
 	p[0].r = colour->r;
 	p[0].g = colour->g;
@@ -2664,8 +3467,8 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 
 	if ((unsigned int)(z - 150) < 9851)
 	{
-		FxRtpsCam(&vert[3], &p[3], &view[3]);
-		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_texture.tpageid | 0x40, light_texture.clutid, p, view);
+		EfxRtpsCam(&vert[3], &p[3], &view[3]);
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, light_texture.tpageid | 0x40, light_texture.clutid, p, view);
 	}
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
@@ -2730,35 +3533,37 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 
 // [0x45718] [D] [A]
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
-// NOTE: [A] psx-pc: the matrix and translation go to the PD projection, the POLY_FT4 is a
-// PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) turned by temp_matrix around the
-// light's float view position (fx_light_c of the ShowLight that turned v1 into view space; else
-// v1 itself); the integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: the PC effects drawing: the matrix and translation go to the integer
+// projection (EfxRtps: the culling and the OT index); the POLY_FT4 is a quad of the effects list
+// (EfxAddPoly, a decal as the PC biases its flares) turned by temp_matrix around the light's view
+// position with the float camera (efx_light_c of the ShowLight that turned v1 into view space;
+// else v1 itself).
 char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 {
 	SVECTOR vert[4];
 	SVECTOR direction;
 	IMATRIX temp_matrix;
-	PD_VERT p[4];
-	PD_VIEW c;
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 c;
+	VECTOR4 view[4];
 	int i;
 	int z;
 
 	/* v1 is in view space (ShowLight turned it) */
-	if (v1 == fx_light_vec && v1->vx == fx_light_ivec.vx && v1->vy == fx_light_ivec.vy && v1->vz == fx_light_ivec.vz)
+	if (v1 == efx_light_vec && v1->vx == efx_light_ivec.vx && v1->vy == efx_light_ivec.vy && v1->vz == efx_light_ivec.vz)
 	{
-		c = fx_light_c;
+		c = efx_light_c;
 	}
 	else
 	{
-		c.x = (float)v1->vx;
-		c.y = (float)v1->vy;
-		c.z = (float)v1->vz;
+		/* the PSX view space has the aspect matrix's x scale */
+		c.vx = (float)v1->vx / efx_aspect;
+		c.vy = (float)v1->vy;
+		c.vz = (float)v1->vz;
+		c.vw = 0.0f;
 	}
 
-	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
+	EfxSetTransVector(v1->vx, v1->vy, v1->vz);
 
 	direction.vx = 0;
 	direction.vy = 0;
@@ -2769,7 +3574,7 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 	temp_matrix.m[0][0] = (3 * temp_matrix.m[0][0]) >> 1;
 	temp_matrix.m[0][1] = (3 * temp_matrix.m[0][1]) >> 1;
 	temp_matrix.m[0][2] = (3 * temp_matrix.m[0][2]) >> 1;
-	PD_SetRotMatrix(&temp_matrix);
+	EfxSetRotMatrix(&temp_matrix);
 
 	vert[0].vx = -size;
 	vert[0].vy = -size;
@@ -2784,11 +3589,11 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 	vert[3].vy = size;
 	vert[3].vz = 0;
 
-	FxRtps(&vert[0], &p[0]);
-	FxRtps(&vert[1], &p[1]);
-	z = FxRtps(&vert[2], &p[2]);
+	EfxRtps(&vert[0], &p[0]);
+	EfxRtps(&vert[1], &p[1]);
+	z = EfxRtps(&vert[2], &p[2]);
 
-	FxSetQuadUV(p, &flare_texture);
+	EfxSetQuadUV(p, &flare_texture);
 	p[2].v = flare_texture.coords.v2 - 1;
 	p[3].v = flare_texture.coords.v3 - 1;
 
@@ -2805,12 +3610,14 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 	if (z <= 0)
 		z = 1;
 
-	FxRtps(&vert[3], &p[3]);
+	EfxRtps(&vert[3], &p[3]);
 
 	for (i = 0; i < 4; i++)
-		FxLocalView(&c, &temp_matrix, &vert[i], &view[i]);
+		EfxLocalView(&c, &temp_matrix, &vert[i], &view[i]);
 
-	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, flare_texture.tpageid | 0x20, flare_texture.clutid, p, view);
+	efx_bias = EFX_BIAS_LIGHT;	/* [A] psx-pc: the PC light bias */
+	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, flare_texture.tpageid | 0x20, flare_texture.clutid, p, view);
+	efx_bias = 0;
 
 	return NULL;
 #if 0 // the PSX primitives
@@ -2897,14 +3704,14 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 
 // [0x45A04] [D] [A]
 // NOTE: the splash is drawn at height 50 (just below the road), not at smoke->position.vy.
-// NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
-// on the ground (PD_DECAL); the integer projection stays for the OT index.
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection (EfxRtps: the OT index); the
+// POLY_FT4 is a quad of the effects list (EfxAddPoly) on the ground (a decal) at the same OT
+// index, its corners in view space with the float camera (EfxRtpsCam).
 void DisplayWater(SMOKE *smoke)
 {
 	SVECTOR vert[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 	int size;
 	int z;
 	int z1;
@@ -2912,9 +3719,9 @@ void DisplayWater(SMOKE *smoke)
 	int z3;
 	int z4;
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	size = smoke->start_w;
 
@@ -2931,19 +3738,19 @@ void DisplayWater(SMOKE *smoke)
 	vert[3].vy = 50 - camera_position.vy;
 	vert[3].vz = smoke->position.vz - size - camera_position.vz;
 
-	z1 = FxRtpsCam(&vert[0], &p[0], &view[0]);
-	z2 = FxRtpsCam(&vert[1], &p[1], &view[1]);
-	z3 = FxRtpsCam(&vert[2], &p[2], &view[2]);
-	z4 = FxRtpsCam(&vert[3], &p[3], &view[3]);
+	z1 = EfxRtpsCam(&vert[0], &p[0], &view[0]);
+	z2 = EfxRtpsCam(&vert[1], &p[1], &view[1]);
+	z3 = EfxRtpsCam(&vert[2], &p[2], &view[2]);
+	z4 = EfxRtpsCam(&vert[3], &p[3], &view[3]);
 
 	p[0].r = NightAmbient;
 	p[0].g = NightAmbient;
 	p[0].b = NightAmbient;
-	FxSetQuadUV(p, &sea_texture);
+	EfxSetQuadUV(p, &sea_texture);
 
 	z = (z1 + z2 + z3 + z4) >> 5;
 
-	PD_AddPoly3(z, 4, PD_TEXTURED | PD_DECAL, sea_texture.tpageid, sea_texture.clutid, p, view);
+	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_DECAL, sea_texture.tpageid, sea_texture.clutid, p, view);
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
@@ -3012,21 +3819,21 @@ void DisplayWater(SMOKE *smoke)
 }
 
 // [0x45CEC] [D] [A]
-// NOTE: [A] psx-pc: the PD projection, the POLY_G3 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the vertices in view space with the float camera, a
-// PD_AddPoly3; the integer projection stays for the culling and the OT index.
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection (EfxRtps: the culling and the
+// OT index); the POLY_G3 is a triangle of the effects list (EfxAddPoly) at the same OT index, its
+// vertices in view space with the float camera (EfxRtpsCam).
 void DisplaySpark(SMOKE *spark)
 {
 	SVECTOR v[3];
-	PD_VERT p[3];
-	PD_VIEW view[3];
+	EFX_VERT p[3];
+	VECTOR4 view[3];
 	int z;
 	int i;
 	unsigned char trans;
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	v[0].vx = spark->position.vx - camera_position.vx;
 	v[0].vy = spark->position.vy - camera_position.vy;
@@ -3040,9 +3847,9 @@ void DisplaySpark(SMOKE *spark)
 	v[2].vy = spark->final_tail_pos.vy - camera_position.vy;
 	v[2].vz = spark->final_tail_pos.vz - camera_position.vz;
 
-	FxRtpsCam(&v[0], &p[0], &view[0]);
-	FxRtpsCam(&v[1], &p[1], &view[1]);
-	z = FxRtpsCam(&v[2], &p[2], &view[2]);
+	EfxRtpsCam(&v[0], &p[0], &view[0]);
+	EfxRtpsCam(&v[1], &p[1], &view[1]);
+	z = EfxRtpsCam(&v[2], &p[2], &view[2]);
 
 	trans = spark->transparency;
 
@@ -3095,7 +3902,7 @@ void DisplaySpark(SMOKE *spark)
 	}
 
 	if (z > 50)
-		PD_AddPoly3(z >> 3, 3, PD_GOURAUD, 0, 0, p, view);
+		EfxAddPoly(z >> 3, 3, EFX_GOURAUD, 0, 0, p, view);
 #if 0 // the PSX primitives
 	POLY_G3 *poly;
 	SVECTOR v[3];
@@ -3210,33 +4017,27 @@ void GetSmokeDrift(IVECTOR *Wind)
 	Wind->vz = (-WindMagnitude * SinX) >> 12;
 }
 
-// [A] psx-pc: the DR_MOVE of DrawLensFlare: when the drawing reaches its OT index, the 16x10
-// pixels around the sun are read from the frame into lensflare_buffer (in place of the copy to
-// lensflare_source in VRAM and the StoreImage of it in the next frame).
-static RECT16 lensflare_grab;
-
-static void LensFlareGrab(void *data)
-{
-	RECT16 *rect = (RECT16 *)data;
-
-	PD_ReadPixels(rect->x, rect->y, rect->w, rect->h, (unsigned short *)lensflare_buffer);
-}
+// [A] psx-pc: the pixels of the sun that the PC sun test (EfxSunPixels) found last frame, in place of
+// the 16 x 10 pixels around the sun that the PSX copied (DR_MOVE) and read back (StoreImage)
+static int lensflare_sun_pixels;
 
 // [0x46E44] [D] [A]
 // NOTE: [A] on the host the pixel count stops at the end of lensflare_buffer[160]; the
 // original reads 12 rows of 14 (168) shorts, 8 past the end.
-// NOTE: [A] psx-pc: the projection is the PD one, the POLY_FT4s PD_AddPoly at the same OT index;
-// the DR_MOVE that grabs the pixels around the sun is a PD_AddCallback (LensFlareGrab) at its OT
-// index that reads them from the frame into lensflare_buffer, so StoreImage is gone; the y offset
-// of the draw buffer (disp.y) is not added (one frame on the PC).
+// NOTE: [A] psx-pc: the PC effects drawing: the sun is projected by the integer projection
+// (EfxRtps); the POLY_FT4s are 2D quads of the effects list (EfxAddPoly, EFX_SCREEN) at the same
+// OT index. The DR_MOVE that grabbed the pixels around the sun, and their count next frame, is
+// the sun test of the PC DrawLensFlare (EfxSunPixels: an 8 x 8 square at the far end of the depth
+// buffer, the pixels of it the world drawn so far does not cover), at the same place and with the
+// same screen bounds; lensflare_buffer is not read.
+// NOTE: guess: flare_col = the pixels of the test * 116 / 64: an uncovered sun counts as a grab
+// all white (the 116 shorts the count reads on the host).
 void DrawLensFlare(void)
 {
 	static char last_attempt_failed;
 
 	int flare_col;
 	int i;
-	int j;
-	short *pbuffer;
 	int dx;
 	int dy;
 	int distance;
@@ -3246,7 +4047,8 @@ void DrawLensFlare(void)
 	int x;
 	int y;
 	FLAREREC *pFlareInfo;
-	PD_VERT p[4];
+	EFX_VERT p[4];
+	EFX_VERT sun;
 	RECT16 rect;
 	CVECTOR col;
 	DVECTOR pos;
@@ -3256,37 +4058,23 @@ void DrawLensFlare(void)
 
 	col.r = col.g = col.b = (gNight != 0) ? 96 : 255;
 
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	if (gNight != 0)
-		PD_RotTransPers(&moon_position, &pos, &flarez);
+		flarez = EfxRtps(&moon_position, &sun);
 	else
-		PD_RotTransPers(&sun_position, &pos, &flarez);
+		flarez = EfxRtps(&sun_position, &sun);
 
-	/* how much of the sun was visible: white pixels around it, grabbed last frame */
+	pos.vx = sun.x;
+	pos.vy = sun.y;
+
+	/* how much of the sun was visible: the sun test of last frame */
 	flare_col = 0;
 
 	if (last_attempt_failed == 0)
-	{
-		pbuffer = lensflare_buffer;
-
-		for (i = 2; i < 14; i++)
-		{
-			for (j = 9; j >= 0; j--)
-			{
-				if (pbuffer >= lensflare_buffer + 160)
-					break;
-
-				if (*pbuffer == -1 || *pbuffer == 0x7FFF)
-					flare_col++;
-
-				pbuffer++;
-			}
-
-			pbuffer += 4;
-		}
-	}
+		flare_col = lensflare_sun_pixels * 116 / 64;
 
 	dx = pos.vx - FLARE_SCREEN_CX;
 	dy = pos.vy - FLARE_SCREEN_CY;
@@ -3330,11 +4118,11 @@ void DrawLensFlare(void)
 				p[0].g = (pFlareInfo->transparency.g * intensity) >> 6;
 				p[0].b = (pFlareInfo->transparency.b * intensity) >> 6;
 
-				FxSetQuadUV(p, &lensflare_texture);
+				EfxSetQuadUV(p, &lensflare_texture);
 				p[2].v = lensflare_texture.coords.v2 - 4;
 				p[3].v = lensflare_texture.coords.v3 - 4;
 
-				PD_AddPoly(FLARE_OT, 4, PD_TEXTURED | PD_SEMITRANS, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p);
+				EfxAddPoly(FLARE_OT, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_SCREEN, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p, NULL);
 			}
 		}
 	}
@@ -3347,8 +4135,7 @@ void DrawLensFlare(void)
 	{
 		last_attempt_failed = 0;
 
-		lensflare_grab = rect;
-		PD_AddCallback(FLARE_MOVE_OT, LensFlareGrab, &lensflare_grab);
+		lensflare_sun_pixels = EfxSunPixels(pos.vx, pos.vy);
 	}
 	else
 	{
@@ -3935,11 +4722,10 @@ void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType
 // [0x481C8] [D] [A]
 // NOTE: leaves are passed as DEBRIS (LEAF starts with the same fields); type 1 (leaf) and
 // 2 (litter) are drawn as gouraud quads, the rest as triangles.
-// NOTE: [A] psx-pc: the projection HandleDebris set (PD), the POLY_FT3 / POLY_GT4 PD_AddPoly at
-// the same OT index.
-// NOTE: [A] psx-pc: the 3D path: the vertices in view space with the float camera HandleDebris
-// read (FxReadCamera), PD_AddPoly3; the integer projection stays for the culling and the OT
-// index, the life write of far debris is kept.
+// NOTE: [A] psx-pc: the PC effects drawing: the integer projection HandleDebris set (EfxRtps: the
+// culling and the OT index); the POLY_FT3 / POLY_GT4 are primitives of the effects list
+// (EfxAddPoly) at the same OT index, their vertices in view space with the float camera
+// HandleDebris read (EfxReadCamera, EfxRtpsCam); the life write of far debris is kept.
 void DisplayDebris(DEBRIS *debris, char type)
 {
 	int pos;
@@ -3950,8 +4736,8 @@ void DisplayDebris(DEBRIS *debris, char type)
 	TRI_POINT *tv;
 	IVECTOR debrisvec;
 	SVECTOR v[4];
-	PD_VERT p[4];
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 view[4];
 
 	pos = debris->pos;
 
@@ -3977,9 +4763,9 @@ void DisplayDebris(DEBRIS *debris, char type)
 	v[2].vy = tv->v2.vy + debrisvec.vy;
 	v[2].vz = tv->v2.vz + debrisvec.vz;
 
-	FxRtpsCam(&v[0], &p[0], &view[0]);
-	FxRtpsCam(&v[1], &p[1], &view[1]);
-	z = FxRtpsCam(&v[2], &p[2], &view[2]);
+	EfxRtpsCam(&v[0], &p[0], &view[0]);
+	EfxRtpsCam(&v[1], &p[1], &view[1]);
+	z = EfxRtpsCam(&v[2], &p[2], &view[2]);
 
 	if ((unsigned char)(type - 1) >= 2)
 	{
@@ -3995,7 +4781,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 		p[0].b = debris->rgb.b;
 
 		if (z >= DEBRIS_MIN_Z)
-			PD_AddPoly3(z >> 3, 3, PD_TEXTURED, debris_texture.tpageid, debris_texture.clutid, p, view);
+			EfxAddPoly(z >> 3, 3, EFX_TEXTURED, debris_texture.tpageid, debris_texture.clutid, p, view);
 	}
 	else
 	{
@@ -4004,11 +4790,11 @@ void DisplayDebris(DEBRIS *debris, char type)
 		v[3].vy = debrisvec.vy - tv->v0.vy;
 		v[3].vz = debrisvec.vz - tv->v0.vz;
 
-		FxSetQuadUV(p, &litter_texture);
+		EfxSetQuadUV(p, &litter_texture);
 
 		if (z >= DEBRIS_MIN_Z)
 		{
-			FxRtpsCam(&v[3], &p[3], &view[3]);
+			EfxRtpsCam(&v[3], &p[3], &view[3]);
 
 			/* the original adds to the packed colour word: a channel overflow carries */
 			rgb = (debris->rgb.b << 16) | (debris->rgb.g << 8) | debris->rgb.r;
@@ -4028,7 +4814,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 			p[3].g = rgb3 >> 8;
 			p[3].b = rgb3 >> 16;
 
-			PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_GOURAUD, litter_texture.tpageid, litter_texture.clutid, p, view);
+			EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_GOURAUD, litter_texture.tpageid, litter_texture.clutid, p, view);
 		}
 	}
 #if 0 // the PSX primitives
@@ -4157,10 +4943,12 @@ void DisplayDebris(DEBRIS *debris, char type)
 }
 
 // [0x48660] [D] [A]
-// NOTE: [A] psx-pc: the GTE matrix and translation of the debris and leaves go to the PD
-// projection (PD_SetRotMatrix / PD_SetTransVector); all the moves and table writes are kept.
-// NOTE: [A] psx-pc: the 3D path: reads the float camera (FxReadCamera) for DisplayDebris first.
+// NOTE: [A] psx-pc: the GTE matrix and translation of the debris and leaves go to the integer
+// projection of the PC effects drawing (EfxSetRotMatrix / EfxSetTransVector), after the float
+// camera is read (EfxReadCamera) for DisplayDebris; all the moves and table writes are kept.
 // NOTE: [A] psx-pc: also moves and draws the front wheel tyre smoke (PcSmoke_Handle).
+// NOTE: [A] psx-pc: at its end the effects list of the frame is drawn (DisplayEffects, the PC
+// function): the PSX drew it with the OT at the next SwapDrawBuffers, after this.
 void HandleDebris(void)
 {
 	int count;
@@ -4183,9 +4971,9 @@ void HandleDebris(void)
 	MoveHubcap();
 	DisplayBirds();
 
-	FxReadCamera();
-	PD_SetRotMatrix(&inv_camera_matrix);
-	PD_SetTransVector(zero.vx, zero.vy, zero.vz);
+	EfxReadCamera();
+	EfxSetRotMatrix(&inv_camera_matrix);
+	EfxSetTransVector(zero.vx, zero.vy, zero.vz);
 
 	/* debris: fall and spin until it hits the ground */
 	count = next_debris;
@@ -4410,6 +5198,10 @@ void HandleDebris(void)
 			gRainCount = 0;
 		}
 	}
+
+	/* [A] psx-pc: the effects of the frame drawn by the PC drawing (the PSX OT is drawn at the
+	   next SwapDrawBuffers) */
+	DisplayEffects();
 #if 0 // the PSX primitives
 	int count;
 	int i;
@@ -4661,18 +5453,18 @@ void HandleDebris(void)
 // [0x48E88] [D] [A]
 // NOTE: [A] on the host the OT index is clamped at 0; near smoke ((SZ >> 3) below the
 // sort offset) links before the OT in the original.
-// NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
-// the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
-// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) around the smoke's position in
-// view space with the float camera; a sprite the PSX shrank to 100x100 pixels keeps that size
-// at its depth (FxScreenView). The integer projection stays for the shrink test and the OT.
+// NOTE: [A] psx-pc: the PC effects drawing: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE
+// matrix and translation the integer projection (EfxRtps: the shrink test and the OT index); the
+// POLY_FT4 is a quad of the effects list (EfxAddPoly) at the same OT index around the smoke's
+// position in view space with the float camera; a sprite the PSX shrank to 100x100 pixels keeps
+// that size at its depth (EfxScreenView).
 void DisplaySmoke(SMOKE *smoke)
 {
 	IVECTOR v;
 	SVECTOR smokemesh[4];
-	PD_VERT p[4];
-	PD_VIEW c;
-	PD_VIEW view[4];
+	EFX_VERT p[4];
+	VECTOR4 c;
+	VECTOR4 view[4];
 	int i;
 	int size;
 	int tmode;
@@ -4690,13 +5482,13 @@ void DisplaySmoke(SMOKE *smoke)
 	v.vy = smoke->position.vy - camera_position.vy;
 	v.vz = smoke->position.vz - camera_position.vz;
 
-	FxReadCamera();
-	FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
+	EfxReadCamera();
+	EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
 
 	FxApplyInvCamera(&v);
 
-	PD_SetTransVector(v.vx, v.vy, v.vz);
-	PD_SetRotMatrix(&norot);
+	EfxSetTransVector(v.vx, v.vy, v.vz);
+	EfxSetRotMatrix(&norot);
 
 	smokemesh[0].vx = -((size * 3) >> 1);
 	smokemesh[0].vy = -size;
@@ -4711,9 +5503,9 @@ void DisplaySmoke(SMOKE *smoke)
 	smokemesh[3].vy = size;
 	smokemesh[3].vz = 0;
 
-	FxRtps(&smokemesh[0], &p[0]);
-	FxRtps(&smokemesh[1], &p[1]);
-	z = FxRtps(&smokemesh[2], &p[2]);
+	EfxRtps(&smokemesh[0], &p[0]);
+	EfxRtps(&smokemesh[1], &p[1]);
+	z = EfxRtps(&smokemesh[2], &p[2]);
 
 	tmode = 0x20;
 	trans = smoke->transparency;
@@ -4800,9 +5592,9 @@ void DisplaySmoke(SMOKE *smoke)
 		otSub = 25;
 	}
 
-	FxRtps(&smokemesh[3], &p[3]);
+	EfxRtps(&smokemesh[3], &p[3]);
 
-	FxSetQuadUV(p, &smoke_texture);
+	EfxSetQuadUV(p, &smoke_texture);
 	p[2].v = smoke_texture.coords.v2 - 4;
 	p[3].v = smoke_texture.coords.v3 - 4;
 
@@ -4822,15 +5614,15 @@ void DisplaySmoke(SMOKE *smoke)
 		SetPackedXY(&p[3].x, ((cy + 50) << 16) + cx + 50);
 
 		for (i = 0; i < 4; i++)
-			FxScreenView(&c, (float)(p[i].x - cx), (float)(p[i].y - cy), &view[i]);
+			EfxScreenView(&c, (float)(p[i].x - cx), (float)(p[i].y - cy), &view[i]);
 	}
 	else
 	{
 		for (i = 0; i < 4; i++)
-			FxLocalView(&c, NULL, &smokemesh[i], &view[i]);
+			EfxLocalView(&c, NULL, &smokemesh[i], &view[i]);
 	}
 
-	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p, view);
+	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p, view);
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	IVECTOR v;
@@ -5006,17 +5798,33 @@ void DisplaySmoke(SMOKE *smoke)
 
 // [0x493CC] [D] [A]
 // NOTE: bot_col is not used.
-// NOTE: [A] psx-pc: the TILE is a PD_AddTile and the null POLY_FT3 a PD_AddDrawMode at the same
-// OT index, in the same order.
+// NOTE: [A] psx-pc: the PC effects drawing: the TILE is a 2D quad of the effects list
+// (EfxAddPoly, EFX_SCREEN) over the PSX screen at the same OT index; the null POLY_FT3 that the
+// PSX draws before it gives it the additive tpage 0x20.
 void add_haze(int top_col, int bot_col, short ot_pos)
 {
+	EFX_VERT p[4];
+	int i;
+
 	if (top_col < 10 || FastForward != 0)
 		return;
 
-	PD_AddTile(ot_pos, PD_SEMITRANS, 0, 0, 512, 240, PD_RGB(top_col, top_col, top_col));
+	memset(p, 0, sizeof(p));
+
+	p[1].x = 512;
+	p[2].y = 240;
+	p[3].x = 512;
+	p[3].y = 240;
+
+	for (i = 0; i < 4; i++)
+	{
+		p[i].r = top_col;
+		p[i].g = top_col;
+		p[i].b = top_col;
+	}
 
 	/* a null triangle sets the additive texture page for the tile */
-	PD_AddDrawMode(ot_pos, 0x20);
+	EfxAddPoly(ot_pos, 4, EFX_SEMITRANS | EFX_SCREEN, 0x20, 0, p, NULL);
 #if 0 // the PSX primitives
 	TILE *polys;
 	POLY_FT3 *null;

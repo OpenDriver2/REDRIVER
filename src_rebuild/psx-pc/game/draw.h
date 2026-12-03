@@ -129,8 +129,34 @@ void SkipDrawPOLY(void);                                                        
 void DrawPOLYGT3_CAR(void);                                                     /* 0x38DA4 */
 void DrawPOLYGT4_CAR(void);                                                     /* 0x390C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void DrawMap(void);	/* [A] psx-pc: DrawMapPSX (0x2C8FC) replaced by the PC DrawMap (map.c 0x4f0a14) */
+void DrawCellObject(CELL_OBJECT *cop);				/* [A] psx-pc: the PC map.c 0x4f02ab */
+void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop);	/* [A] psx-pc: the PC map.c 0x4f05d7 */
+void DrawWater(void);								/* [A] psx-pc: the PC map.c 0x4f1429 */
+void DrawTransparentObjects(void);					/* [A] psx-pc: the PC map.c 0x4f1484 */
 extern void (*PolygonDrawFunction[56])(void);						/* 0x89FFC */
 extern void (*modelPolyDrawFuncs[8])(void);							/* 0x8A1BC */
+/* [A] psx-pc: the PC drawing of the world objects (draw.c, docs/psx_pc_render.md wave 2 B) */
+typedef struct DRAW_POLY		/* a polygon the PSX builds itself, for DrawGlidePoly */
+{
+	int n;						/* 3 or 4 */
+	int vi[4];					/* the vertex indices (BeginGlideModel's verts), in perimeter order */
+	unsigned int rgb[4];		/* 0xBBGGRR: one ([0]), per vertex with gouraud; textured: [0] as combointensity */
+	int gouraud;
+	int textured;
+	int tset;					/* textured: the texture set (texture_pages) */
+	int tex;					/* textured: the texture of the set (texture_cluts) */
+	unsigned short uv[4];		/* textured: the uvs (u low byte) */
+} DRAW_POLY;
+#define GLIDEPOLY_TWOSIDED	0x1
+#define GLIDEPOLY_DECAL		0x2
+#define GLIDEPOLY_BACKDROP	0x4
+int BeginGlideModel(const IMATRIX *rot, int rot_in_view, int wx, int wy, int wz, int radius, SVECTOR *verts);	/* [A] */
+void EndGlideModel(void);																						/* [A] */
+void DrawGlidePoly(const DRAW_POLY *dp, int trans, int flags);													/* [A] */
+int GlideAbrTrans(unsigned int tpage);																			/* [A] */
+void SetModelDrawObject(const IMATRIX *obj, int wx, int wy, int wz);											/* [A] */
+void SetModelDrawView(const IMATRIX *view, int wx, int wy, int wz);											/* [A] */
 /* ---- end of hand-written ---- */
 
 #endif

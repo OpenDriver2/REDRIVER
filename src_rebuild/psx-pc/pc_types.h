@@ -65,4 +65,18 @@ typedef struct HARDWARE_SETTINGS
 	unsigned short *texlookup16;
 } HARDWARE_SETTINGS;
 
+// a model vertex of the PC drawing (game6.4g/dr_types.h), rotated and projected once per object
+// (conv_points, VertexRotatePers)
+typedef struct VERTEX
+{
+	int computed;		// current_vertex_computed_value when done this frame
+	float oow;
+	float ooz;
+	float vx;
+	float vy;
+	float vz;
+	float tx;			// rotated x / y before the projection
+	float ty;
+} VERTEX;
+
 #endif // PC_TYPES_H

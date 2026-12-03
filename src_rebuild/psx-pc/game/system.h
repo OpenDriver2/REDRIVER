@@ -218,6 +218,9 @@ void InitMemoryMap(void);					/* [A] sets the pointers above */
 extern int gSkipPresent;					/* [A] SwapDrawBuffers does not present (Fast Forward) */
 #endif
 
+/* [A] psx-pc: -screenshot <file> <frame> (host_main.c), saved by SwapDrawBuffers */
+extern char gScreenshotFile[128];
+extern int gScreenshotFrame;
 /* ---- end of hand-written ---- */
 
 #endif
