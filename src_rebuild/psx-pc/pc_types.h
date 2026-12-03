@@ -79,4 +79,42 @@ typedef struct VERTEX
 	float ty;
 } VERTEX;
 
+// sound.h of the PC engine (eax/pcsound.c, eax/alsound.c)
+
+typedef int LONGVECTOR3[3];
+
+typedef struct SOUND_CALLBACKS
+{
+	void (*CloseAudio)(void);
+	int (*EnableDoppler)(int);
+	void (*StartFrame)(void);
+	void (*EndFrame)(void);
+	void (*SetMasterVolume)(int);
+	void (*SetSoundFormat)(int, int);
+	void (*SetSpeakerMode)(int);
+	void (*SetWorldStats)(float, float, float, float, float);
+	void (*SetEnvironment)(int);
+	int (*LoadSoundBuffer)(int, char *);
+	int (*DuplicateSample)(int, int);
+	void (*ReleaseSample)(int);
+	void (*SetListenerPosition)(float, float, float);
+	void (*SetListenerOrientation)(float, float, float, float, float, float);
+	void (*SetListenerVelocity)(float, float, float);
+	int (*PlayChannel)(int, int);
+	void (*StopChannel)(int);
+	void (*RestartChannel)(int);
+	void (*SetChannelVolume)(int, int);
+	void (*SetChannelFrequency)(int, int);
+	void (*SetChannelPosition)(int, float, float, float);
+	void (*SetChannelVelocity)(int, float, float, float);
+	void (*SetChannelMode)(int, int);
+	void (*GetChannelStatus)(int, void *);
+} SOUND_CALLBACKS;
+
+typedef struct DSOUND_CARD_INFO
+{
+	int field_00;
+	char name[32];
+} DSOUND_CARD_INFO;
+
 #endif // PC_TYPES_H

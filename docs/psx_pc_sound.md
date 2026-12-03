@@ -1,7 +1,7 @@
 # psx-pc sound: the plan (stage 5)
 
-Stage 5 of [psx_platform_update.md](psx_platform_update.md). Not started; this is the agreed plan
-(2026-12-04).
+Stage 5 of [psx_platform_update.md](psx_platform_update.md). The plan agreed on 2026-12-04; steps 1 - 6
+are done, XA (step 7) is not.
 
 Rule: the PC sound engine is taken whole (game6.4g `sound.c`, `eax/alsound.c`, `eax/alstream.cpp`,
 `eax/psxmusic.c`, `eax/xmplay.c`) and the PSX sound content is adapted to it. The sound calls of
@@ -9,9 +9,29 @@ the PSX game code stay as they are. No SPU emulation.
 
 ## State now
 
-- `psx-pc/sound/sound.c`: the bodies of the SPU functions are under `#if 0` (stubs);
-  `SoundTasks`, `InitMusic` (`gamesnd.c`) and `xaplay.c` too.
-- OpenAL is not linked in `premake5_psxpc.lua`; psx-pc has no `eax/`.
+- `psx-pc/eax/`: `pcsound.c` (game6.4g `sound.c`; `PcStartSound`, `PcSetListenerPosition`,
+  `gEffectsVolume` for the PSX-clashing names), `alsound.c`, `alstream.cpp`, `xmplay.c` (untouched),
+  `psxmusic.c` (only the SPU voices, the reverb and the ticker; the song table is gone), and
+  `dr_types.h`, which the `#include "dr_types.h"` of these files finds before the PSX one.
+- `sound/sound.c`: the PSX functions, the `Spu*` calls replaced as in the table of step 3. The
+  first `InitSound` starts the PC sound (`InitHostSound`). The banks get fixed SPU addresses from
+  0x1010 (a guess; they only name the samples).
+- Positioned channels follow `srcposition` (`SetTrackingSound`). The volume sent is `srcvolume`,
+  and the pitch is sent without `dopplerScale`: distance and Doppler are OpenAL's.
+  `ComputeDoppler` still runs; `CalculateVolume` is kept but not called.
+- The sound world is the one the drawing uses: (x, -location.vy, z) with the PSX camera. The PSX
+  camera turns it into the view with no mirror, so it is right-handed like OpenAL. `alsound.c`
+  passes z as it is (`AL_Z`); the PC negates z for the left-handed DirectSound world, which here
+  swapped left and right. The listener is oriented by the drawing's `inv_camera_matrix_f`:
+  front = its z column, top = minus its y column (the view y points down).
+- The listener velocity is the move of car 0 in the follow and in-car cameras (the cars of the PSX
+  `lis_vel`), as the game-fixes fix b3c5f7e. Without it, a camera change made the pitch jump.
+- `InitMusic`: the XM header and song are buffers of their own (`xm_header`, `xm_song`). The heap
+  keeps their room. The XM calls take `PSXMusic_Lock`; with `Song_ID == -1` they are left out.
+- `GameLoop` calls `VsyncProc` twice after the frame wait. `SwapDrawBuffers` calls `UpdateSound`.
+- Check done: `-replay 1 -stepdump` (900 steps), two runs the same.
+- Not done: XA, the reverb of the effects (`SetReverbState`, `AllocateReverb` are left out; the
+  music has the EFX reverb of psxmusic.c), the frontend frames (no `UpdateSound` there yet).
 
 ## The step reads the sound state
 

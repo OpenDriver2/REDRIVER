@@ -17,6 +17,7 @@
 #include "D3DGlide/glide_ptrs.h"
 #include "D3DGlide/system.h"
 #include "game/draw2d.h"
+#include "eax/pcsound.h"	/* [A] psx-pc: UpdateSound */
 #include "shell.h"
 #include <stdlib.h>
 
@@ -789,8 +790,12 @@ static void SaveScreenshot(const char *filename)
 // ClearOTagR) are kept below; the PC device has its own.
 // NOTE: [A] psx-pc: no FadingScreen / gSkipPresent test yet (FadeGameScreen waits for the PC
 // drawing of the fades)
+// NOTE: [A] psx-pc: the PC sound once a frame (UpdateSound, eax/pcsound.c: the listener at the
+// camera, the channel settings of the frame)
 void SwapDrawBuffers(void)
 {
+	UpdateSound();
+
 	if (gl_IsActive())
 	{
 		if (keep_last_frame)

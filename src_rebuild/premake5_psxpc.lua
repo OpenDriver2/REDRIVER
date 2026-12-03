@@ -35,8 +35,10 @@ project "DriverPSXPC"
 
 	files {
 		"psx-pc/**.c",
+		"psx-pc/**.cpp",					-- eax/alstream.cpp, the music stream (stage 5)
 		"psx-pc/**.h",
 		"dependency/glad/src/glad.c",		-- the OpenGL loader of D3DGlide/glide_gl.c (stage 4)
+		"dependency/stb/stb_vorbis.c",		-- the Ogg files of eax/alstream.cpp (stage 5)
 	}
 
 	includedirs {
@@ -50,10 +52,12 @@ project "DriverPSXPC"
 
 	libdirs {
 		"dependency/SDL2/lib/x86",
+		"dependency/openal-soft/lib/x86",	-- the sound of the PC engine (eax/, stage 5)
 	}
 
 	links {
 		"SDL2",
+		"OpenAL32",
 	}
 
 	-- main() with no console window of its own choosing, without SDL2main (as premake5.lua)
@@ -61,6 +65,8 @@ project "DriverPSXPC"
 
 	linkoptions { "/SAFESEH:NO" }
 
-	postbuildcommands {
-		'{COPYFILE} "' .. path.translate(path.getabsolute("dependency/SDL2/lib/x86/SDL2.dll")) .. '" "%{cfg.buildtarget.directory}"',
-	}
+	for _, dll in ipairs({ "dependency/SDL2/lib/x86/SDL2.dll", "dependency/openal-soft/lib/x86/OpenAL32.dll" }) do
+		postbuildcommands {
+			'{COPYFILE} "' .. path.translate(path.getabsolute(dll)) .. '" "%{cfg.buildtarget.directory}"',
+		}
+	end

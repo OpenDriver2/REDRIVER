@@ -332,6 +332,9 @@ static void FadeOutWithDrawGame(int *oldPause)
 // NOTE: psx-pc: the PSX code, Fast Forward included (it draws no game and does not wait); the
 // frame wait counts VBlankCount for VSync(-1). The PSX display calls (SetDispMask, DrawSync, the
 // clear colour) wait for the PC drawing (stage 4).
+// NOTE: [A] psx-pc: VsyncProc (the vertical blank callback of the PSX sound) twice a game frame,
+// after the frame wait, Fast Forward too: the channel times are the same in every run
+// (docs/psx_pc_sound.md).
 void GameLoop(void)
 {
 	static int frame = 0;			// IDB $_frame
@@ -607,6 +610,9 @@ simulation:
 						;
 					frame = VBlankCount();
 				}
+				// [A] psx-pc: the two vertical blanks of the frame (VsyncProc, sound.c)
+				VsyncProc();
+				VsyncProc();
 				++FrameCnt;
 				// [A] psx-pc: DrawSync(0) left out - stage 4
 				if ( AttractMode != 0 && (paddp != 0 || CameraCnt >= *ReplayParameterPtr) )

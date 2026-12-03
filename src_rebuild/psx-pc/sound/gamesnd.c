@@ -4,7 +4,8 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
-// [A] psx-pc: the XM player is eax/xmplay.c of the PC side (stage 5) (#include "xmplay.h")
+#include "eax/xmplay.h"		// [A] psx-pc: the XM player of the PC side (eax/xmplay.c)
+#include "eax/psxmusic.h"	// [A] psx-pc: PSXMusic_Lock, the XM player runs on the stream thread
 #include "xmcompat.h"
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
@@ -415,13 +416,13 @@ void DoDopplerSFX(void)
 	}
 }
 
-/* [0x4CF50] [D] */
+/* [0x4CF50] [D] [A] */
 // NOTE: sound: D2 SoundTasks; cop music once FelonyRating >= 659, listener
 // velocity from the player car, engine/idle/siren channels and speech channel 9.
+// NOTE: [A] psx-pc: XM_SetSongPos with the lock and only with a song set up (xmplay.c would index
+// its tables with -1)
 void SoundTasks(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	unsigned short pos;
 	CAR_DATA *cp;
 	int count;
@@ -431,7 +432,10 @@ void SoundTasks(void)
 	{
 		pos = (unsigned short)coptrackpos[current_music_id];
 		copmusic = 1;
-		XM_SetSongPos(Song_ID, pos);
+		PSXMusic_Lock();
+		if (Song_ID != -1)
+			XM_SetSongPos(Song_ID, pos);
+		PSXMusic_Unlock();
 	}
 	if (cameraview != 2 && cameraview != 0)
 	{
@@ -478,20 +482,22 @@ void SoundTasks(void)
 		}
 		TimeSinceLastSpeech = 0;
 	}
-#endif
 }
 
 /* [0x4D208] [D] [A] */
 // NOTE: gamesnd: D2 InitMusic; MUSIC.BIN entry is three ints
 // (song, samples, end), VAB loaded as sound bank 2.
-// NOTE: [A] XM_HA = 0 before XM_SetFileHeaderAddress. The D1 XM library sets slot 0 there
-// (XM_HeaderAddress[0] = addr, XM_HA = 1); the REDRIVER2 xmplay.c appends to the next slot.
-// InitXMData reads slot 0, so from the second level on it wrote the XM header to the heap of
-// the first level, over the new level's data (the menu after the attract demo, Take a Ride).
+// NOTE: [A] psx-pc: the XM file header and the song are buffers of their own (xm_header, xm_song),
+// set the first time; the heap keeps its room for them (mallocptr). The D1 XM library sets slot 0
+// of the header (XM_HeaderAddress[0] = addr, XM_HA = 1); the REDRIVER2 xmplay.c appends to the next
+// slot and InitXMData reads slot 0, so on the heap it would write the header to the heap of the
+// first level, over the new level's data (the menu after the attract demo, Take a Ride). The XM
+// file itself stays on the heap (music_pt), as the PSX.
+// NOTE: [A] psx-pc: the XM calls with the lock (the stream thread runs XM_Update)
 void InitMusic(int musicnum)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	static unsigned char *xm_header;	// [A] psx-pc
+	static unsigned char *xm_song;		// [A] psx-pc
 	int mode;
 	int depth;
 	char *v4;
@@ -523,12 +529,38 @@ void InitMusic(int musicnum)
 		mallocptr += (musicpos[1] - musicpos[0] + 3) & 0xFFFFFFFC;
 		address = mallocptr;
 		LoadfileSeg("SOUND\\MUSIC.BIN", v4, musicpos[0], musicpos[2] - musicpos[0]);
+		PSXMusic_Lock();
 		if (Song_ID == -1)
 		{
 			VABID = XM_GetFreeVAB();
 			LoadSoundBank(address, sample_len, 2);
 			FileHeaderSize = XM_GetFileHeaderSize();
-			XM_HA = 0;	// [A] slot 0, as the D1 XM library
+			if (xm_header == NULL)
+			{
+				xm_header = (unsigned char *)calloc(1, FileHeaderSize);
+				XM_SetFileHeaderAddress(xm_header);
+			}
+			mallocptr += FileHeaderSize;
+			SongSize = XM_GetSongSize();
+			if (xm_song == NULL)
+				xm_song = (unsigned char *)calloc(1, SongSize);
+			XM_SetSongAddress(xm_song);
+			mallocptr += SongSize;
+		}
+		PSXMusic_Unlock();
+	}
+	PSXMusic_Lock();
+	InitXMData(music_pt, 0, 0);
+	Song_ID = XM_Init(VABID, 0, 0, 16, 1, -1, 0, 0);
+	if (music_paused != 0)
+		XM_Pause(Song_ID);
+	PSXMusic_Unlock();
+#if 0 // the PSX code
+		if (Song_ID == -1)
+		{
+			VABID = XM_GetFreeVAB();
+			LoadSoundBank(address, sample_len, 2);
+			FileHeaderSize = XM_GetFileHeaderSize();
 			XM_SetFileHeaderAddress((unsigned char *)mallocptr);
 			mallocptr += FileHeaderSize;
 			SongSize = XM_GetSongSize();

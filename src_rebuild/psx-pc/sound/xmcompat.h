@@ -4,7 +4,4 @@
 
 int Getlong(char *dest, char *source);	/* XMPLAY.C: copies 4 unaligned bytes */
 
-/* the REDRIVER2 xmplay.c: the next free XM_HeaderAddress slot of XM_SetFileHeaderAddress */
-extern int XM_HA;
-
 #endif
