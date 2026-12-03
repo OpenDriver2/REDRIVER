@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "input.h"			/* [A] psx-pc: SDL fills the PADRAW */
 
 /* NOTE: file-local layouts from psx/types/pad.h and the IDB CAR_DATA dump. */
 
@@ -37,37 +38,55 @@ int gVibration = 1;	/* 0x967EC */
 int gDualShockMax = 255;	/* 0x96A04 */
 int pad_connected = 1;	/* 0x96A08 */
 
-// [0x357B4] [D]
+// [0x357B4] [D] [A]
+// NOTE: [A] psx-pc: Input_Init (input.c) instead of PadInitDirect and PadStartCom
 void InitControllers(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	PadInitDirect(padbuffer[0], padbuffer[1]);
-	/* the original calls PadStartCom through a one-call libpad wrapper (0x7AEB4) */
-	PadStartCom();
+	Input_Init();
 	shakeptr = 0;
 	shake_type = 99;
-#endif
 }
 
 // [0x357F0] [D] [A]
-// NOTE: [A] on the PC PsyCross fills the pad buffers only when asked, as REDRIVER2 does here.
+// NOTE: [A] psx-pc: the keyboard and the game controller fill the pad buffer when asked (input.c),
+// as PsyX_UpdateInput does in REDRIVER2. The menu bindings are used in the frontend, the motel,
+// the pause and the cut scenes, as SwitchMappings of the psx-port.
 void ReadControllers(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-#ifndef PSX
-	PsyX_UpdateInput();
-#endif
+	int menu;
+
+	menu = gInFrontend || gInMotel || pauseflag || (NoPlayerControl != 0 && AttractMode == 0);
+	Input_ReadPad((PADRAW *)padbuffer, menu);
 
 	MapPad(0, (PADRAW *)padbuffer);
-#endif
 }
 
-// [0x35818] [D]
+// [0x35818] [D] [A]
+// NOTE: [A] psx-pc: the pad is always connected and there is no vibration yet; the libpad state
+// and actuator part of the original is kept under #if 0
 int MapPad(int pad, PADRAW *pData)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	int id;
+	unsigned short buttons;
+
+	id = pData->id >> 4;
+	buttons = (unsigned short)((pData->buttons[0] << 8) | pData->buttons[1]);
+	Pads[0].mapped = ~buttons;
+	if ( id == 4 )
+	{
+		Pads[0].type = 1;
+	}
+	else
+	{
+		Pads[0].type = 2;
+		if ( id == 7 )
+			Pads[0].analog = pData->analog[2];
+		else
+			id = 16;
+	}
+	pad_connected = 1;
+	return 1;
+
 #if 0
 	int id;
 	int state;
@@ -127,7 +146,6 @@ int MapPad(int pad, PADRAW *pData)
 	}
 	return result;
 #endif
-	return 0;
 }
 
 // [0x359BC] [D]

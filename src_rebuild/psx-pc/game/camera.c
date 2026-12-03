@@ -630,11 +630,14 @@ void InitialiseFlyBy(int mission)
 		FBnumPoints -= 2;
 }
 
-// [0x6DEC0] [D]
+// [0x6DEC0] [D] [A]
+// NOTE: [A] psx-pc: the primitives are made in DrawFlyByBars each frame (PD), only the state is set
+// here; the PSX set up of flyby_bar_top / flyby_bar_bottom / flyby_fade is kept under #if 0
 void InitFlyByBars(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	flyby_fade_level = 255;
+	flyby_bar_height = 0;
+#if 0 // the PSX code
 	POLY_F4 *top;
 	POLY_F4 *bottom;
 	POLY_G4 *fade;
@@ -670,11 +673,64 @@ void InitFlyByBars(void)
 #endif
 }
 
-// [0x6E040] [D]
+// [A]
+// A screen quad for DrawFlyByBars, the vertices in the PSX order (top left, top right, bottom left,
+// bottom right), all in one colour.
+static void SetFlyByQuad(PD_VERT *v, int y0, int y1, int level)
+{
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].x = (short)((i & 1) ? 512 : 0);
+		v[i].y = (short)((i & 2) ? y1 : y0);
+		v[i].u = 0;
+		v[i].v = 0;
+		v[i].r = (unsigned char)level;
+		v[i].g = (unsigned char)level;
+		v[i].b = (unsigned char)level;
+		v[i].pad = 0;
+	}
+}
+
+// [0x6E040] [D] [A]
+// NOTE: [A] psx-pc: the primitives through PD at OT index 0, added in the original addPrim order:
+// the fade (POLY_G4 with the tpage POLY_GT4 that sets subtraction, abr 2) in modes 1-3, then the
+// black bars (POLY_F4). The bars are 42 - flyby_bar_height high, as the PSX primitives hold them
+// (flyby_bar_height is 0 until mode 4). The PSX code is kept under #if 0.
 void DrawFlyByBars(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PD_VERT v[4];
+	int height;
+
+	if ( (unsigned int)(CurrentGameMode - 1) < 3 )
+	{
+		SetFlyByQuad(v, 0, 256, flyby_fade_level);
+		PD_AddPoly(0, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, v);
+		PD_AddDrawMode(0, GetTPage(0, 2, 0, 0));
+	}
+	else if ( CurrentGameMode == 4 )
+	{
+		flyby_bar_height += 4;
+		if ( flyby_bar_height >= 42 )
+		{
+			flyby_bar_height = 42;
+			cameraview = 0;
+			CurrentGameMode = 5;
+		}
+	}
+
+	height = flyby_bar_height;
+	SetFlyByQuad(v, 0, 42 - height, 0);
+	PD_AddPoly(0, 4, 0, 0, 0, v);
+	SetFlyByQuad(v, height + 214, 256, 0);
+	PD_AddPoly(0, 4, 0, 0, 0, v);
+
+	if ( CurrentGameMode == 3 )
+		flyby_fade_level -= 4;
+	if ( flyby_fade_level <= 0 )
+		flyby_fade_level = 0;
+#if 0 // the PSX code
 	int id;
 	int height;
 	POLY_G4 *fade;

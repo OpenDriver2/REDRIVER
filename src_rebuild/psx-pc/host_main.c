@@ -70,10 +70,17 @@ int main(int argc, char **argv)
 
 	LogHeader();		// the PC WinMain writes it first (debuglog.c)
 
+	// [A] the window size: 1280 x 960 (the PSX 4:3 picture at four times 320 x 240) unless the
+	// config has [render] windowWidth / windowHeight (the psx-port names)
+	display_width = 1280;
+	display_height = 960;
+
 	config = ini_load(configFilename);
 	if (config)
 	{
 		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
+		ini_sget(config, "render", "windowWidth", "%d", &display_width);
+		ini_sget(config, "render", "windowHeight", "%d", &display_height);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
@@ -93,9 +100,13 @@ int main(int argc, char **argv)
 
 	// [A] psx-pc stage 4: the PC window and the OpenGL device (shell.c, gfxinit.c), then the PSX
 	// drawing on it (Engine/psxdraw.c). Without them the game runs as before, without a picture.
-	// NOTE: 640 x 480, the PC default; the PSX screen is scaled to it
-	display_width = 640;
-	display_height = 480;
+	// NOTE: [A] the window size is set above (the PC default is 640 x 480); the PSX screen is
+	// scaled to it
+	if (display_width < 320 || display_height < 240)
+	{
+		display_width = 1280;
+		display_height = 960;
+	}
 	InitTextureStore();
 
 	if (InitWindow() && InitDisplay(2))
