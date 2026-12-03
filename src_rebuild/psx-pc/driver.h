@@ -27,10 +27,12 @@ void psx_srand(unsigned int seed);
 #define USE_CD_FILESYSTEM		0	/* [A] psx-pc: no CD */
 #define ENABLE_GAME_FIXES		1	/* [A] as REDRIVER2: the intentional changes of the original game behaviour (0: as the original) */
 
-#define printMsg				printf
-#define printInfo				printf
-#define printWarning			printf
-#define printError				printf
+/* [A] psx-pc: the console and debug.log, as the PC version logs (debuglog.c) */
+#include "debuglog.h"
+#define printMsg				DebugLogPrintf
+#define printInfo				DebugLogPrintf
+#define printWarning			DebugLogPrintf
+#define printError				DebugLogPrintf
 
 #if _MSC_VER >= 1400
 #define trap(ode) {printError("EXCEPTION code: %x\n", ode); __debugbreak();}

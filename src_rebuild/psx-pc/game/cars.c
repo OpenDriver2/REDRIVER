@@ -133,7 +133,7 @@ DR_SIZE(POLYGT4, 24);
 // NOTE: [A] helper (the inline copy at the three places of DrawCar): the draw matrix of the car
 // is its body matrix with rows 0 and 2 bit-inverted (~m, as REDRIVER2), the translation is not
 // copied.
-static void SetDrawCarMatrix(int id)
+void SetDrawCarMatrix(int id)
 {
 	IMATRIX *src, *dst;
 

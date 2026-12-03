@@ -72,22 +72,24 @@ MEMMAP_LIST
 #undef MEMMAP_PTR
 
 // [A]
+// NOTE: psx-pc: the OTs wait for the PC drawing (stage 4, #if 0).
 void InitMemoryMap(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-#ifndef PSX
 	/* PSX RAM is 2 MiB; the buffers sit at their PSX offsets inside it. */
 	static char ram[0x200000];
+	static char primtab1[PRIMTAB_SIZE], primtab2[PRIMTAB_SIZE];	/* LoadGameLevel loads a lump into primtab1 too */
+#if 0 // TODO: psx-pc stage 4 - the PC drawing
 	static OTTYPE ot1[OTSIZE], ot2[OTSIZE];
-	static char primtab1[PRIMTAB_SIZE], primtab2[PRIMTAB_SIZE];
+#endif
 
 	psx_ram = ram;
 	_other_buffer = PSX_RAM(0xD0200);
-	_OT1 = ot1;
-	_OT2 = ot2;
 	_primTab1 = primtab1;
 	_primTab2 = primtab2;
+#if 0 // TODO: psx-pc stage 4 - the PC drawing
+	_OT1 = ot1;
+	_OT2 = ot2;
+#endif
 #define MEMMAP_PTR(type, name, addr)	name = (type)PSX_RAM(addr);
 	MEMMAP_LIST
 #undef MEMMAP_PTR
@@ -99,8 +101,6 @@ void InitMemoryMap(void)
 
 		malloctab = heap;
 	}
-#endif
-#endif
 }
 
 /* PsyQ imports (declared here; provided by the platform layer). */
@@ -297,18 +297,12 @@ void Unpack(const char *src, char *dst)
 	}
 }
 
-// [0x503F4] [D]
+// [0x503F4] [D] [A]
+// NOTE: psx-pc: the host path of the psx-port build (the lump tables from the level files in
+// gDataFolder); the PSX CD code is kept under #if 0.
 void Init_FileSystem(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int i, j;
-	u_long *src;
-	char buffer[128];
-	u_char result[8];
-	int sectors[8];		/* NOTE: the original keeps them on the stack right after buffer[] */
-	CdlFILE cdfile;
-	CdlLOC pos;
+	int i;
 
 #if USE_PC_FILESYSTEM
 	// [A] PC: the lump tables come straight from the level files (as REDRIVER2 SetCityType);
@@ -339,7 +333,15 @@ void Init_FileSystem(void)
 	}
 #endif // USE_PC_FILESYSTEM
 
-#if USE_CD_FILESYSTEM
+#if 0 // the PSX CD
+	int j;
+	u_long *src;
+	char buffer[128];
+	u_char result[8];
+	int sectors[8];		/* NOTE: the original keeps them on the stack right after buffer[] */
+	CdlFILE cdfile;
+	CdlLOC pos;
+
 	CdInit();
 
 	for ( i = 0; i < 8; i++ )
@@ -378,16 +380,15 @@ void Init_FileSystem(void)
 		if ( CdSearchFile(&cdfile, buffer) != NULL )
 			(&DataFileSector)[i] = CdPosToInt(&cdfile.pos);
 	}
-#endif // USE_CD_FILESYSTEM
-#endif
+#endif // the PSX CD
 }
 
 // loads whole file into buffer
-// [0x50E28] [D]
+// [0x50E28] [D] [A]
+// NOTE: psx-pc: the host path of the psx-port build (gDataFolder); the PSX CD code is kept
+// under #if 0.
 int Loadfile(char *name, char *addr)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 #if USE_PC_FILESYSTEM
 	char namebuffer[64];
 	int fileSize;
@@ -410,7 +411,7 @@ int Loadfile(char *name, char *addr)
 	}
 #endif // USE_PC_FILESYSTEM
 
-#if USE_CD_FILESYSTEM
+#if 0 // the PSX CD
 	int status;
 	char file[128];
 	u_char result[8];
@@ -422,19 +423,16 @@ int Loadfile(char *name, char *addr)
 	while ( CdReadSync(0, result) != 0 )
 		;
 	return status;
-#else
-	return 0;
-#endif // USE_CD_FILESYSTEM
-#endif
+#endif // the PSX CD
 	return 0;
 }
 
 // loads file partially into buffer
-// [0x50EC4] [D]
+// [0x50EC4] [D] [A]
+// NOTE: psx-pc: the host path of the psx-port build (gDataFolder); the PSX CD code is kept
+// under #if 0.
 int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 #if USE_PC_FILESYSTEM
 	char namebuffer[64];
 	int fileSize;
@@ -460,7 +458,7 @@ int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 	}
 #endif // USE_PC_FILESYSTEM
 
-#if USE_CD_FILESYSTEM
+#if 0 // the PSX CD
 	int sector;
 	int remaining;
 	int alignOffset;
@@ -538,12 +536,13 @@ int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 	}
 
 	return loadsize;
-#elif USE_PC_FILESYSTEM && !defined(__EMSCRIPTEN__)
-	char errPrint[1024];
-	sprintf(errPrint, "Cannot open '%s'\n", namebuffer);
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ERROR", errPrint, NULL);
-	return 0;
-#endif
+#endif // the PSX CD
+#if USE_PC_FILESYSTEM
+	{
+		char errPrint[1024];
+		sprintf(errPrint, "Cannot open '%s'\n", namebuffer);
+		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "ERROR", errPrint, NULL);
+	}
 #endif
 	return 0;
 }

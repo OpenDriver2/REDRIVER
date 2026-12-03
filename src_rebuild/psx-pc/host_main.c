@@ -4,6 +4,7 @@
  *
  * Not an original file. The command line and the [fs] dataFolder of config.ini as the psx-port
  * host main (psx/redriver2_psxpc.cpp), without PsyCross.
+ * The log header of the PC version goes to debug.log first (debuglog.c).
  * TODO: psx-pc stages 3-6 - the PC window, input, sound and the rest of config.ini.
  */
 
@@ -12,7 +13,8 @@
 
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
-// -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall.
+// -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall; -stepdump <file> [steps]
+// (stepdump.c).
 int main(int argc, char **argv)
 {
 	ini_t *config;
@@ -20,6 +22,8 @@ int main(int argc, char **argv)
 	const char *dataFolderStr;
 	int len;
 	int i;
+
+	setvbuf(stdout, NULL, _IONBF, 0);		// the log reaches the console before a crash
 
 	for (i = 1; i < argc; i++)
 	{
@@ -46,7 +50,16 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[i], "-unlockall"))
 			gUnlockAll = 1;
+		else if (!strcmp(argv[i], "-stepdump") && i + 1 < argc)
+		{
+			// [A] the step check: a line per step into <file>, quit after [steps]
+			strncpy(gStepDumpFile, argv[++i], sizeof(gStepDumpFile) - 1);
+			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
+				gStepDumpMax = atoi(argv[++i]);
+		}
 	}
+
+	LogHeader();		// the PC WinMain writes it first (debuglog.c)
 
 	config = ini_load(configFilename);
 	if (config)

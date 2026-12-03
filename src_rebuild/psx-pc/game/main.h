@@ -59,6 +59,9 @@ extern int gStartMission;
 extern int gStartGameType;
 extern int gStartLevel;
 extern int gStartReplay;
+void StepDump(void);		/* [A] the step check (stepdump.c): -stepdump <file> [steps] */
+extern char gStepDumpFile[260];
+extern int gStepDumpMax;
 /* ---- end of hand-written ---- */
 
 #endif

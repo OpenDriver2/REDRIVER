@@ -122,6 +122,14 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 // animated objects are drawn last.
 void DrawMapPSX(void)
 {
+	// [A] psx-pc stage 3: no drawing yet, but SetupDrawMapPSX runs the map control (ControlMap:
+	// the regions and the spooling round the camera) and the PVS (PositionVisible) for the step.
+	{
+		int cellx, cellz, ambient;
+
+		SetupDrawMapPSX(&cellx, &cellz, &ambient);
+	}
+
 	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
 #if 0
 	int cellx;
@@ -515,9 +523,6 @@ void SetupDrawMap(void)
 // matrices of the 4 main angles and the ambient colour.
 void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int i;
 	int cx;
 	int cz;
 
@@ -541,10 +546,12 @@ void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient)
 	*cellx = cx - 9;
 	*cellz = cz - 9;
 
+	*ambient = NightAmbient << 16 | NightAmbient << 8 | NightAmbient;
+
+	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+#if 0
 	for (i = 0; i < 64; i += 16)
 		MulMatrix0(&inv_camera_matrix, &matrixtable[i], (IMATRIX *)&CompoundMatrix[i]);
-
-	*ambient = NightAmbient << 16 | NightAmbient << 8 | NightAmbient;
 
 	if (gRainCount != 0 || gNight != 0)
 		scratchpad.plot.colours[0] = *ambient | 0x2C000000;
@@ -1615,6 +1622,31 @@ void Tile_ClipQuad(int depth)
 // hold 25 CIV_STATEs (80 bytes); the count is taken from the array until the IDB is fixed.
 void DrawAllTheCars(void)
 {
+	// [A] psx-pc stage 3: no drawing yet, but the step reads the draw matrices DrawCar sets
+	// (PlaceCameraInCar: drawCarMat; the camera decides the map regions, so the traffic ping points),
+	// so they are set for the cars this function would draw.
+	// NOTE: DrawCar also slows the in-car camera car in water (gTimeInWater); not done here
+	// until stage 4.
+	{
+		int i, dx, dz;
+
+		for (i = 0; i < (int)(sizeof(civilian_ai_data) / sizeof(civilian_ai_data[0])); i++)
+		{
+			if (civilian_ai_data[i].ctrlState == 0 || PositionVisible(&car_data[i + 1].location) != 1)
+				continue;
+
+			dx = ABS(camera_position.vx - car_data[i + 1].location.vx);
+			dz = ABS(camera_position.vz - car_data[i + 1].location.vz);
+
+			if (dx + dz < 27000)
+				SetDrawCarMatrix(i + 1);
+		}
+
+		// the in-car camera car: DrawCar sets its matrix before any visibility test
+		if (cameraview == 2)
+			SetDrawCarMatrix(CameraCar);
+	}
+
 	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
 #if 0
 	int i, j;

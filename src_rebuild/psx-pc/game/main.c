@@ -341,6 +341,8 @@ void StepSim(void)
 		leadcar_pos.vz = cp->location.vz;
 		leadcar_pos.pad = cp->location.pad;
 	}
+
+	StepDump();		// [A] the step check (stepdump.c)
 }
 
 // [0x244B0] [D]
@@ -390,6 +392,10 @@ int gStartLevel = -1;
 // plays a replay file (0: not set)
 int gStartReplay = 0;
 
+// [A] temporary: 1 skips the splash screens (CPRIGHT, GT, REF) for the step check runs
+// NOTE: temporary, for testing; set back to 0 or remove.
+#define TEMP_SKIP_SPLASH	1
+
 #define NUM_ATTRACT_REPLAYS	4	/* REPLAYS\ATTRACT1..4.R: the demo replays of the frontend (GT_DEMO 1..4) */
 
 // [A] set by "-startpos <x> <z>" (host_main.c): the player start position, as REDRIVER2
@@ -435,7 +441,9 @@ int driver_main(void)
 	// [A] psx-pc: SsSetSerialVol(0, 0, 0); left out
 	// [A] psx-pc: SpuInit(); left out
 
+#if !TEMP_SKIP_SPLASH
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
+#endif
 
 	// [A] psx-pc: InitGeom(); left out
 	// [A] psx-pc: SetGeomOffset(256, 120); left out
@@ -446,6 +454,7 @@ int driver_main(void)
 	Init_FileSystem();
 	InitSound();
 
+#if !TEMP_SKIP_SPLASH
 	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
 	// [A] psx-pc: SetDispMask(0); left out
@@ -457,6 +466,7 @@ int driver_main(void)
 	WaitSplashScreen();
 	ShowLoadingScreen("GFX\\REF.TIM", 2);
 	// [A] psx-pc: SetDispMask(0); left out
+#endif
 
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	CheckMemoryCards();
