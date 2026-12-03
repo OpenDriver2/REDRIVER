@@ -43,4 +43,13 @@ extern unsigned short *GetClutData(int clut);
 // word clut is made the current one (grTexSource)
 extern void SetPsxTexture(int tpage, int clut);
 
+// [A] psx-pc: the parts of a texture by the STP bit of its texels (SetPsxTexturePart): all the
+// drawn texels, those without STP (drawn opaque in a semi-transparent primitive), those with it
+// (blended)
+#define PSX_TEX_ALL		0
+#define PSX_TEX_OPAQUE	1
+#define PSX_TEX_STP		2
+
+extern void SetPsxTexturePart(int tpage, int clut, int part);
+
 #endif // ENGINE_3DFX_TSET_H

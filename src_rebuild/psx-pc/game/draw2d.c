@@ -294,57 +294,12 @@ static void D2_AreaClip(void)
 }
 
 // [A]
-// Whether a semi-transparent textured primitive blends: on the PSX only the texels with the STP bit
-// do, the others are drawn opaque. The PC blends a polygon as a whole (polydraw.c, package T), so the
-// texture's CLUT decides: it blends when at least half of its drawn colours have the STP bit.
-// NOTE: [A] psx-pc: a guess for the PC model (one blend a polygon); exact only for a CLUT with all or
-// none of its colours STP. The font (LoadFont: STP on colours 5 and 13 only) is drawn opaque. A 15 bit
-// page blends.
-static int D2_TextureBlends(int tpage, int clut)
-{
-	unsigned short *colours;
-	int mode;
-	int count;
-	int stp;
-	int opaque;
-	int i;
-
-	mode = (tpage >> 7) & 3;
-
-	if (mode >= 2)
-		return 1;
-
-	count = mode == 0 ? 16 : 256;
-
-	if ((clut & (PSX_CLUT_COUNT - 1)) + count / 16 > PSX_CLUT_COUNT)
-		return 1;
-
-	colours = GetClutData(clut);
-	stp = 0;
-	opaque = 0;
-
-	for (i = 0; i < count; i++)
-	{
-		if (colours[i] == 0)
-			continue;
-
-		if (colours[i] & 0x8000)
-			stp++;
-		else
-			opaque++;
-	}
-
-	return stp != 0 && stp >= opaque;
-}
-
-// [A]
 // The PC transparency of a primitive: the PSX semi-transparency bit and the ABR of its tpage.
-static int D2_Transparency(int flags, int tpage, int textured, int clut)
+// NOTE: [A] psx-pc: a textured one blends only the texels with the STP bit (D2_DrawTextured: the
+// texture in two parts), as the PSX.
+static int D2_Transparency(int flags, int tpage)
 {
 	if ((flags & D2_SEMITRANS) == 0)
-		return D2_TRANS_OPAQUE;
-
-	if (textured && !D2_TextureBlends(tpage, clut))
 		return D2_TRANS_OPAQUE;
 
 	switch ((tpage >> 5) & 3)
@@ -363,7 +318,7 @@ static int D2_Transparency(int flags, int tpage, int textured, int clut)
 // [A]
 // The colour combine, alpha and blend of a primitive, as polydraw.c sets them for its polygons
 // (SetFlatColorCombine / SetTexturedColorCombine, SetTransparency), and its texture.
-static void D2_SetState(int textured, int trans, int tpage, int clut, int point)
+static void D2_SetState(int textured, int trans, int tpage, int clut, int point, int part)
 {
 	int filter;
 
@@ -373,11 +328,14 @@ static void D2_SetState(int textured, int trans, int tpage, int clut, int point)
 		grAlphaCombine(GR_COMBINE_FUNCTION_SCALE_OTHER, GR_COMBINE_FACTOR_ONE, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_TEXTURE, FXTRUE);
 		grAlphaTestFunction(GR_CMP_GREATER);
 
-		// NOTE: [A] psx-pc: the 2D is point sampled, as the PSX GPU reads the texel as it is: with
-		// the bilinear filter the cut-out alpha of the PSX texels (the alpha test at half) gave the
-		// font and the icons rough edges. (The PC filtered its own 2D textures but the overhead map.)
-		(void)point;
-		filter = 0;
+		// NOTE: [A] psx-pc: filtered as the 3D (gBilinearFiltering), as the PC filtered its own 2D
+		// textures but the overhead map (point, D2_SetPointSampled). Filtered, the edges of the
+		// drawn texels blend in by their coverage (gl_SetCoverage) in place of the alpha test at
+		// half, which gave the font and the icons rough edges, and the semi-transparency blends by
+		// it too.
+		filter = gBilinearFiltering && !point;
+
+		gl_SetCoverage(filter);
 
 		if (filter != d2_filter)
 		{
@@ -389,10 +347,11 @@ static void D2_SetState(int textured, int trans, int tpage, int clut, int point)
 			d2_filter = filter;
 		}
 
-		SetPsxTexture(tpage, clut);
+		SetPsxTexturePart(tpage, clut, part);
 	}
 	else
 	{
+		gl_SetCoverage(0);
 		grColorCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
 		grAlphaCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_CONSTANT, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
 	}
@@ -504,31 +463,15 @@ static void D2_TexCoords(const D2_VERT *v, int n, int filtered, float *u, float 
 }
 
 // [A]
-// A polygon: 3 vertices, or 4 in the PSX order (0, 1, 2 and 1, 3, 2).
-static void D2_DrawPoly(D2_CMD *cmd)
+// A polygon in the transparency trans with the part of its texture (PSX_TEX_*).
+static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int part)
 {
 	GrVertex gv[4];
 	float u[4];
 	float t[4];
-	int textured;
-	int trans;
-	int tpage;
 	int i;
 
-	textured = (cmd->flags & D2_TEXTURED) != 0;
-
-	if (textured)
-	{
-		d2_tpage = cmd->tpage;		// a textured polygon sets the texture page of the GPU
-		tpage = cmd->tpage;
-	}
-	else
-	{
-		tpage = d2_tpage;
-	}
-
-	trans = D2_Transparency(cmd->flags, tpage, textured, cmd->clut);
-	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point);
+	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point, part);
 
 	if (textured)
 		D2_TexCoords(cmd->v, cmd->count, d2_filter == 1, u, t);
@@ -546,25 +489,54 @@ static void D2_DrawPoly(D2_CMD *cmd)
 }
 
 // [A]
-// A rectangle: a tile, or a sprite of the current texture page.
-static void D2_DrawRect(D2_CMD *cmd, int sprite)
+// A polygon: 3 vertices, or 4 in the PSX order (0, 1, 2 and 1, 3, 2).
+static void D2_DrawPoly(D2_CMD *cmd)
+{
+	int textured;
+	int trans;
+	int tpage;
+
+	textured = (cmd->flags & D2_TEXTURED) != 0;
+
+	if (textured)
+	{
+		d2_tpage = cmd->tpage;		// a textured polygon sets the texture page of the GPU
+		tpage = cmd->tpage;
+	}
+	else
+	{
+		tpage = d2_tpage;
+	}
+
+	trans = D2_Transparency(cmd->flags, tpage);
+
+	if (textured && trans != D2_TRANS_OPAQUE)
+	{
+		// the texels without STP opaque, those with it blended
+		D2_DrawPolyPass(cmd, textured, D2_TRANS_OPAQUE, tpage, PSX_TEX_OPAQUE);
+		D2_DrawPolyPass(cmd, textured, trans, tpage, PSX_TEX_STP);
+	}
+	else
+	{
+		D2_DrawPolyPass(cmd, textured, trans, tpage, PSX_TEX_ALL);
+	}
+}
+
+// [A]
+// A rectangle in the transparency trans with the part of its texture (PSX_TEX_*).
+static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 {
 	GrVertex gv[4];
 	D2_VERT corner[4];
 	float u[4];
 	float t[4];
-	int trans;
 	int w, h;
 	int i;
 
 	w = cmd->v[1].x;
 	h = cmd->v[1].y;
 
-	if (w <= 0 || h <= 0)
-		return;
-
-	trans = D2_Transparency(cmd->flags, d2_tpage, sprite, cmd->clut);
-	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point);
+	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part);
 
 	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 	for (i = 0; i < 4; i++)
@@ -593,6 +565,29 @@ static void D2_DrawRect(D2_CMD *cmd, int sprite)
 }
 
 // [A]
+// A rectangle: a tile, or a sprite of the current texture page.
+static void D2_DrawRect(D2_CMD *cmd, int sprite)
+{
+	int trans;
+
+	if (cmd->v[1].x <= 0 || cmd->v[1].y <= 0)
+		return;
+
+	trans = D2_Transparency(cmd->flags, d2_tpage);
+
+	if (sprite && trans != D2_TRANS_OPAQUE)
+	{
+		// the texels without STP opaque, those with it blended
+		D2_DrawRectPass(cmd, sprite, D2_TRANS_OPAQUE, PSX_TEX_OPAQUE);
+		D2_DrawRectPass(cmd, sprite, trans, PSX_TEX_STP);
+	}
+	else
+	{
+		D2_DrawRectPass(cmd, sprite, trans, PSX_TEX_ALL);
+	}
+}
+
+// [A]
 // A line: a quad one PSX pixel wide on the PC screen, through the centres of the end pixels and
 // half a width past them (the PSX draws both end pixels), as the PC HUD draws its lines of a width
 // (grDrawLine is one pixel, and not in the order of the batched polygons).
@@ -605,8 +600,8 @@ static void D2_DrawLine(D2_CMD *cmd)
 	float width;
 	int trans;
 
-	trans = D2_Transparency(cmd->flags, d2_tpage, 0, 0);
-	D2_SetState(0, trans, d2_tpage, 0, cmd->point);
+	trans = D2_Transparency(cmd->flags, d2_tpage);
+	D2_SetState(0, trans, d2_tpage, 0, cmd->point, PSX_TEX_ALL);
 
 	D2_MakeVertex(&a, cmd->v[0].x + 0.5f, cmd->v[0].y + 0.5f, &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
 	D2_MakeVertex(&b, cmd->v[1].x + 0.5f, cmd->v[1].y + 0.5f, (cmd->flags & D2_GOURAUD) ? &cmd->v[1] : &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
@@ -740,6 +735,7 @@ static void D2_Replay(unsigned int serial)
 			D2_DrawCommand(&d2_cmds[(first + i - 1) % D2_MAX_COMMANDS]);
 	}
 
+	gl_SetCoverage(0);
 	grDepthBufferFunction(GR_CMP_LEQUAL);
 	EnableDepthMask(depth_mask);
 	D2_ViewportClip();

@@ -1610,11 +1610,17 @@ void DrawCarPolys(int num, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, in
 // the back facing ones (gte_nclip < 0) and the last two (the hubs) black, the others
 // combointensity); left out when the gte_avsz4 depth (the view z sum / 16) is not above 2. The
 // perimeter is v0 v1 v2 v3 with uv0 .. uv3 (the PSX prim x0 x1 x2 x3 = v0 v1 v3 v2).
+// NOTE: [A] psx-pc: each quad is drawn as the two triangles of the PSX GPU (v0 v1 v3, v1 v2 v3),
+// not as a fan from v0: the rim of the San Francisco wheels has uv0 = uv2 (a triangle of the page
+// on both halves), which a fan draws as lines of texels (the stripes of the wheels).
 void DrawWheelPolys(MODEL *model, int transparent)
 {
+	static const int wheel_tri[2][3] = { { 0, 1, 3 }, { 1, 2, 3 } };
 	void (*rotate)(VERTEX *);
 	unsigned char *src;
 	PSX_POLY p;
+	PSX_POLY q;
+	int t;
 	unsigned int rgb;
 	int tpage;
 	int clut;
@@ -1659,20 +1665,32 @@ void DrawWheelPolys(MODEL *model, int transparent)
 		else
 			rgb = combointensity & 0xFFFFFF;
 
-		p.n = 4;
+		p.n = 3;
 		p.textured = 1;
 		p.tpage = tpage;
 		p.clut = clut;
 		p.trans = transparent ? PsxTransparency(2, tpage) : 0;
 		p.decal = 0;
 
-		for (k = 0; k < 4; k++)
+		// the two triangles of the PSX quad: v0 v1 v3 and v1 v2 v3 (prim x0 x1 x2, x1 x3 x2)
+		for (t = 0; t < 2; t++)
 		{
-			SetPsxUV(&p, k, *(unsigned short *)(src + 8 + k * 2));
-			SetPsxColour(&p, k, rgb, 1.0f);
-		}
+			for (k = 0; k < 3; k++)
+			{
+				q.v[k] = p.v[wheel_tri[t][k]];
+				SetPsxUV(&q, k, *(unsigned short *)(src + 8 + wheel_tri[t][k] * 2));
+				SetPsxColour(&q, k, rgb, 1.0f);
+			}
 
-		DrawPsxPoly(&p, clip);
+			q.n = p.n;
+			q.textured = p.textured;
+			q.tpage = p.tpage;
+			q.clut = p.clut;
+			q.trans = p.trans;
+			q.decal = p.decal;
+
+			DrawPsxPoly(&q, clip);
+		}
 	}
 }
 

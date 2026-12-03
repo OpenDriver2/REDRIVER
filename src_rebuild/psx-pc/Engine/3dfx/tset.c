@@ -503,10 +503,13 @@ unsigned short *GetClutData(int clut)
 // grAlphaTestFunction(GR_CMP_GREATER) and the reference 0x82 (gfxinit.c), which glide_gl.c draws as
 // "discard where the texture alpha >= 0x82". So 0x0000 becomes alpha 1 (black), every other texel
 // alpha 0, as BlitMipmap8 leaves them.
-// NOTE: the STP bit of the PSX (bit 15: which texels blend in a semi-transparent primitive, the
-// others are drawn opaque; texel 0x8000 is a drawn black) has no place in the PC model: the alpha
-// bit is the alpha test's, and the PC blends a transparent polygon as a whole (SetTransparency).
-// It is dropped; a semi-transparent PSX polygon blends all its drawn texels.
+// NOTE: the STP bit of the PSX (bit 15 of the CLUT colour or 15 bit texel: which texels blend in a
+// semi-transparent primitive, the others are drawn opaque; texel 0x8000 is a drawn black) has no
+// place in the PC model: the alpha bit is the alpha test's, and the PC blends a transparent polygon
+// as a whole (SetTransparency). So a texture is made in parts (SetPsxTexturePart): all its drawn
+// texels (PSX_TEX_ALL), only those without STP (PSX_TEX_OPAQUE) or only those with it
+// (PSX_TEX_STP), the others not drawn; a semi-transparent primitive is drawn twice, the opaque part
+// opaque and the STP part blended (draw2d.c).
 
 #define PSX_TEX_COUNT		GL_PSX_TEXTURES
 #define PSX_TEX_HASH		512
@@ -546,8 +549,9 @@ static int PsxTPageMode(int tpage)
 }
 
 // [A]
-// The cache key: mode, page area (tpage & 31) and the CLUT word (none for 15 bit).
-static unsigned int PsxTextureKey(int tpage, int clut)
+// The cache key: the part (PSX_TEX_*), mode, page area (tpage & 31) and the CLUT word (none for
+// 15 bit).
+static unsigned int PsxTextureKey(int tpage, int clut, int part)
 {
 	int mode;
 
@@ -556,7 +560,7 @@ static unsigned int PsxTextureKey(int tpage, int clut)
 	if (mode == 2)
 		clut = 0;
 
-	return ((unsigned int)mode << 21) | ((unsigned int)(tpage & 31) << 16) | (unsigned int)(clut & 0xFFFF);
+	return ((unsigned int)(part & 3) << 23) | ((unsigned int)mode << 21) | ((unsigned int)(tpage & 31) << 16) | (unsigned int)(clut & 0xFFFF);
 }
 
 // [A]
@@ -574,7 +578,7 @@ static int PsxTexturePages(unsigned int key, int *pages)
 	int count;
 	int i;
 
-	mode = key >> 21;
+	mode = (key >> 21) & 3;
 	page = (key >> 16) & 31;
 	count = 1 << mode;
 
@@ -590,7 +594,7 @@ static int PsxTextureClutSize(unsigned int key)
 {
 	int mode;
 
-	mode = key >> 21;
+	mode = (key >> 21) & 3;
 
 	return mode == 0 ? 16 : (mode == 1 ? 256 : 0);
 }
@@ -722,10 +726,14 @@ static int PsxTextureStale(int index)
 }
 
 // [A]
-// A PSX texel colour (bits 0-4 red, 5-9 green, 10-14 blue, 15 STP) as an ARGB1555 texel.
-static unsigned short PsxTexel(unsigned short c)
+// A PSX texel colour (bits 0-4 red, 5-9 green, 10-14 blue, 15 STP) as an ARGB1555 texel of the
+// part of the texture (PSX_TEX_*): the texels of the other part are not drawn.
+static unsigned short PsxTexel(unsigned short c, int part)
 {
 	if (c == 0)
+		return PSX_TEXEL_NOT_DRAWN;
+
+	if ((part == PSX_TEX_OPAQUE && (c & 0x8000)) || (part == PSX_TEX_STP && !(c & 0x8000)))
 		return PSX_TEXEL_NOT_DRAWN;
 
 	return (unsigned short)(((c & 31) << 10) | (c & (31 << 5)) | ((c >> 10) & 31));
@@ -741,13 +749,15 @@ static void MakePsxTexture(int index)
 	int pages[4];
 	int count;
 	int mode;
+	int part;
 	int x;
 	int y;
 	unsigned short h;
 	unsigned short c;
 
 	tex = &psx_textures[index];
-	mode = tex->key >> 21;
+	mode = (tex->key >> 21) & 3;
+	part = (tex->key >> 23) & 3;
 	count = PsxTexturePages(tex->key, pages);
 
 	for (x = 0; x < count; x++)
@@ -776,7 +786,7 @@ static void MakePsxTexture(int index)
 				c = area[x >> 6][y * PSX_TPAGE_WIDTH + (x & 63)];
 			}
 
-			*dst++ = PsxTexel(c);
+			*dst++ = PsxTexel(c, part);
 		}
 	}
 
@@ -794,6 +804,13 @@ static void MakePsxTexture(int index)
 // the polygon's sow / tow are the texel u / v (0..255) times oow, as the PC's.
 void SetPsxTexture(int tpage, int clut)
 {
+	SetPsxTexturePart(tpage, clut, PSX_TEX_ALL);
+}
+
+// [A]
+// As SetPsxTexture, the part of the texture (PSX_TEX_*) by the STP bit of its texels.
+void SetPsxTexturePart(int tpage, int clut, int part)
+{
 	unsigned int key;
 	int index;
 
@@ -803,7 +820,7 @@ void SetPsxTexture(int tpage, int clut)
 	if (!psx_tex_ready)
 		ResetPsxTextures();
 
-	key = PsxTextureKey(tpage, clut);
+	key = PsxTextureKey(tpage, clut, part);
 
 	if (psx_tex_last >= 0 && psx_textures[psx_tex_last].key == key)
 		index = psx_tex_last;

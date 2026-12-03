@@ -79,8 +79,12 @@ Semi-transparency (the PSX ABR in tpage bits 5-6) is the PC blend of polydraw.c:
   CLUT (ARGB 1555, as the PC's 16 bit copies of its 8 bit sets; texel 0x0000 not drawn, the PC
   alpha test), cached and made again when its page area or CLUT colours change.
 - With `gBilinearFiltering` the 3D is filtered; the sky and the effects take their texture
-  coordinates half a texel in from the edges (the PSX pages hold many pictures). The 2D is point
-  sampled for now.
+  coordinates half a texel in from the edges (the PSX pages hold many pictures). The 2D is
+  filtered too (not the overhead map): its alpha is the coverage of the drawn texels
+  (`gl_SetCoverage`, glide_gl.c), so the edges blend in and semi-transparency works with the filter.
+- The STP bit: a texture is made in parts (`SetPsxTexturePart`: all texels, those without STP,
+  those with it). A semi-transparent textured 2D primitive is drawn twice: the texels without STP
+  opaque, those with STP blended, as the PSX.
 
 ## Converting a drawing site
 
@@ -118,7 +122,7 @@ The drawing code must not call the step's integer GTE functions (`ISetRotMatrix`
 
 ## Known gaps
 
-- The STP bit (per-texel semi-transparency) is not kept: a semi-transparent textured primitive
+- The STP bit (per-texel semi-transparency) is kept in the 2D only: a semi-transparent textured 3D primitive
   blends all its texels.
 - A 2D primitive is over all the 3D, whatever its OT index.
 - Events are pumped only in `SwapDrawBuffers` (not in frontend loops that do not swap).

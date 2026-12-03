@@ -182,8 +182,13 @@ the integrator after the wave, with PD and the OT.
 Found in play (2026-12-04), to do later:
 
 - Bleeding on the car shadow (the CARSHAD texture with the bilinear filter: no half-texel inset).
-- Mission 122: the car wheels are drawn wrong (maybe a hard-coded hack of the PSX or the PC code).
-- Semi-transparency of the textures is gone since the drawing moved to the PC functions: the STP
-  bit (per-texel blending) is not kept; to be supported there.
+  Fixed (`ShadowTexRange`, shadow.c), not checked in play yet.
+- Mission 122: the car wheels are drawn wrong. Fixed: the San Francisco wheel rim has uv0 = uv2,
+  which only the PSX split of a quad (v0 v1 v3, v1 v2 v3) draws right; `DrawWheelPolys` draws
+  the wheel quads so. Other PSX quads are still drawn as a fan from v0 (`DrawPsxPoly`).
+- Semi-transparency of the textures (the text) was gone since the drawing moved to the PC
+  functions. Fixed in the 2D: the STP bit per texel (`SetPsxTexturePart`, two passes in draw2d.c).
+  The 3D still blends a semi-transparent polygon as a whole.
 - The text should be filtered as the 3D; only its semi-transparency does not work with the filter
-  (the 2D is point sampled for now, `draw2d.c` `D2_SetState`).
+  (the 2D is point sampled for now, `draw2d.c` `D2_SetState`). Fixed: filtered, with the
+  coverage alpha (`gl_SetCoverage`).

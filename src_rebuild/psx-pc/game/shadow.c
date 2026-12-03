@@ -1382,6 +1382,26 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 }
 
 // [A]
+// The texel u, v of the CARSHAD corners (shadowuv: u0 / v0 the first texel, u1 / v2 the last).
+// NOTE: [A] psx-pc: with the bilinear filter half a texel in from the edges (as sky.c, debris.c,
+// draw2d.c), so the filter does not take the next picture of the page (the bleeding of the shadow).
+static void ShadowTexRange(float *s0, float *s1, float *t0, float *t1)
+{
+	*s0 = (float)shadowuv.u0;
+	*s1 = (float)shadowuv.u1;
+	*t0 = (float)shadowuv.v0;
+	*t1 = (float)shadowuv.v2;
+
+	if (gBilinearFiltering)
+	{
+		*s0 += 0.5f;
+		*s1 -= 0.5f;
+		*t0 += 0.5f;
+		*t1 -= 0.5f;
+	}
+}
+
+// [A]
 // The detailed shadow of the PC's DrawShadow (0x52263c): a grid of cols x rows quads spanning
 // shadowPoints 0 -> 1 (across) and 0 -> 2 (along), 8 x 10 for the player, 5 x 6 for the others,
 // each grid point SHADOW_GRID_LIFT above the ground height, the texture spread over the grid;
@@ -1404,6 +1424,7 @@ static void PlaceShadowGrid(int id)
 	float fx, fz;
 	float wx, wz;
 	float su, tv;
+	float s0, s1, t0, t1;
 	float col;
 	int cols, rows;
 	int height;
@@ -1451,8 +1472,10 @@ static void PlaceShadowGrid(int id)
 		}
 	}
 
-	su = (float)(shadowuv.u1 - shadowuv.u0) / (float)cols;
-	tv = (float)(shadowuv.v2 - shadowuv.v0) / (float)rows;
+	ShadowTexRange(&s0, &s1, &t0, &t1);
+
+	su = (s1 - s0) / (float)cols;
+	tv = (t1 - t0) / (float)rows;
 
 	col = PcColour(SHADOW_GREY);
 
@@ -1479,11 +1502,11 @@ static void PlaceShadowGrid(int id)
 			if (p[0].vz <= PC_NEAR_Z || p[1].vz <= PC_NEAR_Z || p[2].vz <= PC_NEAR_Z || p[3].vz <= PC_NEAR_Z)
 				continue;
 
-			s[0] = (float)shadowuv.u0 + su * (float)i;
+			s[0] = s0 + su * (float)i;
 			s[1] = s[0] + su;
 			s[2] = s[1];
 			s[3] = s[0];
-			t[0] = (float)shadowuv.v0 + tv * (float)j;
+			t[0] = t0 + tv * (float)j;
 			t[1] = t[0];
 			t[2] = t[0] + tv;
 			t[3] = t[2];
@@ -1551,11 +1574,11 @@ void PlaceShadowForCar(int id)
 			return;
 	}
 
-	// the PSX u/v of shadowPoints 0, 1, 3, 2
-	s[0] = shadowuv.u0; t[0] = shadowuv.v0;
-	s[1] = shadowuv.u1; t[1] = shadowuv.v1;
-	s[2] = shadowuv.u3; t[2] = shadowuv.v3;
-	s[3] = shadowuv.u2; t[3] = shadowuv.v2;
+	// the PSX u/v of shadowPoints 0, 1, 3, 2 (shadowuv is a rectangle: u0 = u2, u1 = u3, v0 = v1,
+	// v2 = v3)
+	ShadowTexRange(&s[0], &s[1], &t[0], &t[2]);
+	s[2] = s[1]; t[1] = t[0];
+	s[3] = s[0]; t[3] = t[2];
 
 	col = PcColour(SHADOW_GREY);
 

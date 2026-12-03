@@ -19,6 +19,7 @@ int gl_SetVideoSize(int width, int height);
 void gl_ShowVideoFrame(const void *data);
 void gl_SetScreenScale(float scale);
 void gl_SetFarFade(float far_dist);		// [A] psx-pc: as on the PC
+void gl_SetCoverage(int on);			// [A] psx-pc: the coverage alpha of the filtered PSX 2D
 void gl_SetFullFog(int full);
 int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data);
 void gl_ReleaseEmulatedTextures(void);

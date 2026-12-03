@@ -116,6 +116,8 @@ static const char *fragment_shader =
 	"uniform float u_fade_start;\n"
 	"uniform float u_fade_range;\n"
 	"uniform float u_fade_cell;\n"
+	// [A] psx-pc: the coverage alpha of the filtered PSX 2D (gl_SetCoverage)
+	"uniform int u_coverage;\n"
 	// a 4x4 Bayer matrix: the order the pixels go in as the polygon fades out
 	"const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n"
 	// the inverse of guFogTableIndexToW, between the entries as well: four to each power of two
@@ -140,7 +142,14 @@ static const char *fragment_shader =
 	"		colour = texture(u_texture, v_texcoord) * vec4(v_colour.rgb, 1.0);\n"
 	"	else if (u_mode == 2)\n"
 	"		colour = vec4(v_colour.rgb * v_colour.rgb, texture(u_texture, v_texcoord).a);\n"
-	"	if (colour.a * 255.0 >= u_alpha_ref)\n"
+	"	if (u_coverage != 0 && u_mode == 1)\n"
+	"	{\n"
+	"		float c = 1.0 - colour.a;\n"
+	"		if (c <= 0.0)\n"
+	"			discard;\n"
+	"		colour.a = c * (v_colour.a > 0.0 ? v_colour.a : 1.0);\n"
+	"	}\n"
+	"	else if (colour.a * 255.0 >= u_alpha_ref)\n"
 	"		discard;\n"
 	"	if (u_fog_scale != 0.0)\n"
 	"		colour.rgb = mix(colour.rgb, u_fog_colour, FogAmount(max(u_fog_scale / gl_FragCoord.w, 1.0)));\n"
@@ -222,6 +231,8 @@ static GLint gl_uniform_fade_scale;		// [A] psx-pc: the far fade of the PC
 static GLint gl_uniform_fade_start;
 static GLint gl_uniform_fade_range;
 static GLint gl_uniform_fade_cell;
+static GLint gl_uniform_coverage;		// [A] psx-pc: gl_SetCoverage
+static int gl_coverage;
 static int gl_shader_mode;
 // NOTE: [A] psx-pc: one batch more, PSX_TSET (the PSX texture selected by gl_SelectPsxTexture)
 static GLVERTEX gl_vb[MAX_TEXTURES + 2][MAX_VERTICES];
@@ -364,6 +375,11 @@ static int CreateProgram(void)
 	gl_uniform_fade_start = glGetUniformLocation(gl_program, "u_fade_start");
 	gl_uniform_fade_range = glGetUniformLocation(gl_program, "u_fade_range");
 	gl_uniform_fade_cell = glGetUniformLocation(gl_program, "u_fade_cell");
+
+	// [A] psx-pc: the coverage alpha of the filtered PSX 2D
+	gl_uniform_coverage = glGetUniformLocation(gl_program, "u_coverage");
+	gl_coverage = 0;
+	glUniform1i(gl_uniform_coverage, 0);
 
 	gl_far_fade = 0.0f;
 
@@ -1430,8 +1446,14 @@ static void FX_CALL gl_AlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlend
 	{
 		if (rgb_df == GR_BLEND_ZERO)
 		{
-			glDisable(GL_BLEND);
-			gl_blend_on = 0;		// [A] psx-pc: kept for gl_EndExternalDraw
+			// [A] psx-pc: with the coverage alpha (gl_SetCoverage) the edges of the texels blend in
+			if (gl_coverage)
+				SetBlend(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+			else
+			{
+				glDisable(GL_BLEND);
+				gl_blend_on = 0;		// [A] psx-pc: kept for gl_EndExternalDraw
+			}
 		}
 		else if (rgb_df == GR_BLEND_ONE)
 			SetBlend(GL_ONE, GL_ONE);
@@ -1456,7 +1478,13 @@ static void FX_CALL gl_AlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlend
 		// which the PC has not: half and half by a constant alpha, as the alpha of the fragment is
 		// the texel's cut-out alpha
 		glBlendColor(0.0f, 0.0f, 0.0f, 0.5f);
-		SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+
+		// [A] psx-pc: with the coverage alpha (gl_SetCoverage: half the coverage, the colour taken
+		// by it already) B * (1 - c / 2) + F / 2
+		if (gl_coverage)
+			SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		else
+			SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
 	}
 
 	UpdateAlphaTest();
@@ -1625,6 +1653,31 @@ void gl_SetFarFade(float far_dist)
 		gl_far_fade = far_dist;
 
 		UpdateFarFade();
+	}
+}
+
+// [A] psx-pc
+// The filtered PSX 2D (draw2d.c): the alpha of a textured fragment is its coverage, 1 - the
+// filtered texel alpha (the alpha bit marks the texels not drawn, tset.c), in place of the alpha
+// test at half; only the texels not drawn at all are cut. Their colour is black, so the filtered
+// colour is already taken by the coverage: opaque blends ONE / ONE_MINUS_SRC_ALPHA, half
+// (ABR 0) CONSTANT_ALPHA / ONE_MINUS_SRC_ALPHA with half the coverage (the vertex alpha 128),
+// additive and subtractive stay as they are (black adds and takes nothing). Set it before the
+// blend (grAlphaBlendFunction), which it changes.
+void gl_SetCoverage(int on)
+{
+	on = on != 0;
+
+	if (gl_active && on != gl_coverage)
+	{
+		FlushBatchedPrims();
+
+		gl_coverage = on;
+		glUniform1i(gl_uniform_coverage, on);
+
+		// the blend is set again by the next grAlphaBlendFunction
+		gl_last_alphablend_sf = -1;
+		gl_last_alphablend_df = -1;
 	}
 }
 

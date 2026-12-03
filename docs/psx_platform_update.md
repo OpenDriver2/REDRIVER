@@ -111,7 +111,7 @@ on one engine stays possible for the future; no separate architecture is built f
 7. HUD and map;
 8. pause.
 
-**5. Sound.**
+**5. Sound.** The agreed plan: [psx_pc_sound.md](psx_pc_sound.md).
 - `sound.c`/`gsound.c` on the VAG banks and `VOICES.BLK` (ADPCM → OpenAL buffers), sounds from
   the step's events.
 - XM through `psxmusic`.
