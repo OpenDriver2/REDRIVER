@@ -56,6 +56,16 @@ static IVECTOR draw_tr;				/* the translation last set here (gte_sttr) */
 static int draw_last_sz;			/* the screen z of the last projection (SZ3 of the GTE FIFO) */
 static int tile_ot_base;			/* scratchpad.plot.ot: the OT index of the buildings' sort (0 or 50) */
 
+/* [A] psx-pc: the 3D path: the model vertices in view space beside scratchpad.model.verts, made by
+   PlotMDL_less_than_128, RenderModel and DrawEventModel and read by the polygon handlers
+   (Mdl_AddPoly). The poly bytes index the vertices with a byte. */
+#define MDL_MAX_VIEW		256
+static PD_VIEW mdl_view[MDL_MAX_VIEW];
+
+/* [A] psx-pc: the world position of the model RenderModelWorld / DrawEventModelWorld draw (NULL:
+   RenderModel / DrawEventModel take the caller's view-space pos as the translation) */
+static const IVECTOR *draw_model_world;
+
 // [A]
 // NOTE: [A] psx-pc: the translation of the drawing (gte_ldtr / CTC2 5-7), kept for gte_sttr.
 static void Draw_SetTrans(int x, int y, int z)
@@ -235,7 +245,9 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 // animated objects are drawn last.
 // NOTE: [A] psx-pc: the GTE loads of the original are the drawing's (PD_SetRotMatrix, Draw_MulMatrix0,
 // draw_tr for gte_sttr); the OT of the buildings is an index (tile_ot_base). The game-state
-// writes (cop->pad, ground_debris, treecount, alleycount) are kept.
+// writes (cop->pad, ground_debris, treecount, alleycount) are kept. The 3D path: the sprite
+// shadows get the camera rotation in float (PD_SetObjectRot(NULL)); the draws it calls set their
+// own float transforms.
 void DrawMapPSX(void)
 {
 	int cellx;
@@ -382,6 +394,7 @@ void DrawMapPSX(void)
 								if (wetness == 0 && gNight == 0 && (cop->yang & 0x20) == 0 && sprite_z < 10000)
 								{
 									PD_SetRotMatrix(&inv_camera_matrix);
+									PD_SetObjectRot(NULL);	/* [A] psx-pc: the 3D path (the translation is the sprite's) */
 
 									spr = modelpointers[cop->type];
 
@@ -2410,9 +2423,10 @@ static void Spr_ShadowVertex(SVECTOR *out, SVECTOR *v)
 }
 
 // [A] a shadow POLY_FT4 (black, semi-transparent) of the packed screen points and uvs in prim order
-// NOTE: [A] psx-pc: a PD_AddPoly at the OT index ot; the prim code is kept below.
+// NOTE: [A] psx-pc: a PD_AddPoly3 at the OT index ot (the 3D path, the view vertices p in prim
+// order), a PD_DECAL: it lies on the ground drawn before it; the prim code is kept below.
 static void Spr_ShadowPoly(int ot, const unsigned int *xy, const unsigned short *uv, unsigned short clut,
-	unsigned short tpage)
+	unsigned short tpage, const PD_VIEW *p)
 {
 	PD_VERT v[4];
 	int i;
@@ -2420,7 +2434,7 @@ static void Spr_ShadowPoly(int ot, const unsigned int *xy, const unsigned short 
 	for (i = 0; i < 4; i++)
 		PD_SetVert(&v[i], xy[i], uv[i], 0);
 
-	PD_AddPoly(ot, 4, PD_TEXTURED | PD_SEMITRANS, tpage, clut, v);
+	PD_AddPoly3(ot, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, tpage, clut, v, p);
 #if 0
 	setPolyFT4(p);
 	setSemiTrans(p, 1);
@@ -2451,20 +2465,23 @@ static const int spr_shadow_quads[2][4] =	/* 0x890DC */
 // overwrites them with 0, so the midpoints are (avg vx, 0, 0); kept (for a sprite symmetric in
 // x the averages are 0 anyway).
 // NOTE: the clut index is the halfword texture_id | spare << 8, as the original's lhu.
-// NOTE: [A] psx-pc: rtpt is Draw_Rtps, the prims Spr_ShadowPoly (PD_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the quad A D B C is drawn once (as addSpriteShadow draws it, the
+// halves are the split of that quad for the PSX rasteriser), with the uvs uv0 uv3 uv1 uv2, through
+// Spr_ShadowPoly (PD_AddPoly3, PD_DECAL); the midpoints and their uvs are not made.
+// NOTE: [A] psx-pc: guess: the OT index of the whole quad is that of the halves' formula over its 4
+// corners ((zA + zB + zC + zD) >> 5, + SPRITE_SHADOW_OT).
 BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
-	SVECTOR v[6];
-	unsigned int xy[6];
-	int z[6];
-	unsigned short uv[6];
+	SVECTOR v[4];
+	unsigned int xy[4];
+	int z[4];
+	PD_VIEW pv[4];
 	unsigned int pxy[4];
 	unsigned short puv[4];
-	unsigned char *uvb;
-	unsigned char *src;
+	PD_VIEW p[4];
 	unsigned short clut, tpage;
-	const int *idx;
-	int i, k, otz;
+	static const int order[4] = { 0, 3, 1, 2 };	/* A D B C: the corners of the halves */
+	int i, otz;
 
 	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
 	tpage = texture_pages[poly->texture_set];
@@ -2474,41 +2491,18 @@ BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 	Spr_ShadowVertex(&v[2], &verts[poly->v2]);
 	Spr_ShadowVertex(&v[3], &verts[poly->v3]);
 
-	v[4].vx = (v[0].vx + v[1].vx) >> 1;
-	v[4].vy = 0;
-	v[4].vz = 0;
-	v[5].vx = (v[2].vx + v[3].vx) >> 1;
-	v[5].vy = 0;
-	v[5].vz = 0;
+	for (i = 0; i < 4; i++)
+		xy[i] = Draw_RtpsV(&v[i], &z[i], &pv[i]);
 
-	for (i = 0; i < 6; i++)
-		xy[i] = Draw_Rtps(&v[i], &z[i]);
-
-	/* the uvs, and the per-byte averages of uv0/uv1 and uv2/uv3 */
-	src = (unsigned char *)&poly->uv0;
-	uvb = (unsigned char *)uv;
-
-	for (i = 0; i < 8; i++)
-		uvb[i] = src[i];
-
-	uvb[8] = (uvb[0] + uvb[2]) >> 1;
-	uvb[9] = (uvb[1] + uvb[3]) >> 1;
-	uvb[10] = (uvb[4] + uvb[6]) >> 1;
-	uvb[11] = (uvb[5] + uvb[7]) >> 1;
-
-	for (i = 0; i < 2; i++)
+	for (i = 0; i < 4; i++)
 	{
-		idx = spr_shadow_quads[i];
-
-		for (k = 0; k < 4; k++)
-		{
-			pxy[k] = xy[idx[k]];
-			puv[k] = uv[idx[k]];
-		}
-
-		otz = (z[idx[0]] + z[idx[1]] + z[idx[2]] + z[idx[3]]) >> 5;
-		Spr_ShadowPoly(otz + SPRITE_SHADOW_OT, pxy, puv, clut, tpage);
+		pxy[i] = xy[order[i]];
+		puv[i] = ((unsigned short *)&poly->uv0)[order[i]];
+		p[i] = pv[order[i]];
 	}
+
+	otz = (z[0] + z[1] + z[2] + z[3]) >> 5;
+	Spr_ShadowPoly(otz + SPRITE_SHADOW_OT, pxy, puv, clut, tpage, p);
 
 	return 0;
 #if 0
@@ -2587,13 +2581,15 @@ BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 // NOTE: the screen points are A -> x3, C D B -> x0 x1 x2; the OT index from B's depth; the clut
 // index is the halfword texture_id | spare << 8, as the original's lhu.
 // NOTE: the returned pointer is what the original leaves in $v0 (the caller ignores it).
-// NOTE: [A] psx-pc: rtps / rtpt are Draw_Rtps, the prim Spr_ShadowPoly (PD_AddPoly) at the same OT
-// index; returns NULL (there is no prim; the caller ignores it).
+// NOTE: [A] psx-pc: rtps / rtpt are Draw_Rtps, the prim Spr_ShadowPoly (PD_AddPoly3) at the same OT
+// index; returns NULL (there is no prim; the caller ignores it). The 3D path: the view vertices go
+// with it (PD_AddPoly3, PD_DECAL).
 char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
 	SVECTOR a, b, c, d;
 	unsigned int xy[4];
 	unsigned short uv[4];
+	PD_VIEW p[4];
 	unsigned short clut, tpage;
 	int z;
 
@@ -2602,10 +2598,10 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 	Spr_ShadowVertex(&c, &verts[poly->v2]);
 	Spr_ShadowVertex(&d, &verts[poly->v3]);
 
-	xy[3] = Draw_Rtps(&a, NULL);
-	xy[0] = Draw_Rtps(&c, NULL);
-	xy[1] = Draw_Rtps(&d, NULL);
-	xy[2] = Draw_Rtps(&b, &z);
+	xy[3] = Draw_RtpsV(&a, NULL, &p[3]);
+	xy[0] = Draw_RtpsV(&c, NULL, &p[0]);
+	xy[1] = Draw_RtpsV(&d, NULL, &p[1]);
+	xy[2] = Draw_RtpsV(&b, &z, &p[2]);
 
 	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
 	tpage = texture_pages[poly->texture_set];
@@ -2614,7 +2610,7 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 	uv[2] = *(unsigned short *)&poly->uv1;
 	uv[3] = *(unsigned short *)&poly->uv0;
 
-	Spr_ShadowPoly((z >> 3) + SPRITE_SHADOW_OT, xy, uv, clut, tpage);
+	Spr_ShadowPoly((z >> 3) + SPRITE_SHADOW_OT, xy, uv, clut, tpage, p);
 
 	return NULL;
 #if 0
@@ -2672,8 +2668,11 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 // The poly words: 0 tpage/clut, 2 uv2 uv3, 3 uv1 uv0 (5, 7, 8 for the second quad).
 // NOTE: ot is an OTTYPE list (the original indexes it in bytes: otz & 0xFFFC).
 // NOTE: [A] psx-pc: lcir is Draw_MulVec (IR), TR Draw_SetTrans (read back by DrawMapPSX), rtpt
-// Draw_Rtps, the POLY_FT4s PD_AddPoly at the same OT index (relative to ot, current's OT); prim is
-// returned unchanged.
+// Draw_Rtps, the POLY_FT4s PD_AddPoly3 at the same OT index (relative to ot, current's OT); prim is
+// returned unchanged. The 3D path: the sprite's quads in view space (Draw_RtpsV), with the float
+// transform PD_SetObjectRot(&face_camera_work) (face_camera is camera x face_camera_work) and
+// PD_SetObjectPos(camera + frustrum_delta: the object's world position). The face-camera rotation is
+// the one the PSX uses, so the sprites still turn with the camera's yaw only (not screen-aligned).
 char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 {
 	SVECTOR *verts;
@@ -2687,17 +2686,25 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	int z;
 	int otz;
 	PD_VERT v[4];
+	PD_VIEW pv[8];
+	PD_VIEW p[4];
 
 	Draw_MulVec(&inv_camera_matrix, frustrum_delta.vx, frustrum_delta.vy, frustrum_delta.vz, NULL, view);
 	verts = (SVECTOR *)model->vertices;
 	z = view[2];
 	Draw_SetTrans(view[0], view[1], view[2]);
+
+	/* [A] psx-pc: the 3D path */
+	PD_SetObjectRot(&face_camera_work);
+	PD_SetObjectPos(camera_position.vx + frustrum_delta.vx, camera_position.vy + frustrum_delta.vy,
+		camera_position.vz + frustrum_delta.vz);
+
 	if (z - 100 <= 0)
 		return prim;
 
-	sxy0 = Draw_Rtps(&verts[0], NULL);
-	sxy1 = Draw_Rtps(&verts[1], NULL);
-	sxy2 = Draw_Rtps(&verts[2], NULL);
+	sxy0 = Draw_RtpsV(&verts[0], NULL, &pv[0]);
+	sxy1 = Draw_RtpsV(&verts[1], NULL, &pv[1]);
+	sxy2 = Draw_RtpsV(&verts[2], NULL, &pv[2]);
 	otz = yang == 48 ? 0x3E68 : z >> 1;
 	entry = (otz & 0xFFFC) >> 2;
 	poly = (unsigned int *)model->poly_block;
@@ -2706,25 +2713,29 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	if ((model->num_vertices & 4) == 0)
 	{
 		/* two quads: vertices 4-7 (poly words 5, 7, 8) first, under vertices 0-3 */
-		sxy4 = Draw_Rtps(&verts[4], NULL);
-		sxy5 = Draw_Rtps(&verts[5], NULL);
-		sxy6 = Draw_Rtps(&verts[6], NULL);
+		sxy4 = Draw_RtpsV(&verts[4], NULL, &pv[4]);
+		sxy5 = Draw_RtpsV(&verts[5], NULL, &pv[5]);
+		sxy6 = Draw_RtpsV(&verts[6], NULL, &pv[6]);
 		tpage = SPR_TPAGE(poly[5]);
 		clut = SPR_CLUT(poly[5]);
 		/* V1 keeps vertex 5: SXY0 is vertex 7, SXY2 vertex 3 */
-		sxy7 = Draw_Rtps(&verts[7], NULL);
+		sxy7 = Draw_RtpsV(&verts[7], NULL, &pv[7]);
 		Draw_Rtps(&verts[5], NULL);
-		sxy3 = Draw_Rtps(&verts[3], NULL);
+		sxy3 = Draw_RtpsV(&verts[3], NULL, &pv[3]);
 
 		PD_SetVert(&v[0], sxy5, poly[7] >> 16, colour);
 		PD_SetVert(&v[1], sxy4, poly[7], colour);
 		PD_SetVert(&v[2], sxy6, poly[8], colour);
 		PD_SetVert(&v[3], sxy7, poly[8] >> 16, colour);
-		PD_AddPoly(entry, 4, PD_CodeFlags(colour), tpage, clut, v);
+		p[0] = pv[5];
+		p[1] = pv[4];
+		p[2] = pv[6];
+		p[3] = pv[7];
+		PD_AddPoly3(entry, 4, PD_CodeFlags(colour), tpage, clut, v, p);
 	}
 	else
 	{
-		sxy3 = Draw_Rtps(&verts[3], NULL);
+		sxy3 = Draw_RtpsV(&verts[3], NULL, &pv[3]);
 	}
 
 	tpage = SPR_TPAGE(poly[0]);
@@ -2733,7 +2744,11 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	PD_SetVert(&v[1], sxy2, poly[3], colour);
 	PD_SetVert(&v[2], sxy0, poly[2], colour);
 	PD_SetVert(&v[3], sxy1, poly[2] >> 16, colour);
-	PD_AddPoly(entry, 4, PD_CodeFlags(colour), tpage, clut, v);
+	p[0] = pv[3];
+	p[1] = pv[2];
+	p[2] = pv[0];
+	p[3] = pv[1];
+	PD_AddPoly3(entry, 4, PD_CodeFlags(colour), tpage, clut, v, p);
 	return prim;
 #if 0
 	SVECTOR *verts;
@@ -2827,7 +2842,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 /* Draws a model with the current GTE matrix: the vertices are transformed into
    scratchpad.model.verts/depth, then each polygon goes to its PolygonDrawFunction handler. */
 // NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps with the drawing's matrix (PD_SetRotMatrix /
-// PD_SetTransVector of the caller); the handlers add PD prims.
+// PD_SetTransVector of the caller, from its integer matrix); the handlers add PD prims on the 3D
+// path, with the view vertices kept in mdl_view.
 void PlotMDL_less_than_128(MODEL *model)
 {
 	SVECTOR *vertices;
@@ -2844,7 +2860,7 @@ void PlotMDL_less_than_128(MODEL *model)
 
 	for (i = 0; i < n; i++)
 	{
-		*(unsigned int *)&verts[i] = Draw_Rtps(&vertices[i], &z0);
+		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
 		depth[i] = z0 >> 3;
 	}
 
@@ -2919,6 +2935,10 @@ void PlotMDL_less_than_128(MODEL *model)
 // without zBias, as in the original.
 // NOTE: [A] psx-pc: gte_ldtr is Draw_SetTrans, MulMatrix0 + ISetRotMatrix Draw_MulMatrix0 +
 // PD_SetRotMatrix (the drawing's GTE, not the step's), rtpt / rtps Draw_Rtps.
+// The 3D path: the rotation is PD_SetObjectRot(matrix) (camera x matrix in float); the translation
+// is PD_SetObjectPos of the world position when the caller came through RenderModelWorld, else
+// (the fallback) the integer view-space pos of the caller through PD_SetTransVector (Draw_SetTrans);
+// the view vertices go to mdl_view for the handlers (Mdl_AddPoly, PD_AddPoly3).
 void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 {
 	SVECTOR *vertices;
@@ -2935,13 +2955,16 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 	Draw_SetTrans(pos->vx, pos->vy, pos->vz);
 	Draw_MulMatrix0(&inv_camera_matrix, matrix, &combined);
 	PD_SetRotMatrix(&combined);
+	PD_SetObjectRot(matrix);	/* [A] psx-pc: the 3D path */
+	if (draw_model_world != NULL)
+		PD_SetObjectPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz);
 
 	vertices = (SVECTOR *)model->vertices;
 	n = model->num_vertices;
 
 	for (i = 0; i < n; i++)
 	{
-		*(unsigned int *)&verts[i] = Draw_Rtps(&vertices[i], &z0);
+		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
 
 		/* a single leftover vertex gets no zBias */
 		if (i == n - 1 && n % 3 == 1)
@@ -3089,7 +3112,8 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 // scratchpad.model.depth; that is left out here. A single leftover vertex is not added to the
 // depth sum, as in the original (the sum is still divided by all the vertices).
 // NOTE: the original passes 1 to the handlers in $a0; they take no arguments.
-// NOTE: [A] psx-pc: as RenderModel.
+// NOTE: [A] psx-pc: as RenderModel (the 3D path: PD_SetObjectRot(matrix), the world position of
+// DrawEventModelWorld or else the integer pos, mdl_view).
 int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 {
 	SVECTOR *vertices;
@@ -3108,13 +3132,16 @@ int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 	Draw_SetTrans(pos->vx, pos->vy, pos->vz);
 	Draw_MulMatrix0(&inv_camera_matrix, matrix, &combined);
 	PD_SetRotMatrix(&combined);
+	PD_SetObjectRot(matrix);	/* [A] psx-pc: the 3D path */
+	if (draw_model_world != NULL)
+		PD_SetObjectPos(draw_model_world->vx, draw_model_world->vy, draw_model_world->vz);
 
 	vertices = (SVECTOR *)model->vertices;
 	n = model->num_vertices;
 
 	for (i = 0; i < n; i++)
 	{
-		*(unsigned int *)&verts[i] = Draw_Rtps(&vertices[i], &z0);
+		*(unsigned int *)&verts[i] = Draw_RtpsV(&vertices[i], &z0, &mdl_view[i & (MDL_MAX_VIEW - 1)]);
 		depth[i] = z0 >> 3;
 
 		/* a single leftover vertex is not summed */
@@ -3239,6 +3266,29 @@ int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 #endif
 }
 
+// [A]
+// NOTE: [A] psx-pc: RenderModel on the 3D path with the float translation from the world: pos is
+// the view-space position the PSX code passes (kept for the integer results), world the model's
+// world position (PD_SetObjectPos). For the callers that have it (low-detail cars, hubcaps, heads).
+void RenderModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECTOR *world, int zBias)
+{
+	draw_model_world = world;
+	RenderModel(model, matrix, pos, zBias);
+	draw_model_world = NULL;
+}
+
+// [A]
+// NOTE: [A] psx-pc: DrawEventModel with the world position, as RenderModelWorld.
+int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECTOR *world)
+{
+	int drawn;
+
+	draw_model_world = world;
+	drawn = DrawEventModel(model, matrix, pos);
+	draw_model_world = NULL;
+	return drawn;
+}
+
 /* DrawShinyObjects: the window reflections */
 #define SHINY_U_ORIGIN		1125	/* model x -> u: (x + 1125) / 64 */
 #define SHINY_U_SHIFT		6
@@ -3268,7 +3318,10 @@ int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 // NOTE: the original keeps the screen points, uvs and scroll in the scratchpad
 // (SCRATCHPAD.shiny: verts, uv, u_offset/v_offset); locals here.
 // NOTE: [A] psx-pc: Apply_InvCameraMatrixSetTrans sets the drawing's translation, rtpt / rtps are
-// Draw_Rtps, the prims PD_AddPoly / PD_AddDrawMode at the same OT index and in the same order.
+// Draw_Rtps, the prims PD_AddPoly3 / PD_AddDrawMode at the same OT index and in the same order.
+// The 3D path: the float transform PD_SetObjectRot(&matrixtable[yang]) / PD_SetObjectPos(pos) of
+// the first object, as the PSX one; the underlay and the reflection are PD_DECAL (they lie on the
+// building's windows, drawn before them).
 // NOTE: guess: avsz3 / avsz4 with the PsyQ default ZSF3 0x555 / ZSF4 0x400 (SetGeomScreen does not set
 // them; not checked against the game's values).
 void DrawShinyObjects(int count)
@@ -3285,6 +3338,8 @@ void DrawShinyObjects(int count)
 	unsigned short clut, tpage;
 	PD_VERT fv[4];
 	PD_VERT tv[4];
+	PD_VIEW pv[4];
+	PD_VIEW p[4];
 	int index, otz, k, n;
 	unsigned int under, tint;
 	static const int order[4] = { 0, 1, 3, 2 };	/* the prim corners: 0, 1, 3, 2 of the model */
@@ -3314,6 +3369,10 @@ void DrawShinyObjects(int count)
 			Apply_InvCameraMatrixSetTrans((IVECTOR *)&cop->pos);
 			PD_SetRotMatrix((IMATRIX *)&CompoundMatrix[cop->yang]);
 
+			/* [A] psx-pc: the 3D path */
+			PD_SetObjectRot(&matrixtable[cop->yang]);
+			PD_SetObjectPos(cop->pos.vx, cop->pos.vy, cop->pos.vz);
+
 			clut = texture_cluts[ShinyTexturePage][0];
 			tpage = texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD;
 		}
@@ -3322,7 +3381,7 @@ void DrawShinyObjects(int count)
 
 		for (k = 0; k < n; k++)
 		{
-			sxy[k] = Draw_Rtps(&verts[k], &z[k]);
+			sxy[k] = Draw_RtpsV(&verts[k], &z[k], &pv[k]);
 			uv[k][0] = SHINY_U(verts[k].vx, u_offset);
 			uv[k][1] = SHINY_V(verts[k].vy, v_offset);
 		}
@@ -3361,11 +3420,12 @@ void DrawShinyObjects(int count)
 
 			PD_SetVert(&tv[k], sxy[c], uv[c][0] | (uv[c][1] << 8), tint);
 			PD_SetVert(&fv[k], sxy[c], 0, under);
+			p[k] = pv[c];
 		}
 
 		/* addPrim of the FT, the F, then the DR_MODE: drawn mode, F, FT */
-		PD_AddPoly(otz, n, PD_TEXTURED | PD_SEMITRANS, tpage, clut, tv);
-		PD_AddPoly(otz, n, PD_SEMITRANS, 0, 0, fv);
+		PD_AddPoly3(otz, n, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, tpage, clut, tv, p);
+		PD_AddPoly3(otz, n, PD_SEMITRANS | PD_DECAL, 0, 0, fv, p);
 		PD_AddDrawMode(otz, SHINY_MODE_TPAGE);
 	}
 #if 0
@@ -3567,10 +3627,14 @@ static const unsigned char lvl5_mesh_end_east[3][5] =	/* inv_camera_matrix.m[2][
 };
 
 // [A] one quad of DrawLevel5FixedMesh (the original repeats this code nine times)
-// NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps, the POLY_F4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: rtpt / rtps are Draw_Rtps, the POLY_F4 a PD_AddPoly3 at the same OT index (the
+// 3D path, the view vertices of the points). The box is a backdrop scaled down by 16 (so nearer
+// than it is) that the PSX draws first and everything covers: PD_NODEPTHTEST, as the sky, so it
+// neither hides nor is hidden by the world through the depth buffer.
 static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 {
 	PD_VERT v[4];
+	PD_VIEW pv[4];
 	int colour;
 	int k;
 
@@ -3584,9 +3648,9 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 		return;
 
 	for (k = 0; k < 4; k++)
-		PD_SetVert(&v[k], Draw_Rtps(&p[q[k]], NULL), 0, colour);
+		PD_SetVert(&v[k], Draw_RtpsV(&p[q[k]], NULL, &pv[k]), 0, colour);
 
-	PD_AddPoly(OTSIZE - 1, 4, 0, 0, 0, v);
+	PD_AddPoly3(OTSIZE - 1, 4, PD_NODEPTHTEST, 0, 0, v, pv);
 #if 0
 	POLY_F4 *poly;
 	int colour;
@@ -3626,6 +3690,8 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 // NOTE: the original returns whatever is in $v0 (current, or a compare result); the caller
 // ignores it. Here current.
 // NOTE: [A] psx-pc: ISetRotMatrix / gte_ldtr are PD_SetRotMatrix / Draw_SetTrans (the drawing's GTE).
+// The 3D path (Lvl5MeshQuad): the points are already in view space (identity matrix), so the float
+// transform from these integer loads is the PSX one.
 DB *DrawLevel5FixedMesh(void)
 {
 	SVECTOR p[LVL5_MESH_POINTS];
@@ -3745,24 +3811,29 @@ DB *DrawLevel5FixedMesh(void)
 #define MDL_CLUT		texture_cluts[poly[1]][*(unsigned short *)(poly + 2)]
 
 // [A]
-// NOTE: [A] psx-pc: the prim of a model polygon handler as a PD_AddPoly: n vertices with the model
-// vertex indices vi, uv halfwords uv (NULL: untextured) and colours rgb (one, or per vertex with
-// PD_GOURAUD).
+// NOTE: [A] psx-pc: the prim of a model polygon handler as a PD_AddPoly3 (the 3D path): n vertices
+// with the model vertex indices vi (their view vertices mdl_view, made beside
+// scratchpad.model.verts by PlotMDL_less_than_128 / RenderModel / DrawEventModel), uv halfwords uv
+// (NULL: untextured) and colours rgb (one, or per vertex with PD_GOURAUD).
 static void Mdl_AddPoly(int ot, int n, int flags, const int *vi, const unsigned int *uv, const unsigned int *rgb,
 	unsigned short tpage, unsigned short clut)
 {
 	PD_VERT v[4];
+	PD_VIEW p[4];
 	int k;
 
 	for (k = 0; k < n; k++)
+	{
 		PD_SetVert(&v[k], *(unsigned int *)&scratchpad.model.verts[vi[k]], uv ? uv[k] : 0,
 			(flags & PD_GOURAUD) ? rgb[k] : rgb[0]);
+		p[k] = mdl_view[vi[k] & (MDL_MAX_VIEW - 1)];
+	}
 
-	PD_AddPoly(ot, n, flags, tpage, clut, v);
+	PD_AddPoly3(ot, n, flags, tpage, clut, v, p);
 }
 
 // [0x35BC8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYF3_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -3797,7 +3868,7 @@ void DrawPOLYF3_1(void)
 }
 
 // [0x35DA8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYF4_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -3833,7 +3904,7 @@ void DrawPOLYF4_1(void)
 }
 
 // [0x35FF4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYG3_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -3871,7 +3942,7 @@ void DrawPOLYG3_1(void)
 }
 
 // [0x36218] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYG4_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -3911,7 +3982,7 @@ void DrawPOLYG4_1(void)
 }
 
 // [0x36490] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYFT3_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -3955,7 +4026,7 @@ void DrawPOLYFT3_1(void)
 }
 
 // [0x36724] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYFT4_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4002,7 +4073,7 @@ void DrawPOLYFT4_1(void)
 }
 
 // [0x36A18] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT3_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4048,7 +4119,7 @@ void DrawPOLYGT3_1(void)
 }
 
 // [0x36CB4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT4_1(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4098,7 +4169,7 @@ void DrawPOLYGT4_1(void)
 }
 
 // [0x36FB4] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 // The off-screen POLY_FT3 that only sets its tpage is a PD_AddDrawMode.
 void DrawPOLYF3_2(void)
 {
@@ -4160,7 +4231,7 @@ void DrawPOLYF3_2(void)
 }
 
 // [0x37274] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYF4_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4196,7 +4267,7 @@ void DrawPOLYF4_2(void)
 }
 
 // [0x374C0] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYG3_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4234,7 +4305,7 @@ void DrawPOLYG3_2(void)
 }
 
 // [0x3772C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYG4_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4274,7 +4345,7 @@ void DrawPOLYG4_2(void)
 }
 
 // [0x37A04] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYFT3_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4324,7 +4395,7 @@ void DrawPOLYFT3_2(void)
 }
 
 // [0x37C9C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYFT4_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4373,7 +4444,7 @@ void DrawPOLYFT4_2(void)
 }
 
 // [0x37EF8] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT3_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4417,7 +4488,7 @@ void DrawPOLYGT3_2(void)
 }
 
 // [0x3811C] [D] [A]
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT4_2(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4494,7 +4565,7 @@ static unsigned short CarPolyClut(unsigned char *poly)
 // A car low detail model triangle (modelPolyDrawFuncs[6]): as DrawPOLYGT3_2, but the u values
 // are moved by the car's dent uv offset (gTempCarUVPtr) and the clut is the car palette
 // (texture_cluts with gCarPalette 1, else civ_clut).
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT3_CAR(void)
 {
 	unsigned char *poly = scratchpad.model.poly;
@@ -4549,7 +4620,7 @@ void DrawPOLYGT3_CAR(void)
 
 // [0x390C8] [D] [A]
 // A car low detail model quad (modelPolyDrawFuncs[7]), see DrawPOLYGT3_CAR.
-// NOTE: [A] psx-pc: the prim is a PD_AddPoly (Mdl_AddPoly) at the same OT index.
+// NOTE: [A] psx-pc: the prim is a PD_AddPoly3 (Mdl_AddPoly, the 3D path) at the same OT index.
 void DrawPOLYGT4_CAR(void)
 {
 	unsigned char *poly = scratchpad.model.poly;

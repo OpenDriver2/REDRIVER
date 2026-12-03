@@ -6,6 +6,9 @@
 
 #include "../dr_types.h"
 
+/* [A] psx-pc: the 3D path, shadow.c: the view vertices of the light pool points for sQuad */
+extern void sQuadSetViews(const SVECTOR *base, const PD_VIEW *views, int count);
+
 #define POOL_FRONT_POINTS		12		/* the front light pool: 12 ground points, 4 quads */
 #define POOL_REAR_POINTS		4		/* the rear light pool: one quad */
 #define POOL_FRONT_QUADS		4
@@ -319,11 +322,131 @@ void FxSetQuadUV(PD_VERT *p, const TEXTURE_DETAILS *tex)
 	p[3].v = tex->coords.v3;
 }
 
+/* [A] psx-pc: the 3D path of the effects (docs/psx_render.md, "The 3D path"). The PSX results of
+   the drawing (the screen xy and z of FxRtps, for the culling, the OT indices, the light trails
+   and the rain drops) stay those of the integer transforms above, so nothing the step or the
+   effect tables read changes. The vertices go to the device in view space, made in float with
+   the camera of PD (the one the world is drawn with). */
+
+static float fx_cam[3][3];			/* the float camera rotation of PD (FxReadCamera) */
+
+/* the light ShowLight drew last: its view position with the float camera, and the vector it
+   turned into view space (Apply_Inv_CameraMatrix) with the integer result, for ShowLight1 and
+   ShowFlare, which draw around it */
+static PD_VIEW fx_light_c;
+static IVECTOR *fx_light_vec;
+static IVECTOR fx_light_ivec;
+
+// [A]
+// Reads the float camera of PD (PD_SetObjectRot(NULL)) into fx_cam. It sets the PD transform:
+// call it before the drawing sets its own (PD_SetRotMatrix / PD_SetTransVector).
+void FxReadCamera(void)
+{
+	SVECTOR e;
+	PD_VIEW c;
+	int j;
+
+	PD_SetObjectRot(NULL);
+	PD_SetTransVector(0, 0, 0);
+
+	for (j = 0; j < 3; j++)
+	{
+		e.vx = (j == 0) ? ONE : 0;
+		e.vy = (j == 1) ? ONE : 0;
+		e.vz = (j == 2) ? ONE : 0;
+		PD_TransformV(&e, &c);
+
+		fx_cam[0][j] = c.x / (float)ONE;
+		fx_cam[1][j] = c.y / (float)ONE;
+		fx_cam[2][j] = c.z / (float)ONE;
+	}
+}
+
+// [A]
+// out = camera * (x, y, z): a camera-relative world vector (world - camera_position) in view
+// space, as PD_SetObjectPos makes the positions of the world.
+void FxCamView(float x, float y, float z, PD_VIEW *out)
+{
+	out->x = fx_cam[0][0] * x + fx_cam[0][1] * y + fx_cam[0][2] * z;
+	out->y = fx_cam[1][0] * x + fx_cam[1][1] * y + fx_cam[1][2] * z;
+	out->z = fx_cam[2][0] * x + fx_cam[2][1] * y + fx_cam[2][2] * z;
+}
+
+// [A]
+// out = c + camera * (obj * v): the vertex v of an object with the matrix obj (NULL: none) around
+// its view position c (the PSX matrix was camera x obj).
+void FxCamObjView(const PD_VIEW *c, const IMATRIX *obj, const SVECTOR *v, PD_VIEW *out)
+{
+	float x, y, z;
+	PD_VIEW d;
+
+	x = v->vx;
+	y = v->vy;
+	z = v->vz;
+
+	if (obj)
+	{
+		x = (obj->m[0][0] * (float)v->vx + obj->m[0][1] * (float)v->vy + obj->m[0][2] * (float)v->vz) / (float)ONE;
+		y = (obj->m[1][0] * (float)v->vx + obj->m[1][1] * (float)v->vy + obj->m[1][2] * (float)v->vz) / (float)ONE;
+		z = (obj->m[2][0] * (float)v->vx + obj->m[2][1] * (float)v->vy + obj->m[2][2] * (float)v->vz) / (float)ONE;
+	}
+
+	FxCamView(x, y, z, &d);
+
+	out->x = c->x + d.x;
+	out->y = c->y + d.y;
+	out->z = c->z + d.z;
+}
+
+// [A]
+// out = c + m * v: a vertex offset in view space by the matrix m (NULL: none) around c, for the
+// sprites the PSX drew with norot or a roll about the view axis.
+void FxLocalView(const PD_VIEW *c, const IMATRIX *m, const SVECTOR *v, PD_VIEW *out)
+{
+	if (m == NULL)
+	{
+		out->x = c->x + v->vx;
+		out->y = c->y + v->vy;
+		out->z = c->z + v->vz;
+		return;
+	}
+
+	out->x = c->x + (m->m[0][0] * (float)v->vx + m->m[0][1] * (float)v->vy + m->m[0][2] * (float)v->vz) / (float)ONE;
+	out->y = c->y + (m->m[1][0] * (float)v->vx + m->m[1][1] * (float)v->vy + m->m[1][2] * (float)v->vz) / (float)ONE;
+	out->z = c->z + (m->m[2][0] * (float)v->vx + m->m[2][1] * (float)v->vy + m->m[2][2] * (float)v->vz) / (float)ONE;
+}
+
+// [A]
+// A corner the PSX placed in screen space, dx / dy pixels from the screen point of c: the same
+// offset in view space at the depth of c (dx * z / scr_z), so the quad keeps its size on screen.
+void FxScreenView(const PD_VIEW *c, float dx, float dy, PD_VIEW *out)
+{
+	float k;
+
+	k = c->z / (float)scr_z;
+
+	out->x = c->x + dx * k;
+	out->y = c->y + dy * k;
+	out->z = c->z;
+}
+
+// [A]
+// FxRtps of a camera-relative vertex (the drawing set camera, translation dummy), and the vertex
+// in view space with the float camera.
+int FxRtpsCam(const SVECTOR *v, PD_VERT *out, PD_VIEW *view)
+{
+	FxCamView(v->vx, v->vy, v->vz, view);
+	return FxRtps(v, out);
+}
+
 // [0x40BAC] [D] [A]
 // NOTE: the rear pool colour is stored as (r, b, g) >> 1, as in the original.
 // NOTE: [A] psx-pc: the GTE work is FxMatrixRotate / FxRotTrans / FxRtps with PD_SetRotMatrix,
 // the POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c); spolys and primptr (the
 // primitive buffer) are not kept.
+// NOTE: [A] psx-pc: the 3D path: the ground points also go to view space with the float camera
+// (FxCamView); the rear pool is a PD_AddPoly3 (PD_DECAL), the front one gets its view vertices
+// to sQuad (sQuadSetViews). The integer projection stays for the culling and the OT index.
 int PlacePoolForCar(int id, CVECTOR *col, int front)
 {
 	int inCar;
@@ -346,6 +469,7 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 	IVECTOR mid_position;
 	IVECTOR toss;
 	PD_VERT p[4];
+	PD_VIEW view[POOL_FRONT_POINTS];
 	int z;
 
 	inCar = 0;
@@ -452,13 +576,20 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 		outPoint->vy = groundHeight - camera_position.vy;
 	}
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
 	if (poolMode != 0)
 	{
 		for (i = 0; i < POOL_FRONT_POINTS; i++)
+		{
 			FxRotTrans(&inv_camera_matrix, dummy.vx, dummy.vy, dummy.vz, &points[i], NULL, &sout[i]);
+			FxCamView(points[i].vx, points[i].vy, points[i].vz, &view[i]);
+		}
+
+		/* [A] psx-pc: the float view vertices of sout[] for sQuad */
+		sQuadSetViews(sout, view, POOL_FRONT_POINTS);
 
 		indices = (unsigned char *)PoolPrimData;
 
@@ -478,12 +609,14 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 			else
 				sQuad(&sout[indices[1]], &sout[indices[3]], &sout[indices[2]], &sout[indices[0]]);
 		}
+
+		sQuadSetViews(NULL, NULL, 0);
 	}
 	else
 	{
-		FxRtps(&points[0], &p[0]);
-		FxRtps(&points[1], &p[1]);
-		z = FxRtps(&points[2], &p[2]);
+		FxRtpsCam(&points[0], &p[0], &view[0]);
+		FxRtpsCam(&points[1], &p[1], &view[1]);
+		z = FxRtpsCam(&points[2], &p[2], &view[2]);
 
 		FxSetQuadUV(p, &light_pool_texture);
 
@@ -496,8 +629,8 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 
 		if (z >= 50)
 		{
-			FxRtps(&points[3], &p[3]);
-			PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p);
+			FxRtpsCam(&points[3], &p[3], &view[3]);
+			PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p, view);
 		}
 	}
 
@@ -824,6 +957,8 @@ int CreateBirds(IVECTOR *position, int count)
 // [0x41690] [D] [A]
 // NOTE: [A] psx-pc: the GTE work is FxApplyInvCamera / FxRtps with the PD projection, the
 // POLY_FT4 a PD_AddPoly at the same OT index (Engine/psxdraw.c).
+// NOTE: [A] psx-pc: the 3D path: the bird is a view-space quad (PD_AddPoly3) around its position
+// in view space with the float camera; the integer projection stays for the culling and the OT.
 void DisplayBirds(void)
 {
 	BIRD *bird;
@@ -834,10 +969,15 @@ void DisplayBirds(void)
 	IVECTOR v;
 	SVECTOR verts[4];
 	PD_VERT p[4];
+	PD_VIEW c;
+	PD_VIEW view[4];
+	int k;
 	int z;
 
 	if (birds[0].life == 0)
 		return;
+
+	FxReadCamera();
 
 	bird = birds;
 	for (i = numBirds - 1; i != -1; i--, bird++)
@@ -848,6 +988,7 @@ void DisplayBirds(void)
 		v.vx = bird->position.vx - camera_position.vx;
 		v.vy = bird->position.vy - camera_position.vy;
 		v.vz = bird->position.vz - camera_position.vz;
+		FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
 		FxApplyInvCamera(&v);
 
 		PD_SetTransVector(v.vx, v.vy, v.vz);
@@ -899,7 +1040,11 @@ void DisplayBirds(void)
 			return;
 
 		FxRtps(&verts[3], &p[3]);
-		PD_AddPoly(z >> 3, 4, PD_TEXTURED, tex->tpageid, tex->clutid, p);
+
+		for (k = 0; k < 4; k++)
+			FxLocalView(&c, NULL, &verts[k], &view[k]);
+
+		PD_AddPoly3(z >> 3, 4, PD_TEXTURED, tex->tpageid, tex->clutid, p, view);
 
 		bird->position.vx += bird->direction.vx;
 		bird->position.vy += bird->direction.vy;
@@ -1829,10 +1974,14 @@ void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_D
 // v1 is not read. The return value is a leftover register (callers ignore it).
 // NOTE: [A] psx-pc: the projection left by ShowLight (PD_SetRotMatrix / PD_SetTransVector), the
 // POLY_FT4 a PD_AddPoly at the same OT index; returns NULL (the original: primptr).
+// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) around the float view position
+// ShowLight left (fx_light_c).
 char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
+	int i;
 	int z;
 
 	vert[0].vx = (-3 * size) >> 1;
@@ -1867,7 +2016,10 @@ char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *text
 	if (z < 0)
 		z = 0;
 
-	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, texture->tpageid | 0x20, texture->clutid, p);
+	for (i = 0; i < 4; i++)
+		FxLocalView(&fx_light_c, NULL, &vert[i], &view[i]);
+
+	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
 	return NULL;
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
@@ -1946,9 +2098,13 @@ static void SetPackedXY(short *xy, int packed)
 // resets the texture page. Part of ShowLight in the original.
 // NOTE: psx-pc: light is the light's PD vertices; the POLY_G4 is a PD_AddPoly and the null
 // POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order.
-static void AddLightStreak(PD_VERT *light, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
+// NOTE: psx-pc: the 3D path: the streak is a view-space quad (PD_AddPoly3) at the depth of the
+// light (c, its float view position): each corner is its PSX screen offset from the light's
+// screen centre, scaled by z / scr_z (FxScreenView). The trails stay PSX screen positions.
+static void AddLightStreak(PD_VERT *light, const PD_VIEW *c, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
 {
 	PD_VERT t[4];
+	PD_VIEW view[4];
 	int oldX;
 	int oldY;
 	int centreX;
@@ -2022,7 +2178,10 @@ static void AddLightStreak(PD_VERT *light, CVECTOR *colour, short size, SXYPAIR 
 	t[3].g = 0;
 	t[3].b = 0;
 
-	PD_AddPoly(otz, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, t);
+	for (i = 0; i < 4; i++)
+		FxScreenView(c, (float)(t[i].x - centreX), (float)(t[i].y - centreY), &view[i]);
+
+	PD_AddPoly3(otz, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, t, view);
 	PD_AddDrawMode(otz, 0x20);
 #if 0 // the PSX primitives
 	POLY_G4 *trail;
@@ -2144,19 +2303,34 @@ static void ResetLightTrails(PD_VERT *light, SXYPAIR *trails, short *clock)
 // NOTE: returns 0; the original returns a leftover register (callers ignore it).
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
 // the PD projection (left for ShowLight1), the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the light is a view-space quad (PD_AddPoly3) around v1 in view
+// space with the float camera (kept in fx_light_c for ShowLight1 and ShowFlare), its streak a
+// view-space quad at its depth (AddLightStreak). The integer projection stays for the culling,
+// the OT index and the light trails.
+// The light quads of ShowLight, ShowLight1 and ShowFlare are PD_DECAL (moved towards the eye),
+// as the PC biases its lights and flares (grDepthBiasLevel -90 .. -250 in its debris.c), so the
+// lamp model around them does not cut them.
 int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
+	int i;
 	int z;
 	int tail;
 	int index;
 	LAMP_STREAK *lamp;
 	CAR_DATA *cp;
 
+	FxReadCamera();
+	FxCamView((short)v1->vx, (short)v1->vy, (short)v1->vz, &fx_light_c);
+
 	FxApplyInvCamera(v1);
 	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
 	PD_SetRotMatrix(&norot);
+
+	fx_light_vec = v1;
+	fx_light_ivec = *v1;
 
 	vert[0].vx = (-3 * size) >> 1;
 	vert[0].vy = -size;
@@ -2192,7 +2366,10 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 
 	tail = (z >= LIGHT_FAR_Z) ? 0 : (LIGHT_FAR_Z - z) >> 13;
 
-	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, texture->tpageid | 0x20, texture->clutid, p);
+	for (i = 0; i < 4; i++)
+		FxLocalView(&fx_light_c, NULL, &vert[i], &view[i]);
+
+	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
 
 	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
 	{
@@ -2200,7 +2377,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 		lamp = &Known_Lamps[LightIndex];
 
 		if (CameraChanged == 0 && lamp->clock == FrameCnt - 1)
-			AddLightStreak(p, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
+			AddLightStreak(p, &fx_light_c, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
 		else
 			ResetLightTrails(p, lamp->light_trails, &lamp->clock);
 
@@ -2222,7 +2399,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	cp = &car_data[gcar_num];
 
 	if (CameraChanged == 0 && cp->old_clock[index] == FrameCnt - 1)
-		AddLightStreak(p, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
+		AddLightStreak(p, &fx_light_c, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
 	else
 		ResetLightTrails(p, cp->light_trails[index], &cp->old_clock[index]);
 
@@ -2336,12 +2513,16 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 // [0x451A8] [D] [A]
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
 // NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
+// on the ground (PD_DECAL); the integer projection stays for the culling and the OT index.
 char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 {
 	SVECTOR vert[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
 	int z;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -2358,9 +2539,9 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	vert[3].vy = v1->vy;
 	vert[3].vz = v1->vz - size;
 
-	FxRtps(&vert[0], &p[0]);
-	FxRtps(&vert[1], &p[1]);
-	z = FxRtps(&vert[2], &p[2]);
+	FxRtpsCam(&vert[0], &p[0], &view[0]);
+	FxRtpsCam(&vert[1], &p[1], &view[1]);
+	z = FxRtpsCam(&vert[2], &p[2], &view[2]);
 
 	/* the light texture's u/v with the lens flare's page and CLUT, as in the original */
 	FxSetQuadUV(p, &light_texture);
@@ -2372,8 +2553,8 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	/* only 150..10000 deep */
 	if ((unsigned int)(z - 150) < 9851)
 	{
-		FxRtps(&vert[3], &p[3]);
-		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p);
+		FxRtpsCam(&vert[3], &p[3], &view[3]);
+		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p, view);
 	}
 
 	return NULL;
@@ -2444,12 +2625,16 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 
 // [0x45460] [D] [A]
 // NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
+// on the ground (PD_DECAL); the integer projection stays for the culling and the OT index.
 void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 {
 	SVECTOR vert[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
 	int z;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -2466,9 +2651,9 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 	vert[3].vy = v1->vy;
 	vert[3].vz = v1->vz - size;
 
-	FxRtps(&vert[0], &p[0]);
-	FxRtps(&vert[1], &p[1]);
-	z = FxRtps(&vert[2], &p[2]);
+	FxRtpsCam(&vert[0], &p[0], &view[0]);
+	FxRtpsCam(&vert[1], &p[1], &view[1]);
+	z = FxRtpsCam(&vert[2], &p[2], &view[2]);
 
 	/* the lens flare's u/v with the light's page (subtractive) and CLUT, as in the original */
 	FxSetQuadUV(p, &lensflare_texture);
@@ -2479,8 +2664,8 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 
 	if ((unsigned int)(z - 150) < 9851)
 	{
-		FxRtps(&vert[3], &p[3]);
-		PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | 0x40, light_texture.clutid, p);
+		FxRtpsCam(&vert[3], &p[3], &view[3]);
+		PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_texture.tpageid | 0x40, light_texture.clutid, p, view);
 	}
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
@@ -2547,13 +2732,31 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 // NOTE: returns NULL; the original returns a leftover register (callers ignore it).
 // NOTE: [A] psx-pc: the matrix and translation go to the PD projection, the POLY_FT4 is a
 // PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) turned by temp_matrix around the
+// light's float view position (fx_light_c of the ShowLight that turned v1 into view space; else
+// v1 itself); the integer projection stays for the culling and the OT index.
 char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 {
 	SVECTOR vert[4];
 	SVECTOR direction;
 	IMATRIX temp_matrix;
 	PD_VERT p[4];
+	PD_VIEW c;
+	PD_VIEW view[4];
+	int i;
 	int z;
+
+	/* v1 is in view space (ShowLight turned it) */
+	if (v1 == fx_light_vec && v1->vx == fx_light_ivec.vx && v1->vy == fx_light_ivec.vy && v1->vz == fx_light_ivec.vz)
+	{
+		c = fx_light_c;
+	}
+	else
+	{
+		c.x = (float)v1->vx;
+		c.y = (float)v1->vy;
+		c.z = (float)v1->vz;
+	}
 
 	PD_SetTransVector(v1->vx, v1->vy, v1->vz);
 
@@ -2603,7 +2806,11 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 		z = 1;
 
 	FxRtps(&vert[3], &p[3]);
-	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, flare_texture.tpageid | 0x20, flare_texture.clutid, p);
+
+	for (i = 0; i < 4; i++)
+		FxLocalView(&c, &temp_matrix, &vert[i], &view[i]);
+
+	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, flare_texture.tpageid | 0x20, flare_texture.clutid, p, view);
 
 	return NULL;
 #if 0 // the PSX primitives
@@ -2691,10 +2898,13 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 // [0x45A04] [D] [A]
 // NOTE: the splash is drawn at height 50 (just below the road), not at smoke->position.vy.
 // NOTE: [A] psx-pc: the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the corners in view space with the float camera, a PD_AddPoly3
+// on the ground (PD_DECAL); the integer projection stays for the OT index.
 void DisplayWater(SMOKE *smoke)
 {
 	SVECTOR vert[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
 	int size;
 	int z;
 	int z1;
@@ -2702,6 +2912,7 @@ void DisplayWater(SMOKE *smoke)
 	int z3;
 	int z4;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -2720,10 +2931,10 @@ void DisplayWater(SMOKE *smoke)
 	vert[3].vy = 50 - camera_position.vy;
 	vert[3].vz = smoke->position.vz - size - camera_position.vz;
 
-	z1 = FxRtps(&vert[0], &p[0]);
-	z2 = FxRtps(&vert[1], &p[1]);
-	z3 = FxRtps(&vert[2], &p[2]);
-	z4 = FxRtps(&vert[3], &p[3]);
+	z1 = FxRtpsCam(&vert[0], &p[0], &view[0]);
+	z2 = FxRtpsCam(&vert[1], &p[1], &view[1]);
+	z3 = FxRtpsCam(&vert[2], &p[2], &view[2]);
+	z4 = FxRtpsCam(&vert[3], &p[3], &view[3]);
 
 	p[0].r = NightAmbient;
 	p[0].g = NightAmbient;
@@ -2732,7 +2943,7 @@ void DisplayWater(SMOKE *smoke)
 
 	z = (z1 + z2 + z3 + z4) >> 5;
 
-	PD_AddPoly(z, 4, PD_TEXTURED, sea_texture.tpageid, sea_texture.clutid, p);
+	PD_AddPoly3(z, 4, PD_TEXTURED | PD_DECAL, sea_texture.tpageid, sea_texture.clutid, p, view);
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	SVECTOR vert[4];
@@ -2802,14 +3013,18 @@ void DisplayWater(SMOKE *smoke)
 
 // [0x45CEC] [D] [A]
 // NOTE: [A] psx-pc: the PD projection, the POLY_G3 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the vertices in view space with the float camera, a
+// PD_AddPoly3; the integer projection stays for the culling and the OT index.
 void DisplaySpark(SMOKE *spark)
 {
 	SVECTOR v[3];
 	PD_VERT p[3];
+	PD_VIEW view[3];
 	int z;
 	int i;
 	unsigned char trans;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -2825,9 +3040,9 @@ void DisplaySpark(SMOKE *spark)
 	v[2].vy = spark->final_tail_pos.vy - camera_position.vy;
 	v[2].vz = spark->final_tail_pos.vz - camera_position.vz;
 
-	FxRtps(&v[0], &p[0]);
-	FxRtps(&v[1], &p[1]);
-	z = FxRtps(&v[2], &p[2]);
+	FxRtpsCam(&v[0], &p[0], &view[0]);
+	FxRtpsCam(&v[1], &p[1], &view[1]);
+	z = FxRtpsCam(&v[2], &p[2], &view[2]);
 
 	trans = spark->transparency;
 
@@ -2880,7 +3095,7 @@ void DisplaySpark(SMOKE *spark)
 	}
 
 	if (z > 50)
-		PD_AddPoly(z >> 3, 3, PD_GOURAUD, 0, 0, p);
+		PD_AddPoly3(z >> 3, 3, PD_GOURAUD, 0, 0, p, view);
 #if 0 // the PSX primitives
 	POLY_G3 *poly;
 	SVECTOR v[3];
@@ -3608,6 +3823,9 @@ void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType
 // 2 (litter) are drawn as gouraud quads, the rest as triangles.
 // NOTE: [A] psx-pc: the projection HandleDebris set (PD), the POLY_FT3 / POLY_GT4 PD_AddPoly at
 // the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the vertices in view space with the float camera HandleDebris
+// read (FxReadCamera), PD_AddPoly3; the integer projection stays for the culling and the OT
+// index, the life write of far debris is kept.
 void DisplayDebris(DEBRIS *debris, char type)
 {
 	int pos;
@@ -3619,6 +3837,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 	IVECTOR debrisvec;
 	SVECTOR v[4];
 	PD_VERT p[4];
+	PD_VIEW view[4];
 
 	pos = debris->pos;
 
@@ -3644,9 +3863,9 @@ void DisplayDebris(DEBRIS *debris, char type)
 	v[2].vy = tv->v2.vy + debrisvec.vy;
 	v[2].vz = tv->v2.vz + debrisvec.vz;
 
-	FxRtps(&v[0], &p[0]);
-	FxRtps(&v[1], &p[1]);
-	z = FxRtps(&v[2], &p[2]);
+	FxRtpsCam(&v[0], &p[0], &view[0]);
+	FxRtpsCam(&v[1], &p[1], &view[1]);
+	z = FxRtpsCam(&v[2], &p[2], &view[2]);
 
 	if ((unsigned char)(type - 1) >= 2)
 	{
@@ -3662,7 +3881,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 		p[0].b = debris->rgb.b;
 
 		if (z >= DEBRIS_MIN_Z)
-			PD_AddPoly(z >> 3, 3, PD_TEXTURED, debris_texture.tpageid, debris_texture.clutid, p);
+			PD_AddPoly3(z >> 3, 3, PD_TEXTURED, debris_texture.tpageid, debris_texture.clutid, p, view);
 	}
 	else
 	{
@@ -3675,7 +3894,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 
 		if (z >= DEBRIS_MIN_Z)
 		{
-			FxRtps(&v[3], &p[3]);
+			FxRtpsCam(&v[3], &p[3], &view[3]);
 
 			/* the original adds to the packed colour word: a channel overflow carries */
 			rgb = (debris->rgb.b << 16) | (debris->rgb.g << 8) | debris->rgb.r;
@@ -3695,7 +3914,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 			p[3].g = rgb3 >> 8;
 			p[3].b = rgb3 >> 16;
 
-			PD_AddPoly(z >> 3, 4, PD_TEXTURED | PD_GOURAUD, litter_texture.tpageid, litter_texture.clutid, p);
+			PD_AddPoly3(z >> 3, 4, PD_TEXTURED | PD_GOURAUD, litter_texture.tpageid, litter_texture.clutid, p, view);
 		}
 	}
 #if 0 // the PSX primitives
@@ -3826,6 +4045,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 // [0x48660] [D] [A]
 // NOTE: [A] psx-pc: the GTE matrix and translation of the debris and leaves go to the PD
 // projection (PD_SetRotMatrix / PD_SetTransVector); all the moves and table writes are kept.
+// NOTE: [A] psx-pc: the 3D path: reads the float camera (FxReadCamera) for DisplayDebris first.
 void HandleDebris(void)
 {
 	int count;
@@ -3848,6 +4068,7 @@ void HandleDebris(void)
 	MoveHubcap();
 	DisplayBirds();
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(zero.vx, zero.vy, zero.vz);
 
@@ -4325,11 +4546,17 @@ void HandleDebris(void)
 // sort offset) links before the OT in the original.
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
 // the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: a view-space quad (PD_AddPoly3) around the smoke's position in
+// view space with the float camera; a sprite the PSX shrank to 100x100 pixels keeps that size
+// at its depth (FxScreenView). The integer projection stays for the shrink test and the OT.
 void DisplaySmoke(SMOKE *smoke)
 {
 	IVECTOR v;
 	SVECTOR smokemesh[4];
 	PD_VERT p[4];
+	PD_VIEW c;
+	PD_VIEW view[4];
+	int i;
 	int size;
 	int tmode;
 	int otSub;
@@ -4345,6 +4572,10 @@ void DisplaySmoke(SMOKE *smoke)
 	v.vx = smoke->position.vx - camera_position.vx;
 	v.vy = smoke->position.vy - camera_position.vy;
 	v.vz = smoke->position.vz - camera_position.vz;
+
+	FxReadCamera();
+	FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
+
 	FxApplyInvCamera(&v);
 
 	PD_SetTransVector(v.vx, v.vy, v.vz);
@@ -4472,9 +4703,17 @@ void DisplaySmoke(SMOKE *smoke)
 		SetPackedXY(&p[1].x, ((cy - 50) << 16) + cx + 50);
 		SetPackedXY(&p[2].x, ((cy + 50) << 16) + cx - 50);
 		SetPackedXY(&p[3].x, ((cy + 50) << 16) + cx + 50);
+
+		for (i = 0; i < 4; i++)
+			FxScreenView(&c, (float)(p[i].x - cx), (float)(p[i].y - cy), &view[i]);
+	}
+	else
+	{
+		for (i = 0; i < 4; i++)
+			FxLocalView(&c, NULL, &smokemesh[i], &view[i]);
 	}
 
-	PD_AddPoly(z, 4, PD_TEXTURED | PD_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p);
+	PD_AddPoly3(z, 4, PD_TEXTURED | PD_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p, view);
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	IVECTOR v;

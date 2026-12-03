@@ -483,11 +483,15 @@ void animate_garage_door(void)
 // NOTE: [A] psx-pc: SetRotMatrix + MatrixRotate and MulMatrix0 are FxMatrixRotate /
 // FxMulMatrix0 (no step GTE state), the model's matrix and translation the PD projection that
 // PlotMDL_less_than_128 (draw.c) projects with.
+// NOTE: [A] psx-pc: the 3D path: after the PSX loads, the float transform of the model is set
+// from the world (PD_SetObjectRot with the door's matrix, PD_SetObjectPos with its position and
+// the hinge offset), so PlotMDL_less_than_128 projects with the float camera.
 void draw_garage_door(void)
 {
 	IVECTOR pos, offset;
 	SVECTOR angles;
 	IMATRIX m;
+	IMATRIX obj;
 
 	if (CurrentGarage.cop == NULL || PositionVisible((IVECTOR *)&CurrentGarage.pos) != 1)
 		return;
@@ -513,12 +517,17 @@ void draw_garage_door(void)
 
 	angles.vx = CurrentGarage.rotation;
 	Calc_Object_MatrixYZX(&m, &angles);
+	obj = m;
 
 	FxMatrixRotate(&inv_camera_matrix, &pos);
 	FxMulMatrix0(&inv_camera_matrix, &m, &m);
 
 	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
 	PD_SetRotMatrix(&m);
+
+	/* [A] psx-pc: the 3D path: the same transform in float from the world */
+	PD_SetObjectRot(&obj);
+	PD_SetObjectPos(CurrentGarage.pos.vx + offset.vx, CurrentGarage.pos.vy, CurrentGarage.pos.vz + offset.vz);
 
 	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
 #if 0 // the PSX primitives
@@ -580,11 +589,14 @@ void setup_guitar(CELL_OBJECT *cop)
 // [0x53644] [D] [A]
 // The guitar model spinning at GuitarPos (Miami).
 // NOTE: [A] psx-pc: as draw_garage_door (FxMatrixRotate, FxMulMatrix0, the PD projection).
+// NOTE: [A] psx-pc: the 3D path: as draw_garage_door, PD_SetObjectRot / PD_SetObjectPos from the
+// guitar's matrix and GuitarPos after the PSX loads.
 void draw_guitar(void)
 {
 	IVECTOR pos;
 	SVECTOR angles;
 	IMATRIX m2;
+	IMATRIX obj;
 
 	if (GuitarModel == 0 || PositionVisible(&GuitarPos) != 1)
 		return;
@@ -601,10 +613,15 @@ void draw_guitar(void)
 	FxMatrixRotate(&inv_camera_matrix, &pos);
 
 	Calc_Object_MatrixYZX(&m2, &angles);
+	obj = m2;
 	FxMulMatrix0(&inv_camera_matrix, &m2, &m2);
 
 	PD_SetTransVector(pos.vx, pos.vy, pos.vz);
 	PD_SetRotMatrix(&m2);
+
+	/* [A] psx-pc: the 3D path: the same transform in float from the world */
+	PD_SetObjectRot(&obj);
+	PD_SetObjectPos(GuitarPos.vx, GuitarPos.vy, GuitarPos.vz);
 
 	PlotMDL_less_than_128(modelpointers[GuitarModel]);
 #if 0 // the PSX primitives

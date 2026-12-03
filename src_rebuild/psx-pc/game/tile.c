@@ -43,7 +43,14 @@ int LowDetailColour2;				/* 0x97150 */
    NOTE: the original links the prims to OT list heads it copies into scratch (ot_save[0..3])
    and writes back after the model, which is the same as linking to the OT entries; here the
    entries are tiles_ot[0..3], and prim_link of DrawMeshFT4 / DrawMeshF4 / DrawClippedMeshPoly
-   is one of them (the IDB type unsigned int * is kept). */
+   is one of them (the IDB type unsigned int * is kept).
+
+   [A] psx-pc, the 3D path (docs/psx_render.md): every tile poly goes to PD_AddPoly3 with view
+   vertices made from the model (tiles_view, tiles_grid_view) under the float transform DrawTILES
+   sets. The near tiles are not subdivided: PlotBuildingModel draws each poly's quad once
+   (Tiles_DrawQuad3), so MakeMeshF4x1, MakeMeshFT4x4, MakeMeshFT4x4Quad, DrawMeshFT4, DrawMeshF4,
+   DrawClippedMeshPoly / ClipMeshEdge (the screen-space mesh and its 2D clipping) are not used;
+   MakeMeshFT4x1 is still made for the back-face test of mode 4. */
 
 static char *tiles_prim;					/* $a1: primptr */
 static unsigned int *tiles_poly;			/* $a3: the current poly */
@@ -62,6 +69,38 @@ static int tiles_ot[4];					/* scratch 0..0xC: the OT entries of the tile (psx-p
    last rtpt (the drawing's own GTE, rule 5; the projection is PD_RotTransPersXY). */
 static SVECTOR tiles_gte_v[3];
 static unsigned int tiles_gte_sxy[3];
+
+/* [A] psx-pc: the 3D path (docs/psx_render.md): the model vertices and the 3x3 grid in view space,
+   beside their screen xy. Unlike the screen xy at scratch 0x5C, the grid does not overwrite the
+   model vertices here. */
+#define TILES_MAX_VIEW		256		/* the poly words index the vertices with a byte */
+static PD_VIEW tiles_view[TILES_MAX_VIEW];
+static PD_VIEW tiles_grid_view[9];
+
+// [A]
+// NOTE: [A] psx-pc: the 3D path: all model vertices in view space (the transform DrawTILES set).
+static void Tiles_ModelViews(MODEL *model)
+{
+	SVECTOR *v = (SVECTOR *)model->vertices;
+	int n = model->num_vertices;
+	int i;
+
+	if (n > TILES_MAX_VIEW)
+		n = TILES_MAX_VIEW;
+
+	for (i = 0; i < n; i++)
+		PD_TransformV(&v[i], &tiles_view[i]);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the 3D path: the view vertices of 4 vertex indices into p.
+static void Tiles_Views4(PD_VIEW *p, int i0, int i1, int i2, int i3)
+{
+	p[0] = tiles_view[i0];
+	p[1] = tiles_view[i1];
+	p[2] = tiles_view[i2];
+	p[3] = tiles_view[i3];
+}
 
 // [A]
 // NOTE: [A] psx-pc: gte_ldv3 into tiles_gte_v.
@@ -270,10 +309,12 @@ void Tiles_LoadPolyTPage(void)
 
 // NOTE: [A] helper (Tiles_WritePolyFT4 with the OT link of its callers): xy and uv words of the
 // 4 corners in prim order; uv0 carries the clut, uv1 the tpage.
-// NOTE: [A] psx-pc: a PD_AddPoly at the OT index entry; the tpage / clut from the uv1 / uv0 words.
+// NOTE: [A] psx-pc: the 3D path: a PD_AddPoly3 at the OT index entry with the view vertices p (prim
+// order) and the extra flags (PD_DECAL); the tpage / clut from the uv1 / uv0 words.
 static void Tiles_WriteFT4(int entry, unsigned int colour,
 						 unsigned int xy0, unsigned int uv0, unsigned int xy1, unsigned int uv1,
-						 unsigned int xy2, unsigned int uv2, unsigned int xy3, unsigned int uv3)
+						 unsigned int xy2, unsigned int uv2, unsigned int xy3, unsigned int uv3,
+						 const PD_VIEW *p, int extra)
 {
 	PD_VERT v[4];
 
@@ -281,7 +322,7 @@ static void Tiles_WriteFT4(int entry, unsigned int colour,
 	PD_SetVert(&v[1], xy1, uv1, colour);
 	PD_SetVert(&v[2], xy2, uv2, colour);
 	PD_SetVert(&v[3], xy3, uv3, colour);
-	PD_AddPoly(entry, 4, PD_CodeFlags(colour | 0x2C000000), (unsigned short)(uv1 >> 16), (unsigned short)(uv0 >> 16), v);
+	PD_AddPoly3(entry, 4, PD_CodeFlags(colour | 0x2C000000) | extra, (unsigned short)(uv1 >> 16), (unsigned short)(uv0 >> 16), v, p);
 #if 0
 	POLY_FT4 *prim = (POLY_FT4 *)tiles_prim;
 
@@ -315,9 +356,15 @@ static unsigned short *Tiles_SubdivSetup(unsigned int w)
 
 // NOTE: [A] helper: the 3x3 grid through rtpt into tiles_grid, interleaved with the model
 // vertices as the original (tiles_sub_verts set by Tiles_SubdivSetup).
-// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*). The 3D path:
+// the 9 grid points also go to tiles_grid_view (grid point k is subdivision vertex k).
 static void Tiles_SubdivGrid(void)
 {
+	int k;
+
+	for (k = 0; k < 9; k++)
+		PD_TransformV(&tiles_sub_verts[k], &tiles_grid_view[k]);
+
 	Tiles_LoadVerts();
 	tiles_sub_verts += 3;
 	Tiles_GteRtpt();
@@ -352,9 +399,13 @@ static void Tiles_SubdivGrid(void)
 // NOTE: [A] asm fragment: a flat textured quad subdivided as a 3x3 grid (from the next
 // subdivision word) into 4 POLY_FT4s, linked to tiles_ot[1]. The model vertices pipeline is
 // stored first and goes on in the quad loop.
+// NOTE: [A] psx-pc: on the 3D path (PD_AddPoly3 of the grid's view vertices, tiles_grid_view). The
+// 4 quads stay: the grid points are model data (SubDivisionArrays, 3D points with their own uvs),
+// not a screen-space split, so drawing them in 3D is exact.
 char *TilesPolyMode5(void)
 {
 	unsigned short *uv;
+	PD_VIEW p[4];
 	int q;
 
 	if (tiles_verts_left >= 0)
@@ -384,11 +435,15 @@ char *TilesPolyMode5(void)
 		xy0 = tiles_grid[k0];
 		uv1 = uv[k1] | (tiles_tpage << 16);
 		Tiles_StoreSXYNextIf();
+		p[0] = tiles_grid_view[k0];
+		p[1] = tiles_grid_view[k1];
+		p[2] = tiles_grid_view[k2];
+		p[3] = tiles_grid_view[k3];
 		Tiles_WriteFT4(tiles_ot[1], scratchpad.plot.colours[0],
 					 xy0, uv0,
 					 tiles_grid[k1], uv1,
 					 tiles_grid[k2], uv[k2],
-					 tiles_grid[k3], uv[k3]);
+					 tiles_grid[k3], uv[k3], p, 0);
 	}
 
 	tiles_poly += 5;
@@ -398,13 +453,15 @@ char *TilesPolyMode5(void)
 // [0x26DD0] [D] [A]
 // NOTE: [A] asm fragment: a POLY_F4 (3-word poly: word 0 byte 1 bit 0 picks colours[1] or [2],
 // word 1 the vertex indices, drawn 0, 1, 3, 2), linked to tiles_ot[2].
-// NOTE: [A] psx-pc: the POLY_F4 is a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the POLY_F4 is a PD_AddPoly3 (the 3D path, tiles_view) at the same OT index,
+// a PD_DECAL: tiles_ot[2] is drawn over the tile's ground (tiles_ot[0] / [1], see DrawTILES).
 char *TilesPolyMode2(void)
 {
 	unsigned int w1;
 	unsigned int colour;
 	unsigned int xy0, xy1, xy2, xy3;
 	PD_VERT v[4];
+	PD_VIEW p[4];
 
 	Tiles_StoreSXYNextIf();
 	w1 = tiles_poly[1];
@@ -419,7 +476,8 @@ char *TilesPolyMode2(void)
 	PD_SetVert(&v[1], xy1, 0, colour);
 	PD_SetVert(&v[2], xy2, 0, colour);
 	PD_SetVert(&v[3], xy3, 0, colour);
-	PD_AddPoly(tiles_ot[2], 4, 0, 0, 0, v);
+	Tiles_Views4(p, w1 & 0xFF, (w1 >> 8) & 0xFF, w1 >> 24, (w1 >> 16) & 0xFF);
+	PD_AddPoly3(tiles_ot[2], 4, PD_DECAL, 0, 0, v, p);
 	tiles_poly += 3;
 	return tiles_prim;
 #if 0
@@ -455,12 +513,14 @@ char *TilesPolyMode2(void)
 // tiles_ot[3]. It does not go on with the model vertices pipeline, and it overwrites the GTE
 // SXY registers of the pending rtpt (as the original).
 // NOTE: [A] psx-pc: nclip is PD_NormalClip of the SXY registers (tiles_gte_sxy), which it overwrites.
+// The quad is on the 3D path (tiles_view); the back-face test stays on the screen xy.
 char *TilesPolyMode4(void)
 {
 	unsigned int w0 = tiles_poly[0];
 	unsigned int w1 = tiles_poly[1];
 	unsigned int w2 = tiles_poly[2];
 	unsigned int w3 = tiles_poly[3];
+	PD_VIEW p[4];
 
 	tiles_gte_sxy[0] = tiles_sxy[w1 & 0xFF];
 	tiles_gte_sxy[1] = tiles_sxy[(w1 >> 8) & 0xFF];
@@ -469,11 +529,12 @@ char *TilesPolyMode4(void)
 	{
 		tiles_w[0] = w0;
 		Tiles_GetTPageClut();
+		Tiles_Views4(p, w1 & 0xFF, w1 >> 24, (w1 >> 8) & 0xFF, (w1 >> 16) & 0xFF);
 		Tiles_WriteFT4(tiles_ot[3], scratchpad.plot.colours[0],
 					 tiles_gte_sxy[0], (tiles_clut << 16) | (w2 & 0xFFFF),
 					 tiles_sxy[w1 >> 24], (tiles_tpage << 16) | (w3 >> 16),
 					 tiles_gte_sxy[1], w2 >> 16,
-					 tiles_gte_sxy[2], w3);
+					 tiles_gte_sxy[2], w3, p, 0);
 	}
 
 	tiles_poly += 5;
@@ -506,9 +567,11 @@ char *TilesPolyMode4(void)
 
 // NOTE: [A] helper (loc_26F54): TilesPolyMode0/1/3, a POLY_FT4 (word 0 tpage/clut, 1 the vertex
 // indices drawn 0, 1, 3, 2, 2 uv0 uv2, 3 uv3 uv1) to the given OT entry.
-static char *Tiles_PolyFT4(int entry)
+// NOTE: [A] psx-pc: on the 3D path (tiles_view), with the extra flags (PD_DECAL).
+static char *Tiles_PolyFT4(int entry, int extra)
 {
 	unsigned int xy0, xy1, xy2, xy3;
+	PD_VIEW p[4];
 
 	Tiles_StoreSXYNextIf();
 	Tiles_LoadPolyTPage();
@@ -519,33 +582,37 @@ static char *Tiles_PolyFT4(int entry)
 	Tiles_StoreSXYNextIf();
 	xy1 = tiles_sxy[tiles_w[1] >> 24];
 
+	Tiles_Views4(p, tiles_w[1] & 0xFF, tiles_w[1] >> 24, (tiles_w[1] >> 8) & 0xFF, (tiles_w[1] >> 16) & 0xFF);
 	Tiles_WriteFT4(entry, scratchpad.plot.colours[0],
 				 xy0, (tiles_clut << 16) | (tiles_w[2] & 0xFFFF),
 				 xy1, (tiles_tpage << 16) | (tiles_w[3] >> 16),
 				 xy2, tiles_w[2] >> 16,
-				 xy3, tiles_w[3]);
+				 xy3, tiles_w[3], p, extra);
 	return tiles_prim;
 }
 
 // [0x26F28] [D] [A]
 // NOTE: [A] asm fragment: Tiles_PolyFT4 to tiles_ot[2].
+// NOTE: [A] psx-pc: the 3D path; a PD_DECAL (tiles_ot[2] is drawn over the tile's ground).
 char *TilesPolyMode1(void)
 {
-	return Tiles_PolyFT4(tiles_ot[2]);
+	return Tiles_PolyFT4(tiles_ot[2], PD_DECAL);
 }
 
 // [0x26F38] [D] [A]
 // NOTE: [A] asm fragment: the same as TilesPolyMode1.
+// NOTE: [A] psx-pc: the 3D path; a PD_DECAL (tiles_ot[2] is drawn over the tile's ground).
 char *TilesPolyMode3(void)
 {
-	return Tiles_PolyFT4(tiles_ot[2]);
+	return Tiles_PolyFT4(tiles_ot[2], PD_DECAL);
 }
 
 // [0x26F48] [D] [A]
 // NOTE: [A] asm fragment: Tiles_PolyFT4 to tiles_ot[1].
+// NOTE: [A] psx-pc: the 3D path; the ground, opaque, writes the depth.
 char *TilesPolyMode0(void)
 {
-	return Tiles_PolyFT4(tiles_ot[1]);
+	return Tiles_PolyFT4(tiles_ot[1], 0);
 }
 
 // NOTE: [A] helper (loc_27024): the poly loop of Tile1x1/B; after the first poly
@@ -561,6 +628,7 @@ static char *Tiles_DrawModelModes(MODEL *model, char *prim, unsigned int modes, 
 	Tiles_LoadVertsNext();
 	tiles_poly = (unsigned int *)model->poly_block;
 	tiles_sxy_next = tiles_sxy;
+	Tiles_ModelViews(model);	/* [A] psx-pc: the 3D path */
 
 	do
 	{
@@ -593,11 +661,13 @@ char *TileNxN(MODEL *model, char *prim)
 // NOTE: [A] asm: a flat model of one quad as the 3x3 grid of its first subdivision word into 4
 // POLY_FT4s, linked to the OT entry at scratch_offset (DrawTILES passes 0: tiles_ot[0]). The
 // original links the prims unmasked (the PSX ignores the top byte); addPrim here.
-// NOTE: [A] psx-pc: the OT entry is an index; the prims PD_AddPoly (Tiles_WriteFT4).
+// NOTE: [A] psx-pc: the OT entry is an index; the prims PD_AddPoly3 (Tiles_WriteFT4), the 3D path of
+// the grid's view vertices (tiles_grid_view; the 4 grid quads stay, see TilesPolyMode5).
 char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
 {
 	int entry = tiles_ot[scratch_offset >> 2];
 	unsigned short *uv;
+	PD_VIEW p[4];
 	int q;
 
 	tiles_prim = prim;
@@ -614,11 +684,15 @@ char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
 		int k2 = ((k >> 16) & 0x1E) >> 1;
 		int k3 = (k >> 24) >> 1;
 
+		p[0] = tiles_grid_view[k0];
+		p[1] = tiles_grid_view[k1];
+		p[2] = tiles_grid_view[k2];
+		p[3] = tiles_grid_view[k3];
 		Tiles_WriteFT4(entry, scratchpad.plot.colours[0],
 					 tiles_grid[k0], uv[k0] | (tiles_clut << 16),
 					 tiles_grid[k1], uv[k1] | (tiles_tpage << 16),
 					 tiles_grid[k2], uv[k2],
-					 tiles_grid[k3], uv[k3]);
+					 tiles_grid[k3], uv[k3], p, 0);
 	}
 
 	return tiles_prim;
@@ -656,11 +730,18 @@ char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
 // NOTE: [A] asm: a flat model of one textured quad (vertices 0-3, drawn 0, 3, 1, 2) as one
 // POLY_FT4 linked to tiles_ot[0]; the caller adds the prim size. The original takes the OT
 // list offset in $a3 (0 from DrawTILES), not in the IDB prototype.
-// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*).
+// NOTE: [A] psx-pc: the GTE registers are tiles_gte_v / tiles_gte_sxy (Tiles_Gte*); the quad is on
+// the 3D path (PD_TransformV of vertices 0, 3, 1, 2).
 void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
 {
 	unsigned int *w = (unsigned int *)poly;
 	unsigned int xy0, xy1, xy2;
+	PD_VIEW p[4];
+
+	PD_TransformV(&verts[0], &p[0]);
+	PD_TransformV(&verts[3], &p[1]);
+	PD_TransformV(&verts[1], &p[2]);
+	PD_TransformV(&verts[2], &p[3]);
 
 	Tiles_GteLoad(verts);
 	Tiles_GteRtpt();
@@ -680,7 +761,7 @@ void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
 				 xy0, (tiles_clut << 16) | (w[2] & 0xFFFF),
 				 tiles_gte_sxy[2], (tiles_tpage << 16) | (w[3] >> 16),
 				 xy1, w[2] >> 16,
-				 xy2, w[3]);
+				 xy2, w[3], p, 0);
 #if 0
 	unsigned int *w = (unsigned int *)poly;
 	unsigned int xy0, xy1, xy2;
@@ -707,7 +788,9 @@ void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
 // [0x270D4] [D] [A]
 // NOTE: the OT entries are linked directly (see the section comment).
 // NOTE: [A] psx-pc: the OT entries are indices (tiles_ot); there is no prim buffer (current->primptr),
-// the draws get NULL. Apply_* set the drawing's translation and rotation (asmmath.c).
+// the draws get NULL. Apply_* set the drawing's translation and rotation (asmmath.c); then the 3D
+// path sets the float transform from the world (PD_SetObjectRot / PD_SetObjectPos), which the
+// projections of the tile draws use. The near tiles (PlotBuildingModel) are no longer subdivided.
 void DrawTILES(int count)
 {
 	CELL_OBJECT *cop;
@@ -756,6 +839,10 @@ void DrawTILES(int count)
 			z = Apply_InvCameraMatrixAndSetMatrix((IVECTOR *)&cop->pos, (IMATRIX *)&CompoundMatrix[cop->yang]);
 		}
 
+		/* [A] psx-pc: the 3D path: the same transform in float from the world */
+		PD_SetObjectRot(&matrixtable[cop->yang]);
+		PD_SetObjectPos(cop->pos.vx, cop->pos.vy, cop->pos.vz);
+
 		type = cop->type;
 		model = modelpointers[type];
 
@@ -796,7 +883,12 @@ void DrawTILES(int count)
 			ot2 = 4222;
 		}
 
-		/* the list heads (getaddr of the entries), written back after the model: the entries */
+		/* the list heads (getaddr of the entries), written back after the model: the entries.
+		   [A] psx-pc, the 3D path: tiles_ot[0] / [1] (ot0 - 3 / - 4) hold the tile's ground and
+		   write the depth; tiles_ot[2] (ot1, nearer than the ground by 256 or 192 entries) holds
+		   what the PSX draws over that ground (the TilesPolyMode1-3 / PlotBuildingModel mode 1-3
+		   polys: road marks, paths), which lies on it and goes as PD_DECAL; tiles_ot[3] (ot2) the
+		   back-face culled mode 4 polys (upright faces), opaque. */
 		tiles_ot[0] = ot0 - 3;
 		tiles_ot[1] = ot0 - 4;
 		tiles_ot[2] = ot1;
@@ -1426,13 +1518,89 @@ void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link)
 #endif
 }
 
+// [A]
+// NOTE: [A] psx-pc: the 3D path of PlotBuildingModel: the poly's quad once, in place of its 4x4 /
+// 4x1 mesh (MakeMesh* + DrawMeshFT4 / DrawMeshF4). The corners are the poly's vertex bytes 0, 1, 3,
+// 2 in prim order with uv01 low / high, uv23 high / low (the mesh corners: points 0, 7, 2, 9 of the
+// 4x1 mesh, 0, 7, 19, 22 of the 4x4). The culling of the mesh quads is kept for the whole quad: not
+// drawn when the screen z of all 4 corners is 0, or all are off one side of the screen (FT4: left
+// or top, x >= 512, y >= 256; F4: x < 0, x >= 513, y >= 241). The clipping at x -128 / 640 and the
+// screen clamps of the meshes are dropped (the device clips). textured: FT4 (the texture of the
+// poly word w0, the colour scratchpad colours[0] as DrawMeshFT4), else F4 in colour.
+static void Tiles_DrawQuad3(int ot, int textured, unsigned int w0, unsigned int colour, SVECTOR *verts,
+	unsigned int vi, unsigned int uva, unsigned int uvb, int extra)
+{
+	const int idx[4] = { vi & 0xFF, (vi >> 8) & 0xFF, vi >> 24, (vi >> 16) & 0xFF };
+	const unsigned int uv[4] = { uva & 0xFFFF, uva >> 16, uvb >> 16, uvb & 0xFFFF };
+	unsigned int xy[4];
+	int sz[4];
+	PD_VIEW p[4];
+	PD_VERT v[4];
+	unsigned short tpage = 0;
+	unsigned short clut = 0;
+	int flags;
+	int set;
+	int k;
+
+	for (k = 0; k < 4; k++)
+		xy[k] = PD_RotTransPersXYV(&verts[idx[k]], &sz[k], &p[k]);
+
+	if (sz[0] == 0 && sz[1] == 0 && sz[2] == 0 && sz[3] == 0)
+		return;
+
+#define QX(k)	((short)xy[k])
+#define QY(k)	((short)(xy[k] >> 16))
+	if (textured)
+	{
+		if ((xy[0] & xy[1] & xy[2] & xy[3] & 0x80008000) != 0)
+			return;
+		if (QX(0) >= 512 && QX(1) >= 512 && QX(2) >= 512 && QX(3) >= 512)
+			return;
+		if (QY(0) >= 256 && QY(1) >= 256 && QY(2) >= 256 && QY(3) >= 256)
+			return;
+
+		set = (w0 >> 8) & 0x7F;
+		mesh_clut = texture_cluts[0][set * 32 + ((w0 >> 16) & 0x7F)] << 16;
+		mesh_tpage = texture_pages[set] << 16;
+		clut = (unsigned short)(mesh_clut >> 16);
+		tpage = (unsigned short)(mesh_tpage >> 16);
+		colour = scratchpad.plot.colours[0];
+		flags = PD_CodeFlags(colour | 0x2C000000);
+	}
+	else
+	{
+		if (QX(0) < 0 && QX(1) < 0 && QX(2) < 0 && QX(3) < 0)
+			return;
+		if (QX(0) >= 513 && QX(1) >= 513 && QX(2) >= 513 && QX(3) >= 513)
+			return;
+		if (QY(0) >= 241 && QY(1) >= 241 && QY(2) >= 241 && QY(3) >= 241)
+			return;
+
+		flags = PD_CodeFlags(colour) & (PD_SEMITRANS | PD_SHADETEX);
+	}
+#undef QX
+#undef QY
+
+	for (k = 0; k < 4; k++)
+		PD_SetVert(&v[k], xy[k], uv[k], colour);
+
+	PD_AddPoly3(ot, 4, flags | extra, tpage, clut, v, p);
+}
+
 // [0x287A4] [D] [A]
 // near tiles: each poly as a subdivided mesh by its 3-bit mode (word 0x24 >> 2, the first poly
 // mode 0): 0 FT4 4x4 (4x4Quad for shape_flags 0x42) to tiles_ot[0] for water/grass else [1],
 // 1 FT4 4x4, 2 F4 4x1, 3 FT4 4x1, 4 back-face culled FT4 4x1, all to tiles_ot[2].
 // NOTE: distance is not read. Poly words: 0 texture (mode 2: byte 1 bit 0 the colour), 1 the
 // vertex indices, 2 uv01, 3 uv23 (kept from the previous poly for mode 2).
-// NOTE: [A] psx-pc: nclip is PD_NormalClip; the OT entries go as MESH_LINK indices.
+// NOTE: [A] psx-pc: nclip is PD_NormalClip. The 3D path: each poly is its quad once
+// (Tiles_DrawQuad3) at the mode's OT entry with the mode's colour, not a 4x4 / 4x1 mesh; mode 4
+// keeps its back-face test on the points of the 4x1 mesh (MakeMeshFT4x1 is still made for it).
+// Modes 1-3 (tiles_ot[2], drawn over the ground) are PD_DECAL. The meshes (MakeMeshF4x1,
+// MakeMeshFT4x4, MakeMeshFT4x4Quad, DrawMeshFT4, DrawMeshF4, DrawClippedMeshPoly) are not used.
+// NOTE: [A] psx-pc: guess: the 4x4 mesh of mode 0 without shape_flags 0x42 is the parallelogram
+// of vertices 0, 1, 3 (byte 2 not read, the steps rounded to >> 2); the quad uses vertex byte 2 as
+// its fourth corner, as the far tiles (Tile1x1) draw the same poly.
 void PlotBuildingModel(MODEL *model, int distance)
 {
 	unsigned char *poly = (unsigned char *)model->poly_block;
@@ -1468,27 +1636,19 @@ void PlotBuildingModel(MODEL *model, int distance)
 		switch (mode)
 		{
 		case 0:
-			if (model->shape_flags & 0x42)
-				MakeMeshFT4x4Quad(vi, uva, uvb, verts);
-			else
-				MakeMeshFT4x4(vi, uva, uvb, verts);
-
 			if ((model->shape_flags & SHAPE_FLAG_WATER) || (model->flags2 & MODEL_FLAG_GRASS))
-				DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[0]));
+				Tiles_DrawQuad3(tiles_ot[0], 1, w[0], colour, verts, vi, uva, uvb, 0);
 			else
-				DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[1]));
+				Tiles_DrawQuad3(tiles_ot[1], 1, w[0], colour, verts, vi, uva, uvb, 0);
 			break;
 		case 1:
-			MakeMeshFT4x4(vi, uva, uvb, verts);
-			DrawMeshFT4(w[0], colour, 16, MESH_LINK(tiles_ot[2]));
+			Tiles_DrawQuad3(tiles_ot[2], 1, w[0], colour, verts, vi, uva, uvb, PD_DECAL);
 			break;
 		case 2:
-			MakeMeshF4x1(vi, verts);
-			DrawMeshF4(colour, 4, MESH_LINK(tiles_ot[2]));
+			Tiles_DrawQuad3(tiles_ot[2], 0, w[0], colour, verts, vi, uva, uvb, PD_DECAL);
 			break;
 		case 3:
-			MakeMeshFT4x1(vi, uva, uvb, verts);
-			DrawMeshFT4(w[0], colour, 4, MESH_LINK(tiles_ot[2]));
+			Tiles_DrawQuad3(tiles_ot[2], 1, w[0], colour, verts, vi, uva, uvb, PD_DECAL);
 			break;
 		case 4:
 			MakeMeshFT4x1(vi, uva, uvb, verts);
@@ -1507,7 +1667,7 @@ void PlotBuildingModel(MODEL *model, int distance)
 				nclip = PD_NormalClip(*(unsigned int *)&s[0], *(unsigned int *)&s[1], *(unsigned int *)&s[2]);
 
 			if (nclip >= 0)
-				DrawMeshFT4(w[0], colour, 4, MESH_LINK(tiles_ot[2]));
+				Tiles_DrawQuad3(tiles_ot[2], 1, w[0], colour, verts, vi, uva, uvb, 0);
 			break;
 		default:
 			printf("error!! = %d\n", mode);

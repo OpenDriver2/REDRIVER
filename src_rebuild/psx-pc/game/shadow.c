@@ -42,6 +42,11 @@
 int numcv;							/* 0x97160 */
 int lastcv;							/* 0x97170 */
 
+/* [A] psx-pc: the 3D path helpers of debris.c (docs/psx_render.md, "The 3D path") */
+extern void FxReadCamera(void);
+extern void FxCamView(float x, float y, float z, PD_VIEW *out);
+extern int FxRtpsCam(const SVECTOR *v, PD_VERT *out, PD_VIEW *view);
+
 // [A] writes a packed 32-bit screen x/y pair (x low, y high) as the original's sw does
 static void SetPackedXY(short *xy, unsigned int packed)
 {
@@ -83,6 +88,13 @@ POLY_FT4 shadowPolys[2][25];	/* 0xA216C */
 static PD_VERT shadowVerts[MAX_SHADOW_CARS][4];
 static unsigned short shadowTPage;
 static unsigned short shadowClut;
+/* [A] psx-pc: the 3D path: the view vertices of the shadow quad PlaceShadowForCar made (in the
+   order of shadowVerts), for SubdivShadow */
+static PD_VIEW shadowView[4];
+/* [A] psx-pc: the 3D path: the view vertices of the light pool points (sQuadSetViews) */
+static const SVECTOR *poolBase;
+static const PD_VIEW *poolViews;
+static int poolCount;
 int smoke_count[4];	/* 0xA294C */
 TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
 int tyre_track_offset[4];	/* 0xA5D7C */
@@ -270,6 +282,9 @@ void AddTyreTrack(int wheel)
 // edge (x0/x1) and transforms only p3/p4. All other tracks transform p1..p4.
 // NOTE: [A] psx-pc: the GTE work is the PD projection (FxRtps), the POLY_FT4 a PD_AddPoly at the
 // same OT index; the last drawn quad is kept as a copy of its vertices (last_poly).
+// NOTE: [A] psx-pc: the 3D path: the points also in view space with the float camera
+// (FxRtpsCam, last_view beside last_poly), the quad a PD_AddPoly3 on the road (PD_DECAL); the
+// integer projection stays for the culling and the OT index.
 void DrawTyreTracks(void)
 {
 	int wheel;
@@ -281,11 +296,14 @@ void DrawTyreTracks(void)
 	TYRE_TRACK *tt_p;
 	PD_VERT poly[4];
 	PD_VERT last_poly[4];
+	PD_VIEW view[4];
+	PD_VIEW last_view[4];
 	unsigned char gb;
 	SVECTOR old_points[2];
 	SVECTOR point3;
 	SVECTOR point4;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -317,7 +335,7 @@ void DrawTyreTracks(void)
 				point3.vz = tt_p->p3.vz - camera_position.vz;
 				point3.vy = -tt_p->p3.vy - camera_position.vy;
 
-				depth = FxRtps(&point3, &poly[2]);
+				depth = FxRtpsCam(&point3, &poly[2], &view[2]);
 
 				point4.vx = tt_p->p4.vx - camera_position.vx;
 				point4.vy = -tt_p->p4.vy - camera_position.vy;
@@ -331,8 +349,10 @@ void DrawTyreTracks(void)
 				broken = 0;
 				poly[1].x = last_poly[3].x;
 				poly[1].y = last_poly[3].y;
+				view[0] = last_view[2];
+				view[1] = last_view[3];
 
-				FxRtps(&point4, &poly[3]);
+				FxRtpsCam(&point4, &poly[3], &view[3]);
 			}
 			else
 			{
@@ -354,15 +374,15 @@ void DrawTyreTracks(void)
 				old_points[1].vy = -tt_p->p2.vy - camera_position.vy;
 				old_points[1].vz = tt_p->p2.vz - camera_position.vz;
 
-				FxRtps(&old_points[0], &poly[0]);
-				FxRtps(&old_points[1], &poly[1]);
-				depth = FxRtps(&point3, &poly[2]);
+				FxRtpsCam(&old_points[0], &poly[0], &view[0]);
+				FxRtpsCam(&old_points[1], &poly[1], &view[1]);
+				depth = FxRtpsCam(&point3, &poly[2], &view[2]);
 
 				point4.vx = tt_p->p4.vx - camera_position.vx;
 				point4.vy = -tt_p->p4.vy - camera_position.vy;
 				point4.vz = tt_p->p4.vz - camera_position.vz;
 
-				FxRtps(&point4, &poly[3]);
+				FxRtpsCam(&point4, &poly[3], &view[3]);
 
 				if (depth < TRACK_MIN_Z)
 					continue;
@@ -386,9 +406,10 @@ void DrawTyreTracks(void)
 
 			FxSetQuadUV(poly, &gTyreTexture);
 
-			PD_AddPoly(depth >> 3, 4, PD_TEXTURED | PD_SEMITRANS, gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid, poly);
+			PD_AddPoly3(depth >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid, poly, view);
 
 			memcpy(last_poly, poly, sizeof(poly));
+			memcpy(last_view, view, sizeof(view));
 			have_last = 1;
 		}
 	}
@@ -656,6 +677,19 @@ void InitShadow(void)
 #endif
 }
 
+// [A]
+// psx-pc: the 3D path: the midpoint of two view vertices
+static PD_VIEW ShadowMid(const PD_VIEW *a, const PD_VIEW *b)
+{
+	PD_VIEW m;
+
+	m.x = (a->x + b->x) * 0.5f;
+	m.y = (a->y + b->y) * 0.5f;
+	m.z = (a->z + b->z) * 0.5f;
+
+	return m;
+}
+
 // [0x2a808] [D] [A]
 // Splits the shadow quad sps into 2 x 4 quads (x0-x1 halved, x0-x2 quartered) and sorts each
 // strip by its own depth. Screen x/y and u/v are averaged as packed pairs, as the original does.
@@ -663,10 +697,17 @@ void InitShadow(void)
 // NOTE: [A] psx-pc: sps points to the 4 PD vertices of the shadow (shadowVerts, the prototype
 // keeps the PSX type); the 8 POLY_FT4s are PD_AddPoly calls at the same OT indices, in the same
 // order, with shadowTPage / shadowClut. Returns 0.
+// NOTE: [A] psx-pc: the 3D path: the 8 quads are PD_AddPoly3 on the road (PD_DECAL), their view
+// vertices split from shadowView as the screen x/y are (midpoints); the split stays for the
+// sorting of the strips (OT indices), not for the rasteriser.
 unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 {
 	PD_VERT *src;
 	PD_VERT spd[SHADOW_SUBDIV_POLYS][4];
+	PD_VIEW vmid01, vmid02, vmid13, vmid23;
+	PD_VIEW vq02From0, vq02From2, vq13From1, vq13From3;
+	PD_VIEW vinner01, vinner23, vcenter;
+	PD_VIEW vw[SHADOW_SUBDIV_POLYS][4];
 	int i;
 	int k;
 	unsigned int p0, p1, p2, p3;
@@ -709,6 +750,28 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 	xy[6][0] = center; xy[6][1] = mid13; xy[6][2] = inner23; xy[6][3] = quarter13From3;
 	xy[7][0] = inner23; xy[7][1] = quarter13From3; xy[7][2] = mid23; xy[7][3] = p3;
 
+	// [A] psx-pc: the same points in view space
+	vmid01 = ShadowMid(&shadowView[0], &shadowView[1]);
+	vmid02 = ShadowMid(&shadowView[0], &shadowView[2]);
+	vmid13 = ShadowMid(&shadowView[1], &shadowView[3]);
+	vmid23 = ShadowMid(&shadowView[2], &shadowView[3]);
+	vq02From0 = ShadowMid(&shadowView[0], &vmid02);
+	vq13From1 = ShadowMid(&shadowView[1], &vmid13);
+	vq02From2 = ShadowMid(&shadowView[2], &vmid02);
+	vq13From3 = ShadowMid(&shadowView[3], &vmid13);
+	vinner01 = ShadowMid(&vq02From0, &vq13From1);
+	vcenter = ShadowMid(&vmid02, &vmid13);
+	vinner23 = ShadowMid(&vq02From2, &vq13From3);
+
+	vw[0][0] = shadowView[0]; vw[0][1] = vmid01; vw[0][2] = vq02From0; vw[0][3] = vinner01;
+	vw[1][0] = vq02From0; vw[1][1] = vinner01; vw[1][2] = vmid02; vw[1][3] = vcenter;
+	vw[2][0] = vmid02; vw[2][1] = vcenter; vw[2][2] = vq02From2; vw[2][3] = vinner23;
+	vw[3][0] = vq02From2; vw[3][1] = vinner23; vw[3][2] = shadowView[2]; vw[3][3] = vmid23;
+	vw[4][0] = vmid01; vw[4][1] = shadowView[1]; vw[4][2] = vinner01; vw[4][3] = vq13From1;
+	vw[5][0] = vinner01; vw[5][1] = vq13From1; vw[5][2] = vcenter; vw[5][3] = vmid13;
+	vw[6][0] = vcenter; vw[6][1] = vmid13; vw[6][2] = vinner23; vw[6][3] = vq13From3;
+	vw[7][0] = vinner23; vw[7][1] = vq13From3; vw[7][2] = vmid23; vw[7][3] = shadowView[3];
+
 	// texture u/v
 	uv0 = (src[0].u | (src[0].v << 8)) & SHADOW_UV_MASK;
 	uv1 = (src[1].u | (src[1].v << 8)) & SHADOW_UV_MASK;
@@ -750,14 +813,14 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 	}
 
 	// the x0-x2 strip sorts by z0/z3, the x1-x3 strip by z1/z2
-	PD_AddPoly((7 * z0 + z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[0]);
-	PD_AddPoly((5 * z0 + 3 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[1]);
-	PD_AddPoly((3 * z0 + 5 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[2]);
-	PD_AddPoly((z0 + 7 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[3]);
-	PD_AddPoly((7 * z1 + z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[4]);
-	PD_AddPoly((5 * z1 + 3 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[5]);
-	PD_AddPoly((3 * z1 + 5 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[6]);
-	PD_AddPoly((z1 + 7 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, spd[7]);
+	PD_AddPoly3((7 * z0 + z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[0], vw[0]);
+	PD_AddPoly3((5 * z0 + 3 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[1], vw[1]);
+	PD_AddPoly3((3 * z0 + 5 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[2], vw[2]);
+	PD_AddPoly3((z0 + 7 * z3) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[3], vw[3]);
+	PD_AddPoly3((7 * z1 + z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[4], vw[4]);
+	PD_AddPoly3((5 * z1 + 3 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[5], vw[5]);
+	PD_AddPoly3((3 * z1 + 5 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[6], vw[6]);
+	PD_AddPoly3((z1 + 7 * z2) >> 6, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, spd[7], vw[7]);
 
 	return 0;
 #if 0 // the PSX primitives
@@ -931,6 +994,9 @@ unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps)
 // shadowPoints 0, 1, 3 go to x0, x1, x3 and shadowPoint 2 to x2
 // NOTE: [A] psx-pc: the GTE work is the PD projection (FxRtps) into shadowVerts[id], the
 // POLY_FT4 a PD_AddPoly at the same OT index (or SubdivShadow).
+// NOTE: [A] psx-pc: the 3D path: the corners also in view space with the float camera
+// (shadowView), the quad a PD_AddPoly3 on the road (PD_DECAL); the integer projection stays for
+// the OT indices.
 void PlaceShadowForCar(int id)
 {
 	CAR_DATA *cp;
@@ -957,20 +1023,21 @@ void PlaceShadowForCar(int id)
 	points[2].vy = -cp->shadowPoints[3].vy - camera_position.vy;
 	points[2].vz = cp->shadowPoints[3].vz - camera_position.vz;
 
+	FxReadCamera();
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 	PD_SetRotMatrix(&inv_camera_matrix);
 
 	sps = shadowVerts[id];
 
-	depths[0] = FxRtps(&points[0], &sps[0]);
-	depths[1] = FxRtps(&points[1], &sps[1]);
-	depths[2] = FxRtps(&points[2], &sps[3]);
+	depths[0] = FxRtpsCam(&points[0], &sps[0], &shadowView[0]);
+	depths[1] = FxRtpsCam(&points[1], &sps[1], &shadowView[1]);
+	depths[2] = FxRtpsCam(&points[2], &sps[3], &shadowView[3]);
 
 	points[3].vx = cp->shadowPoints[2].vx - camera_position.vx;
 	points[3].vy = -cp->shadowPoints[2].vy - camera_position.vy;
 	points[3].vz = cp->shadowPoints[2].vz - camera_position.vz;
 
-	depths[3] = FxRtps(&points[3], &sps[2]);
+	depths[3] = FxRtpsCam(&points[3], &sps[2], &shadowView[2]);
 
 	maxZ = depths[0];
 
@@ -1010,7 +1077,7 @@ void PlaceShadowForCar(int id)
 	}
 	else
 	{
-		PD_AddPoly((unsigned int)maxZ >> 3, 4, PD_TEXTURED | PD_SEMITRANS, shadowTPage, shadowClut, sps);
+		PD_AddPoly3((unsigned int)maxZ >> 3, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, shadowTPage, shadowClut, sps, shadowView);
 	}
 #if 0 // the PSX primitives
 	CAR_DATA *cp;
@@ -1163,12 +1230,49 @@ int clipAgainstZ(void)
 	return lastcv;
 }
 
+// [A]
+// psx-pc: the 3D path: the view vertices of the light pool points that PlacePoolForCar passes to
+// sQuad (base[0 .. count - 1] -> views[]); NULL: none.
+void sQuadSetViews(const SVECTOR *base, const PD_VIEW *views, int count)
+{
+	poolBase = base;
+	poolViews = views;
+	poolCount = count;
+}
+
+// [A]
+// psx-pc: the view vertex of a light pool point: from sQuadSetViews, else the point itself (it is
+// in view space already, with the integer camera).
+static void PoolView(const SVECTOR *v, PD_VIEW *out)
+{
+	if (poolViews != NULL && v >= poolBase && v < poolBase + poolCount)
+	{
+		*out = poolViews[v - poolBase];
+		return;
+	}
+
+	out->x = v->vx;
+	out->y = v->vy;
+	out->z = v->vz;
+}
+
+/* [A] psx-pc: the 3D path: the light pool triangle sQuad gives clippedPoly, unclipped: its view
+   vertices and colours (cv[0..2] and their pads before the clipping) */
+static PD_VIEW poolTriView[3];
+static unsigned char poolTriCol[3];
+
 // [0x2b560] [D] [A]
 // Clips the light pool polygon in cv[] against the four view frustum planes (each one turned
 // into z > 0 for clipAgainstZ, then turned back) and draws it as a fan of POLY_G3s at spolys.
 // NOTE: [A] psx-pc: the projection the caller set (PD), each POLY_G3 a PD_AddPoly and its null
 // POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order; spolys and primptr (the
 // primitive buffer) are not kept.
+// NOTE: [A] psx-pc: the 3D path: the clipping stays (it decides whether the triangle is seen and
+// gives the sort depth), but the fan is not drawn: the unclipped triangle sQuad gave
+// (poolTriView) is one PD_AddPoly3 on the ground (PD_DECAL) and the device clips it. Its OT index
+// is the mean of the fan triangles' depths (the PSX formula per triangle).
+// NOTE: psx-pc: the mean of the fan depths for the one triangle is a guess of the best single
+// sort depth.
 void clippedPoly(void)
 {
 	PD_VERT p[3];
@@ -1177,6 +1281,8 @@ void clippedPoly(void)
 	int count;
 	int index;
 	int depth;
+	int depthSum;
+	int tris;
 	unsigned int otIndex;
 	int z[3];
 
@@ -1221,6 +1327,41 @@ void clippedPoly(void)
 		v->vz -= 2 * v->vy;
 
 	index = lastcv;
+	depthSum = 0;
+	tris = 0;
+
+	for (count = numcv - 3; count >= 0; count--)
+	{
+		z[0] = FxRtps(&cv[lastcv], &p[0]);
+		z[1] = FxRtps(&cv[index - 1], &p[1]);
+		z[2] = FxRtps(&cv[index - 2], &p[2]);
+
+		depth = (z[0] + z[1] + z[2]) / 3 + LightSortCorrect;
+		depthSum += depth;
+		tris++;
+
+		index--;
+	}
+
+	if (tris == 0)
+		return;
+
+	depth = depthSum / tris;
+	otIndex = depth >= POOL_MIN_OT ? depth >> 3 : POOL_NEAR_OT;
+
+	for (i = 0; i < 3; i++)
+	{
+		p[i].r = poolTriCol[i];
+		p[i].g = poolTriCol[i];
+		p[i].b = poolTriCol[i];
+	}
+
+	PD_AddPoly3(otIndex, 3, PD_GOURAUD | PD_SEMITRANS | PD_DECAL, 0, 0, p, poolTriView);
+
+	// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
+	PD_AddDrawMode(otIndex, NULL_TPAGE);
+#if 0 // the 2D path: the clipped fan
+	index = lastcv;
 
 	for (count = numcv - 3; count >= 0; count--)
 	{
@@ -1248,6 +1389,7 @@ void clippedPoly(void)
 		// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
 		PD_AddDrawMode(otIndex, NULL_TPAGE);
 	}
+#endif
 #if 0 // the PSX primitives
 	POLY_G3 *poly;
 	POLY_FT3 *null;
@@ -1364,9 +1506,13 @@ void clippedPoly(void)
 // NOTE: [A] psx-pc: the projection the caller set (PD), the POLY_G4 a PD_AddPoly and the null
 // POLY_FT3 a PD_AddDrawMode at the same OT index, in the same order; spolys and primptr are not
 // kept.
+// NOTE: [A] psx-pc: the 3D path: the view vertices of the points come from PlacePoolForCar
+// (sQuadSetViews, the float camera); the quad is a PD_AddPoly3 on the ground (PD_DECAL), a near
+// one two triangles that clippedPoly draws unclipped (poolTriView).
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 {
 	PD_VERT p[4];
+	PD_VIEW view[4];
 	int depth;
 	unsigned int otIndex;
 	int z[4];
@@ -1385,6 +1531,13 @@ void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 			lastcv = 2;
 			cv[1].pad = light_col;
 
+			PoolView(v0, &poolTriView[0]);
+			PoolView(v1, &poolTriView[1]);
+			PoolView(v3, &poolTriView[2]);
+			poolTriCol[0] = 0;
+			poolTriCol[1] = (unsigned char)light_col;
+			poolTriCol[2] = 0;
+
 			clippedPoly();
 
 			cv[0] = *v2;
@@ -1396,6 +1549,13 @@ void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 			lastcv = 2;
 			cv[1].pad = light_col;
 
+			PoolView(v2, &poolTriView[0]);
+			PoolView(v1, &poolTriView[1]);
+			PoolView(v3, &poolTriView[2]);
+			poolTriCol[0] = 0;
+			poolTriCol[1] = (unsigned char)light_col;
+			poolTriCol[2] = 0;
+
 			clippedPoly();
 		}
 
@@ -1406,6 +1566,11 @@ void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 	z[1] = FxRtps(v1, &p[1]);
 	z[2] = FxRtps(v3, &p[2]);
 	z[3] = FxRtps(v2, &p[3]);
+
+	PoolView(v0, &view[0]);
+	PoolView(v1, &view[1]);
+	PoolView(v3, &view[2]);
+	PoolView(v2, &view[3]);
 
 	for (i = 0; i < 4; i++)
 	{
@@ -1425,7 +1590,7 @@ void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 
 	otIndex = depth >> 3;
 
-	PD_AddPoly(otIndex, 4, PD_GOURAUD | PD_SEMITRANS, 0, 0, p);
+	PD_AddPoly3(otIndex, 4, PD_GOURAUD | PD_SEMITRANS | PD_DECAL, 0, 0, p, view);
 
 	// an off-screen POLY_FT3 that only resets the texture page after the semi-transparent light
 	PD_AddDrawMode(otIndex, NULL_TPAGE);

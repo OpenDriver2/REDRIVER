@@ -35,45 +35,37 @@ IVECTOR stopZonePoints[4] = { { -500, 0, 500 }, { 500, 0, 500 }, { -500, 0, -500
 // NOTE: [A] psx-pc: ISetRotMatrix(&norot) / gte_ldtr / gte_rtpt are PD_SetRotMatrix / PD_SetTransVector /
 // PD_RotTransPers3 (the float projection of the drawing, not the step's GTE), the POLY_F3 a PD_AddPoly
 // at the same OT index.
+// NOTE: [A] psx-pc: on the 3D path: the triangles are PD_AddPoly3 of the view space vertices. The
+// matrix stays norot (the arrow keeps the view axes, as on the PSX: PD_SetRotMatrix), the
+// translation is the float camera transform of the position (PD_SetObjectPos) in place of
+// Apply_Inv_CameraMatrix; the PSX also turned the tip position (position[1]) into the camera and
+// never read it, that is left out.
 void DrawTargetArrowModel(TARGET_ARROW_MODEL *model, IVECTOR *position, int skipStopZone)
 {
-	IVECTOR cameraPosition[2];
-	IVECTOR *src;
-	int i;
 	char *tri;
 	DVECTOR sxy[3];
 	int sz[3];
 	PD_VERT v[3];
+	PD_VIEW p[3];
 
 	if (PositionVisible(position) == 0 || FrustrumCheck(position, 800) == -1)
 		return;
 
-	/* The two source positions are the arrow origin and its tip. */
-	src = position;
-	for (i = 0; i < 2; ++i)
-	{
-		cameraPosition[i].vx = src->vx - camera_position.vx;
-		cameraPosition[i].vy = src->vy - camera_position.vy;
-		cameraPosition[i].vz = src->vz - camera_position.vz;
-		cameraPosition[i].pad = src->pad;
-		Apply_Inv_CameraMatrix(&cameraPosition[i]);
-		++src;
-	}
-
 	PD_SetRotMatrix(&norot);
-	PD_SetTransVector(cameraPosition[0].vx, cameraPosition[0].vy, cameraPosition[0].vz);
+	PD_SetObjectPos(position->vx, position->vy, position->vz);
 
 	for (tri = model->pTris; tri < model->pTris + 3 * model->numTris; tri += 3)
 	{
-		PD_RotTransPers3(&model->pVerts[(unsigned char)tri[0]], &model->pVerts[(unsigned char)tri[1]],
-			&model->pVerts[(unsigned char)tri[2]], &sxy[0], &sxy[1], &sxy[2], &sz[0], &sz[1], &sz[2]);
+		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[0]], &sxy[0], &sz[0], &p[0]);
+		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[1]], &sxy[1], &sz[1], &p[1]);
+		PD_RotTransPersV(&model->pVerts[(unsigned char)tri[2]], &sxy[2], &sz[2], &p[2]);
 
 		TargetVert(&v[0], &sxy[0], 0xFF, 0, 0);
 		TargetVert(&v[1], &sxy[1], 0xFF, 0, 0);
 		TargetVert(&v[2], &sxy[2], 0xFF, 0, 0);
 
 		/* the OT index: SZ3 (gte_stsz) >> 3 */
-		PD_AddPoly((unsigned int)sz[2] >> 3, 3, 0, 0, 0, v);
+		PD_AddPoly3((unsigned int)sz[2] >> 3, 3, 0, 0, 0, v, p);
 	}
 
 	if (skipStopZone == 0)
@@ -140,14 +132,17 @@ void DrawTargetArrowModel(TARGET_ARROW_MODEL *model, IVECTOR *position, int skip
 // NOTE: guess: the decompiled OT index is p >> 3, p being the depth-cue value RotTransPers gives;
 // the PC projection has no depth cue, so the screen z of the last vertex >> 3 is used, as in
 // DrawTargetArrowModel.
+// NOTE: [A] psx-pc: on the 3D path: a PD_AddPoly3 of the view space vertices; the matrix stays
+// norot (PD_SetRotMatrix), the translation is the float camera transform of the position
+// (PD_SetObjectPos) in place of Apply_Inv_CameraMatrix.
 char *Draw3DTarget(IVECTOR *position)
 {
 	char *result = (char *)PositionVisible(position);
 	SVECTOR v15[3];
-	IVECTOR v;
 	DVECTOR sxy[3];
 	int sz;
 	PD_VERT pv[3];
+	PD_VIEW p[3];
 	int i;
 
 	if (result == 0 || FrustrumCheck(position, 800) == -1)
@@ -157,23 +152,17 @@ char *Draw3DTarget(IVECTOR *position)
 	v15[1].vx = -150; v15[1].vy = -300; v15[1].vz = 0; v15[1].pad = 0;
 	v15[2].vx = 150; v15[2].vy = -300; v15[2].vz = 0; v15[2].pad = 0;
 
-	v.vx = position->vx - camera_position.vx;
-	v.vy = -MapHeight(position) - camera_position.vy;
-	v.vz = position->vz - camera_position.vz;
-	v.pad = 0;
-	Apply_Inv_CameraMatrix(&v);
-
 	PD_SetRotMatrix(&norot);
-	PD_SetTransVector(v.vx, v.vy, v.vz);
+	PD_SetObjectPos(position->vx, -MapHeight(position), position->vz);
 
 	for (i = 0; i < 3; ++i)
-		PD_RotTransPers(&v15[i], &sxy[i], &sz);
+		PD_RotTransPersV(&v15[i], &sxy[i], &sz, &p[i]);
 
 	TargetVert(&pv[0], &sxy[0], 0, 0, 0);
 	TargetVert(&pv[1], &sxy[1], 255, 0, 0);
 	TargetVert(&pv[2], &sxy[2], 255, 0, 0);
 
-	PD_AddPoly((unsigned int)sz >> 3, 3, PD_GOURAUD, 0, 0, pv);
+	PD_AddPoly3((unsigned int)sz >> 3, 3, PD_GOURAUD, 0, 0, pv, p);
 	return result;
 #if 0 // the PSX code
 	char *result = (char *)PositionVisible(position);
@@ -237,13 +226,18 @@ char *Draw3DTarget(IVECTOR *position)
 // emits one semi-transparent light_texture quad at OT depth (z >> 4) + 512.
 // NOTE: [A] psx-pc: ISetRotMatrix(&norot) / gte_ldtr / RotTransPers are PD_SetRotMatrix / PD_SetTransVector /
 // PD_RotTransPers, the POLY_FT4 a PD_AddPoly.
+// NOTE: [A] psx-pc: on the 3D path: a PD_AddPoly3 of the view space corners, PD_DECAL (it lies on
+// the road). Each corner is its world position by the float camera (PD_SetObjectRot(NULL) +
+// PD_SetObjectPos of the corner, a zero vertex) in place of Apply_Inv_CameraMatrix and norot; the
+// integer results still give the OT index.
 void DrawStopZone(IVECTOR *position)
 {
+	static const SVECTOR zero = { 0, 0, 0, 0 };
 	IVECTOR points[4];
-	SVECTOR temp;
 	int z;
 	DVECTOR sxy[4];
 	PD_VERT v[4];
+	PD_VIEW p[4];
 	unsigned int otIndex;
 	int i;
 
@@ -252,8 +246,7 @@ void DrawStopZone(IVECTOR *position)
 		points[i] = stopZonePoints[i];
 	}
 
-	PD_SetRotMatrix(&norot);
-	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
+	PD_SetObjectRot(NULL);
 
 	for (i = 0; i < 4; ++i)
 	{
@@ -270,15 +263,8 @@ void DrawStopZone(IVECTOR *position)
 		points[i].vx += position->vx;
 		points[i].vz += position->vz;
 		points[i].vy = -MapHeight(&points[i]);
-		points[i].vx -= camera_position.vx;
-		points[i].vy -= camera_position.vy;
-		points[i].vz -= camera_position.vz;
-		Apply_Inv_CameraMatrix(&points[i]);
-		temp.vx = points[i].vx;
-		temp.vy = points[i].vy;
-		temp.vz = points[i].vz;
-		temp.pad = 0;
-		PD_RotTransPers(&temp, &sxy[i], &z);	/* z: the OT depth, SZ of the last corner (gte_stsz) */
+		PD_SetObjectPos(points[i].vx, points[i].vy, points[i].vz);
+		PD_RotTransPersV(&zero, &sxy[i], &z, &p[i]);	/* z: the OT depth, SZ of the last corner (gte_stsz) */
 	}
 
 	for (i = 0; i < 4; ++i)
@@ -295,7 +281,7 @@ void DrawStopZone(IVECTOR *position)
 	if (otIndex + 512 >= OTSIZE)
 		otIndex = OTSIZE - 1 - 512;
 
-	PD_AddPoly(otIndex + 512, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | (gNight ? 0x20 : 0x40), light_texture.clutid, v);
+	PD_AddPoly3(otIndex + 512, 4, PD_TEXTURED | PD_SEMITRANS | PD_DECAL, light_texture.tpageid | (gNight ? 0x20 : 0x40), light_texture.clutid, v, p);
 #if 0 // the PSX code
 	IVECTOR points[4];
 	SVECTOR temp;

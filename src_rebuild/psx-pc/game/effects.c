@@ -38,6 +38,13 @@
 #define LIGHTNING_FLASH			12		/* frames of the bright flash (lightning) */
 
 
+/* [A] psx-pc: the 3D path helpers of debris.c (docs/psx_render.md, "The 3D path") */
+extern void FxReadCamera(void);
+extern void FxCamView(float x, float y, float z, PD_VIEW *out);
+extern void FxCamObjView(const PD_VIEW *c, const IMATRIX *obj, const SVECTOR *v, PD_VIEW *out);
+extern void FxLocalView(const PD_VIEW *c, const IMATRIX *m, const SVECTOR *v, PD_VIEW *out);
+extern void FxScreenView(const PD_VIEW *c, float dx, float dy, PD_VIEW *out);
+
 /* Data owned by this file: the IDB types and initial values, in address order. */
 int LightningTimer = 10;	/* 0x96AAC */
 int splashColour = 1644825;	/* 0x96C40 */
@@ -64,10 +71,16 @@ void SetupRain(void)
 // NOTE: as in the original, the tpage word is (tpageid | 0x200000) OR u1/v1, so the tpage is
 // 0x20 and tpageid lands in u1/v1. Kept.
 // NOTE: [A] psx-pc: the PD projection (FxRtps), the POLY_GT3 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the drop is a PD_AddPoly3 at its depth: the new end its position
+// in view space with the float camera, the other corners their PSX screen offsets from it scaled
+// by z / scr_z (FxScreenView; the last position is a screen point). The integer projection stays
+// for the culling, the OT index and the drop allocation.
 void DrawRainDrops(void)
 {
 	RAIN_TYPE *RainPtr;
 	PD_VERT p[3];
+	PD_VIEW c;
+	PD_VIEW view[3];
 	int count;
 	int bright;
 	unsigned char col;
@@ -97,6 +110,7 @@ void DrawRainDrops(void)
 	if (NoRainIndoors == 0)
 		DisplaySplashes();
 
+	FxReadCamera();
 	PD_SetRotMatrix(&inv_camera_matrix);
 	PD_SetTransVector(dummy.vx, dummy.vy, dummy.vz);
 
@@ -118,6 +132,7 @@ void DrawRainDrops(void)
 		oldxy = RainPtr->oldposition.vx | RainPtr->oldposition.vy;
 
 		z = FxRtps(&pos, &p[2]);
+		FxCamView(pos.vx, pos.vy, pos.vz, &c);
 
 		p[0].r = 0;
 		p[0].g = 0;
@@ -153,7 +168,11 @@ void DrawRainDrops(void)
 				p[1].y = p[2].y;
 				p[1].x = p[2].x - ((z >> 10) - 2);
 
-				PD_AddPoly(z >> 3, 3, PD_TEXTURED | PD_GOURAUD | PD_SEMITRANS, TPAGE_SEMITRANS_ADD, light_texture.clutid, p);
+				FxScreenView(&c, (float)(p[0].x - p[2].x), (float)(p[0].y - p[2].y), &view[0]);
+				FxScreenView(&c, (float)(p[1].x - p[2].x), (float)(p[1].y - p[2].y), &view[1]);
+				view[2] = c;
+
+				PD_AddPoly3(z >> 3, 3, PD_TEXTURED | PD_GOURAUD | PD_SEMITRANS, TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
 			}
 		}
 		else
@@ -286,10 +305,16 @@ void DrawRainDrops(void)
 // (no last position) only records it.
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translations
 // the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index.
+// NOTE: [A] psx-pc: the 3D path: the flake is a view-space quad (PD_AddPoly3), its top edge around
+// the last position and the bottom one around the new one, in view space with the float camera;
+// the integer projection stays for the culling, the OT index and the drop allocation.
 void DrawSnow(void)
 {
 	RAIN_TYPE *RainPtr;
 	PD_VERT p[4];
+	PD_VIEW c0;
+	PD_VIEW c1;
+	PD_VIEW view[4];
 	int count;
 	int col;
 	int z;
@@ -305,6 +330,7 @@ void DrawSnow(void)
 
 	RainPtr = gRain;
 
+	FxReadCamera();
 	PD_SetRotMatrix(&norot);
 
 	if (cameraview == 1)
@@ -340,6 +366,9 @@ void DrawSnow(void)
 
 		if (v.vx == 0)
 			continue;
+
+		FxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c0);
+		FxCamView((short)newpos.vx, (short)newpos.vy, (short)newpos.vz, &c1);
 
 		FxApplyInvCamera(&v);
 		FxApplyInvCamera(&newpos);
@@ -382,7 +411,12 @@ void DrawSnow(void)
 		p[0].g = col;
 		p[0].b = col;
 
-		PD_AddPoly((unsigned int)z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | TPAGE_SEMITRANS_ADD, light_texture.clutid, p);
+		FxLocalView(&c0, NULL, &v0, &view[0]);
+		FxLocalView(&c0, NULL, &v1, &view[1]);
+		FxLocalView(&c1, NULL, &v2, &view[2]);
+		FxLocalView(&c1, NULL, &v3, &view[3]);
+
+		PD_AddPoly3((unsigned int)z >> 3, 4, PD_TEXTURED | PD_SEMITRANS, light_texture.tpageid | TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
 	}
 #if 0 // the PSX primitives
 	RAIN_TYPE *RainPtr;
@@ -643,14 +677,24 @@ void DisplaySplashes(void)
 // The callers do not use it.
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the GTE matrix and translation
 // the PD projection, the POLY_FT4 a PD_AddPoly at the same OT index; returns NULL when drawn.
+// NOTE: [A] psx-pc: the 3D path: the streak is a PD_AddPoly3 in view space: around the position
+// in view space with the float camera, the corners turned by camera x face_camera_work (the
+// float face_camera). It hangs below the road it reflects in, so it does not test the depth
+// (PD_NODEPTHTEST) and sorts by its OT index only, as on the PSX.
 char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords)
 {
 	PD_VERT p[4];
+	PD_VIEW c;
+	PD_VIEW view[4];
+	int i;
 	int z;
 	SVECTOR v[4];
 
 	if (wetness < REFLECTION_MIN_WETNESS)
 		return (char *)1;
+
+	FxReadCamera();
+	FxCamView((short)position->vx, (short)position->vy, (short)position->vz, &c);
 
 	FxApplyInvCamera(position);
 
@@ -695,7 +739,10 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	p[0].g = colour->g >> 3;
 	p[0].b = colour->b >> 3;
 
-	PD_AddPoly((unsigned int)z >> 4, 4, PD_TEXTURED | PD_SEMITRANS, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p);
+	for (i = 0; i < 4; i++)
+		FxCamObjView(&c, &face_camera_work, &v[i], &view[i]);
+
+	PD_AddPoly3((unsigned int)z >> 4, 4, PD_TEXTURED | PD_SEMITRANS | PD_NODEPTHTEST, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p, view);
 
 	return NULL;
 #if 0 // the PSX primitives

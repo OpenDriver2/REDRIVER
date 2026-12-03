@@ -21,9 +21,70 @@ DAMAGED_LAMP damaged_lamp[5];			/* 0xB8190 */
 // [0x4287C] [D] [A]
 /* NOTE: the original skips a slot unless 0 < cop <= 0x1FFFFFF (an address in PSX RAM);
    here the slot is used when cop is not NULL, as host pointers are above that. */
+// NOTE: [A] psx-pc: on the 3D path: ISetRotMatrix(&m) is PD_SetRotMatrix(&m) (m is a view space
+// matrix, the face-camera one turned and widened, not camera x object), gte_ldtr of the
+// Apply_Inv_CameraMatrix position the float camera transform of the world position
+// (PD_SetObjectPos); Asm_PlotSprite / PlotMDL_less_than_128 (draw.c) project with it and emit the
+// polygons. The sprite is called without the prim buffer and OT pointer (NULL), as DrawMapPSX does.
 void DrawSmashable_sprites(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	DAMAGED_OBJECT *dam;
+	int count;
+	CELL_OBJECT *cop;
+	MODEL *model;
+	IVECTOR v;
+	IMATRIX m;
+
+	dam = damaged_object;
+
+	for ( count = 0; count < 8; count++, dam++ )
+	{
+		cop = dam->cop;
+
+		if ( cop == NULL )
+			continue;
+
+		m = smashableFaceCamera;
+		model = modelpointers[cop->type];
+
+		if ( (model->shape_flags & SHAPE_FLAG_SPRITE) == 0 )
+			IRotMatrixY((3 * (short)dam->rot_speed * dam->damage) & 0xFFF, &m);
+
+		IRotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
+
+		model_draw_flag = 0;
+
+		/* 1.5 times wider */
+		m.m[0][0] = (3 * m.m[0][0]) >> 1;
+		m.m[0][1] = (3 * m.m[0][1]) >> 1;
+		m.m[0][2] = (3 * m.m[0][2]) >> 1;
+
+		PD_SetRotMatrix(&m);
+		PD_SetObjectPos(dam->vx, cop->pos.vy, cop->pos.vz);
+
+		v.vx = dam->vx;
+		v.vy = cop->pos.vy;
+		v.vz = cop->pos.vz;
+		SetFrustrumMatrix();
+
+		/* FrustrumCheck only reads the position, at the start of both */
+		if ( FrustrumCheck((CELL_OBJECT *)&v, model->bounding_sphere) != -1 )
+		{
+			if ( (model->shape_flags & SHAPE_FLAG_SPRITE) != 0 )
+			{
+				if ( gRainCount != 0 || gNight != 0 )
+					scratchpad.plot.colours[0] = (NightAmbient << 16) | (NightAmbient << 8) | NightAmbient | 0x2C000000;
+				else
+					scratchpad.plot.colours[0] = 0x2C808080;
+
+				Asm_PlotSprite(model, NULL, NULL, 0);
+			}
+			else
+			{
+				PlotMDL_less_than_128(model);
+			}
+		}
+	}
 #if 0
 	DAMAGED_OBJECT *dam;
 	int count;
