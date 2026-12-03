@@ -55,4 +55,13 @@ void psx_srand(unsigned int seed);
 
 #include "fs.h"			/* [A] REDRIVER2 host files: gDataFolder, FS_FixPathSlashes */
 
+/* [A] psx-pc stage 4: the PC drawing of the PSX primitives (docs/psx_render.md) */
+#include "Engine/psxdraw.h"
+
+/* [A] the PsyQ tpage / clut words (libgpu getTPage / getClut; GetTPage / GetClut give the same) */
+#define getTPage(tp, abr, x, y)	((unsigned short)((((tp) & 3) << 7) | (((abr) & 3) << 5) | (((y) & 0x100) >> 4) | (((x) & 0x3FF) >> 6) | (((y) & 0x200) << 2)))
+#define getClut(x, y)			((unsigned short)(((y) << 6) | (((x) >> 4) & 0x3F)))
+#define GetTPage				getTPage
+#define GetClut					getClut
+
 #endif // DRIVER_H

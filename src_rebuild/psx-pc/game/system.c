@@ -11,6 +11,7 @@
 
 #include "../dr_types.h"
 #include "../fs.h"       /* [A] REDRIVER2: FS_FixPathSlashes, gDataFolder */
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 /* [A] Host file system, as in REDRIVER2's GAME/C/system.c: everything file-loading
    related sits under USE_PC_FILESYSTEM; the PSYQ build keeps the original CD path. */
@@ -71,12 +72,22 @@ unsigned int __ramsize;
 MEMMAP_LIST
 #undef MEMMAP_PTR
 
+/* [A] psx-pc: the PSX RAM and the heap start on a 256-byte boundary, so the low byte of a pointer
+   into them is the low byte of its PSX address (malloctab is 0x115600 on the PSX). FindSeated
+   passes the low byte of seated_pedestrian (in the heap) to Random: without the alignment the
+   pedestrians depended on where the linker put these buffers. */
+#ifdef _MSC_VER
+#define PSX_RAM_ALIGN	__declspec(align(256))
+#else
+#define PSX_RAM_ALIGN	__attribute__((aligned(256)))
+#endif
+
 // [A]
 // NOTE: psx-pc: the OTs wait for the PC drawing (stage 4, #if 0).
 void InitMemoryMap(void)
 {
 	/* PSX RAM is 2 MiB; the buffers sit at their PSX offsets inside it. */
-	static char ram[0x200000];
+	static PSX_RAM_ALIGN char ram[0x200000];
 	static char primtab1[PRIMTAB_SIZE], primtab2[PRIMTAB_SIZE];	/* LoadGameLevel loads a lump into primtab1 too */
 #if 0 // TODO: psx-pc stage 4 - the PC drawing
 	static OTTYPE ot1[OTSIZE], ot2[OTSIZE];
@@ -97,7 +108,7 @@ void InitMemoryMap(void)
 	/* [A] as REDRIVER2: the heap is a buffer of its own, so a level that does not fit the PSX
 	   heap (PSX_MALLOC_SIZE) does not overwrite replay_buffer and the overlays after it */
 	{
-		static char heap[HOST_MALLOC_SIZE];
+		static PSX_RAM_ALIGN char heap[HOST_MALLOC_SIZE];
 
 		malloctab = heap;
 	}
@@ -687,12 +698,16 @@ int gSkipPresent;		// [A] set by GameLoop when the last frame drew no game (Fast
 #endif
 
 // [0x513D4] [D] [A]
-// NOTE: [A] host build: presents the scene (PsyX_EndScene), except while FadingScreen is set;
-// FadeGameScreen presents it then, after the fade (REDRIVER2 DrawGame). It is not presented
-// either after a Fast Forward frame GameLoop did not draw (gSkipPresent).
+// NOTE: [A] psx-pc: the frame drawn so far (the PSX DrawOTag of the last OT) is drawn and shown,
+// the window events are read and the next frame begins (Engine/psxdraw.c PD_EndFrame /
+// PD_BeginFrame). The PSX double buffer (MPBuff, current, last, PutDispEnv / PutDrawEnv) is
+// kept below; the PC device has its own.
+// NOTE: [A] psx-pc: no FadingScreen / gSkipPresent test yet (FadeGameScreen waits for the PC
+// drawing of the fades)
 void SwapDrawBuffers(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	PD_EndFrame();
+	PD_BeginFrame();
 #if 0
 	if ( (FrameCnt & 1) != 0 )
 	{
@@ -776,10 +791,12 @@ void data_ready(void)
 #endif
 }
 
-// [0x5B70C] [D]
+// [0x5B70C] [D] [A]
+// NOTE: [A] psx-pc: the next frame starts from the last one shown (PD_KeepLastFrame), as the
+// MoveImage of the display buffer into the draw buffer did; Fast Forward draws only its text.
 void CopyFrameBuffer(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	PD_KeepLastFrame();
 #if 0
 	RECT16 rect;
 	int y;

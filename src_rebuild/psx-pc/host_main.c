@@ -10,11 +10,14 @@
 
 #include "driver.h"
 #include "utils/ini.h"
+#include "shell.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/tset.h"
 
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
 // -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall; -stepdump <file> [steps]
-// (stepdump.c).
+// (stepdump.c); -screenshot <file> <frame> (Engine/psxdraw.c).
 int main(int argc, char **argv)
 {
 	ini_t *config;
@@ -57,6 +60,12 @@ int main(int argc, char **argv)
 			if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9')
 				gStepDumpMax = atoi(argv[++i]);
 		}
+		else if (!strcmp(argv[i], "-screenshot") && i + 2 < argc)
+		{
+			// [A] the frame shown as number <frame> into the BMP <file>
+			strncpy(gScreenshotFile, argv[++i], sizeof(gScreenshotFile) - 1);
+			gScreenshotFrame = atoi(argv[++i]);
+		}
 	}
 
 	LogHeader();		// the PC WinMain writes it first (debuglog.c)
@@ -81,6 +90,19 @@ int main(int argc, char **argv)
 	}
 
 	InitMemoryMap();
+
+	// [A] psx-pc stage 4: the PC window and the OpenGL device (shell.c, gfxinit.c), then the PSX
+	// drawing on it (Engine/psxdraw.c). Without them the game runs as before, without a picture.
+	// NOTE: 640 x 480, the PC default; the PSX screen is scaled to it
+	display_width = 640;
+	display_height = 480;
+	InitTextureStore();
+
+	if (InitWindow() && InitDisplay(2))
+		PD_Init();
+	else
+		printWarning("no OpenGL display: the game runs without a picture\n");
+
 	driver_main();
 
 	return 0;

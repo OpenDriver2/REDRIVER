@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 /* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
 /* GTE helpers: declared until the shared PsyQ headers are available. */
@@ -109,11 +110,11 @@ void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 #endif
 }
 
-// [0x4ed34] [D]
+// [0x4ed34] [D] [A]
+// NOTE: [A] psx-pc: the CLUTs and the pixels go to the texture store (LoadClutImage,
+// LoadTPageImage, Engine/3dfx/tset.c) instead of LoadImage; no DrawSync.
 void LoadSky(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	RECT16 rect;
 	char *skydata;
 	int *offsets;
@@ -184,7 +185,7 @@ void LoadSky(void)
 			src += 4;
 			clutptr++;
 		}
-		LoadImage(&skyclutpos, (u_long *)clut);
+		LoadClutImage(&skyclutpos, clut);
 		skyclut[i] = GetClut(skyclutpos.x, skyclutpos.y);
 		IncrementClutNum(&skyclutpos);
 
@@ -200,7 +201,7 @@ void LoadSky(void)
 					| ((pixels & 0xF000) >> 4);
 			}
 		}
-		LoadImage(&rect, (u_long *)pix);
+		LoadTPageImage(&rect, pix);
 		uv = &skytexuv[i];
 		uv->u0 = 4 * (unsigned char)rect.x;
 		uv->u1 = 4 * (unsigned char)rect.x + 63;
@@ -217,12 +218,11 @@ void LoadSky(void)
 			rect.x = 512;
 			rect.y += rect.h;
 		}
-		DrawSync(0);
+		// [A] psx-pc: DrawSync(0) left out
 		++i;
 		++offsets;
 	}
 	while (i < 12);
-#endif
 }
 
 // [0x4f200] [D]
@@ -258,11 +258,48 @@ void calc_sky_brightness(void)
 	}
 }
 
-// [0x4f34c] [D]
+// [0x4f34c] [D] [A]
+// NOTE: [A] psx-pc: the POLY_FT4 is a PD_AddPoly at the same OT index (Engine/psxdraw.c).
 void PlotSkyPoly(int skytexnum)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned char *poly = scratchpad.model.poly;
+	PD_VERT v[4];
+	UV *uv;
+
+	/* NOTE: scratchpad.mesh.pad00[4*i+70] aliases model.verts[i].vy. */
+	if (((scratchpad.model.verts[poly[4]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[5]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[6]].vy & 0x8000) == 0
+		|| (scratchpad.model.verts[poly[7]].vy & 0x8000) == 0)
+		&& (scratchpad.model.verts[poly[4]].vx >= 0
+			|| scratchpad.model.verts[poly[5]].vx >= 0
+			|| scratchpad.model.verts[poly[6]].vx >= 0
+			|| scratchpad.model.verts[poly[7]].vx >= 0)
+		&& (scratchpad.model.verts[poly[4]].vx < 513
+			|| scratchpad.model.verts[poly[5]].vx < 513
+			|| scratchpad.model.verts[poly[6]].vx < 513
+			|| scratchpad.model.verts[poly[7]].vx < 513))
+	{
+		v[0].x = scratchpad.model.verts[poly[4]].vx;
+		v[0].y = scratchpad.model.verts[poly[4]].vy;
+		v[1].x = scratchpad.model.verts[poly[5]].vx;
+		v[1].y = scratchpad.model.verts[poly[5]].vy;
+		v[2].x = scratchpad.model.verts[poly[7]].vx;
+		v[2].y = scratchpad.model.verts[poly[7]].vy;
+		v[3].x = scratchpad.model.verts[poly[6]].vx;
+		v[3].y = scratchpad.model.verts[poly[6]].vy;
+		v[0].r = skyred;
+		v[0].g = skygreen;
+		v[0].b = skyblue;
+
+		uv = &skytexuv[skytexnum];
+		v[0].u = uv->u2; v[0].v = uv->v2;
+		v[1].u = uv->u3; v[1].v = uv->v3;
+		v[2].u = uv->u0; v[2].v = uv->v0;
+		v[3].u = uv->u1; v[3].v = uv->v1;
+		PD_AddPoly(4223, 4, PD_TEXTURED, skytpage, skyclut[skytexnum], v);
+	}
+#if 0 // the PSX primitive
 	unsigned char *poly = scratchpad.model.poly;
 	POLY_FT4 *primptr = (POLY_FT4 *)current->primptr;
 	UV *uv;
@@ -311,15 +348,14 @@ void PlotSkyPoly(int skytexnum)
 #endif
 }
 
-// [0x4f7c8] [D]
+// [0x4f7c8] [D] [A]
+// NOTE: [A] psx-pc: RotTransPers3 is PD_RotTransPers3, the float projection of the PC drawing
+// (Engine/psxdraw.c) with the matrix ScaleCamera set.
 int PlotLowerSky(MODEL *model, int horizontaboffset)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int transformed = 0;
 	short *depth = scratchpad.model.depth;
 	SVECTOR *verts = (SVECTOR *)model->vertices;
-	int clipFlag;
 	int i;
 	unsigned int packedIndices = 3386867;
 	int boundary, earlyBoundary = 256;
@@ -331,12 +367,11 @@ int PlotLowerSky(MODEL *model, int horizontaboffset)
 	{
 		for (i = 0; transformed < model->num_vertices + 3; i += 3, transformed += 3)
 		{
-			int depthOut;
-			int z = RotTransPers3(&verts[i], &verts[i + 1], &verts[i + 2],
-				(int *)&scratchpad.model.verts[i],
-				(int *)&scratchpad.model.verts[i + 1],
-				(int *)&scratchpad.model.verts[i + 2],
-				&depthOut, &clipFlag);
+			int z = PD_RotTransPers3(&verts[i], &verts[i + 1], &verts[i + 2],
+				&scratchpad.model.verts[i],
+				&scratchpad.model.verts[i + 1],
+				&scratchpad.model.verts[i + 2],
+				NULL, NULL, NULL);
 			depth[i + 2] = 4224 - z;
 			depth[i + 1] = 4224 - z;
 			depth[i] = 4224 - z;
@@ -386,15 +421,80 @@ int PlotLowerSky(MODEL *model, int horizontaboffset)
 		return boundary;
 	}
 	return earlyBoundary;
-#endif
-	return 0;
 }
 
-// [0x4fba0] [D]
+// [0x4fba0] [D] [A]
+// NOTE: [A] psx-pc: gte_rtpt is PD_RotTransPers3 (Engine/psxdraw.c), the POLY_FT4 a PD_AddPoly at
+// the same OT index.
 void PlotHorizonMDL(MODEL *model, int texture_offset)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned int *texture_indices = (unsigned int *)sky_dome_textures[texture_offset];
+	int transformed = 0;
+	DVECTOR *verts = scratchpad.model.verts;
+	int red, green, blue;
+	unsigned int tpageWord;
+	int polyIndex;
+	unsigned char *polyIdx;
+	unsigned int textureId;
+
+	if (model->num_vertices != 0)
+	{
+		while (transformed < model->num_vertices)
+		{
+			PD_RotTransPers3((SVECTOR *)((char *)model->vertices + transformed * 8),
+				(SVECTOR *)((char *)model->vertices + transformed * 8 + 8),
+				(SVECTOR *)((char *)model->vertices + transformed * 8 + 16),
+				&verts[0], &verts[1], &verts[2], NULL, NULL, NULL);
+			transformed += 3;
+			verts += 3;
+		}
+	}
+
+	red = skyred - 20; green = skygreen - 20; blue = skyblue - 10;
+	if (red < 0) red = 0;
+	if (green < 0) green = 0;
+	if (blue < 0) blue = 0;
+	tpageWord = skytpage << 16;
+
+	polyIdx = (unsigned char *)model->poly_block + 5;
+	for (polyIndex = 0; polyIndex < model->num_polys; ++polyIndex)
+	{
+		if ((scratchpad.model.verts[polyIdx[-1]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[0]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[1]].vx < 0x200u
+			|| scratchpad.model.verts[polyIdx[2]].vx < 0x200u)
+			&& (scratchpad.model.verts[polyIdx[-1]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[0]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[1]].vy < 0x100u
+				|| scratchpad.model.verts[polyIdx[2]].vy < 0x100u))
+		{
+			PD_VERT v[4];
+			UV *uv;
+
+			textureId = *texture_indices + 8;
+			uv = &skytexuv[textureId];
+			v[0].r = red;
+			v[0].g = green;
+			v[0].b = blue;
+			v[0].x = scratchpad.model.verts[polyIdx[2]].vx;
+			v[0].y = scratchpad.model.verts[polyIdx[2]].vy;
+			v[1].x = scratchpad.model.verts[polyIdx[-1]].vx;
+			v[1].y = scratchpad.model.verts[polyIdx[-1]].vy;
+			v[2].x = scratchpad.model.verts[polyIdx[1]].vx;
+			v[2].y = scratchpad.model.verts[polyIdx[1]].vy;
+			v[3].x = scratchpad.model.verts[polyIdx[0]].vx;
+			v[3].y = scratchpad.model.verts[polyIdx[0]].vy;
+			/* the texture is mapped mirrored: u3/v3 first */
+			v[0].u = uv->u3; v[0].v = uv->v3;
+			v[1].u = uv->u2; v[1].v = uv->v2;
+			v[2].u = uv->u1; v[2].v = uv->v1;
+			v[3].u = uv->u0; v[3].v = uv->v0;
+			PD_AddPoly(4223, 4, PD_TEXTURED, (unsigned short)(tpageWord >> 16), skyclut[textureId], v);
+		}
+		polyIdx += 20;
+		++texture_indices;
+	}
+#if 0 // the PSX primitives
 	unsigned int *texture_indices = (unsigned int *)sky_dome_textures[texture_offset];
 	int transformed = 0;
 	DVECTOR *verts = scratchpad.model.verts;
@@ -469,17 +569,14 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 #endif
 }
 
-// [0x50024] [D]
+// [0x50024] [D] [A]
+// NOTE: [A] psx-pc: the TILE is a PD_AddTile at the same OT index (Engine/psxdraw.c).
 void DrawSkyDome(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int faceCount = 0;
 	int minY = 256, maxY = 256;
 	int boundaries[4];
 	int i;
-	TILE *prim;
-	DB *db;
 	unsigned char *colourBytes = (unsigned char *)&skycolour;
 
 	calc_sky_brightness();
@@ -518,6 +615,19 @@ void DrawSkyDome(void)
 			if (maxY < boundaries[i]) maxY = boundaries[i];
 	}
 
+	if (minY != maxY)
+	{
+		if (gDoDawn || gDoDusk || gRainCount)
+		{
+			unsigned char *lookup = (unsigned char *)&HorizonLookup[skynum];
+			colourBytes[0] = (skyred * lookup[0]) >> 7;
+			colourBytes[1] = (skygreen * lookup[1]) >> 7;
+			colourBytes[2] = (skyblue * lookup[2]) >> 7;
+		}
+		/* x 0, y minY, w 512, h maxY, as the original sets them */
+		PD_AddTile(4223, 0, 0, minY, 512, maxY, PD_RGB(colourBytes[0], colourBytes[1], colourBytes[2]));
+	}
+#if 0 // the PSX primitive
 	if (minY != maxY)
 	{
 		prim = (TILE *)current->primptr;

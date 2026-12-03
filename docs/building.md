@@ -81,3 +81,7 @@ msbuild build_psxpc/OpenDriver1PSXPC.sln /p:Configuration=Debug /p:Platform=Win3
   with `// TODO: psx-pc stage 4`, the PSX primitive types are memberless (`psx_prim_types.h`).
 - `host_main.c` reads the command line of the psx-port build and `[fs] dataFolder` of
   `config.ini`; `hosttime.c` gives the 60 Hz blank count for `VSync(-1)`.
+- Stage 4 (rendering, `docs/psx_render.md`): the PC window and Glide-on-OpenGL device
+  (`D3DGlide/`, `Engine/3dfx/`, `shell.c`; glad and the Glide SDK headers are in the project)
+  open at 640x480. `-screenshot <file> <frame>` writes that shown frame as a BMP. Without an
+  OpenGL display the game runs without a picture.

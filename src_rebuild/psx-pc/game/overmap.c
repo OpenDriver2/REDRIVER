@@ -1,4 +1,5 @@
 #include "driver.h"
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct MAPTEX MAPTEX;
@@ -673,11 +674,11 @@ void draw_box(void)
 #endif
 }
 
-// [0x56610] [D]
+// [0x56610] [D] [A]
+// NOTE: [A] psx-pc: the CLUTs go to the texture store (LoadClutImage, Engine/3dfx/tset.c) instead
+// of LoadImage.
 void ProcessPalletLump(char *lump_ptr, int lump_size)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int i;
 	int total_cluts;
 	int clut_index;
@@ -700,7 +701,7 @@ void ProcessPalletLump(char *lump_ptr, int lump_size)
 
 		clut_number = texnum - first_paletised_page;
 
-		LoadImage(&clutpos, (u_long *)buffPtr);
+		LoadClutImage(&clutpos, buffPtr);
 
 		if (palette >= 30)
 			palette = 30;
@@ -712,7 +713,6 @@ void ProcessPalletLump(char *lump_ptr, int lump_size)
 
 		IncrementClutNum(&clutpos);
 	}
-#endif
 }
 
 // [0x5674C] [D]

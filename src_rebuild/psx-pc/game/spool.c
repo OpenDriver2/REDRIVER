@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
@@ -465,10 +466,10 @@ void InitSpooling(void)
 // [0x33870] [D] [A]
 // The texture page buffer at model_spool_buffer + 0xA000: chunk 0 (the CLUTs, read to
 // +0x4000) then four 4-sector chunks of the page in the 0x2000-byte double buffer.
+// NOTE: [A] psx-pc: the CLUTs and the page chunks go to the texture store (LoadClutImage,
+// LoadTPageImage, Engine/3dfx/tset.c) instead of LoadImage.
 void SendTPage(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int tpage2send;
 	int slot;
 	int old;
@@ -499,7 +500,7 @@ void SendTPage(void)
 			cluts.w = 64;
 			cluts.h = npalettes / 4 + 1;
 
-			LoadImage(&cluts, (u_long *)(tpagebuf + 0x4004));
+			LoadClutImage(&cluts, tpagebuf + 0x4004);
 
 			clutptr = (u_int *)texture_cluts[tpage2send];
 
@@ -519,7 +520,7 @@ void SendTPage(void)
 	{
 		if (slot != tpageloaded[tpage2send] - 1)
 		{
-			LoadImage(&tpage_send, (u_long *)(tpagebuf + 0x2000 * (loadbank_write & 1)));
+			LoadTPageImage(&tpage_send, tpagebuf + 0x2000 * (loadbank_write & 1));
 			tpage_send.y += tpage_send.h;
 		}
 
@@ -544,7 +545,6 @@ void SendTPage(void)
 			}
 		}
 	}
-#endif
 }
 
 // [0x33AF8] [D]

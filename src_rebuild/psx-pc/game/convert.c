@@ -59,11 +59,24 @@ IMATRIX *RotMatrixXYZ(IMATRIX *matrix, SVECTOR *rotation)
 	return 0;
 }
 
-// [0x4FA7C] [D]
+// [0x4FA7C] [D] [A]
 // NOTE: IDA's v1..v9 copy the rotated matrix into dead locals; dropped.
+// NOTE: [A] psx-pc: the matrix (inv_camera_matrix, no translation) goes to the projection of the
+// PC drawing (PD_SetRotMatrix, Engine/psxdraw.c; rule 5), not to the GTE of the step
+// (ISetRotMatrix): the PSX drawing after it (DrawSkyDome) projects with it. m (RotMatrixYXZ of
+// the camera angle) is not used by the original either and is left out. The PSX code is kept below.
 void ScaleCamera(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
+	IMATRIX m2;
+
+	// MulMatrix0 of the identity and inv_camera_matrix: inv_camera_matrix itself. Not called: the
+	// integer MulMatrix0 of the step loads the step's GTE matrix (asmmath.c).
+	m2 = inv_camera_matrix;
+	m2.t[0] = 0;		// TransMatrix(&m2, &v), v zero
+	m2.t[1] = 0;
+	m2.t[2] = 0;
+	PD_SetRotMatrix(&m2);
+	PD_SetTransMatrix(&m2);
 #if 0
 	IMATRIX m;
 	IMATRIX m0;

@@ -1,0 +1,746 @@
+// [A]
+/*
+ * Engine/psxdraw.c - [A] psx-pc: the drawing of the PSX game code on the PC device
+ *
+ * Not an original file. The PSX game draws by linking primitives into an ordering table (OT)
+ * that the GPU draws at the next SwapDrawBuffers. Here each primitive is a command kept in a list
+ * per OT index, in the same order, and PD_EndFrame (SwapDrawBuffers) draws them through
+ * D3DGlide/psx_gl.c and shows the frame. No GPU and no VRAM are emulated: a command holds the
+ * vertices the PSX primitive would hold. See psxdraw.h and docs/psx_render.md.
+ */
+
+#include <math.h>
+#include <string.h>
+
+#include "driver.h"
+#include "Engine/psxdraw.h"
+#include "Engine/3dfx/gfxinit.h"
+#include "D3DGlide/glide_gl.h"
+#include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/system.h"
+#include "D3DGlide/psx_gl.h"
+#include "shell.h"
+
+#define PD_MAX_COMMANDS		65536
+#define PD_MAX_VERTICES		(PD_MAX_COMMANDS * 6)
+
+// command types
+#define CMD_POLY			0		// untextured polygon or tile: the semi-transparency mode is the current one
+#define CMD_POLY_TEX		1		// textured polygon: sets the current texture page
+#define CMD_LINE			2		// untextured line: the semi-transparency mode is the current one
+#define CMD_SPRITE			3		// sprite: the texture page and its mode are the current ones
+#define CMD_DRAWMODE		4		// DR_TPAGE / DR_MODE: sets the current texture page
+#define CMD_CALLBACK		5		// a function of the caller, drawn at this place of the order
+
+typedef struct PD_CMD
+{
+	int next;					// the command added before it to the same OT index
+	unsigned char type;
+	unsigned char flags;		// PD_SEMITRANS, PD_SHADETEX, ...
+	unsigned short tpage;
+	int first;					// its vertices in pd_vertices
+	int count;
+	void (*func)(void *data);
+	void *data;
+} PD_CMD;
+
+static int pd_active;
+static int pd_keep_last_frame;
+static int pd_overflow_reported;
+
+static int pd_ot[PD_OT_SIZE];		// the last command added to each OT index, -1 none
+static int pd_ot_min;
+static int pd_ot_max;
+static PD_CMD pd_commands[PD_MAX_COMMANDS];
+static int pd_num_commands;
+static PSXGLVERTEX pd_vertices[PD_MAX_VERTICES];
+static int pd_num_vertices;
+static PSXGLVERTEX pd_stream[PD_MAX_VERTICES];
+
+// the GPU draw mode as the commands are drawn: the texture page with its semi-transparency mode
+static unsigned short pd_tpage;
+
+// projection (float, rule 5)
+static float pd_rot[3][3];
+static float pd_trans[3];
+static float pd_ofx = 256.0f;		// SetGeomOffset(256, 120) of the game
+static float pd_ofy = 120.0f;
+
+//------------------------------------------------------------------------------------------
+// Frame
+
+// [A]
+static void ClearCommands(void)
+{
+	int i;
+
+	for (i = pd_ot_min; i <= pd_ot_max; i++)
+		pd_ot[i] = -1;
+
+	pd_ot_min = PD_OT_SIZE;
+	pd_ot_max = -1;
+	pd_num_commands = 0;
+	pd_num_vertices = 0;
+}
+
+// [A]
+// After InitDisplay: the program and the textures of the PSX drawing.
+int PD_Init(void)
+{
+	int i;
+
+	for (i = 0; i < PD_OT_SIZE; i++)
+		pd_ot[i] = -1;
+
+	pd_ot_min = PD_OT_SIZE;
+	pd_ot_max = -1;
+	pd_num_commands = 0;
+	pd_num_vertices = 0;
+	pd_tpage = 0;
+
+	pd_active = psxgl_Init();
+
+	if (pd_active)
+		PD_BeginFrame();
+
+	return pd_active;
+}
+
+// [A]
+void PD_Shutdown(void)
+{
+	psxgl_Shutdown();
+	pd_active = 0;
+}
+
+// [A]
+int PD_IsActive(void)
+{
+	return pd_active && psxgl_Active();
+}
+
+// [A]
+// A new frame: the back buffer cleared (StartOfFrame).
+void PD_BeginFrame(void)
+{
+	if (!PD_IsActive())
+		return;
+
+	StartOfFrame();
+}
+
+// [A]
+// -screenshot <file> <frame>: the frame as a 24 bit BMP, for checks without looking.
+char gScreenshotFile[128];
+int gScreenshotFrame = -1;
+static int pd_frames_shown;
+
+// [A]
+static void SaveScreenshot(const char *filename)
+{
+	LFB_INFO info;
+	FILE *fp;
+	unsigned char header[54];
+	unsigned char *row;
+	unsigned char *src;
+	int width;
+	int height;
+	int stride;
+	int x;
+	int y;
+
+	if (!grLfbLock(GR_BUFFER_BACKBUFFER, &info))
+		return;
+
+	width = display_width;
+	height = display_height;
+	stride = (width * 3 + 3) & ~3;
+
+	fp = fopen(filename, "wb");
+	row = (unsigned char *)malloc(stride);
+
+	if (fp && row)
+	{
+		memset(header, 0, sizeof(header));
+		header[0] = 'B';
+		header[1] = 'M';
+		*(int *)&header[2] = 54 + stride * height;
+		*(int *)&header[10] = 54;
+		*(int *)&header[14] = 40;
+		*(int *)&header[18] = width;
+		*(int *)&header[22] = height;
+		*(short *)&header[26] = 1;
+		*(short *)&header[28] = 24;
+		*(int *)&header[34] = stride * height;
+		fwrite(header, 1, sizeof(header), fp);
+
+		memset(row, 0, stride);
+
+		// the lock gives B, G, R, 0 with the top row first; a BMP starts at the bottom
+		for (y = height - 1; y >= 0; y--)
+		{
+			src = (unsigned char *)info.info.lfbPtr + y * info.info.strideInBytes;
+
+			for (x = 0; x < width; x++)
+			{
+				row[x * 3 + 0] = src[x * 4 + 0];
+				row[x * 3 + 1] = src[x * 4 + 1];
+				row[x * 3 + 2] = src[x * 4 + 2];
+			}
+
+			fwrite(row, 1, stride, fp);
+		}
+
+		printInfo("screenshot: %s (frame %d)\n", filename, pd_frames_shown);
+	}
+
+	if (fp)
+		fclose(fp);
+
+	free(row);
+
+	gr_LfbUnlock(GR_LFB_READ_ONLY, GR_BUFFER_BACKBUFFER);
+}
+
+// [A]
+// The frame drawn (the PSX DrawOTag of SwapDrawBuffers) and shown, then the window events.
+void PD_EndFrame(void)
+{
+	if (PD_IsActive())
+	{
+		PD_Flush();
+
+		if (gScreenshotFile[0] && pd_frames_shown == gScreenshotFrame)
+			SaveScreenshot(gScreenshotFile);
+
+		pd_frames_shown++;
+		EndOfFrame();
+	}
+
+	if (gWindow)
+		HandleWinMessages();
+}
+
+// [A]
+// The PSX CopyFrameBuffer: the next frame starts from the last one shown (Fast Forward).
+void PD_KeepLastFrame(void)
+{
+	pd_keep_last_frame = 1;
+}
+
+// [A]
+// The layer of a tpage word: the page (bits 0-4) and the colour mode (bits 7-8).
+static int TPageLayer(unsigned short tpage)
+{
+	int mode;
+
+	mode = (tpage >> 7) & 3;
+
+	if (mode == 0)
+		return PSXGL_LAYER_4BIT + (tpage & 31);
+
+	if (mode == 1)
+		return PSXGL_LAYER_8BIT + (tpage & 31);
+
+	return PSXGL_LAYER_15BIT + (tpage & 31);
+}
+
+// [A]
+// The draw state through the commands in drawing order: the texture page of sprites and the
+// semi-transparency mode of the untextured primitives as the GPU would have them.
+static void ResolveCommands(void)
+{
+	int ot;
+	int c;
+	int i;
+	int layer;
+	PD_CMD *cmd;
+	PSXGLVERTEX *v;
+
+	for (ot = pd_ot_max; ot >= pd_ot_min; ot--)
+	{
+		for (c = pd_ot[ot]; c != -1; c = cmd->next)
+		{
+			cmd = &pd_commands[c];
+			v = &pd_vertices[cmd->first];
+
+			switch (cmd->type)
+			{
+				case CMD_DRAWMODE:
+					pd_tpage = cmd->tpage;
+					break;
+
+				case CMD_POLY_TEX:
+					pd_tpage = cmd->tpage;
+					psxgl_UseLayer(v->layer);
+					break;
+
+				case CMD_POLY:
+				case CMD_LINE:
+					if (cmd->flags & PD_SEMITRANS)
+					{
+						for (i = 0; i < cmd->count; i++)
+							v[i].flags = (short)((v[i].flags & ~(3 << PSXGL_ABR_SHIFT)) | (PD_TPAGE_ABR(pd_tpage) << PSXGL_ABR_SHIFT));
+					}
+					break;
+
+				case CMD_SPRITE:
+					layer = TPageLayer(pd_tpage);
+					psxgl_UseLayer(layer);
+
+					for (i = 0; i < cmd->count; i++)
+					{
+						v[i].layer = (short)layer;
+						v[i].flags = (short)((v[i].flags & ~(3 << PSXGL_ABR_SHIFT)) | (PD_TPAGE_ABR(pd_tpage) << PSXGL_ABR_SHIFT));
+					}
+					break;
+			}
+		}
+	}
+}
+
+// [A]
+// Draws what was added so far in the order of the OT and empties the lists: as DrawOTag and
+// DrawSync. SwapDrawBuffers does it through PD_EndFrame; a loop that draws a table of its own
+// mid-frame (DrawOTag / DrawPrim + DrawSync) calls it itself.
+void PD_Flush(void)
+{
+	int ot;
+	int c;
+	int count;
+	int primitive;
+	int subtract;
+	int batch_primitive;
+	int batch_subtract;
+	unsigned short tpage;
+	PD_CMD *cmd;
+	PSXGLVERTEX *v;
+
+	if (!PD_IsActive())
+	{
+		ClearCommands();
+		return;
+	}
+
+	if (pd_keep_last_frame)
+	{
+		pd_keep_last_frame = 0;
+		gl_CopyFrontToBack();
+	}
+
+	if (pd_num_commands == 0)
+		return;
+
+	// the state of the GPU replayed twice: once to know the layers, once to draw
+	tpage = pd_tpage;
+	ResolveCommands();
+	pd_tpage = tpage;
+
+	psxgl_Begin();
+
+	count = 0;
+	batch_primitive = PSXGL_TRIANGLES;
+	batch_subtract = 0;
+
+	for (ot = pd_ot_max; ot >= pd_ot_min; ot--)
+	{
+		for (c = pd_ot[ot]; c != -1; c = cmd->next)
+		{
+			cmd = &pd_commands[c];
+			v = &pd_vertices[cmd->first];
+
+			if (cmd->type == CMD_DRAWMODE)
+			{
+				pd_tpage = cmd->tpage;
+				continue;
+			}
+
+			if (cmd->type == CMD_CALLBACK)
+			{
+				psxgl_Draw(batch_primitive, batch_subtract, pd_stream, count);
+				count = 0;
+
+				psxgl_End();
+				cmd->func(cmd->data);
+				psxgl_Begin();
+				continue;
+			}
+
+			if (cmd->type == CMD_POLY_TEX)
+				pd_tpage = cmd->tpage;
+
+			primitive = cmd->type == CMD_LINE ? PSXGL_LINES : PSXGL_TRIANGLES;
+			subtract = (v->flags & PSXGL_SEMITRANS) && ((v->flags >> PSXGL_ABR_SHIFT) & 3) == 2;
+
+			if (count != 0 && (primitive != batch_primitive || subtract != batch_subtract))
+			{
+				psxgl_Draw(batch_primitive, batch_subtract, pd_stream, count);
+				count = 0;
+			}
+
+			batch_primitive = primitive;
+			batch_subtract = subtract;
+
+			memcpy(&pd_stream[count], v, cmd->count * sizeof(PSXGLVERTEX));
+			count += cmd->count;
+		}
+	}
+
+	psxgl_Draw(batch_primitive, batch_subtract, pd_stream, count);
+	psxgl_End();
+
+	ClearCommands();
+}
+
+//------------------------------------------------------------------------------------------
+// Primitives
+
+// [A]
+// A command at the head of the list of an OT index (addPrim), with room for count vertices.
+static PD_CMD *AddCommand(int ot, int type, int flags, unsigned short tpage, int count)
+{
+	PD_CMD *cmd;
+
+	if (!pd_active)
+		return NULL;
+
+	if (pd_num_commands >= PD_MAX_COMMANDS || pd_num_vertices + count > PD_MAX_VERTICES)
+	{
+		if (!pd_overflow_reported)
+		{
+			pd_overflow_reported = 1;
+			printWarning("psxdraw: more than %d primitives in a frame, the rest is not drawn\n", PD_MAX_COMMANDS);
+		}
+
+		return NULL;
+	}
+
+	if (ot < 0)
+		ot = 0;
+	else if (ot >= PD_OT_SIZE)
+		ot = PD_OT_SIZE - 1;
+
+	cmd = &pd_commands[pd_num_commands];
+
+	cmd->type = (unsigned char)type;
+	cmd->flags = (unsigned char)flags;
+	cmd->tpage = tpage;
+	cmd->first = pd_num_vertices;
+	cmd->count = count;
+	cmd->func = NULL;
+	cmd->data = NULL;
+
+	cmd->next = pd_ot[ot];
+	pd_ot[ot] = pd_num_commands;
+
+	if (ot < pd_ot_min)
+		pd_ot_min = ot;
+
+	if (ot > pd_ot_max)
+		pd_ot_max = ot;
+
+	pd_num_commands++;
+	pd_num_vertices += count;
+
+	return cmd;
+}
+
+// [A]
+static void MakeVertex(PSXGLVERTEX *dv, const PD_VERT *sv, const PD_VERT *colour, int layer, unsigned short clut, int flags)
+{
+	dv->x = (float)sv->x;
+	dv->y = (float)sv->y;
+	dv->z = 0.0f;
+	dv->r = colour->r;
+	dv->g = colour->g;
+	dv->b = colour->b;
+	dv->a = 255;
+	dv->u = (float)sv->u;
+	dv->v = (float)sv->v;
+	dv->clutx = (short)((clut & 63) * 16);
+	dv->cluty = (short)((clut >> 6) & 511);
+	dv->layer = (short)layer;
+	dv->flags = (short)flags;
+}
+
+// [A]
+// The PSX vertex flags of a primitive: shade texture, semi-transparency and its mode.
+static int VertexFlags(int flags, unsigned short tpage)
+{
+	int vflags;
+
+	vflags = 0;
+
+	if ((flags & PD_SHADETEX) && (flags & PD_TEXTURED))
+		vflags |= PSXGL_SHADETEX;
+
+	if (flags & PD_SEMITRANS)
+	{
+		vflags |= PSXGL_SEMITRANS;
+
+		if (flags & PD_TEXTURED)
+			vflags |= PD_TPAGE_ABR(tpage) << PSXGL_ABR_SHIFT;
+	}
+
+	return vflags;
+}
+
+// [A]
+// POLY_F3 / F4 / FT3 / FT4 / G3 / G4 / GT3 / GT4: nverts 3 or 4 in the PSX order (a quad is the
+// triangles 0 1 2 and 1 2 3). tpage / clut / uv only with PD_TEXTURED, the colours of v[1..] only
+// with PD_GOURAUD.
+void PD_AddPoly(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const PD_VERT *v)
+{
+	static const int quad[6] = { 0, 1, 2, 1, 2, 3 };
+	PD_CMD *cmd;
+	PSXGLVERTEX *dv;
+	int count;
+	int layer;
+	int vflags;
+	int i;
+	int k;
+
+	count = nverts == 4 ? 6 : 3;
+
+	cmd = AddCommand(ot, (flags & PD_TEXTURED) ? CMD_POLY_TEX : CMD_POLY, flags, tpage, count);
+
+	if (cmd == NULL)
+		return;
+
+	layer = (flags & PD_TEXTURED) ? TPageLayer(tpage) : PSXGL_LAYER_NONE;
+	vflags = VertexFlags(flags, tpage);
+	dv = &pd_vertices[cmd->first];
+
+	for (i = 0; i < count; i++)
+	{
+		k = quad[i];
+		MakeVertex(&dv[i], &v[k], (flags & PD_GOURAUD) ? &v[k] : &v[0], layer, clut, vflags);
+	}
+}
+
+// [A]
+// LINE_F2 / LINE_G2 (a LINE_F3 / F4 is one call per segment).
+void PD_AddLine(int ot, int flags, const PD_VERT *v0, const PD_VERT *v1)
+{
+	PD_CMD *cmd;
+	PSXGLVERTEX *dv;
+	int vflags;
+
+	flags &= ~(PD_TEXTURED | PD_SHADETEX);
+
+	cmd = AddCommand(ot, CMD_LINE, flags, 0, 2);
+
+	if (cmd == NULL)
+		return;
+
+	vflags = VertexFlags(flags, 0);
+	dv = &pd_vertices[cmd->first];
+
+	MakeVertex(&dv[0], v0, v0, PSXGL_LAYER_NONE, 0, vflags);
+	MakeVertex(&dv[1], v1, (flags & PD_GOURAUD) ? v1 : v0, PSXGL_LAYER_NONE, 0, vflags);
+}
+
+// [A]
+// TILE / TILE_1 / TILE_8 / TILE_16: a flat rectangle, rgb as PD_RGB.
+void PD_AddTile(int ot, int flags, int x, int y, int w, int h, unsigned int rgb)
+{
+	PD_VERT v[4];
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].x = (short)(x + ((i & 1) ? w : 0));
+		v[i].y = (short)(y + ((i & 2) ? h : 0));
+		v[i].u = 0;
+		v[i].v = 0;
+		v[i].r = (unsigned char)rgb;
+		v[i].g = (unsigned char)(rgb >> 8);
+		v[i].b = (unsigned char)(rgb >> 16);
+		v[i].pad = 0;
+	}
+
+	PD_AddPoly(ot, 4, flags & ~(PD_TEXTURED | PD_GOURAUD | PD_SHADETEX), 0, 0, v);
+}
+
+// [A]
+// SPRT / SPRT_8 / SPRT_16: a textured rectangle of the current texture page (the last draw mode
+// or textured polygon before it in drawing order), u v its top left texel.
+void PD_AddSprite(int ot, int flags, int x, int y, int w, int h, int u, int v, unsigned short clut, unsigned int rgb)
+{
+	static const int quad[6] = { 0, 1, 2, 1, 2, 3 };
+	PD_CMD *cmd;
+	PSXGLVERTEX *dv;
+	PD_VERT colour;
+	int vflags;
+	int i;
+	int k;
+
+	cmd = AddCommand(ot, CMD_SPRITE, flags | PD_TEXTURED, 0, 6);
+
+	if (cmd == NULL)
+		return;
+
+	colour.r = (unsigned char)rgb;
+	colour.g = (unsigned char)(rgb >> 8);
+	colour.b = (unsigned char)(rgb >> 16);
+
+	vflags = 0;
+
+	if (flags & PD_SHADETEX)
+		vflags |= PSXGL_SHADETEX;
+
+	if (flags & PD_SEMITRANS)
+		vflags |= PSXGL_SEMITRANS;
+
+	dv = &pd_vertices[cmd->first];
+
+	for (i = 0; i < 6; i++)
+	{
+		PD_VERT corner;
+
+		k = quad[i];
+		corner.x = (short)(x + ((k & 1) ? w : 0));
+		corner.y = (short)(y + ((k & 2) ? h : 0));
+		corner.u = 0;
+		corner.v = 0;
+
+		MakeVertex(&dv[i], &corner, &colour, PSXGL_LAYER_NONE, clut, vflags);
+
+		// the texels run on past the byte of a vertex: u + w may be 256
+		dv[i].u = (float)(u + ((k & 1) ? w : 0));
+		dv[i].v = (float)(v + ((k & 2) ? h : 0));
+	}
+}
+
+// [A]
+// DR_TPAGE / DR_MODE (setDrawTPage, SetDrawMode): the texture page and semi-transparency mode of
+// the primitives drawn after it. Also the PSX trick of an off-screen POLY_FT3 that only sets
+// its tpage.
+void PD_AddDrawMode(int ot, unsigned short tpage)
+{
+	AddCommand(ot, CMD_DRAWMODE, 0, tpage, 0);
+}
+
+// [A]
+// A function called when the drawing reaches this place of the order, with the PSX drawing's GL
+// state put back: for a drawer of its own (the 3D path, rule 5) that must sit between the
+// primitives of the OT.
+void PD_AddCallback(int ot, void (*func)(void *data), void *data)
+{
+	PD_CMD *cmd;
+
+	cmd = AddCommand(ot, CMD_CALLBACK, 0, 0, 0);
+
+	if (cmd == NULL)
+		return;
+
+	cmd->func = func;
+	cmd->data = data;
+}
+
+//------------------------------------------------------------------------------------------
+// Projection
+
+// [A]
+// The rotation of the drawing (the PSX SetRotMatrix / gte_SetRotMatrix of a drawing function),
+// as floats: 4096 is 1.0.
+void PD_SetRotMatrix(const IMATRIX *m)
+{
+	int i;
+	int j;
+
+	for (i = 0; i < 3; i++)
+		for (j = 0; j < 3; j++)
+			pd_rot[i][j] = (float)m->m[i][j] / 4096.0f;
+}
+
+// [A]
+// The translation (gte_ldtr / SetTransMatrix).
+void PD_SetTransVector(int x, int y, int z)
+{
+	pd_trans[0] = (float)x;
+	pd_trans[1] = (float)y;
+	pd_trans[2] = (float)z;
+}
+
+// [A]
+void PD_SetTransMatrix(const IMATRIX *m)
+{
+	PD_SetTransVector(m->t[0], m->t[1], m->t[2]);
+}
+
+// [A]
+// SetGeomOffset; the projection distance is scr_z (SetGeomScreen).
+void PD_SetGeomOffset(int ofx, int ofy)
+{
+	pd_ofx = (float)ofx;
+	pd_ofy = (float)ofy;
+}
+
+// [A]
+// gte_rtps: v rotated, translated and projected. sz is the screen z (0..65535), the result its
+// quarter (as RotTransPers). As the GTE: near or behind the eye (sz < scr_z / 2) the division
+// gives at most 2 (the GTE's 0x1FFFF), and the screen xy stay in -1024..1023, so the PSX tests of
+// the results (the sign bit of y, x < 512, ...) work the same.
+// NOTE: float, not the GTE's fixed point: a result may differ from the PSX by one pixel.
+int PD_RotTransPers(const SVECTOR *v, DVECTOR *sxy, int *sz)
+{
+	float x;
+	float y;
+	float z;
+	float q;
+	float h;
+	float sx;
+	float sy;
+
+	x = pd_rot[0][0] * v->vx + pd_rot[0][1] * v->vy + pd_rot[0][2] * v->vz + pd_trans[0];
+	y = pd_rot[1][0] * v->vx + pd_rot[1][1] * v->vy + pd_rot[1][2] * v->vz + pd_trans[1];
+	z = pd_rot[2][0] * v->vx + pd_rot[2][1] * v->vy + pd_rot[2][2] * v->vz + pd_trans[2];
+
+	if (z < 0.0f)
+		z = 0.0f;
+	else if (z > 65535.0f)
+		z = 65535.0f;
+
+	h = (float)scr_z;
+
+	if (z * 2.0f > h)
+		q = h / z;
+	else
+		q = 131071.0f / 65536.0f;
+
+	if (q > 131071.0f / 65536.0f)
+		q = 131071.0f / 65536.0f;
+
+	sx = pd_ofx + x * q;
+	sy = pd_ofy + y * q;
+
+	if (sx < -1024.0f)
+		sx = -1024.0f;
+	else if (sx > 1023.0f)
+		sx = 1023.0f;
+
+	if (sy < -1024.0f)
+		sy = -1024.0f;
+	else if (sy > 1023.0f)
+		sy = 1023.0f;
+
+	sxy->vx = (short)floorf(sx);
+	sxy->vy = (short)floorf(sy);
+
+	if (sz)
+		*sz = (int)z;
+
+	return (int)z >> 2;
+}
+
+// [A]
+// gte_rtpt (RotTransPers3): three vertices; the result is the quarter of the third screen z.
+int PD_RotTransPers3(const SVECTOR *v0, const SVECTOR *v1, const SVECTOR *v2,
+	DVECTOR *sxy0, DVECTOR *sxy1, DVECTOR *sxy2, int *sz0, int *sz1, int *sz2)
+{
+	PD_RotTransPers(v0, sxy0, sz0);
+	PD_RotTransPers(v1, sxy1, sz1);
+
+	return PD_RotTransPers(v2, sxy2, sz2);
+}

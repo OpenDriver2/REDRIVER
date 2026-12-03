@@ -36,13 +36,16 @@ project "DriverPSXPC"
 	files {
 		"psx-pc/**.c",
 		"psx-pc/**.h",
+		"dependency/glad/src/glad.c",		-- the OpenGL loader of D3DGlide/glide_gl.c (stage 4)
 	}
 
 	includedirs {
 		"psx-pc",
 		"dependency",
+		"dependency/glideSDK/glide2x/include",	-- the Glide types of the PC engine (D3DGlide, Engine/3dfx)
 		"dependency/SDL2/include",
 		"dependency/openal-soft/include",
+		"dependency/glad/include",
 	}
 
 	libdirs {

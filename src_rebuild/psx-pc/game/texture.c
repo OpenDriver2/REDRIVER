@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 /* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
 /* Extern data - owned by other files. */
@@ -68,11 +69,11 @@ void IncrementClutNum(RECT16 *clut)
 	}
 }
 
-// [0x516e4] [D]
+// [0x516e4] [D] [A]
+// NOTE: [A] psx-pc: the CLUTs and the page go to the texture store (LoadClutImage, LoadTPageImage,
+// Engine/3dfx/tset.c) instead of LoadImage.
 void LoadTPageAndCluts(RECT16 *tpageRect, RECT16 *cluts, int tpage2send, char *tpageaddress)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int npalettes = *(int *)tpageaddress;
 	int i;
 	unsigned short *clutEntry = texture_cluts[tpage2send];
@@ -81,7 +82,7 @@ void LoadTPageAndCluts(RECT16 *tpageRect, RECT16 *cluts, int tpage2send, char *t
 	tpageaddress += 4;
 	for (i = 0; i < npalettes; ++i)
 	{
-		LoadImage(cluts, (unsigned int *)tpageaddress);
+		LoadClutImage(cluts, tpageaddress);
 		tpageaddress += 32;
 		*clutEntry = GetClut(cluts->x, cluts->y);
 		IncrementClutNum(cluts);
@@ -93,7 +94,7 @@ void LoadTPageAndCluts(RECT16 *tpageRect, RECT16 *cluts, int tpage2send, char *t
 	temptpage.w = tpageRect->w;
 	temptpage.h = 256;
 	decomp_asm(_other_buffer, tpageaddress);
-	LoadImage(&temptpage, _other_buffer);
+	LoadTPageImage(&temptpage, _other_buffer);
 	texture_pages[tpage2send] = GetTPage(0, 0, tpageRect->x, tpageRect->y);
 
 	{
@@ -115,7 +116,6 @@ void LoadTPageAndCluts(RECT16 *tpageRect, RECT16 *cluts, int tpage2send, char *t
 		tpageRect->x = 896;
 		tpageRect->y = 256;
 	}
-#endif
 }
 
 // [0x51898] [D]
@@ -251,8 +251,6 @@ char *ProcessTextureInfo(TP *lumpPtr)
 // [0x51adc] [D]
 void LoadPermanentTPages(int *sector)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int tloop;
 	unsigned short *tpageptr;
 	unsigned short *clutrow;
@@ -393,7 +391,6 @@ void LoadPermanentTPages(int *sector)
 		}
 		clutpos.y += 8;
 	}
-#endif
 }
 
 // [0x52198] [D]
