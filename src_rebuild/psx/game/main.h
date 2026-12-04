@@ -3,8 +3,11 @@
 #define DR_GAME_MAIN_H
 
 extern int gFirstFrontendLoad;                                                  /* 0x967C0 */
+extern int gTrainingLessonPassed;                                               /* 0x967CC */
+extern int gShowMap;                                                            /* 0x967E8 */
 extern int gPlayerCopCar;                                                       /* 0x96840 */
 extern int gPlayerDrove;                                                        /* 0x96848 */
+extern int pauseflag;                                                           /* 0x9687C */
 extern unsigned char gHideHud;                                                  /* 0x96896 */
 extern int gPlayerUpsideDown;                                                   /* 0x96920 */
 extern int gSirenSoundTimer;                                                    /* 0x96FE4 */

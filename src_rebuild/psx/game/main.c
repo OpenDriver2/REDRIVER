@@ -64,8 +64,11 @@ int gDoDawn;							/* 0x977A8 */
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
 int gFirstFrontendLoad = 1;	/* 0x967C0 */
+int gTrainingLessonPassed;	/* 0x967CC */
+int gShowMap;	/* 0x967E8 */
 int gPlayerCopCar;	/* 0x96840 */
 int gPlayerDrove;	/* 0x96848 */
+int pauseflag;	/* 0x9687C */
 unsigned char gHideHud;	/* 0x96896 */
 int gPlayerUpsideDown;	/* 0x96920 */
 VECTOR leadcar_pos;	/* 0xA1AF0 */

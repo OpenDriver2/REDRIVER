@@ -70,7 +70,7 @@ void DrawRainDrops(void)
 	DB *db;
 	int count;
 	int bright;
-	unsigned char col;
+	unsigned int col;
 	int oldxy;
 	int z;
 	SVECTOR pos;
@@ -92,7 +92,9 @@ void DrawRainDrops(void)
 	if (gNight != 0)
 		bright -= RAIN_NIGHT_DIM;
 
-	col = bright >> 1;
+	/* the original builds one colour word; a level above 255 spills into the next bytes */
+	col = (bright >> 1) | ((bright >> 1) << 8);
+	col |= col << 16;
 
 	if (NoRainIndoors == 0)
 		DisplaySplashes();
@@ -128,13 +130,13 @@ void DrawRainDrops(void)
 		poly->g0 = 0;
 		poly->b0 = 0;
 		poly->r1 = col;
-		poly->g1 = col;
-		poly->b1 = col;
-		poly->p1 = col;
+		poly->g1 = col >> 8;
+		poly->b1 = col >> 16;
+		poly->p1 = col >> 24;
 		poly->r2 = col;
-		poly->g2 = col;
-		poly->b2 = col;
-		poly->p2 = col;
+		poly->g2 = col >> 8;
+		poly->b2 = col >> 16;
+		poly->p2 = col >> 24;
 
 		poly->x0 = RainPtr->oldposition.vx;
 		poly->y0 = RainPtr->oldposition.vy;

@@ -1,4 +1,8 @@
 #include "driver.h"
+/* Driver 1 PSX - overhead/fullscreen map: tile streaming, blips and compass.
+   IDA folder: GAME\OVERMAP.C, addresses 0x539C8-0x68020 (shared with GAME\OVERLAY.C: the
+   functions and the data of the two folders interleave).
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct MAPTEX MAPTEX;
@@ -12,32 +16,14 @@ struct MAPTEX
 };
 DR_SIZE(MAPTEX, 8);
 /* ---- end of IDB types ---- */
-/* Driver 1 PSX - overhead/fullscreen map: tile streaming, blips and compass.
-   IDA folder: GAME\OVERMAP.C, addresses 0x539C8-0x67F60.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
-OVERMAP overlaidmaps[8] = { { 141, 80, 384, 256, 96, 0, 2812 }, { 83, 162, 384, 416, 156, 0, 2812 }, { 0, 0, 448, 352 }, { 324, 175, 192, 416, 78, 0, 2812 }, { 0 }, { 126, 93, 384, 224, 84, 0, 2812 }, { 141, 80, 384, 256, 96, 0, 2812 }, { 141, 80, 384, 256, 96, 0, 2812 } };	/* 0x8B080 */
-SXYPAIR MapSegmentPos[16] = { { 32 }, { 40 }, { 48 }, { 56 }, { 32, 32 }, { 40, 32 }, { 48, 32 }, { 56, 32 }, { 32, 64 }, { 40, 64 }, { 48, 64 }, { 56, 64 }, { 32, 96 }, { 40, 96 }, { 48, 96 }, { 56, 96 } };	/* 0x8B140 */
-short fullscreen_map_angles[8] = { 2048, 1900, 2048, 1900, 0, 700 };	/* 0x8B268 */
-int ptab[16] = { 255, 240, 170, 120, 80, 55, 38, 23, 13, 10 };	/* 0x8B278 */
-// NOTE: DrawOverheadMap reads ptab2[12] when flashtimer reaches 0 (one past the end, as in the original).
-int ptab2[12] = { 255, 255, 240, 170, 120, 80, 55, 38, 23, 13, 10 };	/* 0x8B2B8 */
-int x_map;	/* 0x96D24 */
-int y_map;	/* 0x96D28 */
-int w_map = 448;	/* 0x96D2C */
-int h_map = 352;	/* 0x96D30 */
-unsigned char tile_size = 32;	/* 0x96D34 */
-int flashtimer;	/* 0x96D54 */
-int mapTileSize;	/* 0x96D5C */
-int map_dot_flash;	/* 0x975B0 */
-int old_x_mod;	/* 0x975D0 */
-int old_y_mod;	/* 0x975D4 */
-int tilehnum;	/* 0x975D8 */
-char *MapBitMaps;	/* 0x975F8 */
-char MapBuffer[520];	/* 0xBE790 */
-unsigned char maptile[4][4];	/* 0xBEEAC */
+#define MAP_FLASH_FRAMES		48		/* flashtimer: the map flashes white when the cops lose the player */
+#define MAP_ALARM_SHAKE			12		/* alarmShakeCounter when the cops find the player */
+#define MAP_TILE_SIZE			32		/* a map tile in map pixels */
+#define MAP_TILE_BYTES			512		/* an unpacked 32x32 4-bit tile in MapBuffer */
+#define PTAB2_SIZE				12
 
-/* Data owned by this file: the IDB types and initial values, in address order. */
+/* Data in address order. */
 VECTOR map_translate = { 448, 190 };	/* 0x10C84 */
 /* 0x8ABAC */
 int carTpages[8][8] =
@@ -51,7 +37,73 @@ int carTpages[8][8] =
 	{ 11, 3, 4, 3, -1, -1, -1, -1 },
 	{ 5, 2, 3, 2, -1, -1, -1, -1 },
 };
+/* 0x8B080 */
+OVERMAP overlaidmaps[8] =
+{
+	{ 141, 80, 384, 256, 96, 0, 2812 },
+	{ 83, 162, 384, 416, 156, 0, 2812 },
+	{ 0, 0, 448, 352 },
+	{ 324, 175, 192, 416, 78, 0, 2812 },
+	{ 0 },
+	{ 126, 93, 384, 224, 84, 0, 2812 },
+	{ 141, 80, 384, 256, 96, 0, 2812 },
+	{ 141, 80, 384, 256, 96, 0, 2812 },
+};
+/* 0x8B140 */
+SXYPAIR MapSegmentPos[16] =
+{
+	{ 32, 0 }, { 40, 0 }, { 48, 0 }, { 56, 0 },
+	{ 32, 32 }, { 40, 32 }, { 48, 32 }, { 56, 32 },
+	{ 32, 64 }, { 40, 64 }, { 48, 64 }, { 56, 64 },
+	{ 32, 96 }, { 40, 96 }, { 48, 96 }, { 56, 96 },
+};
+/* 0x8B180-0x8B264: the bar colours, drawNBaseU/V and the compass tables are in overlay.c. */
+short fullscreen_map_angles[8] = { 2048, 1900, 2048, 1900, 0, 700 };	/* 0x8B268 */
+int ptab[16] = { 255, 240, 170, 120, 80, 55, 38, 23, 13, 10 };	/* 0x8B278 */
+int ptab2[PTAB2_SIZE] = { 255, 255, 240, 170, 120, 80, 55, 38, 23, 13, 10 };	/* 0x8B2B8 */
+/* Never referenced; DrawOverheadMap reads the first word as ptab2[12]. */
+static int overmap_unused_8B2E8[16] = { 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 7, 10, 12, 14 };	/* 0x8B2E8 */
+/* Never read (load_civ_palettes is empty); the strings are at 0x96D64-0x96D9C. */
+/* 0x8B328 */
+static char *overmap_unused_8B328[8] =
+{
+	"MIAMI", "FRISCO", "IVIEW", "LA", "FLAT", "NEWYORK", "TRAIN", "CREDITS"
+};
 unsigned char map_blip_grey[4] = { 64, 64, 64 };	/* 0x96D1C */
+static int overmap_unused_96D20 = 0x00FFFFFF;	/* 0x96D20 */
+int x_map;	/* 0x96D24 */
+int y_map;	/* 0x96D28 */
+int w_map = 448;	/* 0x96D2C */
+int h_map = 352;	/* 0x96D30 */
+unsigned char tile_size = MAP_TILE_SIZE;	/* 0x96D34 */
+/* NOTE: 0x96D50 is never read; it lies between the InitOverlays strings (overlay.c) and
+   flashtimer, the owner is a guess (it may belong to overlay.c). */
+static int overmap_unused_96D50 = 0x00B6003C;	/* 0x96D50 */
+int flashtimer;	/* 0x96D54 */
+/* overheadMapScale (0x96D58) is in mission/mission.c. */
+int mapTileSize;	/* 0x96D5C */
+static int overmap_unused_96D60;	/* 0x96D60 */
+int map_dot_flash;	/* 0x975B0 */
+/* NOTE: 0x975B4-0x975C8 are never read; they lie between map_dot_flash and
+   first_paletised_page (draw.c), the owner is a guess. */
+static int overmap_unused_975B4[6];	/* 0x975B4 */
+int old_x_mod;	/* 0x975D0 */
+int old_y_mod;	/* 0x975D4 */
+int tilehnum;	/* 0x975D8 */
+char *MapBitMaps;	/* 0x975F8 */
+char MapBuffer[520];	/* 0xBE790 */
+unsigned char maptile[4][4];	/* 0xBEEAC */
+
+// [A]
+// NOTE: DrawOverheadMap reads ptab2[12] on the first frame of the flash, one past the end
+// of the table; the original gets the word that follows it.
+static int FlashValue(int i)
+{
+	if (i < PTAB2_SIZE)
+		return ptab2[i];
+
+	return overmap_unused_8B2E8[i - PTAB2_SIZE];
+}
 
 // [0x539C8] [D]
 void WorldToOverheadMapPositions(VECTOR *pGlobalPosition, VECTOR *pOverheadMapPosition,
@@ -62,14 +114,14 @@ void WorldToOverheadMapPositions(VECTOR *pGlobalPosition, VECTOR *pOverheadMapPo
 	SVECTOR tempVector;
 	long flag;
 
-	cs = rcossin_tbl[(car_data[PlayerCar].direction & 0xFFF) * 2 + 1];
-	sn = rcossin_tbl[(car_data[PlayerCar].direction & 0xFFF) * 2];
+	cs = RCOS(car_data[PlayerCar].direction);
+	sn = RSIN(car_data[PlayerCar].direction);
 
 	tempMatrix.m[0][0] = (cs << 9) / 320;
 	tempMatrix.m[0][1] = 0;
 	tempMatrix.m[0][2] = (sn << 9) / 320;
 	tempMatrix.m[1][0] = 0;
-	tempMatrix.m[1][1] = 4096;
+	tempMatrix.m[1][1] = ONE;
 	tempMatrix.m[1][2] = 0;
 	tempMatrix.m[2][0] = -sn;
 	tempMatrix.m[2][1] = 0;
@@ -133,7 +185,7 @@ void InitOverheadMap(void)
 
 	w_map = overlaidmaps[GameLevel].width;
 	h_map = overlaidmaps[GameLevel].height;
-	tilehnum = w_map / 32;
+	tilehnum = w_map / MAP_TILE_SIZE;
 
 	tpage = 0;
 
@@ -150,7 +202,8 @@ void InitOverheadMap(void)
 	old_y_mod = y_map & 0x1F;
 }
 
-// [0x5474C] [D]
+// [0x5474C] [D] [A]
+// NOTE: the flash table is read through FlashValue: the original reads ptab2[12].
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -184,24 +237,24 @@ void DrawOverheadMap(void)
 
 	draw_box();
 
-	if (player_position_known > 0 && FelonyRating >= 659)
+	if (player_position_known > 0 && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 	{
 		FlashOverheadMap(ptab[CameraCnt & 0xF], 0, ptab[(CameraCnt + 8) & 0xF]);
 
 		if (player_position_known == 1)
-			alarmShakeCounter = 12;
+			alarmShakeCounter = MAP_ALARM_SHAKE;
 	}
 	else
 	{
-		if (player_position_known == -1 && flashtimer == 0 && FelonyRating >= 659)
-			flashtimer = 48;
+		if (player_position_known == -1 && flashtimer == 0 && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
+			flashtimer = MAP_FLASH_FRAMES;
 
 		if (flashtimer != 0)
 		{
 			flashtimer--;
-			i = 47 - flashtimer;
+			i = MAP_FLASH_FRAMES - 1 - flashtimer;
 
-			intens = (ptab2[i / 4] + ptab2[(i + 1) / 4] + ptab2[(i + 2) / 4] + ptab2[(i + 3) / 4]) / 4;
+			intens = (FlashValue(i / 4) + FlashValue((i + 1) / 4) + FlashValue((i + 2) / 4) + FlashValue((i + 3) / 4)) / 4;
 
 			FlashOverheadMap(intens, intens, intens);
 		}
@@ -217,7 +270,7 @@ void DrawOverheadMap(void)
 	addPrim(current->ot, drarea);
 	current->primptr += sizeof(DR_AREA);
 
-	map_dot_flash++;
+	map_dot_flash = (map_dot_flash + 1) & 0xFF;
 
 	// cop blips; a cop chasing the player flashes
 	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
@@ -474,8 +527,8 @@ void DrawCopIndicators(void)
 	CIV_STATE *civ;
 	CAR_DATA *cp;
 
-	cs = rcossin_tbl[(car_data[0].direction & 0xFFF) * 2 + 1];
-	sn = rcossin_tbl[(car_data[0].direction & 0xFFF) * 2];
+	cs = RCOS(car_data[0].direction);
+	sn = RSIN(car_data[0].direction);
 
 	for (i = 0; i < 22; i++)
 	{
@@ -533,10 +586,10 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, VECTOR *pPosition, int directi
 		else
 			temp = surroundViewDistance;
 
-		dir = (angle + direction) & 0xFFF;
+		dir = angle + direction;
 
-		pVertex->vx = vertex[0].vx + ((rcossin_tbl[dir * 2] * temp + 2048) >> 12);
-		pVertex->vz = vertex[0].vz + ((rcossin_tbl[dir * 2 + 1] * temp + 2048) >> 12);
+		pVertex->vx = vertex[0].vx + FIXEDH(RSIN(dir) * temp + 2048);
+		pVertex->vz = vertex[0].vz + FIXEDH(RCOS(dir) * temp + 2048);
 		pVertex++;
 
 		angle += 512;
@@ -605,7 +658,7 @@ void LoadMapTile(int tpage, int x, int y)
 	}
 	else
 	{
-		for (i = 0; i < 512; i++)
+		for (i = 0; i < MAP_TILE_BYTES; i++)
 			MapBuffer[i] = overlaidmaps[GameLevel].dummy;
 	}
 
@@ -770,7 +823,7 @@ void DrawFullscreenBlip(char *colour, VECTOR *position)
 	int size;
 	POLY_FT4 *poly;
 
-	size = (rcossin_tbl[((FrameCnt << 8) & 0xF00) * 2] + 5000) >> 11;
+	size = (RSIN((FrameCnt << 8) & 0xF00) + 5000) >> 11;
 
 	poly = (POLY_FT4 *)current->primptr;
 
@@ -896,8 +949,8 @@ BOOL DrawBigCompass(VECTOR *root)
 	vertex[0].vx = root->vx;
 	vertex[0].vy = root->vy;
 
-	sn = rcossin_tbl[(ang & 0xFFF) * 2];
-	cs = rcossin_tbl[(ang & 0xFFF) * 2 + 1];
+	sn = RSIN(ang);
+	cs = RCOS(ang);
 
 	tipX = vertex[0].vx + ((sn * 25) >> 12);
 	tipY = vertex[0].vy + ((cs * 25) >> 12);
@@ -905,10 +958,10 @@ BOOL DrawBigCompass(VECTOR *root)
 	position.vx = vertex[0].vx + ((sn * 15) >> 11);
 	position.vz = vertex[0].vy + ((cs * 15) >> 11);
 
-	vertex[1].vx = vertex[0].vx + ((rcossin_tbl[((ang - 200) & 0xFFF) * 2] * 5) >> 10);
-	vertex[1].vy = vertex[0].vy + ((rcossin_tbl[((ang - 200) & 0xFFF) * 2 + 1] * 5) >> 10);
-	vertex[2].vx = vertex[0].vx + ((rcossin_tbl[((ang + 200) & 0xFFF) * 2] * 5) >> 10);
-	vertex[2].vy = vertex[0].vy + ((rcossin_tbl[((ang + 200) & 0xFFF) * 2 + 1] * 5) >> 10);
+	vertex[1].vx = vertex[0].vx + ((RSIN(ang - 200) * 5) >> 10);
+	vertex[1].vy = vertex[0].vy + ((RCOS(ang - 200) * 5) >> 10);
+	vertex[2].vx = vertex[0].vx + ((RSIN(ang + 200) * 5) >> 10);
+	vertex[2].vy = vertex[0].vy + ((RCOS(ang + 200) * 5) >> 10);
 
 	for (i = 0; i < 3; i++)
 	{
@@ -950,12 +1003,12 @@ int Long2DDistance(VECTOR *pPoint1, VECTOR *pPoint2)
 
 	if ((u_int)((theta & 0x7FF) - 512) <= 1024)
 	{
-		tempTheta = rcossin_tbl[(theta & 0xFFF) * 2];
+		tempTheta = RSIN(theta);
 		result = delta.vz;
 	}
 	else
 	{
-		tempTheta = rcossin_tbl[(theta & 0xFFF) * 2 + 1];
+		tempTheta = RCOS(theta);
 		result = delta.vx;
 	}
 

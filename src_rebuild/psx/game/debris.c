@@ -31,6 +31,7 @@
 /* Data owned by this file: the IDB types and initial values, in address order. */
 VECTOR dummy;	/* 0x8909C */
 char PoolPrimData[16] = { 0, 8, 2, 9, 8, 1, 9, 3, 4, 10, 6, 11, 10, 5, 11, 7 };	/* 0x8A73C */
+static char debris_unused_8A74C[16] = { 0, 1, 8, 4, 10, 5, 0, 0, 2, 3, 9, 6, 11, 7, 0, 0 };	/* 0x8A74C: never read */
 /* 0x8A75C */
 TRI_POINT *debris_rot_table[5] =
 {
@@ -72,14 +73,19 @@ FLAREREC flare_info[8] =
 	{ { 0, 0, 90 }, 48, 15 },
 };
 unsigned char xpos1[8] = { 112, 96, 80, 64, 64, 80, 96, 112 };	/* 0x8A8D8 */
+// NOTE: guess; four unread words between xpos1 and camera_position (camera.c), kept here.
+static int debris_unused_8A8E0[4] = { 0, 0, -1, 0 };	/* 0x8A8E0: never read */
 int gNight;	/* 0x96850 */
 unsigned char gRainCount;	/* 0x96AA8 */
 unsigned char gSnowCount;	/* 0x96AA9 */
 int variable_weather;	/* 0x96AB0 */
+static int debris_unused_96AB4 = 1;	/* 0x96AB4: never read */
 int SmokeCnt;	/* 0x96AB8 */
 int gDoLeaves = 1;	/* 0x96AC0 */
 CVECTOR streetLightColour = { 140, 140, 140 };	/* 0x96C04 */
 CVECTOR streetLightColourDim = { 35, 35, 35 };	/* 0x96C08 */
+static int debris_unused_96C0C = 0x463232;	/* 0x96C0C: never read; the bytes 50, 50, 70, 0 */
+static int debris_unused_96C10 = 0x231919;	/* 0x96C10: never read; the bytes 25, 25, 35, 0 */
 int SinTabIndex1 = 10;	/* 0x96C14 */
 int SinTabIndex2;	/* 0x96C18 */
 int SinTabIndex3 = 5;	/* 0x96C1C */
@@ -92,9 +98,14 @@ int texture_is_icon;	/* 0x96CD0 */
 int SinX;	/* 0x973F0 */
 int CosX;	/* 0x973F4 */
 int rain_rand;	/* 0x973FC */
+static int debris_unused_97400;	/* 0x97400: never read */
 int carLightPitchAbs;	/* 0x97404 */
 int carLightAngleAbs;	/* 0x97408 */
+// NOTE: guess; the unread words at 0x97410, 0x97418, 0x97454 and 0x9747C lie between this
+// file's variables and those of other files (cosmetic.c, smashable.c, cars.c), kept here.
+static int debris_unused_97410;	/* 0x97410: never read */
 int next_debris;	/* 0x97414 */
+static int debris_unused_97418;	/* 0x97418: never read */
 int numBirds;	/* 0x97420 */
 int gNextRainDrop;	/* 0x97428 */
 int next_smoke;	/* 0x9742C */
@@ -105,10 +116,12 @@ int CarLightFadeBack;	/* 0x97440 */
 int next_debris_unused;	/* 0x97444 */
 int StreakCount1;	/* 0x97448 */
 SVECTOR debris_rotvec;	/* 0x9744C */
+static int debris_unused_97454;	/* 0x97454: never read */
 int LightIndex;	/* 0x97464 */
 int CarLightFadeFront;	/* 0x97468 */
 SVECTOR leaf_rotvec;	/* 0x9746C */
 int NoRainIndoors;	/* 0x97474 */
+static int debris_unused_9747C;	/* 0x9747C: never read */
 int LightSortCorrect;	/* 0x97480 */
 int main_cop_light_pos;	/* 0x97488 */
 CELL_OBJECT *ground_debris[16];	/* 0xA5DCC */
@@ -328,7 +341,7 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 			SetRotMatrix(&fixedMeshMatrix);
 			gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
 
-			lightLevel = (quad & 2) ? LeftLight : RightLight;
+			lightLevel = (quad & 2) ? (unsigned char)LeftLight : (unsigned char)RightLight;
 			light_col = (lightLevel * 4 + lightLevel) * 16;
 
 			if (light_col == 0)
@@ -622,7 +635,10 @@ int AddLeaf(VECTOR *position, int numLeaves, int type)
 		if (next_leaf >= MAX_LEAVES)
 			return -1;
 
-		num = leaf_alloc[next_leaf++];
+		num = (short)leaf_alloc[next_leaf++];
+
+		if (num < 0)
+			return num;
 
 		lf = &leaf[num];
 		lf->position.vx = position->vx + (seed & 0xFE);
@@ -630,7 +646,7 @@ int AddLeaf(VECTOR *position, int numLeaves, int type)
 		lf->position.vz = position->vz + ((seed >> 8) & 0xFE);
 		lf->life = 600;
 		lf->flags = DEBRIS_FLAG_ACTIVE;
-		lf->pos = (seed >> 7);
+		lf->pos = (seed >> 7) & 0xFF;
 		lf->step = (seed & 7) + 1;
 		lf->direction.vx = 0;
 		lf->direction.vy = 0;
@@ -911,7 +927,7 @@ int AllocateSmoke(void)
 	if (next_smoke >= MAX_SMOKE)
 		return -1;
 
-	return smoke_alloc[next_smoke++];
+	return (short)smoke_alloc[next_smoke++];
 }
 
 // [0x426B4] [D]
@@ -1305,7 +1321,7 @@ void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_D
 
 	lightFlag = flag;
 
-	if (flag == 255)
+	if ((flag & 0xFF) == 255)
 	{
 		CarLightFade = 255;
 		lightFlag = 0;
@@ -1476,8 +1492,8 @@ static void AddLightStreak(POLY_FT4 *light, CVECTOR *colour, short size, SXYPAIR
 
 	angle = -ratan2(oldX - centreX, oldY - centreY) & 0xFFF;
 
-	dx = (3 * rcossin_tbl[angle * 2 + 1] * width) >> shift;
-	dy = (3 * rcossin_tbl[angle * 2] * width) >> shift;
+	dx = (3 * RCOS(angle) * width) >> shift;
+	dy = (3 * RSIN(angle) * width) >> shift;
 
 	/* the original writes each x/y pair as one word: a negative x borrows from y */
 	SetPackedXY(&trail->x0, ((centreY + dy) << 16) + centreX + dx);
@@ -1622,7 +1638,8 @@ int ShowLight(VECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 		/* a street or traffic lamp */
 		lamp = &Known_Lamps[LightIndex];
 
-		if (CameraChanged == 0 && lamp->clock == FrameCnt - 1)
+		/* the original compares the signed 16-bit clock with the low word of FrameCnt */
+		if (CameraChanged == 0 && lamp->clock == (FrameCnt & 0xFFFF) - 1)
 			AddLightStreak(poly, colour, size, lamp->light_trails, &lamp->clock, z, tail, (colour->cd & LIGHT_CD_NARROW) ? 16 : 15, 1);
 		else
 			ResetLightTrails(poly, lamp->light_trails, &lamp->clock);
@@ -1644,7 +1661,7 @@ int ShowLight(VECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 
 	cp = &car_data[gcar_num];
 
-	if (CameraChanged == 0 && cp->old_clock[index] == FrameCnt - 1)
+	if (CameraChanged == 0 && cp->old_clock[index] == (FrameCnt & 0xFFFF) - 1)
 		AddLightStreak(poly, colour, size, cp->light_trails[index], &cp->old_clock[index], z, tail, 15, colour->cd & (LIGHT_CD_TRAIL2 | LIGHT_CD_TRAIL3));
 	else
 		ResetLightTrails(poly, cp->light_trails[index], &cp->old_clock[index]);
@@ -1938,7 +1955,7 @@ void DisplaySpark(SMOKE *spark)
 	POLY_G3 *poly;
 	SVECTOR v[3];
 	int z;
-	unsigned char trans;
+	short trans;
 
 	SetRotMatrix(&inv_camera_matrix);
 	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
@@ -1961,6 +1978,7 @@ void DisplaySpark(SMOKE *spark)
 	poly = (POLY_G3 *)current->primptr;
 	setPolyG3(poly);
 
+	/* the original shifts the unsigned 16-bit transparency and stores the low byte */
 	trans = spark->transparency;
 
 	if (spark->start_w == 2)
@@ -1981,10 +1999,10 @@ void DisplaySpark(SMOKE *spark)
 		else
 		{
 			poly->r0 = 0;
-			poly->g0 = trans >> 2;
+			poly->g0 = (unsigned short)trans >> 2;
 			poly->b0 = 0;
 			poly->r1 = 0;
-			poly->g1 = trans >> 2;
+			poly->g1 = (unsigned short)trans >> 2;
 			poly->b1 = 0;
 
 			if (gNight != 0)
@@ -2003,13 +2021,13 @@ void DisplaySpark(SMOKE *spark)
 	}
 	else
 	{
-		poly->r0 = trans;
-		poly->g0 = trans;
-		poly->b0 = trans >> 1;
-		poly->r1 = trans;
-		poly->g1 = trans;
-		poly->b1 = trans >> 1;
-		poly->r2 = trans;
+		poly->r0 = (unsigned char)trans;
+		poly->g0 = (unsigned char)trans;
+		poly->b0 = (unsigned short)trans >> 1;
+		poly->r1 = (unsigned char)trans;
+		poly->g1 = (unsigned char)trans;
+		poly->b1 = (unsigned short)trans >> 1;
+		poly->r2 = (unsigned char)trans;
 		poly->g2 = 0;
 		poly->b2 = 0;
 	}
@@ -2036,10 +2054,10 @@ void GetSmokeDrift(VECTOR *Wind)
 		SinTabIndex2 = (SinTabIndex2 + 5) & 0xFFF;
 		SinTabIndex3 = (SinTabIndex3 + 7) & 0xFFF;
 
-		SinX = rcossin_tbl[SinTabIndex1 * 2] + rcossin_tbl[SinTabIndex2 * 2];
-		CosX = rcossin_tbl[((SinTabIndex1 + 1024) & 0xFFF) * 2] + rcossin_tbl[((SinTabIndex2 + 1024) & 0xFFF) * 2];
+		SinX = RSIN(SinTabIndex1) + RSIN(SinTabIndex2);
+		CosX = RSIN(SinTabIndex1 + 1024) + RSIN(SinTabIndex2 + 1024);
 
-		WindMagnitude = rcossin_tbl[SinTabIndex3 * 2] >> 10;
+		WindMagnitude = RSIN(SinTabIndex3) >> 10;
 	}
 
 	Wind->vy = 0;
@@ -2261,7 +2279,7 @@ void Setup_Debris(VECTOR *ipos, VECTOR *ispeed, int num_debris, int type)
 
 			/* a car's palette colour */
 			if (pal >= 2)
-				pal = civilian_ai_data[pal - 2].palette + 1;
+				pal = (unsigned char)civilian_ai_data[pal - 2].palette + 1;
 
 			mydebris->rgb.r = debris_colour[pal].r;
 			mydebris->rgb.g = debris_colour[pal].g;
@@ -2478,7 +2496,7 @@ void Setup_Sparks(VECTOR *ipos, VECTOR *ispeed, int num_sparks, char SparkType)
 		mysmoke->final_tail_pos = mysmoke->position;
 
 		/* NOTE: the original writes an unnamed short right after SMOKE.num (offset 78) */
-		((short *)&mysmoke->num)[1] = i * 4;
+		((short *)&mysmoke->num)[1] = (i * 4) & 0xFF;
 
 		mysmoke->step = seed & 0x3F;
 		mysmoke->flags = SMOKE_FLAG_SPARK | SMOKE_FLAG_ACTIVE;
@@ -2542,7 +2560,7 @@ void DisplayDebris(DEBRIS *debris, char type)
 		return;
 	}
 
-	tv = &debris_rot_table[debris->type][(pos >> 3) & (DEBRIS_ROT_STEPS - 1)];
+	tv = &debris_rot_table[(unsigned char)debris->type][(pos >> 3) & (DEBRIS_ROT_STEPS - 1)];
 
 	v[0].vx = tv->v0.vx + debrisvec.vx;
 	v[0].vy = tv->v0.vy + debrisvec.vy;
@@ -2687,7 +2705,7 @@ void HandleDebris(void)
 						db->position.vx += db->direction.vx;
 						db->position.vy += db->direction.vy;
 						db->position.vz += db->direction.vz;
-						db->pos += db->step;
+						db->pos += (unsigned char)db->step;
 
 						if (db->type == 3)
 							db->direction.vy += 1;
@@ -2727,11 +2745,12 @@ void HandleDebris(void)
 					}
 					else
 					{
-						lf->sin_index1 = (lf->sin_index1 + lf->sin_addition1) & 0xFFF;
-						lf->sin_index2 = (lf->sin_index2 + lf->sin_addition2) & 0xFFF;
+						/* the additions (0, -1..-7 as set by AddLeaf) are read unsigned */
+						lf->sin_index1 = (lf->sin_index1 + (unsigned char)lf->sin_addition1) & 0xFFF;
+						lf->sin_index2 = (lf->sin_index2 + (unsigned char)lf->sin_addition2) & 0xFFF;
 
-						sinA = rcossin_tbl[lf->sin_index1 * 2] + rcossin_tbl[lf->sin_index2 * 2];
-						cosA = rcossin_tbl[lf->sin_index1 * 2 + 1] + rcossin_tbl[lf->sin_index2 * 2 + 1];
+						sinA = RSIN(lf->sin_index1) + RSIN(lf->sin_index2);
+						cosA = RCOS(lf->sin_index1) + RCOS(lf->sin_index2);
 
 						lf->direction.vx = (sinA * 5) >> 11;
 						lf->direction.vz = (cosA * 5) >> 11;
@@ -2745,7 +2764,7 @@ void HandleDebris(void)
 							lf->position.vx += lf->direction.vx + Wind.vx;
 							lf->position.vy += lf->direction.vy + Wind.vy;
 							lf->position.vz += lf->direction.vz + Wind.vz;
-							lf->pos += lf->step;
+							lf->pos = (lf->pos + (unsigned char)lf->step) & 0xFF;
 						}
 						else
 						{
@@ -2869,7 +2888,7 @@ void HandleDebris(void)
 
 	if (variable_weather != 0)
 	{
-		weather_level = rcossin_tbl[(CameraCnt & 0xFFF) * 2] + rcossin_tbl[(CameraCnt & 0x3FFC) >> 1];
+		weather_level = RSIN(CameraCnt) + RSIN(CameraCnt >> 2);
 
 		if (weather_level > 0)
 		{
