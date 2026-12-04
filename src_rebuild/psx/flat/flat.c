@@ -1,7 +1,6 @@
 #include "driver.h"
 /* Driver 1 PSX - motel ("flat") main loop, model drawing and camera selection.
-   IDA folder: FLAT/FLAT.C, addresses 0x1C9048-0x1CCD58 (the folder also lists
-   nullsub_12 at 0x244B0, which lives in game/main.c).
+   IDA folder: FLAT/FLAT.C, addresses 0x1C9048-0x1CCD58.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"

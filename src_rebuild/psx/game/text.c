@@ -8,83 +8,81 @@
 
 #include "../dr_types.h"
 
-unsigned short fontclutid;		/* 0x97684 */
-unsigned short fonttpage;		/* 0x97694 */
-CVECTOR gFontColour;				/* 0x97698 */
-OUT_FONTINFO fontinfo[128];		/* 0xBF2EC */
-unsigned char AsciiTable[256];	/* 0xBF6EC */
+#define SPACE_WIDTH			6		/* a space advances the pen this far */
+#define FONT_PAGE_X			960		/* FONT2.FNT: the 64x53 font image at VRAM 960,459 */
+#define FONT_PAGE_Y			459
+#define FONT_PAGE_W			64
+#define FONT_PAGE_H			53		/* fontinfo y is counted from 512 - 53 */
+#define FONT_CLUT_COLOURS	16
+#define MAX_LANG_STRINGS	164
+#define LANG_BUFFER_SIZE	2500
+#define NAME_ENTRY_CHARS	124
+#define NAME_ENTRY_STEP		16
 
-
+/* Data owned by this file: the IDB types and initial values, in address order. */
 /* 0x8B6EC: u offset and width of the digits 0-9, '/' and ':' in the digit texture */
 FONT_DIGIT fontDigit[12] =
 {
 	{ 4, 24 }, { 28, 22 }, { 52, 24 }, { 78, 24 }, { 104, 24 }, { 128, 22 },
 	{ 6, 24 }, { 32, 24 }, { 58, 24 }, { 84, 24 }, { 112, 18 }, { 132, 12 },
 };
-
-/* Global state owned by GAME\TEXT.C, in address order. */
-int numLangStrings;						/* 0x97688 */
-char *gLangStringBuffer;				/* 0x976A0 */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
 char *LanguageFileName = "DATA\\LANG.ENG";	/* 0x96E30 */
-int gFontOTIndex;	/* 0x96E34 */
-char *gLangBuffer[164];	/* 0xBF7EC */
+int gFontOTIndex;						/* 0x96E34 */
+/* int: LoadFont stores fontclutid and fonttpage with sw; the readers load the low half (lhu) */
+int fontclutid;							/* 0x97684 */
+int numLangStrings;						/* 0x97688 */
+int fonttpage;							/* 0x97694 */
+CVECTOR gFontColour;					/* 0x97698 */
+// NOTE: guess, an unreferenced word between gFontColour and gLangStringBuffer
+static int text_unused_9769C;			/* 0x9769C */
+char *gLangStringBuffer;				/* 0x976A0 */
+OUT_FONTINFO fontinfo[128];				/* 0xBF2EC */
+unsigned char AsciiTable[256];			/* 0xBF6EC */
+char *gLangBuffer[164];					/* 0xBF7EC */
 
 // [0x5C68C] [D]
+// Loads the language file and splits it into gLangBuffer: the first line is skipped, each line
+// ends at '\n' and is cut after its last character >= 0x15 (drops a trailing '\r').
 void InitStringLanguage(void)
 {
-	char *cursor;
-	int chr;
-	int i;
+	unsigned char *cursor;
+	unsigned char *last;
 	char **line;
-	unsigned int c;
-	char *last;
-	int plain;
-	int next;
+	int i;
 
 	gLangStringBuffer = mallocptr;
 	Loadfile(LanguageFileName, mallocptr);
-	numLangStrings = 164;
-	mallocptr += 2500;
-	cursor = gLangStringBuffer + 1;
-	if ( *gLangStringBuffer != '\n' )
+	numLangStrings = MAX_LANG_STRINGS;
+	mallocptr += LANG_BUFFER_SIZE;
+
+	cursor = (unsigned char *)gLangStringBuffer + 1;
+
+	if (*gLangStringBuffer != '\n')
 	{
-		do
-			chr = *cursor++;
-		while ( chr != '\n' );
+		while (*cursor++ != '\n')
+			;
 	}
-	if ( numLangStrings >= 165 )
-	{
+
+	if (numLangStrings > MAX_LANG_STRINGS)
 		printf("too many lines!\n");
-	}
-	i = 0;
-	if ( numLangStrings > 0 )
+
+	for (i = 0, line = gLangBuffer; i < numLangStrings; i++, line++)
 	{
-		line = gLangBuffer;
-		do
+		*line = (char *)cursor;
+		last = cursor;
+
+		if (*cursor != '\n')
 		{
-			*line = cursor;
-			c = *cursor;
-			last = cursor;
-			if ( c != '\n' )
+			do
 			{
-				plain = c < 0x15;
-				do
-				{
-					if ( !plain )
-						last = cursor;
-					next = *++cursor;
-					plain = next < 0x15;
-				}
-				while ( next != '\n' );
+				if (*cursor >= 0x15)
+					last = cursor;
 			}
-			++cursor;
-			last[1] = 0;
-			++i;
-			++line;
+			while (*++cursor != '\n');
 		}
-		while ( i < numLangStrings );
+
+		cursor++;
+		last[1] = 0;
 	}
 }
 
@@ -101,112 +99,108 @@ int StringWidth(unsigned char *string)
 {
 	int width;
 	int chr;
-	unsigned char *next;
-	int glyph;
 
 	width = 0;
-	chr = *string;
-	for ( next = string + 1; chr != 0; ++next )
+
+	while ((chr = *string++) != 0)
 	{
-		if ( chr == 32 )
-			width += 6;
-		else if ( AsciiTable[chr] != 255 )
+		if (chr == ' ')
+			width += SPACE_WIDTH;
+		else if (AsciiTable[chr] != 255)
 			width += fontinfo[AsciiTable[chr]].width;
-		chr = *next;
 	}
+
 	return width;
 }
 
 // [0x5C864] [D]
+// StringWidth inlined
 void PrintStringRightAligned(char *pString, int x, int y)
 {
+	unsigned char *next;
 	int width;
 	int chr;
-	char *next;
 
 	width = 0;
-	chr = *pString;
-	next = pString + 1;
-	if ( *pString != 0 )
+	next = (unsigned char *)pString;
+
+	while ((chr = *next++) != 0)
 	{
-		do
-		{
-			if ( chr == 32 )
-				width += 6;
-			else if ( AsciiTable[chr] != 255 )
-				width += fontinfo[AsciiTable[chr]].width;
-			chr = *next++;
-		}
-		while ( chr != 0 );
+		if (chr == ' ')
+			width += SPACE_WIDTH;
+		else if (AsciiTable[chr] != 255)
+			width += fontinfo[AsciiTable[chr]].width;
 	}
+
 	PrintString(pString, x - width, y);
 }
 
 // [0x5C8F4] [D]
+// StringWidth inlined; centred on the 512 pixels wide screen
 void PrintStringCentred(char *pString, short y)
 {
+	unsigned char *next;
 	int width;
 	int chr;
-	char *next;
 
 	width = 0;
-	next = pString + 1;
-	chr = *pString;
-	if ( *pString != 0 )
+	next = (unsigned char *)pString;
+
+	while ((chr = *next++) != 0)
 	{
-		do
-		{
-			if ( chr == 32 )
-				width += 6;
-			else if ( AsciiTable[chr] != 255 )
-				width += fontinfo[AsciiTable[chr]].width;
-			chr = *next++;
-		}
-		while ( chr != 0 );
+		if (chr == ' ')
+			width += SPACE_WIDTH;
+		else if (AsciiTable[chr] != 255)
+			width += fontinfo[AsciiTable[chr]].width;
 	}
+
 	PrintString(pString, (512 - width) >> 1, y);
 }
 
 // [0x5C99C] [D]
+// FONT2.FNT: the glyph count, fontinfo (8 bytes a glyph), AsciiTable, a 16-colour clut, the image.
 void LoadFont(void)
 {
 	int infoBytes;
 	char *asciiStart;
-	unsigned short clut;
 	unsigned short *clutData;
 	int i;
-	unsigned short *clutPtr;
-	short clutFlag5, clutFlag13;
 	RECT16 rect;
 
 	Loadfile("GFX\\FONT2.FNT", font_buffer);
-	infoBytes = 8 * (unsigned char)*font_buffer;
+
+	infoBytes = 8 * *(int *)font_buffer;
 	memcpy(fontinfo, font_buffer + 4, infoBytes);
+
 	asciiStart = font_buffer + 4 + infoBytes;
-	/* a 256-byte block copy (16 bytes per step); Hex-Rays shows only the first byte of each word */
-	memcpy(AsciiTable, asciiStart, 256);
-	clutData = (unsigned short *)(asciiStart + 256);
-	clut = GetClut(fontclutpos.x, fontclutpos.y);
-	clutPtr = clutData;
-	fontclutid = clut;
-	for ( i = 0; i < 16; ++i )
-		*clutPtr++ &= 0x7FFF;
-	clutFlag5 = clutData[5];
-	clutFlag13 = clutData[13];
+	memcpy(AsciiTable, asciiStart, sizeof(AsciiTable));
+
+	clutData = (unsigned short *)(asciiStart + sizeof(AsciiTable));
+	fontclutid = GetClut(fontclutpos.x, fontclutpos.y);
+
+	// no semi-transparency, except in colours 5 and 13; colour 10 is transparent
+	for (i = 0; i < FONT_CLUT_COLOURS; i++)
+		clutData[i] &= 0x7FFF;
+
 	clutData[10] = 0;
-	clutData[5] = clutFlag5 | 0x8000;
-	clutData[13] = clutFlag13 | 0x8000;
-	LoadImage(&fontclutpos, clutData);
-	rect.x = 960;
-	rect.y = 459;
-	rect.w = 64;
-	rect.h = 53;
-	fonttpage = GetTPage(0, 0, 960, 459);
-	LoadImage(&rect, (u_long *)(clutData + 16));	/* the image follows the 16-colour clut */
+	clutData[5] |= 0x8000;
+	clutData[13] |= 0x8000;
+
+	LoadImage(&fontclutpos, (u_long *)clutData);
+
+	rect.x = FONT_PAGE_X;
+	rect.y = FONT_PAGE_Y;
+	rect.w = FONT_PAGE_W;
+	rect.h = FONT_PAGE_H;
+	fonttpage = GetTPage(0, 0, FONT_PAGE_X, FONT_PAGE_Y);
+
+	LoadImage(&rect, (u_long *)(clutData + FONT_CLUT_COLOURS));
 	DrawSync(0);
 }
 
 // [0x5CB68] [D]
+// Sets the semi-transparency bit of colour i where bit i + 1 of mask is set, clears it in the
+// others, and makes colour 'transparent' fully transparent.
 int SetCLUT16Flags(unsigned short clutId, unsigned short mask, unsigned char transparent)
 {
 	unsigned short clut[16];
@@ -221,90 +215,103 @@ int SetCLUT16Flags(unsigned short clutId, unsigned short mask, unsigned char tra
 	rect.y = clutY;
 	rect.w = 16;
 	rect.h = 1;
-	StoreImage2(&rect, clut);
-	for ( i = 1; i <= 16; ++i )
+	StoreImage2(&rect, (u_long *)clut);
+
+	for (i = 1; i <= 16; i++)
 	{
-		if ( (mask >> i) & 1 )
+		if ((mask >> i) & 1)
 			clut[i - 1] |= 0x8000;
 		else
 			clut[i - 1] &= 0x7FFF;
 	}
+
 	clut[transparent] = 0;
-	return LoadClut2(clut, clutX, clutY);
+	return LoadClut2((u_long *)clut, clutX, clutY);
 }
 
 // [0x5CC68] [D]
-// NOTE: [A] the original uses LIBGPU primitives (SPRT/POLY_FT3, setSprt,
-// setSemiTrans, addPrim). The raw-byte Hex-Rays view lost those macros; use
-// the SDK types now that driver.h includes libgpu.h.
+// One semi-transparent SPRT a glyph; unknown characters are drawn as '?'. With gShowMap the
+// glyphs are drawn at once (DrawPrim), else added to OT entry 0.
 int PrintString(char *string, int x, int y)
 {
 	SPRT *font;
-	POLY_FT3 *nullprim;
-	unsigned int index;
-	unsigned int chr;
-	int width;
-	int showMap = gShowMap;
+	POLY_FT3 *null;
+	OUT_FONTINFO *fontInfo;
+	unsigned char *next;
+	int index;
+	int chr;
+	DB *db;
 
-	if ( current == 0 )
+	if (current == NULL)
 		return -1;
 
 	font = (SPRT *)current->primptr;
-	width = x;
+	next = (unsigned char *)string;
 
-	while ( (chr = (unsigned char)*string++) != 0 )
+	while ((chr = *next++) != 0)
 	{
-		if ( chr == 32 )
+		if (chr == ' ')
 		{
-			width += 6;
+			x += SPACE_WIDTH;
 			continue;
 		}
 
 		index = AsciiTable[chr];
-		if ( index == 255 )
-			index = AsciiTable[63];
+
+		if (index == 255)
+			index = AsciiTable['?'];
+
+		fontInfo = &fontinfo[index];
 
 		setSprt(font);
-		setSemiTrans(font, 1);
 		font->r0 = gFontColour.r;
 		font->g0 = gFontColour.g;
 		font->b0 = gFontColour.b;
-		font->x0 = width;
-		font->y0 = fontinfo[index].offy + y;
-		font->u0 = fontinfo[index].x;
-		font->v0 = fontinfo[index].y - 53;
-		font->w = fontinfo[index].width;
-		font->h = fontinfo[index].height;
+		font->x0 = x;
+		font->y0 = fontInfo->offy + y;
+		font->u0 = fontInfo->x;
+		font->v0 = fontInfo->y - FONT_PAGE_H;
+		font->w = fontInfo->width;
 		font->clut = fontclutid;
+		setSemiTrans(font, 1);
+		font->h = fontInfo->height;
 
-		if ( showMap == 0 )
-			addPrim(current->ot, font);
+		if (gShowMap == 0)
+		{
+			db = current;
+			addPrim(db->ot, font);
+		}
 		else
+		{
 			DrawPrim(font);
+		}
 
-		++font;
-		width += fontinfo[index].width;
+		font++;
+		x += fontInfo->width;
 	}
 
 	current->primptr = (char *)font;
 
-	/* Invisible polygon that terminates the glyph list in the OT. */
-	nullprim = (POLY_FT3 *)current->primptr;
-	setPolyFT3(nullprim);
-	setSemiTrans(nullprim, 1);
-	nullprim->tpage = fonttpage;
-	setXY3(nullprim, -1, -1, -1, -1, -1, -1);
-	addPrim(current->ot, nullprim);
+	// an off-screen POLY_FT3 that sets the font texture page for the sprites above
+	null = (POLY_FT3 *)current->primptr;
+	setPolyFT3(null);
+	setSemiTrans(null, 1);
+	null->tpage = fonttpage;
+	db = current;
+	setXY3(null, -1, -1, -1, -1, -1, -1);
+	addPrim(db->ot, null);
+	db->primptr += sizeof(POLY_FT3);
 
-	current->primptr = (char *)nullprim + sizeof(POLY_FT3);
-	return width;
+	return x;
 }
 
 // [0x5CF10] [D]
+// The digits 0-9, '/' and ':' of the digit texture: 0-5 in the upper row, the rest below.
 int PrintDigit(short x, short y, char *string)
 {
+	unsigned char *next;
 	int chr;
-	int digit;
+	unsigned char digit;
 	int width;
 	int cellWidth;
 	int vOffset;
@@ -312,14 +319,16 @@ int PrintDigit(short x, short y, char *string)
 	FONT_DIGIT *pDigit;
 	SPRT *font;
 	POLY_FT3 *null;
+	DB *db;
 
 	font = (SPRT *)current->primptr;
+	next = (unsigned char *)string;
 
-	while ( (chr = *string++) != 0 )
+	while ((chr = *next++) != 0)
 	{
-		if ( chr == ':' )
+		if (chr == ':')
 			digit = 11;
-		else if ( chr == '/' )
+		else if (chr == '/')
 			digit = 10;
 		else
 			digit = chr - '0';
@@ -328,7 +337,7 @@ int PrintDigit(short x, short y, char *string)
 		width = pDigit->width;
 		cellWidth = (chr == ':') ? 14 : 26;
 
-		if ( (unsigned char)digit >= 6 )
+		if (digit >= 6)
 		{
 			vOffset = 28;
 			height = 31;
@@ -346,58 +355,66 @@ int PrintDigit(short x, short y, char *string)
 		font->u0 = digit_texture.coords.u0 + pDigit->xOffset;
 		font->v0 = digit_texture.coords.v0 + vOffset;
 		setSemiTrans(font, 1);
+		x += cellWidth;
 		font->w = width;
 		font->h = height;
 		font->clut = digit_texture.clutid;
-		x += cellWidth;
 
-		addPrim(current->ot, font);
+		db = current;
+		addPrim(db->ot, font);
 		font++;
 	}
+
 	current->primptr = (char *)font;
 
-	/* null polygon setting the digit tpage for the sprites above */
+	// an off-screen POLY_FT3 that sets the digit texture page for the sprites above
 	null = (POLY_FT3 *)current->primptr;
 	setPolyFT3(null);
 	setXY3(null, -1, -1, -1, -1, -1, -1);
 	setSemiTrans(null, 1);
+	db = current;
 	null->tpage = digit_texture.tpageid;
-	addPrim(current->ot, null);
-	current->primptr += sizeof(POLY_FT3);
+	addPrim(db->ot, null);
+	db->primptr += sizeof(POLY_FT3);
 
 	return x;
 }
 
 // [0x5D164] [D]
+// A scaled string (w and h are 12-bit fixed point scales) as POLY_FT4s at gFontOTIndex; '\n'
+// starts a new line. Unknown characters are skipped.
 int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent)
 {
+	unsigned char *next;
 	int chr;
 	int penX;
 	int penY;
 	int top, bottom, right;
 	OUT_FONTINFO *fontInfo;
 	POLY_FT4 *prim;
+	DB *db;
 
 	penX = x;
 	penY = y;
 
-	if ( current == 0 )
+	if (current == NULL)
 		return -1;
 
 	prim = (POLY_FT4 *)current->primptr;
+	next = (unsigned char *)string;
 
-	while ( (chr = *string++) != 0 )
+	while ((chr = *next++) != 0)
 	{
-		if ( chr == '\n' )
+		if (chr == '\n')
 		{
 			penY += (12 * h) >> 12;
 			penX = x;
 		}
-		else if ( chr == ' ' )
+		else if (chr == ' ')
 		{
-			penX += (6 * w) >> 12;
+			penX += (SPACE_WIDTH * w) >> 12;
 		}
-		else if ( AsciiTable[chr] != 255 )
+		else if (AsciiTable[chr] != 255)
 		{
 			fontInfo = &fontinfo[AsciiTable[chr]];
 
@@ -407,28 +424,33 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 			prim->clut = fontclutid;
 			prim->tpage = fonttpage;
 			setUV4(prim,
-				fontInfo->x, fontInfo->y - 53,
-				fontInfo->x + fontInfo->width, fontInfo->y - 53,
-				fontInfo->x, fontInfo->y + fontInfo->height - 53,
-				fontInfo->x + fontInfo->width, fontInfo->y + fontInfo->height - 53);
+				fontInfo->x, fontInfo->y - FONT_PAGE_H,
+				fontInfo->x + fontInfo->width, fontInfo->y - FONT_PAGE_H,
+				fontInfo->x, fontInfo->y + fontInfo->height - FONT_PAGE_H,
+				fontInfo->x + fontInfo->width, fontInfo->y + fontInfo->height - FONT_PAGE_H);
 
 			top = ((fontInfo->offy * h) >> 12) + penY;
 			bottom = top + ((fontInfo->height * h) >> 12);
 			right = penX + ((fontInfo->width * w) >> 12);
 			setXY4(prim, penX, top, right, top, penX, bottom, right, bottom);
 
-			addPrim(current->ot + gFontOTIndex, prim);
+			db = current;
+			addPrim(db->ot + gFontOTIndex, prim);
 			prim++;
 
 			penX += (fontInfo->width * w) >> 12;
 		}
 	}
+
 	current->primptr = (char *)prim;
 
 	return penX;
 }
 
 // [0x5D4C0] [D]
+// The name entry keyboard: characters 0..123 in rows from startX to maxX, the selected one red.
+// flags 1 (the high score name entry) leaves out '"', '\'' and '`'; other non-zero flags draw
+// nothing but the texture page packet.
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags)
 {
 	int x;
@@ -437,25 +459,26 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 	OUT_FONTINFO *fontInfo;
 	POLY_FT4 *prim;
 	POLY_FT3 *null;
+	DB *db;
 
 	x = startX;
 
-	if ( current == 0 )
+	if (current == NULL)
 		return;
 
 	prim = (POLY_FT4 *)current->primptr;
 
-	for ( i = 0; i < 124; i++ )
+	for (i = 0; i < NAME_ENTRY_CHARS; i++)
 	{
-		/* flags 1: the high score name entry has no '"', '\'' and '`' */
-		if ( flags != 0 && (flags != 1 || i == '"' || i == '\'' || i == '`') )
+		if (flags != 0 && (flags != 1 || i == '"' || i == '\'' || i == '`'))
 			continue;
 
-		/* NOTE: the original indexes fontinfo with the signed AsciiTable entry */
-		fontInfo = &fontinfo[(char)AsciiTable[i]];
+		// NOTE: the original indexes fontinfo with the signed AsciiTable entry
+		fontInfo = &fontinfo[(signed char)AsciiTable[i]];
 
 		setPolyFT4(prim);
-		if ( selectedChar == i )
+
+		if (selectedChar == i)
 			setRGB0(prim, 255, 0, 0);
 		else
 			setRGB0(prim, 255, 255, 255);
@@ -463,41 +486,47 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 		prim->clut = fontclutid;
 		prim->tpage = fonttpage | 0x20;
 		setUV4(prim,
-			fontInfo->x, fontInfo->y - 53,
-			fontInfo->x + fontInfo->width, fontInfo->y - 53,
-			fontInfo->x, fontInfo->y + fontInfo->height - 53,
-			fontInfo->x + fontInfo->width, fontInfo->y + fontInfo->height - 53);
+			fontInfo->x, fontInfo->y - FONT_PAGE_H,
+			fontInfo->x + fontInfo->width, fontInfo->y - FONT_PAGE_H,
+			fontInfo->x, fontInfo->y + fontInfo->height - FONT_PAGE_H,
+			fontInfo->x + fontInfo->width, fontInfo->y + fontInfo->height - FONT_PAGE_H);
 
 		top = fontInfo->offy + y;
 		bottom = top + fontInfo->height;
 		right = x + fontInfo->width;
 		setXY4(prim, x, top, right, top, x, bottom, right, bottom);
 
-		addPrim(current->ot + gFontOTIndex, prim);
+		db = current;
+		addPrim(db->ot + gFontOTIndex, prim);
 		prim++;
 
-		if ( fontInfo->width != 0 )
-			x += 16;
-		if ( maxX < x )
+		if (fontInfo->width != 0)
+			x += NAME_ENTRY_STEP;
+
+		if (maxX < x)
 		{
 			x = startX;
-			y += 16;
+			y += NAME_ENTRY_STEP;
 		}
 	}
+
 	current->primptr = (char *)prim;
 
+	// an off-screen POLY_FT3 that sets the font texture page
 	null = (POLY_FT3 *)current->primptr;
 	setPolyFT3(null);
 	setXY3(null, -1, -1, -1, -1, -1, -1);
 	null->tpage = fonttpage;
-	addPrim(current->ot + 6, null);
-	current->primptr += sizeof(POLY_FT3);
+	db = current;
+	addPrim(db->ot + 6, null);
+	db->primptr += sizeof(POLY_FT3);
 }
 
 // [0x5D86C] [D]
 int GetCharWidth(int glyphIndex)
 {
-	if ( glyphIndex == 255 )
+	if (glyphIndex == 255)
 		return 0;
+
 	return fontinfo[glyphIndex].width;
 }

@@ -15,6 +15,7 @@ extern int num_active_cars;                                                     
 extern int gHudEnabled;                                                         /* 0x97074 */
 extern int car_models_lump;                                                     /* 0x97078 */
 extern int gPlayerSirenOn;                                                      /* 0x97080 */
+extern int HitLeadCar;                                                          /* 0x97088 */
 extern char *mallocptr;                                                         /* 0x97098 */
 extern int game_over;                                                           /* 0x9709C */
 extern char gPlayerSteer;                                                       /* 0x970A0 */
@@ -35,7 +36,6 @@ extern char *texturename_buffer;                                                
 extern char *modelname_buffer;                                                  /* 0x975A8 */
 extern int *ReplayParameterPtr;                                                 /* 0x97668 */
 extern SEATED_PEDESTRIANS *seated_pedestrian;                                   /* 0x976CC */
-extern int CopsAllowed;                                                         /* 0x976F8 */
 extern int gDoDusk;                                                             /* 0x977A4 */
 extern int gDoDawn;                                                             /* 0x977A8 */
 extern VECTOR leadcar_pos;                                                      /* 0xA1AF0 */

@@ -1,5 +1,6 @@
 #include "driver.h"
-/* IDA folder: GAME\HANDLING.C, addresses 0x1B380-0x5283C.
+/* IDA folder: GAME\HANDLING.C, addresses 0x1B380-0x20AE4, plus GetLevelCarCosmeticsBase at
+   0x525B8-0x52620.
    Driver 1 PSX - car physics, surface mapping, input and car effects.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
@@ -7,31 +8,9 @@
 
 #include "../dr_types.h"
 
-/* NOTE: only the mission id (0x100) is used here. */
-/* Data in address order. Globals owned by the handling subsystem are defined
-   here; the rest are extern with the IDA address in the comment. */
-int hSubShad = 0;						/* 0x96ff8 */
-int localOnGrass = 0;					/* 0x96ffc */
-int gCheckPlayerScenary;				/* 0x97000 */
-int gThrustAdjust;						/* 0x9700c */
-int wasOnGround;						/* 0x97010 */
-int dword_97014;						/* 0x97014 */
-int gDamageThrustMax;					/* 0x97018 */
-int impulse;							/* 0x97024 */
-char rear_only;							/* 0x9702c */
-int gReverseThrustAdjust;				/* 0x97034 */
-char InWater;							/* 0x970f8 */
-unsigned char shake_request;			/* 0x972dc */
-unsigned char byte_972E4;				/* 0x972e4 */
-RigidBodyState tp[25];					/* 0x99ce8 */
-RigidBodyState d0[25];					/* 0x9a208 */
-RigidBodyState d1[25];					/* 0x9a728 */
-
-/* NOTE: MODEL is opaque here; only shape_flags/flags2 are read. */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-VECTOR sparkVelocity = { 0, 50 };	/* 0x10034 */
-VECTOR debrisVelocity = { 0, 40 };	/* 0x10044 */
+/* Data in address order. */
+VECTOR sparkVelocity = { 0, 50 };		/* 0x10034 */
+VECTOR debrisVelocity = { 0, 40 };		/* 0x10044 */
 /* 0x86698 */
 SVECTOR ShadowPoints[12] =
 {
@@ -49,24 +28,43 @@ SVECTOR ShadowPoints[12] =
 	{ -185, 40, 520 },
 };
 int frictionLimit[6] = { 5898240, 35389440, 5898240, 29491200, 176947200, 29491200 };	/* 0x866F8 */
-int gEngineDamage;	/* 0x96788 */
-unsigned char DebrisTimer;	/* 0x9678C */
+int gEngineDamage;						/* 0x96788 */
+unsigned char DebrisTimer;				/* 0x9678C */
 int last_track_state[2] = { -1, -1 };	/* 0x96790 */
-int playerghost;	/* 0x96798 */
-int playerhitcopsanyway;	/* 0x9679C */
-int ghost_mode;	/* 0x96880 */
-int gTimeInWater;	/* 0x97004 */
-char continuous_track;	/* 0x9701C */
-char gPlayerOnGrass;	/* 0x97028 */
-int wetness;	/* 0x97424 */
-CAR_DATA *active_car_list[25];	/* 0x9AC48 */
-BOUND_BOX bbox[25];	/* 0x9ACAC */
-CAR_COSMETICS car_cosmetics[4];	/* 0x9AF04 */
-int wheelheight[4];	/* 0x9B094 */
-CAR_DATA car_data[26];	/* 0x9B0A4 */
+int playerghost;						/* 0x96798 */
+int playerhitcopsanyway;				/* 0x9679C */
+int ghost_mode;							/* 0x96880 */
+int hSubShad = 0;						/* 0x96FF8 */
+int localOnGrass = 0;					/* 0x96FFC */
+int gCheckPlayerScenary;				/* 0x97000 */
+int gTimeInWater;						/* 0x97004 */
+// NOTE: 0x97008 and 0x97020 have no xrefs; taken as this file's, they lie inside its sbss run.
+static int handling_unused_97008;		/* 0x97008 */
+int gThrustAdjust;						/* 0x9700C */
+int wasOnGround;						/* 0x97010 */
+int dword_97014;						/* 0x97014 */
+int gDamageThrustMax;					/* 0x97018 */
+char continuous_track;					/* 0x9701C */
+static int handling_unused_97020;		/* 0x97020 */
+int impulse;							/* 0x97024 */
+char gPlayerOnGrass;					/* 0x97028 */
+char rear_only;							/* 0x9702C */
+int gReverseThrustAdjust;				/* 0x97034 */
+char InWater;							/* 0x970F8 */
+unsigned char shake_request;			/* 0x972DC */
+unsigned char byte_972E4;				/* 0x972E4 */
+int wetness;							/* 0x97424 */
+RigidBodyState tp[25];					/* 0x99CE8 */
+RigidBodyState d0[25];					/* 0x9A208 */
+RigidBodyState d1[25];					/* 0x9A728 */
+CAR_DATA *active_car_list[25];			/* 0x9AC48 */
+BOUND_BOX bbox[25];						/* 0x9ACAC */
+CAR_COSMETICS car_cosmetics[4];			/* 0x9AF04 */
+int wheelheight[4];						/* 0x9B094 */
+CAR_DATA car_data[26];					/* 0x9B0A4 */
 
 // [0x1b380] [D]
-void LongQuaternion2Matrix(RigidBodyState *qua, MATRIX *m)
+void LongQuaternion2Matrix(LONGQUATERNION *qua, MATRIX *m)
 {
 	int qx;
 	int qy;
@@ -82,10 +80,10 @@ void LongQuaternion2Matrix(RigidBodyState *qua, MATRIX *m)
 	int qwxz;
 	int qwyz;
 
-	qx = qua->v[0];
-	qy = qua->v[1];
-	qz = qua->v[2];
-	qw = qua->v[3];
+	qx = (*qua)[0];
+	qy = (*qua)[1];
+	qz = (*qua)[2];
+	qw = (*qua)[3];
 	xx = qx * qx;
 	xy = qx * qy;
 	xz = qx * qz;
@@ -95,7 +93,6 @@ void LongQuaternion2Matrix(RigidBodyState *qua, MATRIX *m)
 	qx2 = (xx + 1024) >> 11;
 	qwyz = (qy * qw + 1024) >> 11;
 	qwxz = (qz * qw + 1024) >> 11;
-	qwyz = (qy * qw + 1024) >> 11;
 	m->m[0][0] = 4096 - (qy2 + qz2);
 	m->m[0][1] = ((xy + 1024) >> 11) - qwxz;
 	m->m[1][0] = ((xy + 1024) >> 11) + qwxz;
@@ -108,7 +105,7 @@ void LongQuaternion2Matrix(RigidBodyState *qua, MATRIX *m)
 }
 
 // [0x1b4a4] [D]
-void InitCarPhysics(CAR_DATA *cp, int *startpos)
+void InitCarPhysics(CAR_DATA *cp, LONGVECTOR *startpos)
 {
 	int dz;
 	int odz;
@@ -123,9 +120,9 @@ void InitCarPhysics(CAR_DATA *cp, int *startpos)
 	cp->st.n.orientation[1] = 0;
 	cp->st.n.orientation[2] = 0;
 	cp->st.n.orientation[3] = 4096;
-	cp->st.n.fposition[0] = 16 * startpos[0];
-	cp->st.n.fposition[1] = 16 * startpos[1];
-	cp->st.n.fposition[2] = 16 * startpos[2];
+	cp->st.n.fposition[0] = 16 * (*startpos)[0];
+	cp->st.n.fposition[1] = 16 * (*startpos)[1];
+	cp->st.n.fposition[2] = 16 * (*startpos)[2];
 	cp->st.n.linearVelocity[0] = 0;
 	cp->st.n.linearVelocity[1] = 0;
 	cp->st.n.linearVelocity[2] = 0;
@@ -166,7 +163,7 @@ void InitCarPhysics(CAR_DATA *cp, int *startpos)
 		cp->st.n.orientation[2] = 0;
 		cp->st.n.orientation[3] = 4096;
 	}
-	LongQuaternion2Matrix((RigidBodyState *)&cp->st.n.orientation, &cp->where);
+	LongQuaternion2Matrix(&cp->st.n.orientation, &cp->where);
 
 	if (gDoTraining != 0)
 	{
@@ -253,7 +250,7 @@ void TempBuildHandlingMatrix(CAR_DATA *cp, int init)
 		cp->st.n.orientation[2] = 0;
 	}
 	cp->st.n.orientation[3] = value;
-	LongQuaternion2Matrix((RigidBodyState *)&cp->st.n.orientation, &cp->where);
+	LongQuaternion2Matrix(&cp->st.n.orientation, &cp->where);
 	SetShadowPoints(cp);
 }
 
@@ -375,7 +372,7 @@ static void UpdateCarFromState(CAR_DATA *cp, RigidBodyState *st)
 		st->v[5] = 0;
 	}
 	st->v[6] = scale;
-	LongQuaternion2Matrix((RigidBodyState *)&st->v[3], &cp->where);
+	LongQuaternion2Matrix((LONGQUATERNION *)&st->v[3], &cp->where);
 }
 
 // [0x1bac0] [D]
@@ -570,9 +567,9 @@ void GlobalTimeStep(void)
 						CarHitByPlayer(c0->id, c1->id, howHard);
 						if (c0->id != 23 || c1->id != 23)
 						{
-							if (DamageCar3D(c0, lever0, howHard >> 1, c1) != 0)
+							if (DamageCar3D(c0, &lever0, howHard >> 1, c1) != 0)
 								c0->needsDenting = 1;
-							if (DamageCar3D(c1, lever1, howHard >> 1, c0) != 0)
+							if (DamageCar3D(c1, &lever1, howHard >> 1, c0) != 0)
 								c1->needsDenting = 1;
 						}
 						if (howHard >= 10241)
@@ -982,10 +979,10 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	else
 		frictionScale = 1424 - speed;
 
-	cdx = rcossin_tbl[2 * (cp->direction & 0xFFF)];
-	cdz = rcossin_tbl[2 * (cp->direction & 0xFFF) + 1];
-	sdx = rcossin_tbl[2 * ((cp->direction + cp->wheel_angle) & 0xFFF)];
-	sdz = rcossin_tbl[2 * ((cp->direction + cp->wheel_angle) & 0xFFF) + 1];
+	cdx = RSIN(cp->direction);
+	cdz = RCOS(cp->direction);
+	sdx = RSIN(cp->direction + cp->wheel_angle);
+	sdz = RCOS(cp->direction + cp->wheel_angle);
 	dampX = -12 * cl.vel[0];
 	dampY = -12 * cl.vel[1];
 	dampZ = -12 * cl.vel[2];
@@ -1149,9 +1146,9 @@ void StepOneCar(CAR_DATA *cp, int phys)
 		   motion itself when locked */
 		if (wh->locked != 0)
 		{
-			k = ratan2(surfaceNormal.vx / 64, surfaceNormal.vz / 64) & 0xFFF;
-			lfx = rcossin_tbl[2 * k];
-			lfz = rcossin_tbl[2 * k + 1];
+			k = ratan2(surfaceNormal.vx / 64, surfaceNormal.vz / 64);
+			lfx = RSIN(k);
+			lfz = RCOS(k);
 		}
 		else if ((i & 1) != 0)
 		{
@@ -1189,7 +1186,10 @@ void StepOneCar(CAR_DATA *cp, int phys)
 			{
 				sideForce = (rearFS * sidevel + 2048) >> 12;
 				if ((cp->id == 0 || cp->id == 23) && sideForce * cp->wheel_angle > 0)
+				{
 					cp->autobrake = -1;
+					cp->analog_steer = 0;
+				}
 				thrustX = (-lfz * cp->thrust + 2048) >> 12;
 				thrustZ = (lfx * cp->thrust + 2048) >> 12;
 			}
@@ -1368,7 +1368,7 @@ int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 		if (id == 0 && (model->shape_flags & SHAPE_FLAG_WATER) != 0 && pos->vy < 220)
 		{
 			/* the player in water: bob, then sink */
-			out->vy = rcossin_tbl[2 * (gBobIndex & 0xFFF)] >> 7;
+			out->vy = RSIN(gBobIndex) >> 7;
 			if (gTimeInWater == 0)
 				out->vy -= (100 - gSinkingTimer) / 2;
 			normal->vy = 4096;
@@ -1458,7 +1458,6 @@ int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 
 
 // [0x1f490] [D]
-// NOTE: the results go to cp->aacc and cp->acc (0x70 / 0x64 of CAR_DATA).
 void ConvertTorqueToAngularAcceleration(CAR_DATA *cp, CAR_LOCALS *cl)
 {
 	int i;
@@ -1583,7 +1582,7 @@ int MapHeight(VECTOR *pos)
 BOOL InitialiseCarHandling(void)
 {
 	int i;
-	int startPos[4];
+	LONGVECTOR startPos;
 	BOOL result = 0;
 
 	memset(startPos, 0, sizeof(startPos));
@@ -1606,7 +1605,7 @@ BOOL InitialiseCarHandling(void)
 		if (i > 0 && i != 23)
 		{
 			car_data[i].model = 1;
-			InitCarPhysics(&car_data[i], startPos);
+			InitCarPhysics(&car_data[i], &startPos);
 		}
 		result = i + 1 < 25;
 	}
@@ -1856,7 +1855,8 @@ void ProcessCarPad(int id, CAR_PAD pad, char PadSteer, char use_analogue)
 
 		if (id == 0 || id == 23)
 		{
-			/* no thrust while changing gear, except in missions 127 and 170..179 and training */
+			/* changing gear: thrust 1, or 0 for car 23 off the dirt track, in missions 127 and
+			   170..179 and in training */
 			if (cp->changingGear != 0)
 			{
 				thrust = 0;
@@ -1886,7 +1886,6 @@ void CheckCarEffects(int id)
 	int rearVel;
 	int absVel;
 	int state;
-	int trackState;
 
 	onGround = 0;
 	skid = 0;

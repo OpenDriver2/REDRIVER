@@ -551,8 +551,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 		*(unsigned int *)&p->x3 = MFC2(12);
 		*(unsigned short *)&p->u0 = poly[7] >> 16;
 		*(unsigned short *)&p->u1 = poly[7];
-		*(unsigned short *)&p->u2 = poly[8];
-		*(unsigned short *)&p->u3 = poly[8] >> 16;
+		*(unsigned int *)&p->u2 = poly[8];		/* pad1 = the high half, as the original */
+		*(unsigned int *)&p->u3 = poly[8] >> 16;
 		p->clut = clut;
 		p->tpage = tpage;
 		addPrim(entry, p);
@@ -575,8 +575,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	*(unsigned int *)&p->x3 = sxy1;
 	*(unsigned short *)&p->u0 = poly[3] >> 16;
 	*(unsigned short *)&p->u1 = poly[3];
-	*(unsigned short *)&p->u2 = poly[2];
-	*(unsigned short *)&p->u3 = poly[2] >> 16;
+	*(unsigned int *)&p->u2 = poly[2];		/* pad1 = the high half, as the original */
+	*(unsigned int *)&p->u3 = poly[2] >> 16;
 	p->clut = clut;
 	p->tpage = tpage;
 	addPrim(entry, p);
@@ -666,7 +666,7 @@ void DrawMapPSX(void)
 
 	PVS_ptr = CurrentPVS;
 	region_cells = region_size * region_size;
-	zcell = cellz - (cellz / region_size) * region_size;
+	zcell = cellz - barrel_region_z * region_size;	/* the stored byte, as the original */
 
 	anim_ptr = anim_obj_buffer;
 
@@ -697,7 +697,7 @@ void DrawMapPSX(void)
 
 		cx = cellx + clip;
 		barrel_region_x = cx / region_size;
-		xcell = cx - (cx / region_size) * region_size;
+		xcell = cx - barrel_region_x * region_size;	/* the stored byte, as the original */
 
 		col_end = 19 - clip;
 
@@ -723,13 +723,13 @@ void DrawMapPSX(void)
 						model = modelpointers[cop->type];
 						shape_flags = model->shape_flags;
 
-						if (cop->pos.vx != -45678912 && (shape_flags & SHAPE_FLAG_NOCOLLIDE) == 0 &&
+						if (cop->pos.vx != (int)OBJECT_SMASHED_MARK &&(shape_flags & SHAPE_FLAG_NOCOLLIDE) == 0 &&
 							FrustrumCheck(cop, model->bounding_sphere) != -1)
 						{
 							if (shape_flags & SHAPE_FLAG_SPRITE)
 							{
 								/* a sprite */
-								current->primptr = Asm_PlotSprite(model, current->primptr, current->ot, cop->yang);
+								current->primptr = Asm_PlotSprite(model, current->primptr, (unsigned int *)current->ot, cop->yang);
 
 								gte_sttr(&tr);
 								sprite_z = tr.vz;
@@ -1533,7 +1533,6 @@ void DrawShinyObjects(int count)
 
 /* DrawLevel5FixedMesh: a long box of flat quads on level 5 (x -110250..192750, z near -447750),
    drawn behind everything */
-#define LVL5_MESH_POINTS	12
 #define LVL5_MESH_SHIFT		4		/* the camera-relative points are scaled down by 16 */
 #define LVL5_MESH_X_NEAR	20000	/* the relative x is kept in near..far on the side faced */
 #define LVL5_MESH_X_FAR		262000
@@ -1689,6 +1688,9 @@ static int tile_clip_delta[3];			/* scratch 0x324..0x32C: dy, du, dv of the clip
 // NOTE: [A] helper: the FT3/FT4 handlers link to the model-depth OT entry when a bit-31 group
 // was seen ($s5 & 0xF), else to the far entry (the original keeps that list in scratch[0] and
 // writes it back after the model, which is the same as linking to it directly).
+// NOTE: $s5 is the scratchpad address + 4 per bit-31 group, so after 4 (8, ...) such groups
+// the original links to the dead list at scratch[4] (over the saved camera position V0) instead
+// of the far entry; not reproduced (no model is known to have that many).
 static OTTYPE *Tile_PolyOT(void)
 {
 	return (tile_near & 0xF) != 0 ? tile_ot_near : tile_ot_far;
@@ -1767,7 +1769,7 @@ void TilePolyFT3(void)
 	*(unsigned int *)&prim->x2 = tile_sxy[(w1 >> 16) & 0xFF];
 	*(unsigned short *)&prim->u0 = w2;
 	*(unsigned short *)&prim->u1 = w2 >> 16;
-	*(unsigned short *)&prim->u2 = w3;
+	*(unsigned int *)&prim->u2 = w3;		/* pad1 = the high half, as the original */
 	prim->clut = tile_clut;
 	prim->tpage = tile_tpage;
 	addPrim(Tile_PolyOT(), prim);
@@ -1793,8 +1795,8 @@ void TilePolyFT4(void)
 	*(unsigned int *)&prim->x3 = tile_sxy[(w1 >> 16) & 0xFF];
 	*(unsigned short *)&prim->u0 = w2;
 	*(unsigned short *)&prim->u1 = w2 >> 16;
-	*(unsigned short *)&prim->u2 = w3 >> 16;
-	*(unsigned short *)&prim->u3 = w3;
+	*(unsigned int *)&prim->u2 = w3 >> 16;
+	*(unsigned int *)&prim->u3 = w3;		/* pad2 = the high half, as the original */
 	prim->clut = tile_clut;
 	prim->tpage = tile_tpage;
 	addPrim(Tile_PolyOT(), prim);
@@ -2958,8 +2960,8 @@ void DrawPOLYFT4_2(void)
 		*(int *)&prim->x3 = MDL_SXY(6);
 		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 8);
 		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 10);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 12);
+		*(unsigned int *)&prim->u2 = *(unsigned short *)(poly + 14);	/* pad1 = 0, as the original */
+		*(unsigned int *)&prim->u3 = *(unsigned short *)(poly + 12);	/* pad2 = 0 */
 		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
 		prim->tpage = texture_pages[poly[1]];
 		ot_index = MDL_DEPTH4;
@@ -2992,7 +2994,7 @@ void DrawPOLYGT3_2(void)
 		/* uv at bytes 12, 14, 16 */
 		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
 		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 16);
+		*(unsigned int *)&prim->u2 = *(unsigned short *)(poly + 16);	/* pad2 = 0, as the original */
 		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
 		prim->tpage = texture_pages[poly[1]];
 		ot_index = MDL_DEPTH3(4, 5, 6);
@@ -3023,8 +3025,8 @@ void DrawPOLYGT4_2(void)
 		/* uv at bytes 12..19 */
 		*(unsigned short *)&prim->u0 = *(unsigned short *)(poly + 12);
 		*(unsigned short *)&prim->u1 = *(unsigned short *)(poly + 14);
-		*(unsigned short *)&prim->u2 = *(unsigned short *)(poly + 18);
-		*(unsigned short *)&prim->u3 = *(unsigned short *)(poly + 16);
+		*(unsigned int *)&prim->u2 = *(unsigned short *)(poly + 18);	/* pad2 = 0, as the original */
+		*(unsigned int *)&prim->u3 = *(unsigned short *)(poly + 16);	/* pad3 = 0 */
 		prim->clut = texture_cluts[poly[1]][*(unsigned short *)(poly + 2)];
 		prim->tpage = texture_pages[poly[1]];
 		ot_index = MDL_DEPTH4;

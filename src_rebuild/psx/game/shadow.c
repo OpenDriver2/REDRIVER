@@ -748,7 +748,7 @@ void PlaceShadowForCar(int id)
 	else
 	{
 		db = current;
-		addPrim(&db->ot[(unsigned int)maxZ >> 3], sps);
+		addPrim(&db->ot[maxZ >> 3], sps);
 	}
 }
 

@@ -1,5 +1,5 @@
 #include "driver.h"
-/* IDA folder: GAME\REPLAYS.C, addresses 0x1A94C-0x5C548.
+/* IDA folder: GAME\REPLAYS.C, addresses 0x1A94C-0x5C5B0.
    Driver 1 PSX - pad recording and playback, pings, camera recording and replay loading.
    The camera playback and the replay menu are in director.c. */
 
@@ -55,6 +55,7 @@
 #define REPLAY_BLOCK_INDEX_SIZE	1600	/* the offset table at the start of REPLAY.BLK */
 #define ATTRACT_REPLAYS			3		/* attract1.r, attract2.r; the count wraps to 1 */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
 /* The steer of a recorded steer index: 1-7 left, 9-15 right, 0 and 8 centre. */
 char _AnalogueUnpack[16] = { 0, -51, -63, -75, -87, -99, -111, -123,
 							0, 51, 63, 75, 87, 99, 111, 123 };	/* 0x8B6C8 */
@@ -65,23 +66,37 @@ unsigned char replayBlockIndices[20] =
 	114, 115, 116, 117, 170, 171, 172, 173, REPLAY_BLOCK_END, 0
 };										/* 0x8B6D8 */
 char _ChaseCarType = 2;					/* 0x967BF */
+unsigned char ReplayMode;				/* 0x96898 */
+char padRecordingActive[4];				/* 0x96DA0 */
 void *PingBuffer;						/* 0x96DC8 */
 int PingBufferPos;						/* 0x96DCC */
+static int replays_unused_96DD0;		/* 0x96DD0: never read */
+static int replays_unused_96DD4;		/* 0x96DD4: never read */
+int ClearCameras;						/* 0x96DD8 */
+int ReplaySize;							/* 0x96DDC */
 int gChaseStreamSize;					/* 0x96DE0 */
-int gAttractReplay;						/* 0x96DE4 */
+int gAttractReplay = 2;					/* 0x96DE4 */
 PLAYBACKCAMERA *PlaybackCamera;			/* 0x97608 */
 int dword_97614;						/* 0x97614 */
 int menuactive;							/* 0x9761C */
 int way_distance;						/* 0x97620 */
 int TimeToWay;							/* 0x9762C */
 short PlayerWaypoints;					/* 0x97634 */
+// NOTE: guess; the unread word at 0x97638 lies between PlayerWaypoints and glaunch.c's
+// quick_replay (0x9763C).
+static int replays_unused_97638;		/* 0x97638: never read */
 int AutoDirect;							/* 0x97648 */
 unsigned char playbackrun[3];			/* 0x97654 */
 SXYPAIR *PlayerWayRecordPtr;			/* 0x9765C */
 char CameraChanged;						/* 0x97660 */
 int maxpad;								/* 0x97664 */
 PADRECORD *gChaseStreamStart;			/* 0x9766C */
+char *replayBuffer;						/* 0x97670 */
+PADRECORD *ReplayStreams[3];			/* 0xBEED4 */
 PADRECORD *PadRecordBufferEnd[3];		/* 0xBEEE0 */
+// NOTE: guess; the 1024 unread bytes at 0xBEEEC lie between PadRecordBufferEnd and text.c's
+// fontinfo (0xBF2EC).
+static int replays_unused_BEEEC[256];	/* 0xBEEEC: never read */
 
 // [A]
 // The pad of a packed PADRECORD value, as cjpPlay and cjpRecord return it.
@@ -102,14 +117,6 @@ static void UnpackPad(unsigned int packed, unsigned int *ppad, char *psteer, cha
 	}
 	*ppad = packed & PAD_RECORD_MASK;
 }
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-unsigned char ReplayMode;	/* 0x96898 */
-char padRecordingActive[4];	/* 0x96DA0 */
-int ClearCameras;	/* 0x96DD8 */
-int ReplaySize;	/* 0x96DDC */
-char *replayBuffer;	/* 0x97670 */
-PADRECORD *ReplayStreams[3];	/* 0xBEED4 */
 
 // [0x1A94C] [D]
 // Steps the physics of the active traffic cars (levels 2 and 6 have no ControlAI).

@@ -1,19 +1,15 @@
 #include "driver.h"
-/* IDA folder: GAME\PRES.C, addresses 0x1CA270-0x1CA410.
+/* IDA folder: GAME\PRES.C, addresses 0x1CA270-0x1CA298.
    Driver 1 PSX - text colour fade (pres.c in the PC build).
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
 
-
-
-/* Extern data - owned by GAME\TEXT.C (0x97698). */
-
-/* Global state owned by GAME\PRES.C, in address order. */
+/* Data in address order. */
 char gFontFadeR;						/* 0x97680 */
 char gFontFadeG;						/* 0x97681 */
 char gFontFadeB;						/* 0x97682 */
-/* NOTE: gap 0x97683..0x9768B holds other folders' globals. */
+/* fontclutid (0x97684) and numLangStrings (0x97688) lie between, defined in text.c. */
 int gFontFadeTick;						/* 0x9768C */
 int gFontFadeTarget;					/* 0x97690 */
 

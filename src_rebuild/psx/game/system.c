@@ -22,13 +22,6 @@ char gDataFolder[64] = "DRIVER\\";
 char g_CurrentLevelFileName[64];		/* [A] REDRIVER2: the level file loadsectorsPC reads */
 #endif
 
-/* NOTE: file-local layouts from the IDB / PsyQ headers. */
-
-
-DB *current;							/* 0x97530 */
-DB *last;								/* 0x97524 */
-DB MPBuff[2];							/* 0xBDFA4 */
-
 /* The shared buffers (game/system.h). */
 #ifdef PSX
 char *_other_buffer = PSX_RAM(0xD0200);
@@ -98,38 +91,49 @@ void InitMemoryMap(void)
 #endif
 }
 
-/* PsyQ imports (declared here; provided by the platform layer). */
-
-
-
-/* Global state owned by GAME\SYSTEM.C, in address order. */
-static unsigned char reportModeParam[8];	/* 0x974FC, IDA name param.0 */
-static volatile unsigned char load_complete;		/* 0x9750C */
-static volatile unsigned char endread;			/* 0x9750D */
-static int load_current_sector;			/* 0x97510 */
-static int sectors_left;				/* 0x97514 */
-static char *current_address;			/* 0x9751C */
-static int DataFileSector;				/* 0x97520 */
-static char lastLoadedFile[128] = { 0 };	/* 0x8AB0C, IDA name byte_8AB0C */
-static CdlFILE searchFileInfo;			/* 0xBE1A4 */
-TILE clear_tile;					/* 0xBDF94 */
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* the RNC unpacker's words, inside its code (UnpackRNC, Unpack) */
 static int rncUnpackedSize;				/* 0x2613C */
 static short rncBitBuffer;				/* 0x2678E */
 static int rncOutputSize;				/* 0x26790 */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
 /* 0x86EC0 */
 char *LevelFiles[8] =
 {
 	"LEVELS\\MIAMI.LEV", "LEVELS\\FRISCO.LEV", "LEVELS\\IVIEW.LEV", "LEVELS\\LA.LEV",
 	"LEVELS\\FLAT.LEV", "LEVELS\\NEWYORK.LEV", "LEVELS\\TRAIN.LEV", "LEVELS\\CREDITS.LEV",
 };
-char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", 0, "MISSIONS\\MISSION.BLK" };	/* 0x8AAFC */
+// NOTE: guess, nothing reads PaletteFiles; it lies between LevelFiles and glaunch.c's
+// DentingFiles (0x86F00), so the owner file is ambiguous.
+/* 0x86EE0 */
+char *PaletteFiles[8] =
+{
+	"LEVELS\\MIAMI.plt", "LEVELS\\FRISCO.plt", "LEVELS\\iview.plt", "LEVELS\\LA.plt",
+	"LEVELS\\Flat.plt", "LEVELS\\NEWYORK.plt", "LEVELS\\TRAIN.plt", "LEVELS\\CREDITS.plt",
+};
+/* 0x8AAFC: only DataFiles[0] is looked up (Init_FileSystem) */
+char *DataFiles[4] = { "SOUND\\MUSIC.BIN", "DATA\\SKY.BIN", "DATA\\FONT2.BIN", "MISSIONS\\MISSION.BLK" };
+static char currentfilename[128] = { 0 };	/* 0x8AB0C, IDA name byte_8AB0C; D2 name */
 DRAW_MODE draw_mode_pal = { 0, 0, 0, 0, 512, 256, 0, 16 };	/* 0x8AB8C */
 DRAW_MODE draw_mode_ntsc = { 0, 8, 0, 8, 512, 240 };	/* 0x8AB9C */
-int DoNotSwap;	/* 0x96CB0 */
+int DoNotSwap;							/* 0x96CB0 */
 RECT16 frame_copy_rect = { 0, 0, 512, 240 };	/* 0x96E28 */
-XYPAIR citylumps[8][4];	/* 0xBE0A4 */
+static unsigned char reportModeParam[8];	/* 0x974FC, IDA name param.0 */
+static volatile unsigned char load_complete;	/* 0x9750C */
+static volatile unsigned char endread;	/* 0x9750D */
+static int load_current_sector;			/* 0x97510 */
+static int sectors_left;				/* 0x97514 */
+static int system_unused_97518;			/* 0x97518 */
+static char *current_address;			/* 0x9751C */
+static int DataFileSector;				/* 0x97520 */
+DB *last;								/* 0x97524 */
+// NOTE: guess, an unreferenced bss word between last and pad.c's padd (0x9752C); the owner file
+// is ambiguous.
+static int system_unused_97528;			/* 0x97528 */
+DB *current;							/* 0x97530 */
+TILE clear_tile;						/* 0xBDF94 */
+DB MPBuff[2];							/* 0xBDFA4 */
+XYPAIR citylumps[8][4];					/* 0xBE0A4 */
+static CdlFILE searchFileInfo;			/* 0xBE1A4 */
 
 // [0x12498] [D]
 int ClearMem(void *mem, int size)
@@ -288,7 +292,9 @@ void Unpack(const char *src, char *dst)
 	}
 }
 
-// [0x503F4] [D]
+// [0x503F4] [D] [A]
+// NOTE: [A] host build (USE_PC_FILESYSTEM): the lump tables are read from the level files in
+// gDataFolder first, as REDRIVER2; the CD path below is the original.
 void Init_FileSystem(void)
 {
 	int i, j;
@@ -371,7 +377,8 @@ void Init_FileSystem(void)
 }
 
 // loads whole file into buffer
-// [0x50E28] [D]
+// [0x50E28] [D] [A]
+// NOTE: [A] host build (USE_PC_FILESYSTEM): reads the file from gDataFolder first, as REDRIVER2.
 int Loadfile(char *name, char *addr)
 {
 #if USE_PC_FILESYSTEM
@@ -414,7 +421,9 @@ int Loadfile(char *name, char *addr)
 }
 
 // loads file partially into buffer
-// [0x50EC4] [D]
+// [0x50EC4] [D] [A]
+// NOTE: [A] host build (USE_PC_FILESYSTEM): reads the segment from gDataFolder first, as
+// REDRIVER2. The original's debug trap after the two printf messages is left out.
 int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 {
 #if USE_PC_FILESYSTEM
@@ -456,9 +465,9 @@ int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 	strcpy(namea, "\\DRIVER\\");
 	strcat(namea, name);
 	strcat(namea, ";1");
-	if ( strcmp(lastLoadedFile, namea) != 0 )
+	if ( strcmp(currentfilename, namea) != 0 )
 	{
-		strcpy(lastLoadedFile, namea);
+		strcpy(currentfilename, namea);
 		if ( CdSearchFile(&searchFileInfo, namea) == NULL )
 		{
 			printf("can't load %s\n", namea);
@@ -611,7 +620,9 @@ int loadsectorsPC(char* addr, int sector, int nsectors)
 
 #endif // USE_PC_FILESYSTEM
 
-// [0x512FC] [D]
+// [0x512FC] [D] [A]
+// NOTE: [A] host build (USE_PC_FILESYSTEM): loadsectorsPC reads the sectors from the current
+// level file, as REDRIVER2.
 void loadsectors(char *addr, int sector, int nsectors)
 {
 	CdlLOC pos;
@@ -712,8 +723,7 @@ void SetupDrawBuffer(void)
 	MPBuff[1].primptr = _primTab2;
 	MPBuff[0].ot = _OT1;
 	MPBuff[1].ot = _OT2;
-	((unsigned char *)&clear_tile)[3] = 3;
-	clear_tile.code = 96;
+	setTile(&clear_tile);
 	clear_tile.x0 = 0;
 	clear_tile.y0 = 0;
 	clear_tile.w = 512;

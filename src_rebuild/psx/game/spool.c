@@ -110,7 +110,9 @@ SPL_REGIONINFO_D1 spool_regioninfo[8];	/* 0xA7EA4 */
 int unpack_cellptr_tbl[3];	/* 0xA7F44 */
 int tsetinfo[32];	/* 0xA7F50 */
 int cell_slots_add[5];	/* 0xAA7D4 */
-int regions_unpacked[4];	/* 0xAAF90 */
+// NOTE: unnamed in the IDB: ProcessSpoolInfoLump fills it with -1 and nothing reads it; it is not
+// the map's regions_unpacked (0xA8024).
+static int dword_AAF90[4];	/* 0xAAF90 */
 int cell_objects_add[5];	/* 0xAB040 */
 
 // [0x32DEC] [D]
@@ -967,7 +969,7 @@ char *ProcessSpoolInfoLump(SXYPAIR *lumpData)
 	for (i = 0; i < 4; i++)
 	{
 		PVS_Buffers[i] = pvs;
-		regions_unpacked[i] = -1;
+		dword_AAF90[i] = -1;
 		cell_slots_add[i] = slots_count;
 		cell_objects_add[i] = objects_count;
 

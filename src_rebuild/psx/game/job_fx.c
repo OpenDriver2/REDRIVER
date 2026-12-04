@@ -32,33 +32,41 @@
 #define EXPLOSION_BAND_VERTS	18
 #define EXPLOSION_MIN_Z			33		/* a segment pair is drawn from this depth */
 
-/* Global state owned by GAME\JOB_FX.C, in address order. */
-MODEL *gBoxModelPtr;				/* 0x970C8 */
-int ExBoxDamage;					/* 0x97768 */
-int TriggerBomb;					/* 0x9776C */
-int dword_97770;					/* 0x97770, NOTE: the car x at InitCrate; nothing reads it */
-int dword_97774;					/* 0x97774, NOTE: the car z at InitCrate; nothing reads it */
-int ex_time;						/* 0x97778 */
-int last_vel_z;						/* 0x9777C */
-int last_vel_x;						/* 0x97780 */
-VECTOR x;							/* 0xC6CD8 */
-VECTOR ex_centre;					/* 0xC6CE8 */
-static SVECTOR explosion_verts[EXPLOSION_VERTS];	/* 0xC6CF8, unnamed in the IDB (initExplosion) */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-VECTOR crateVelocity;	/* 0x8BC34 */
-VECTOR crateLocation;	/* 0x8BC44 */
-int crateScale = 1200;	/* 0x8BC54 */
-int littleBoxWidth = 256;	/* 0x8BC58 */
-int littleBoxRange = 400;	/* 0x8BC5C */
-int crateWidth = 64;	/* 0x8BC60 */
-int crateLength = 32;	/* 0x8BC64 */
-int crateOffsetZ = 60;	/* 0x8BC68 */
-int crateOffsetY = 20;	/* 0x8BC6C */
-VECTOR Drift;	/* 0x8BC70 */
-MATRIX explosionMatrix;	/* 0x8BCC4 */
-int modelOtOffset = 14;	/* 0x96E6C */
-int explosionInitialised;	/* 0x96E74 */
+/* Data in address order. gBoxModelPtr (0x970C8) is general.c's. */
+VECTOR crateVelocity;					/* 0x8BC34 */
+VECTOR crateLocation;					/* 0x8BC44 */
+int crateScale = 1200;					/* 0x8BC54 */
+int littleBoxWidth = 256;				/* 0x8BC58 */
+int littleBoxRange = 400;				/* 0x8BC5C */
+int crateWidth = 64;					/* 0x8BC60 */
+int crateLength = 32;					/* 0x8BC64 */
+int crateOffsetZ = 60;					/* 0x8BC68 */
+int crateOffsetY = 20;					/* 0x8BC6C */
+VECTOR Drift;							/* 0x8BC70 */
+// NOTE: no xrefs; a byte-for-byte copy of cop_ai.c's octagonalDistanceTable (0x8BBF0), taken as
+// this file's own copy of the shared table (the IDB has 17 untyped dwords here).
+static unsigned char job_fx_unused_8BC80[68] = {	/* 0x8BC80 */
+	128, 128, 128, 128, 128, 128, 128, 128, 128, 129, 129, 129, 130, 130, 131, 131,
+	131, 132, 132, 133, 134, 134, 135, 136, 136, 137, 138, 138, 139, 140, 141, 142,
+	143, 144, 144, 145, 146, 147, 148, 149, 150, 152, 153, 154, 155, 156, 157, 158,
+	160, 161, 162, 163, 164, 166, 167, 168, 170, 171, 172, 174, 175, 176, 178, 179,
+	181
+};
+MATRIX explosionMatrix;					/* 0x8BCC4 */
+int modelOtOffset = 14;					/* 0x96E6C */
+static int job_fx_unused_96E70 = 0;		/* 0x96E70 */
+int explosionInitialised;				/* 0x96E74 */
+int ExBoxDamage;						/* 0x97768 */
+int TriggerBomb;						/* 0x9776C */
+int dword_97770;						/* 0x97770, NOTE: the car x at InitCrate; nothing reads it */
+int dword_97774;						/* 0x97774, NOTE: the car z at InitCrate; nothing reads it */
+int ex_time;							/* 0x97778 */
+int last_vel_z;							/* 0x9777C */
+int last_vel_x;							/* 0x97780 */
+VECTOR x;								/* 0xC6CD8 */
+VECTOR ex_centre;						/* 0xC6CE8 */
+/* 0xC6CF8, unnamed in the IDB (unk_C6CF8, unk_C6D88, unk_C6E18: one band each) */
+static SVECTOR explosion_verts[EXPLOSION_VERTS];
 
 // [0x661A8] [D]
 void InitCrate(void)
@@ -341,10 +349,10 @@ BOOL initExplosion(void)
 }
 
 // [A] one layer of the fireball: the explosionMatrix (size, turned by rot about y, y scaled by
-// 1/yscale) and quads of the first count * 2 band segments, two POLY_FT4 per step
+// 1/yscale) and quads of the first count * 2 band segments, two POLY_FT4 per step. The uv
+// words are stored whole, as the original: u0 v0 clut, u1 v1 tpage, u2 v2 pad2, u3 v3 pad3.
 static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned int colour,
-	unsigned short uv0, unsigned short clut, unsigned short uv1, unsigned short tpage,
-	unsigned short uv2, unsigned short uv3)
+	unsigned int uvClut, unsigned int uvTpage, unsigned int uv2, unsigned int uv3)
 {
 	MATRIX m;
 	SVECTOR *v;
@@ -391,18 +399,14 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 
 		setlen(a, 9);
 		setlen(b, 9);
-		*(unsigned short *)&a->u0 = uv0;
-		a->clut = clut;
-		*(unsigned short *)&a->u1 = uv1;
-		a->tpage = tpage;
-		*(unsigned short *)&a->u2 = uv2;
-		*(unsigned short *)&a->u3 = uv3;
-		*(unsigned short *)&b->u0 = uv0;
-		b->clut = clut;
-		*(unsigned short *)&b->u1 = uv1;
-		b->tpage = tpage;
-		*(unsigned short *)&b->u2 = uv2;
-		*(unsigned short *)&b->u3 = uv3;
+		*(unsigned int *)&a->u0 = uvClut;
+		*(unsigned int *)&a->u1 = uvTpage;
+		*(unsigned int *)&a->u2 = uv2;
+		*(unsigned int *)&a->u3 = uv3;
+		*(unsigned int *)&b->u0 = uvClut;
+		*(unsigned int *)&b->u1 = uvTpage;
+		*(unsigned int *)&b->u2 = uv2;
+		*(unsigned int *)&b->u3 = uv3;
 
 		addPrim(current->ot + (z >> 3), a);
 		addPrim(current->ot + (z >> 3), b);
@@ -420,13 +424,12 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 // of the first two bands growing faster; each drawn twice, turning with CameraCnt in opposite
 // ways. The smoke texture, its v pulled up by 8 at the far edge; fading from yellow to red.
 // Returns 0 (what the original leaves in $v0).
-// NOTE: the colour words keep the semitransparent FT4 code (0x2E) in their top byte, as the
-// original; the pads of the uv words get the low half only (the original stores whole words).
+// The colour words keep the semitransparent FT4 code (0x2E) in their top byte, as the original.
 BOOL DrawExplosion(int angle)
 {
 	VECTOR v;
-	unsigned short uv0, uv1, uv2, uv3;
-	unsigned short clut, tpage;
+	unsigned int uv0, uv1, uv2, uv3;
+	unsigned int uvClut, uvTpage;
 	unsigned int colour;
 	int age, fade, size;
 	int pass, rot;
@@ -442,10 +445,8 @@ BOOL DrawExplosion(int angle)
 		explosionInitialised = 1;
 	}
 
-	uv0 += 0x200;
-	uv1 += 0x200;
-	clut = smoke_texture.clutid;
-	tpage = smoke_texture.tpageid | TPAGE_SEMITRANS_ADD;
+	uvClut = (uv0 + 0x200) | ((unsigned int)smoke_texture.clutid << 16);
+	uvTpage = (uv1 + 0x200) | ((unsigned int)(smoke_texture.tpageid | TPAGE_SEMITRANS_ADD) << 16);
 
 	age = angle >> 4;
 	fade = 255 - age;
@@ -465,7 +466,7 @@ BOOL DrawExplosion(int angle)
 	{
 		rot = CameraCnt * (64 - pass * 90);
 		size = FIXED_ROUND(angle * (14240 - angle)) + 12;
-		DrawExplosionLayer(size, 1, rot, 12, colour, uv0, clut, uv1, tpage, uv2, uv3);
+		DrawExplosionLayer(size, 1, rot, 12, colour, uvClut, uvTpage, uv2, uv3);
 	}
 
 	/* the inner layer: halfway to white */
@@ -476,7 +477,7 @@ BOOL DrawExplosion(int angle)
 	{
 		rot = CameraCnt * (64 - pass * 90);
 		size = FIXED_ROUND(angle * (26240 - angle)) + 12;
-		DrawExplosionLayer(size, 16, rot, 8, colour, uv0, clut, uv1, tpage, uv2, uv3);
+		DrawExplosionLayer(size, 16, rot, 8, colour, uvClut, uvTpage, uv2, uv3);
 	}
 
 	return 0;
