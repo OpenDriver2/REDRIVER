@@ -1,5 +1,6 @@
 #include "driver.h"
-/* IDA folder: GAME\TEXTURE.C, addresses 0x317B0-0x52480.
+/* IDA folder: GAME\TEXTURE.C, addresses 0x317B0-0x52434, plus frontend._GetTextureDetails
+   (0x1C334C) in the frontend overlay.
    Driver 1 PSX - texture page/CLUT management and texture name lookup.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
@@ -9,42 +10,40 @@
 #include "../dr_types.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
-/* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
-/* Extern data - owned by other files. */
-
-/* Global state owned by GAME\TEXTURE.C, in address order. */
-int ShinyTexturePage;				/* 0x974B4 */
-XYPAIR *speclist;					/* 0x97548 */
-int icon_tpage;						/* 0x9754C */
-RECT16 clutpos;						/* 0x97550 */
-int texamount;						/* 0x97558 */
-int tpage_amount;					/* 0x9755C */
-int slotsused;						/* 0x97560 */
-TP *tpage_position;					/* 0x97564 */
-int nspecpages;						/* 0x97570 */
-RECT16 tpage;							/* 0x97574 */
-int NoTextureMemory;				/* 0x9757C */
-int icons_sector;					/* 0x97580 */
-int icons_nsectors;					/* 0x97584 */
-int icons_tpage2send;				/* 0x97588 */
-int nperms;							/* 0x9758C */
-int icons_slot;						/* 0x97590 */
-XYPAIR *permlist;					/* 0x97594 */
-RECT16 icons_clutpos;					/* 0x97598 */
-RECT16 mapclutpos;					/* 0x975A0 */
-RECT16 MapRect;						/* 0x975F0 */
-DVECTOR slot_clutpos[15];			/* 0xBE1BC */
-unsigned char tpageloaded[128];		/* 0xBE278 */
-int tpage_texamts[128];				/* 0xBE2F8 */
-unsigned char tpageslots[15];		/* 0xBE4F8 */
-TEXINF *tpage_ids[128];				/* 0xBE508 */
-DVECTOR slot_tpagepos[15];			/* 0xBE708 */
-
-
 /* Data owned by this file: the IDB types and initial values, in address order. */
-unsigned short texture_pages[128];	/* 0x86F30 */
+unsigned short texture_pages[128];		/* 0x86F30 */
 unsigned short texture_cluts[128][32];	/* 0x87030 */
-RECT16 fontclutpos;	/* 0x976A4 */
+int ShinyTexturePage;					/* 0x974B4 */
+XYPAIR *speclist;						/* 0x97548 */
+int icon_tpage;							/* 0x9754C */
+RECT16 clutpos;							/* 0x97550 */
+int texamount;							/* 0x97558 */
+int tpage_amount;						/* 0x9755C */
+int slotsused;							/* 0x97560 */
+TP *tpage_position;						/* 0x97564 */
+// NOTE: guess, an unreferenced word between main.c's texturename_buffer and nspecpages
+static int texture_unused_9756C;		/* 0x9756C */
+int nspecpages;							/* 0x97570 */
+RECT16 tpage;							/* 0x97574 */
+int NoTextureMemory;					/* 0x9757C */
+int icons_sector;						/* 0x97580 */
+int icons_nsectors;						/* 0x97584 */
+int icons_tpage2send;					/* 0x97588 */
+int nperms;								/* 0x9758C */
+int icons_slot;							/* 0x97590 */
+XYPAIR *permlist;						/* 0x97594 */
+RECT16 icons_clutpos;					/* 0x97598 */
+RECT16 mapclutpos;						/* 0x975A0 */
+RECT16 MapRect;							/* 0x975F0 */
+RECT16 fontclutpos;						/* 0x976A4 */
+DVECTOR slot_clutpos[15];				/* 0xBE1BC */
+// NOTE: guess, the unreferenced bss between slot_clutpos and tpageloaded
+static int texture_unused_BE1F8[32];	/* 0xBE1F8 */
+unsigned char tpageloaded[128];			/* 0xBE278 */
+int tpage_texamts[128];					/* 0xBE2F8 */
+unsigned char tpageslots[15];			/* 0xBE4F8 */
+TEXINF *tpage_ids[128];					/* 0xBE508 */
+DVECTOR slot_tpagepos[15];				/* 0xBE708 */
 
 // [0x317b0] [D]
 void InitTextureNames(void)
@@ -148,74 +147,40 @@ int ModelUsesTPage(MODEL *model, int tpageId)
 	}
 }
 
-// [0x5192c] [D]
+// [0x5192C] [D] [A]
+// NOTE: [A] when the name is not found, the original leaves tpan with the uninitialised stack
+// bytes of found_page/found_num; they are 0 here. It then returns the texture table of the last
+// page (NULL without pages).
 TEXINF *GetTEXINFName(char *name, TPAN *tpan)
 {
-	char *nametable = texturename_buffer;
-	int tpage = 0;
-	TEXINF *texinfs = 0;
-	unsigned char found_page = 0, found_num = 0;
-	TEXINF *result;
+	char *nametable;
+	TEXINF *texinfs;
+	int tpage;
+	int texnum;
 	int ntex;
 
-	if (tpage_amount <= 0)
+	nametable = texturename_buffer;
+	texinfs = NULL;
+
+	for (tpage = 0; tpage < tpage_amount; tpage++)
 	{
-		result = texinfs;
-	}
-	else
-	{
-		TEXINF **tpageId = tpage_ids;
-		int *texamt = tpage_texamts;
-		int texnum;
-		while (1)
+		ntex = tpage_texamts[tpage];
+		texinfs = tpage_ids[tpage];
+
+		for (texnum = 0; texnum < ntex; texnum++)
 		{
-			ntex = *texamt;
-			texinfs = *tpageId;
-			texnum = 0;
-			if (ntex > 0)
-				break;
-			++tpageId;
-			++tpage;
-			++texamt;
-			if (tpage >= tpage_amount)
-			{
-				result = texinfs;
-				goto done;
-			}
-		}
-		while (1)
-		{
-			result = &texinfs[texnum];
 			if (strcmp(&nametable[texinfs[texnum].nameoffset], name) == 0)
-				break;
-			++texnum;
-			if (texnum >= ntex)
 			{
-				++tpageId;
-				++tpage;
-				++texamt;
-				if (tpage >= tpage_amount)
-				{
-					result = texinfs;
-					goto done;
-				}
-				ntex = *texamt;
-				texinfs = *tpageId;
-				texnum = 0;
-				if (ntex <= 0)
-				{
-					result = texinfs;
-					goto done;
-				}
+				tpan->texture_page = tpage;
+				tpan->texture_number = texnum;
+				return &texinfs[texnum];
 			}
 		}
-		found_page = tpage;
-		found_num = texnum;
 	}
-done:
-	tpan->texture_page = found_page;
-	tpan->texture_number = found_num;
-	return result;
+
+	tpan->texture_page = 0;
+	tpan->texture_number = 0;
+	return texinfs;
 }
 
 // [0x51a40] [D]

@@ -53,10 +53,45 @@ void MatrixRotate(VECTOR4 *v);
 
 #define TPAGE_SEMITRANS_SUB		0x40	/* tpage abr 2: subtractive blending */
 
+/* Data owned by this file: the IDB types and initial values, in address order. */
+IVECTOR tyreGrassSmokePos = { 0, 50 };	/* 0x10420 */
+// NOTE: guess, the 7 words after the "CARSHAD" string of InitShadow (0x96954; the IDB shows them
+// as the tail of a char[36]): scratchpad addresses nothing references. They lie between
+// shadow.c's and draw.c's small data, so the owner file is ambiguous.
+static unsigned int shadow_unused_9695C[7] =	/* 0x9695C */
+{
+	0x1F800020, 0x1F800080, 0x1F800100, 0x1F800000, 0x1F800040, 0x1F800040, 0
+};
 /* NOTE: _numcv (0x97160) and _lastcv (0x97170) have no type in the IDB, so the data generator
    skips them; they are only used here. int as the decompile treats them. */
 int numcv;							/* 0x97160 */
+static int shadow_unused_97164[3];	/* 0x97164 */
 int lastcv;							/* 0x97170 */
+UV shadowuv;	/* 0x97174 */
+POLY_F3 *spolys;	/* 0x9717C */
+static int shadow_unused_97180;	/* 0x97180 */
+int gShadowTexturePage;	/* 0x97184 */
+int gShadowTextureNum;	/* 0x97188 */
+short light_col;	/* 0x97484 */
+int Cont[4];	/* 0xA1C08 */
+// NOTE: guess, the shadow_unused_A* blocks are the unreferenced bss between this file's items
+static int shadow_unused_A1C18[16];	/* 0xA1C18 */
+SVECTOR cv[12];	/* 0xA1C58 */
+static int shadow_unused_A1CB8[5];	/* 0xA1CB8 */
+int num_tyre_tracks[4];	/* 0xA1CCC */
+static int shadow_unused_A1CDC[256];	/* 0xA1CDC */
+IVECTOR tyre_save_positions[4];	/* 0xA20DC */
+IVECTOR tyre_new_positions[4];	/* 0xA211C */
+static int shadow_unused_A215C[4];	/* 0xA215C */
+#if 0 // [A] psx-pc: a PSX platform type (stage 4)
+POLY_FT4 shadowPolys[2][25];	/* 0xA216C */
+#endif
+static int shadow_unused_A293C[4];	/* 0xA293C */
+int smoke_count[4];	/* 0xA294C */
+TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
+static int shadow_unused_A5D5C[8];	/* 0xA5D5C */
+int tyre_track_offset[4];	/* 0xA5D7C */
+TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
 
 /* [A] psx-pc: the Glide state of the PC drawing (polydraw.c: its last_state values and
    SetTransparency modes, set the same way so polydraw and these share last_state / last_trans_on) */
@@ -93,21 +128,6 @@ static void SetPackedUV(unsigned char *uv, unsigned int packed)
 	uv[1] = (unsigned char)(packed >> 8);
 }
 
-/* Data owned by this file: the IDB types and initial values, in address order. */
-IVECTOR tyreGrassSmokePos = { 0, 50 };	/* 0x10420 */
-UV shadowuv;	/* 0x97174 */
-POLY_F3 *spolys;	/* 0x9717C */
-int gShadowTexturePage;	/* 0x97184 */
-int gShadowTextureNum;	/* 0x97188 */
-short light_col;	/* 0x97484 */
-int Cont[4];	/* 0xA1C08 */
-SVECTOR cv[12];	/* 0xA1C58 */
-int num_tyre_tracks[4];	/* 0xA1CCC */
-IVECTOR tyre_save_positions[4];	/* 0xA20DC */
-IVECTOR tyre_new_positions[4];	/* 0xA211C */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_FT4 shadowPolys[2][25];	/* 0xA216C */
-#endif
 /* [A] psx-pc: the tpage / clut words of the car shadow quads (shadowPolys of the PSX), set by
    InitShadow; the colour and u/v are SHADOW_GREY and shadowuv (PlaceShadowForCar) */
 static unsigned short shadowTPage;
@@ -117,10 +137,6 @@ static unsigned short shadowClut;
 static const SVECTOR *poolBase;
 static const VECTOR4 *poolViews;
 static int poolCount;
-int smoke_count[4];	/* 0xA294C */
-TYRE_TRACK track_buffer[4][64];	/* 0xA295C */
-int tyre_track_offset[4];	/* 0xA5D7C */
-TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
 
 /* [A] psx-pc: the tyre tracks of the PC version (game6.4g/shadow.c, handling.c CheckCarEffects /
    CheckOtherCarEffects): a ring of quads for each of the 4 wheels of the player (set 0) and of the
@@ -783,7 +799,7 @@ void InitTyreTracks(void)
 	PcTyreTracks_Reset();
 }
 
-// [0x299b8] [D]
+// [0x299B8] [D]
 // the rear wheel positions of the player (tracks 0, 1) or the tracked civilian car (tracks 2, 3)
 void GetTyreTrackPositions(int player_id)
 {
@@ -834,7 +850,7 @@ void GetTyreTrackPositions(int player_id)
 	}
 }
 
-// [0x29b88] [D]
+// [0x29B88] [D]
 void SetTyreTrackOldPositions(int player_id)
 {
 	if (player_id != 0)
@@ -844,7 +860,7 @@ void SetTyreTrackOldPositions(int player_id)
 	tyre_save_positions[player_id + 1] = tyre_new_positions[player_id + 1];
 }
 
-// [0x29c00] [D]
+// [0x29C00] [D]
 void AddTyreTrack(int wheel)
 {
 	IVECTOR *old;
@@ -910,9 +926,9 @@ void AddTyreTrack(int wheel)
 		}
 	}
 
-	angle = 2 * (-ratan2(old->vz - new_pos->vz, old->vx - new_pos->vx) & 0xFFF);
-	dz = TRACK_HALF_WIDTH * rcossin_tbl[angle + 1] / ONE;
-	dx = TRACK_HALF_WIDTH * rcossin_tbl[angle] / ONE;
+	angle = -ratan2(old->vz - new_pos->vz, old->vx - new_pos->vx);
+	dz = TRACK_HALF_WIDTH * RCOS(angle) / ONE;
+	dx = TRACK_HALF_WIDTH * RSIN(angle) / ONE;
 
 	if (num_tyre_tracks[wheel] == MAX_TYRE_TRACKS)
 	{
@@ -948,7 +964,7 @@ void AddTyreTrack(int wheel)
 	Cont[wheel] = 1;
 }
 
-// [0x2a084] [D] [A]
+// [0x2A084] [D] [A]
 // A continuing track (type 1) after a drawn quad reuses that quad's far edge (x2/x3) as its near
 // edge (x0/x1) and transforms only p3/p4. All other tracks transform p1..p4.
 // NOTE: [A] psx-pc: draws the PC tyre tracks of all 4 wheels through Glide (DrawPcTyreTracks: the
@@ -1111,7 +1127,7 @@ void DrawTyreTracks(void)
 #endif
 }
 
-// [0x2a5cc] [D] [A]
+// [0x2A5CC] [D] [A]
 // NOTE: [A] psx-pc: the shadow quads are drawn through Glide (PlaceShadowForCar): only the words
 // shadowTPage / shadowClut are kept, in place of shadowPolys[2][25].
 void InitShadow(void)
@@ -1202,7 +1218,7 @@ void InitShadow(void)
 #endif
 }
 
-// [0x2a808] [D] [A]
+// [0x2A808] [D] [A]
 // Splits the shadow quad sps into 2 x 4 quads (x0-x1 halved, x0-x2 quartered) and sorts each
 // strip by its own depth. Screen x/y and u/v are averaged as packed pairs, as the original does.
 // NOTE: the return value is a guess: v0 holds the 24-bit address of the last quad at the end.
@@ -1519,7 +1535,7 @@ static void PlaceShadowGrid(int id)
 	EnableDepthMask(depth_mask);
 }
 
-// [0x2adec] [D] [A]
+// [0x2ADEC] [D] [A]
 // shadowPoints 0, 1, 3 go to x0, x1, x3 and shadowPoint 2 to x2
 // NOTE: [A] psx-pc: draws the car shadow through Glide as the PC's DrawShadow (0x52263c): none on
 // water (ROADS_GetRouteData, as the PC's ROADS_GetRoadInfo); the detailed grid (PlaceShadowGrid)
@@ -1678,12 +1694,12 @@ void PlaceShadowForCar(int id)
 	else
 	{
 		db = current;
-		addPrim(&db->ot[(unsigned int)maxZ >> 3], sps);
+		addPrim(&db->ot[maxZ >> 3], sps);
 	}
 #endif
 }
 
-// [0x2b20c] [D]
+// [0x2B20C] [D]
 // Clips the polygon cv[lastcv - numcv + 1 .. lastcv] against z > 0 (Sutherland-Hodgman).
 // The vertices are walked down from lastcv; the result is written down from lastcv + 2, so it
 // overlaps the input it has already read. The colour in .pad is interpolated with x and y.
@@ -1809,7 +1825,7 @@ static void PoolDraw(int n, const VECTOR4 *p, const unsigned char *c)
 	EnableDepthMask(depth_mask);
 }
 
-// [0x2b560] [D] [A]
+// [0x2B560] [D] [A]
 // Clips the light pool polygon in cv[] against the four view frustum planes (each one turned
 // into z > 0 for clipAgainstZ, then turned back) and draws it as a fan of POLY_G3s at spolys.
 // NOTE: [A] psx-pc: the clipping stays (it decides whether the triangle is seen; cv, numcv and
@@ -1973,7 +1989,7 @@ void clippedPoly(void)
 #endif
 }
 
-// [0x2b9bc] [D] [A]
+// [0x2B9BC] [D] [A]
 // a light pool quad: v0 dark, v1 lit, v2/v3 dark. Quads too near the camera are clipped as two
 // triangles (v0 v1 v3, v2 v1 v3).
 // NOTE: [A] psx-pc: drawn through Glide (PoolDraw: additive, on the ground), the view vertices

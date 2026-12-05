@@ -1,40 +1,43 @@
 #include "driver.h"
-/* IDA folder: GAME\OVERLAY.C, addresses 0x53C88-0x6B1B8.
+/* IDA folder: GAME\OVERLAY.C, addresses 0x53C88-0x6ADFC.
    Driver 1 PSX - in-game overlays, compass, percentage bars and fullscreen map.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: primitive packets are written at the byte offsets the decompiler gives;
-   the compiler's overlaid stack objects are represented as char pointers. */
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
-
-
+/* Data in address order. */
 /* 0x8B180 */
-static COLOUR_BAND felonyColour[3] =
+COLOUR_BAND felonyColour[3] =
 {
 	{ { 0, 0, 255, 0 }, 0, 0 },
 	{ { 255, 0, 0, 0 }, 659, 0 },
 	{ { 0, 0, 255, 0 }, 4096, 2 },
 };
+/* 0x8B1A4: the damage bar, green at 0, red at 3686, flashing to black at 4096 (GameInit) */
+COLOUR_BAND playerDamageColour[3] =
+{
+	{ { 0, 255, 0, 0 }, 0, 0 },
+	{ { 255, 0, 0, 0 }, 3686, 0 },
+	{ { 0, 0, 0, 0 }, 4096, 2 },
+};
 /* 0x8B1C8 */
-static COLOUR_BAND damageColour[2] =
+COLOUR_BAND damageColour[2] =
 {
 	{ { 0, 255, 0, 0 }, 0, 0 },
 	{ { 255, 0, 0, 0 }, 4096, 0 },
 };
 /* 0x8B1E0 */
-static COLOUR_BAND freakColour[4] =
+COLOUR_BAND freakColour[4] =
 {
 	{ { 128, 128, 255, 0 }, 0, 0 },
 	{ { 0, 255, 0, 0 }, 3072, 0 },
 	{ { 255, 255, 0, 0 }, 4095, 2 },
 	{ { 86, 53, 13, 0 }, 4096, 0 },
 };
-/* 0x8B210: drawNBaseU/V plus the three N offsets used by DrawN. */
 static int drawNBaseU = -2;				/* 0x8B210 */
 static int drawNBaseV = 3;				/* 0x8B214 */
-static int drawNOffsets[6] = { -2, -3, 2, 3, 2, -3 }; /* 0x8B218 */
+static int drawNOffsets[6] = { -2, -3, 2, 3, 2, -3 }; /* 0x8B218: the three other points of the N */
 /* 0x8B230: per-city compass direction (x, z), 7 levels. */
 static int compassOffsets[14] =
 {
@@ -46,13 +49,15 @@ static int compassOffsets[14] =
 	9, 18,
 	9, 18,
 };
-PERCENTAGE_BAR FreakBar;			/* 0xBE774 */
-PERCENTAGE_BAR FelonyBar;			/* 0xBE998 */
-unsigned char OverlayFlashValue;	/* 0x975E0 */
-unsigned short MapClut;			/* 0x975FC */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-PERCENTAGE_BAR DamageBar;	/* 0xBE9C4 */
+unsigned char OverlayFlashValue;		/* 0x975E0 */
+/* NOTE: never read; placed here as neighbours of OverlayFlashValue (guess, they may belong to
+   mission/dms.c, which owns 0x975DC and 0x975EC). */
+static int overlay_unused_975E4;		/* 0x975E4 */
+static int overlay_unused_975E8;		/* 0x975E8 */
+unsigned short MapClut;					/* 0x975FC */
+PERCENTAGE_BAR FreakBar;				/* 0xBE774 */
+PERCENTAGE_BAR FelonyBar;				/* 0xBE998 */
+PERCENTAGE_BAR DamageBar;				/* 0xBE9C4 */
 
 // [A]
 // A D2_VERT at x, y with a colour (the untextured primitives of the overlays).
@@ -284,7 +289,7 @@ void DisplayOverlays(void)
 	else
 	{
 		blink = CameraCnt % 16;
-		if ( blink >= 8 )
+		if ( (unsigned char)blink >= 8 )	/* andi 0xFF, sltiu */
 			blink = 16 - blink;
 		OverlayFlashValue = blink;
 		if ( gShowMap != 0 )

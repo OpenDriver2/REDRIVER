@@ -1,10 +1,9 @@
 #include "driver.h"
-/* IDA folder: GAME\PAUSE.C, addresses 0x6BD58-0x6D4BC.
-   Driver 1 PSX - pause menus, item handlers and score-position lookup.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: the repeated `unselfunc() for every row` blocks in ShowPauseMenu are
-   folded into the SelectMenu helper; them there are the same calls in the same
-   order, with the same ActiveMenuItem writes. */
+/* Driver 1 PSX - the pause menu and the menus shown when a game ends: the item handlers,
+   the menu input and ShowPauseMenu.
+   IDA folder: GAME\PAUSE.C, addresses 0x6BD58-0x6D56C (musicvolume_selfunc/unselfunc at
+   0x6C020-0x6C078 are in frontend/soundoptions.c, nullsub_5 at 0x6C8CC in main.c).
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include <stdio.h>
 #include <string.h>
@@ -14,14 +13,43 @@
 #define PT(x, y, just, text, r, g, b, a) { (x), (y), (just), { 0, 0, 0 }, (text), (r), (g), (b), (a) }
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
 
+#define VOLUME_MIN				(-10000)	/* gMasterVolume / gMusicVolume: -10000..0 ... */
+#define VOLUME_STEP				100			/* ... changed by this per frame, shown as 0..100 */
+#define VOLUME_SLIDER_SFX		1			/* VolumeSlider: the Sfx Volume row is selected */
+#define VOLUME_SLIDER_MUSIC		2			/* VolumeSlider: the Music Volume row is selected */
+#define PAUSE_RETURN_NONE		(-1)		/* PauseReturnValue */
+#define PAUSE_RETURN_RESTART	1
+#define PAUSE_RETURN_QUIT		2
+#define PAUSE_RETURN_REPLAY		3
+#define PAUSE_SHOWMAP_RESULT	9			/* HandlePauseMenu: the row selected when the map is closed */
+#define PAUSE_MESSAGE_Y			120			/* the controller messages */
+#define PAUSE_STRING_SHOW_MAP	2			/* pauseStrings[]: the only entry read */
 
+#define REPLAY_BUFFER_SIZE		0x3E00		/* SaveReplay: the replay buffer passed to the memory card */
+#define SAVE_GAME_SIZE			0x1E00		/* SaveGame: the size passed with gSaveData (SAVE_DATA is smaller) */
 
-/* Forward declarations of the menu callbacks (defined below). */
+/* Data in address order. */
 
-/* ---- strings, in address order ---- */
-
-/* ---- menu tables, in address order ---- */
-static PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
+/* NOTE: the name is ours; the IDB names only [2] (off_8C388), the one entry the code reads
+   (ShowPauseMenu). Whether 0x8C380-0x8C3B0 is one table is a guess. */
+/* 0x8C380 */
+char *pauseStrings[13] =
+{
+	"Continue",
+	"Try Again",
+	"Show Map",
+	"MISSION OVER",
+	"DEMO COMPLETE",
+	"TRAINING FINISHED",
+	"Try It",
+	"View Demo",
+	"Try Again",
+	"Repeat Demo",
+	"-INTERVIEW FINISHED-",
+	"Are You Sure?",
+	"This will end your game.\nAre you Sure?",
+};
+PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
 {
 	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
 	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
@@ -36,7 +64,7 @@ static PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
 	PT(0, 203, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
+PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 10, 2),
@@ -50,7 +78,7 @@ static PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
 	PI(default_selfunc, default_unselfunc, showmap_func, 9, 9, 8, 10),
 	PI(default_selfunc, default_unselfunc, exit_func, 10, 10, 9, 1),
 };
-static PAUSE_TEXT pausetraining_text[9] =		/* 0x8C524 */
+PAUSE_TEXT pausetraining_text[9] =		/* 0x8C524 */
 {
 	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
 	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
@@ -62,7 +90,7 @@ static PAUSE_TEXT pausetraining_text[9] =		/* 0x8C524 */
 	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
+PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 7, 2),
@@ -73,7 +101,34 @@ static PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
 	PI(default_selfunc, default_unselfunc, default_func, 6, 6, 3, 7),
 	PI(default_selfunc, default_unselfunc, exit_func, 7, 7, 5, 1),
 };
-static PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
+PAUSE_TEXT pausenomap_text[11] =			/* 0x8C634 */
+{
+	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
+	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
+	PT(0, 113, 1, "Restart", 255, 255, 255, 255),
+	PT(0, 128, 1, "Sfx Volume", 255, 255, 255, 255),
+	PT(324, 128, 0, 0, 255, 255, 255, 255),
+	PT(0, 143, 1, "Music Volume", 255, 255, 255, 255),
+	PT(324, 143, 0, 0, 255, 255, 255, 255),
+	PT(190, 158, 1, "Film Director", 255, 255, 255, 255),
+	PT(190, 173, 1, "Quick Replay", 255, 255, 255, 255),
+	PT(0, 188, 1, "Exit", 255, 255, 255, 255),
+	PT(-1, -1, 0, 0, 255, 255, 255, 255),
+};
+PAUSE_ITEM pausenomap_items[10] =			/* 0x8C6E4 */
+{
+	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
+	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 9, 2),
+	PI(default_selfunc, default_unselfunc, restart_func, 2, 2, 1, 3),
+	PI(sfxvolume_selfunc, sfxvolume_unselfunc, default_func, 3, 3, 2, 5),
+	PI(default_selfunc, default_unselfunc, default_func, 4, 4, 2, 5),
+	PI(musicvolume_selfunc, musicvolume_unselfunc, default_func, 5, 5, 3, 7),
+	PI(default_selfunc, default_unselfunc, default_func, 6, 6, 3, 7),
+	PI(default_selfunc, default_unselfunc, filmdirector_func, 7, 7, 5, 8),
+	PI(default_selfunc, default_unselfunc, quickreplay_func, 8, 8, 7, 9),
+	PI(default_selfunc, default_unselfunc, exit_func, 9, 9, 8, 1),
+};
+PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
 {
 	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -83,7 +138,7 @@ static PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
 	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
+PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -92,7 +147,7 @@ static PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
 	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
-static PAUSE_TEXT gameoverscore_text[7] =		/* 0x8C854 */
+PAUSE_TEXT gameoverscore_text[7] =		/* 0x8C854 */
 {
 	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -102,7 +157,7 @@ static PAUSE_TEXT gameoverscore_text[7] =		/* 0x8C854 */
 	PT(0, 173, 1, "Enter Score", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
+PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -111,20 +166,20 @@ static PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
 	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
-static PAUSE_TEXT practiceover_text[4] =		/* 0x8C924 */
+PAUSE_TEXT practiceover_text[4] =		/* 0x8C924 */
 {
 	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Play Again", 255, 255, 255, 255),
 	PT(0, 128, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM practiceover_items[3] =		/* 0x8C964 */
+PAUSE_ITEM practiceover_items[3] =		/* 0x8C964 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, restart_func, 1, 1, 2, 2),
 	PI(default_selfunc, default_unselfunc, exit_func, 2, 2, 1, 1),
 };
-static PAUSE_TEXT missionover_text[8] =			/* 0x8C994 */
+PAUSE_TEXT missionover_text[8] =			/* 0x8C994 */
 {
 	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -135,7 +190,7 @@ static PAUSE_TEXT missionover_text[8] =			/* 0x8C994 */
 	PT(0, 188, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionover_items[7] =		/* 0x8CA14 */
+PAUSE_ITEM missionover_items[7] =		/* 0x8CA14 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 6, 2),
@@ -145,7 +200,7 @@ static PAUSE_ITEM missionover_items[7] =		/* 0x8CA14 */
 	PI(default_selfunc, default_unselfunc, continue_func, 5, 5, 4, 6),
 	PI(default_selfunc, default_unselfunc, exit_func, 6, 6, 5, 1),
 };
-static PAUSE_TEXT missionover_nogame_text[7] =	/* 0x8CA84 */
+PAUSE_TEXT missionover_nogame_text[7] =	/* 0x8CA84 */
 {
 	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -155,7 +210,7 @@ static PAUSE_TEXT missionover_nogame_text[7] =	/* 0x8CA84 */
 	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionover_nogame_items[6] =	/* 0x8CAF4 */
+PAUSE_ITEM missionover_nogame_items[6] =	/* 0x8CAF4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -164,7 +219,7 @@ static PAUSE_ITEM missionover_nogame_items[6] =	/* 0x8CAF4 */
 	PI(default_selfunc, default_unselfunc, continue_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
-static PAUSE_TEXT missionover_nosave_text[6] =	/* 0x8CB54 */
+PAUSE_TEXT missionover_nosave_text[6] =	/* 0x8CB54 */
 {
 	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -173,7 +228,7 @@ static PAUSE_TEXT missionover_nosave_text[6] =	/* 0x8CB54 */
 	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionover_nosave_items[5] =	/* 0x8CBB4 */
+PAUSE_ITEM missionover_nosave_items[5] =	/* 0x8CBB4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 4, 2),
@@ -181,7 +236,7 @@ static PAUSE_ITEM missionover_nosave_items[5] =	/* 0x8CBB4 */
 	PI(default_selfunc, default_unselfunc, continue_func, 3, 4, 2, 4),
 	PI(default_selfunc, default_unselfunc, exit_func, 4, 4, 3, 1),
 };
-static PAUSE_TEXT missionover_noreplay_text[7] =	/* 0x8CC04 */
+PAUSE_TEXT missionover_noreplay_text[7] =	/* 0x8CC04 */
 {
 	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -191,7 +246,7 @@ static PAUSE_TEXT missionover_noreplay_text[7] =	/* 0x8CC04 */
 	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionover_noreplay_items[6] =/* 0x8CC74 */
+PAUSE_ITEM missionover_noreplay_items[6] =/* 0x8CC74 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -200,7 +255,7 @@ static PAUSE_ITEM missionover_noreplay_items[6] =/* 0x8CC74 */
 	PI(default_selfunc, default_unselfunc, continue_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
-static PAUSE_TEXT missionfailed_text[7] =		/* 0x8CCD4 */
+PAUSE_TEXT missionfailed_text[7] =		/* 0x8CCD4 */
 {
 	PT(240, 98, 1, "Mission Failed", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -210,7 +265,7 @@ static PAUSE_TEXT missionfailed_text[7] =		/* 0x8CCD4 */
 	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionfailed_items[6] =		/* 0x8CD44 */
+PAUSE_ITEM missionfailed_items[6] =		/* 0x8CD44 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -219,7 +274,7 @@ static PAUSE_ITEM missionfailed_items[6] =		/* 0x8CD44 */
 	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
-static PAUSE_TEXT missionfailed_noreplay_text[6] =/* 0x8CDA4 */
+PAUSE_TEXT missionfailed_noreplay_text[6] =/* 0x8CDA4 */
 {
 	PT(240, 98, 1, "Mission Failed", 255, 255, 64, 255),
 	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
@@ -228,7 +283,7 @@ static PAUSE_TEXT missionfailed_noreplay_text[6] =/* 0x8CDA4 */
 	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM missionfailed_noreplay_items[5] =/* 0x8CE04 */
+PAUSE_ITEM missionfailed_noreplay_items[5] =/* 0x8CE04 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 4, 2),
@@ -236,7 +291,7 @@ static PAUSE_ITEM missionfailed_noreplay_items[5] =/* 0x8CE04 */
 	PI(default_selfunc, default_unselfunc, restart_func, 3, 3, 2, 4),
 	PI(default_selfunc, default_unselfunc, exit_func, 4, 4, 3, 1),
 };
-static PAUSE_TEXT demoover_text[5] =			/* 0x8CE54 */
+PAUSE_TEXT demoover_text[5] =			/* 0x8CE54 */
 {
 	PT(240, 98, 1, "Demo Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
@@ -244,14 +299,14 @@ static PAUSE_TEXT demoover_text[5] =			/* 0x8CE54 */
 	PT(0, 143, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM demoover_items[4] =			/* 0x8CEA4 */
+PAUSE_ITEM demoover_items[4] =			/* 0x8CEA4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, viewagain_func, 1, 1, 3, 2),
 	PI(default_selfunc, default_unselfunc, tryit_func, 2, 2, 1, 3),
 	PI(default_selfunc, default_unselfunc, exit_func, 3, 3, 2, 1),
 };
-static PAUSE_TEXT trainingover_text[6] =		/* 0x8CEE4 */
+PAUSE_TEXT trainingover_text[6] =		/* 0x8CEE4 */
 {
 	PT(240, 98, 1, "Training Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
@@ -260,7 +315,7 @@ static PAUSE_TEXT trainingover_text[6] =		/* 0x8CEE4 */
 	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM trainingover_items[5] =		/* 0x8CF44 */
+PAUSE_ITEM trainingover_items[5] =		/* 0x8CF44 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, viewagain_func, 1, 1, 4, 2),
@@ -268,7 +323,7 @@ static PAUSE_ITEM trainingover_items[5] =		/* 0x8CF44 */
 	PI(default_selfunc, default_unselfunc, next_func, 3, 3, 2, 4),
 	PI(default_selfunc, default_unselfunc, exit_func, 4, 4, 3, 1),
 };
-static PAUSE_TEXT garagetrainingover_text[5] =	/* 0x8CF94 */
+PAUSE_TEXT garagetrainingover_text[5] =	/* 0x8CF94 */
 {
 	PT(240, 98, 1, "Garage Training Over", 255, 255, 64, 255),
 	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
@@ -276,62 +331,63 @@ static PAUSE_TEXT garagetrainingover_text[5] =	/* 0x8CF94 */
 	PT(0, 143, 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM garagetrainingover_items[4] =	/* 0x8CFE4 */
+PAUSE_ITEM garagetrainingover_items[4] =	/* 0x8CFE4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, viewagain_func, 1, 1, 3, 2),
 	PI(default_selfunc, default_unselfunc, tryit_func, 2, 2, 1, 3),
 	PI(default_selfunc, default_unselfunc, exit_func, 3, 3, 2, 1),
 };
-static PAUSE_TEXT areyousure_text[4] =			/* 0x8D024 */
+PAUSE_TEXT areyousure_text[4] =			/* 0x8D024 */
 {
 	PT(240, 98, 1, "Are You Sure?", 255, 255, 64, 255),
 	PT(220, 113, 0, "Yes", 255, 255, 255, 255),
 	PT(260, 113, 0, "No", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
-static PAUSE_ITEM areyousure_items[3] =			/* 0x8D064 */
+PAUSE_ITEM areyousure_items[3] =			/* 0x8D064 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, yes_func, 2, 2, 1, 1),
 	PI(default_selfunc, default_unselfunc, no_func, 1, 1, 2, 2),
 };
-static char aNoReplaySaveMissions[12] =			/* 0x8D094 */
+/* the missions that end without the Save Replay item / without the Save Game item */
+char NoReplaySaveMissions[12] =				/* 0x8D094 */
 {
 	54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, -1
 };
-static char aNoSaveGameMissions[12] =			/* 0x8D0A0 */
+char NoSaveGameMissions[12] =				/* 0x8D0A0 */
 {
 	4, 7, 55, 15, 16, 22, 59, 60, 30, 34, 51, -1
 };
+unsigned char SfxVolumeItem = 4;			/* 0x96EFC */
+unsigned char MusicVolumeItem = 6;			/* 0x96EFD */
+int allownameentry = 0;						/* 0x96F00 */
+int PauseMenuDone = 0;						/* 0x96F04 */
+int ActiveMenuItem = 1;						/* 0x96F08 */
+int BaseMenuItem = 1;						/* 0x96F0C */
+int PauseReturnValue = 0;					/* 0x96F10 */
+int VolumeSlider = 0;						/* 0x96F14 */
+int PauseMode = 0;							/* 0x96F18 */
+char gNoReplaySaveAllowed = 0;				/* 0x96F1C */
+char gNoSaveGameAllowed[3] = { 0, 0, 0 };	/* 0x96F1D */
+char *RestartText = "Restart";				/* 0x96F20 */
+char *TryItText = "Try It";					/* 0x96F24 */
+int MenuChanged = 0;						/* 0x96F68 */
+char EmptyText[4] = { 0, 0, 0, 0 };			/* 0x96F70 */
+char SfxVolumeText[4];						/* 0x977B4 */
+char MusicVolumeText[4];					/* 0x977B8 */
+unsigned char gRaceIndex;					/* 0x977BC */
+PAUSE_TEXT *ActiveMenuText;					/* 0x977C0 */
+PAUSE_TEXT *BaseMenuText;					/* 0x977C4 */
+int BaseMenuNumItems;						/* 0x977C8 */
+PAUSE_ITEM *ActiveMenu;						/* 0x977CC */
+PAUSE_ITEM *BaseMenu;						/* 0x977D0 */
 
-/* ---- globals, in address order ---- */
-static unsigned char SfxVolumeItem = 4;			/* 0x96EFC */
-static unsigned char MusicVolumeItem = 6;		/* 0x96EFD */
-static char gNoSaveGameAllowed[3];				/* 0x96F1D */
-char gNoReplaySaveAllowed;				/* 0x96F1C */
-static char EmptyText[4] = { 0, 0, 0, 0 };		/* 0x96F70 */
-static char *off_8C388 = "Show Map";			/* 0x8C388 */
-static char SfxVolumeText[4];					/* 0x977B4 */
-static char MusicVolumeText[4];					/* 0x977B8 */
-PAUSE_TEXT *ActiveMenuText;				/* 0x977C0 */
-static PAUSE_TEXT *BaseMenuText;				/* 0x977C4 */
-static int BaseMenuNumItems;					/* 0x977C8 */
-static PAUSE_ITEM *ActiveMenu;					/* 0x977CC */
-static PAUSE_ITEM *BaseMenu;					/* 0x977D0 */
-static int PauseMode;							/* 0x? */
-static int PauseReturnValue;					/* 0x? */
-static int PauseMenuDone;						/* 0x? */
-static int allownameentry;						/* 0x? */
-static int MenuChanged;							/* 0x96F68 */
-int VolumeSlider;						/* 0x96F14 */
-int gTrainingLessonPassed;				/* 0x? */
-static char *RestartText = "Restart";			/* 0x96F20 */
-static char *TryItText = "Try It";				/* 0x96F24 */
-static int BaseMenuItem;						/* 0x? */
-
-
-/* helper used by ShowPauseMenu (see NOTE in the file header) */
+// [A]
+// NOTE: ShowPauseMenu repeats this block for every end menu: the menu becomes the base and
+// the active one, every row is unselected and row 1 selected (the same calls in the same
+// order, with the same ActiveMenuItem writes).
 static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 {
 	int i;
@@ -341,24 +397,16 @@ static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 	BaseMenu = items;
 	ActiveMenuText = text;
 	BaseMenuText = text;
-	for ( i = 0; i < count; ++i )
-	{
-		PAUSE_ITEM *item = &items[i];
-		ActiveMenuItem = i;
-		item->unselfunc();
-	}
-	if ( count > 0 )
-	{
-		ActiveMenuItem = 1;
-		items[1].selfunc();
-	}
-}
 
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int gShowMap;	/* 0x967E8 */
-int pauseflag;	/* 0x9687C */
-int ActiveMenuItem = 1;	/* 0x96F08 */
-unsigned char gRaceIndex;	/* 0x977BC */
+	for (i = 0; i < count; i++)
+	{
+		ActiveMenuItem = i;
+		items[i].unselfunc();
+	}
+
+	ActiveMenuItem = 1;
+	items[1].selfunc();
+}
 
 // [0x6BD58] [D]
 void default_selfunc(void)
@@ -379,19 +427,18 @@ void default_unselfunc(void)
 }
 
 // [0x6BDA4] [D]
+// NOTE: the original is an empty function: the caller (HandlePauseMenu) takes whatever $v0
+// holds as the new row. It is never called: the volume rows do not act on Cross or Start.
 int default_func(void)
 {
-	/* NOTE: the IDB returns an uninitialised register here (an empty handler
-	   that is only used for the volume rows); keep that shape. */
-	int result;
-	return result;
+	return 0;
 }
 
 // [0x6BDAC] [D]
 int viewagain_func(void)
 {
 	game_over = 3;
-	PauseReturnValue = 1;
+	PauseReturnValue = PAUSE_RETURN_RESTART;
 	pauseflag = 0;
 	PauseMenuDone = 1;
 	return ActiveMenuItem;
@@ -411,7 +458,7 @@ int next_func(void)
 {
 	PauseMenuDone = 1;
 	gTrainingLessonPassed = 1;
-	PauseReturnValue = 1;
+	PauseReturnValue = PAUSE_RETURN_RESTART;
 	pauseflag = 0;
 	return ActiveMenuItem;
 }
@@ -431,7 +478,7 @@ int restart_func(void)
 	int result;
 
 	prev = ActiveMenuItem;
-	if ( GameType < 17 )
+	if ( GameType < GT_TRAILBLAZER )
 	{
 		result = PauseMode;
 		if ( PauseMode != 1 )
@@ -442,7 +489,7 @@ int restart_func(void)
 	result = 1;
 	if ( game_over != 0 )
 	{
-		PauseReturnValue = 1;
+		PauseReturnValue = PAUSE_RETURN_RESTART;
 		PauseMenuDone = result;
 		return ActiveMenuItem;
 	}
@@ -453,7 +500,7 @@ confirm:
 	ActiveMenuText = areyousure_text;
 	BaseMenuItem = prev;
 	SetupMenu(areyousure_items, 2, 2);
-	PauseReturnValue = 1;
+	PauseReturnValue = PAUSE_RETURN_RESTART;
 	return ActiveMenuItem;
 }
 
@@ -469,7 +516,7 @@ int exit_func(void)
 	ActiveMenuText = areyousure_text;
 	BaseMenuItem = prev;
 	SetupMenu(areyousure_items, 2, 2);
-	PauseReturnValue = 2;
+	PauseReturnValue = PAUSE_RETURN_QUIT;
 	ActiveMenuText[ActiveMenuItem].r = 255;
 	ActiveMenuText[ActiveMenuItem].g = 255;
 	ActiveMenuText[ActiveMenuItem].b = 255;
@@ -479,7 +526,7 @@ int exit_func(void)
 // [0x6BFC8] [D]
 void sfxvolume_selfunc(void)
 {
-	VolumeSlider = 1;
+	VolumeSlider = VOLUME_SLIDER_SFX;
 }
 
 // [0x6BFD8] [D]
@@ -491,9 +538,6 @@ void sfxvolume_unselfunc(void)
 	ActiveMenuText[ActiveMenuItem].b = 255;
 }
 
-/* NOTE: musicvolume_selfunc/unselfunc (0x6C020/0x6C030) are owned by
-   FRONTEND/SOUNDOPTIONS.C per the IDB folder; declared extern above. */
-
 // [0x6C078] [D]
 int filmdirector_func(void)
 {
@@ -503,11 +547,12 @@ int filmdirector_func(void)
 	ActiveMenuItem = 2;
 	MenuChanged = 1;
 	quick_replay = 0;
-	PauseReturnValue = 3;
+	PauseReturnValue = PAUSE_RETURN_REPLAY;
 	ActiveMenu = areyousure_items;
 	ActiveMenuText = areyousure_text;
 	BaseMenuItem = prev;
 	SetupMenu(areyousure_items, 2, 2);
+	PauseReturnValue = PAUSE_RETURN_REPLAY;
 	ActiveMenuText[ActiveMenuItem].r = 255;
 	ActiveMenuText[ActiveMenuItem].g = 255;
 	ActiveMenuText[ActiveMenuItem].b = 255;
@@ -520,13 +565,14 @@ int quickreplay_func(void)
 	int prev;
 
 	prev = ActiveMenuItem;
-	PauseReturnValue = 3;
+	PauseReturnValue = PAUSE_RETURN_REPLAY;
 	ActiveMenuItem = 3;
 	MenuChanged = 1;
 	ActiveMenu = areyousure_items;
 	ActiveMenuText = areyousure_text;
 	BaseMenuItem = prev;
 	SetupMenu(areyousure_items, 2, 2);
+	PauseReturnValue = PAUSE_RETURN_REPLAY;
 	ActiveMenuText[ActiveMenuItem].r = 255;
 	ActiveMenuText[ActiveMenuItem].g = 255;
 	ActiveMenuText[ActiveMenuItem].b = 255;
@@ -550,7 +596,7 @@ int SaveReplay(void)
 	last = &MPBuff[1];
 	MPBuff[0].primptr = MPBuff[0].primtab;
 	MPBuff[1].primptr = MPBuff[1].primtab;
-	CallMemoryCard(5, replayBuffer, 0x3E00u);
+	CallMemoryCard(5, replayBuffer, REPLAY_BUFFER_SIZE);
 	current = MPBuff;
 	last = &MPBuff[1];
 	InitMap();
@@ -581,9 +627,9 @@ int SaveGame(void)
 	gSaveData.mladder_level = mladder_level;
 	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	SetupMemCardScreen(1);
-	last->primptr = last->primtab;
 	current->primptr = current->primtab;
-	CallMemoryCard(4, &gSaveData, 0x1E00u);
+	last->primptr = last->primtab;
+	CallMemoryCard(4, &gSaveData, SAVE_GAME_SIZE);
 	current = MPBuff;
 	last = &MPBuff[1];
 	InitMap();
@@ -600,9 +646,9 @@ int yes_func(void)
 	int result;
 
 	result = 1;
-	if ( PauseReturnValue == 2 )
+	if ( PauseReturnValue == PAUSE_RETURN_QUIT )
 		game_over = 2;
-	else if ( PauseReturnValue == 1 )
+	else if ( PauseReturnValue == PAUSE_RETURN_RESTART )
 		game_over = 0;
 	PauseMenuDone = 1;
 	return result;
@@ -612,7 +658,7 @@ int yes_func(void)
 int no_func(void)
 {
 	MenuChanged = 1;
-	PauseReturnValue = -1;
+	PauseReturnValue = PAUSE_RETURN_NONE;
 	ActiveMenu = BaseMenu;
 	ActiveMenuText = BaseMenuText;
 	ActiveMenuItem = BaseMenuItem;
@@ -629,10 +675,10 @@ int showmap_func(void)
 }
 
 // [0x6C4A4] [D]
+// NOTE: an empty function as default_func; row 0 is never the selected one.
 int title_func(void)
 {
-	int result;
-	return result;
+	return 0;
 }
 
 // [0x6C4AC] [D]
@@ -659,69 +705,65 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 	{
 		gShowMap = 0;
 		DoNotSwap = 1;
-		return 9;
+		return PAUSE_SHOWMAP_RESULT;
 	}
 	if ( VolumeSlider != 0 )
 	{
-		if ( VolumeSlider == 1 )
+		if ( VolumeSlider == VOLUME_SLIDER_SFX )
 		{
-			if ( (padd & 0x2000) != 0 )
+			if ( (padd & MPAD_D_RIGHT) != 0 )
 			{
-				value = gMasterVolume + 100;
 				if ( gMasterVolume < 0 )
 				{
-					gMasterVolume += 100;
-					SetMasterVolume(value);
-					sprintf(SfxVolumeText, "%d", gMasterVolume / 100 + 100);
+					gMasterVolume += VOLUME_STEP;
+					SetMasterVolume(gMasterVolume);
+					sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
 					ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
 				}
 			}
-			else if ( padd < 0 )
+			else if ( (padd & MPAD_D_LEFT) != 0 )
 			{
-				value = gMasterVolume - 100;
-				if ( gMasterVolume >= -9999 )
+				if ( gMasterVolume > VOLUME_MIN )
 				{
-					gMasterVolume -= 100;
-					SetMasterVolume(value);
-					sprintf(SfxVolumeText, "%d", gMasterVolume / 100 + 100);
+					gMasterVolume -= VOLUME_STEP;
+					SetMasterVolume(gMasterVolume);
+					sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
 					ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
 				}
 			}
-			goto sliderDone;
 		}
-		if ( VolumeSlider != 2 )
-			goto sliderDone;
-		if ( (padd & 0x2000) != 0 )
+		else if ( VolumeSlider == VOLUME_SLIDER_MUSIC )
 		{
-			value = gMusicVolume + 100;
-			if ( gMusicVolume >= 0 )
-				goto sliderDone;
+			value = gMusicVolume;
+			if ( (padd & MPAD_D_RIGHT) != 0 )
+			{
+				if ( gMusicVolume < 0 )
+					value = gMusicVolume + VOLUME_STEP;
+			}
+			else if ( (padd & MPAD_D_LEFT) != 0 )
+			{
+				if ( gMusicVolume > VOLUME_MIN )
+					value = gMusicVolume - VOLUME_STEP;
+			}
+			if ( value != gMusicVolume )
+			{
+				gMusicVolume = value;
+				SetXMVolume(value);
+				sprintf(MusicVolumeText, "%d", gMusicVolume / VOLUME_STEP + 100);
+				ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
+			}
 		}
-		else if ( (padd & 0x8000) == 0 )
-			goto sliderDone;
-		else
-		{
-			value = gMusicVolume - 100;
-			if ( gMusicVolume < -9999 )
-				goto sliderDone;
-		}
-		gMusicVolume = value;
-		SetXMVolume(value);
-		sprintf(MusicVolumeText, "%d", gMusicVolume / 100 + 100);
-		ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
-sliderDone:
-		if ( VolumeSlider != 0 )
-			goto navigation;
 	}
-	if ( (paddp & 0x800) != 0 )
+	// Start acts on the row, but not while a volume row is selected
+	if ( VolumeSlider == 0 && (paddp & MPAD_START) != 0 )
 		newsel = items[newsel].func();
-navigation:
-	if ( (paddp & 0x10) != 0 )
+	if ( (paddp & MPAD_TRIANGLE) != 0 )
 	{
+		// back from Are You Sure, as no_func
 		if ( ActiveMenu == areyousure_items )
 		{
 			MenuChanged = 1;
-			PauseReturnValue = -1;
+			PauseReturnValue = PAUSE_RETURN_NONE;
 			ActiveMenu = BaseMenu;
 			ActiveMenuText = BaseMenuText;
 			ActiveMenuItem = BaseMenuItem;
@@ -730,21 +772,21 @@ navigation:
 			return ActiveMenuItem;
 		}
 	}
-	else if ( (paddp & 0x1000) != 0 )
+	else if ( (paddp & MPAD_D_UP) != 0 )
 	{
 		newsel = items[newsel].u;
 	}
-	else if ( (paddp & 0x4000) != 0 )
+	else if ( (paddp & MPAD_D_DOWN) != 0 )
 	{
 		newsel = items[newsel].d;
 	}
 	else if ( VolumeSlider == 0 )
 	{
-		if ( (paddp & 0x40) != 0 )
+		if ( (paddp & MPAD_CROSS) != 0 )
 			newsel = items[newsel].func();
-		else if ( paddp < 0 )
+		else if ( (paddp & MPAD_D_LEFT) != 0 )
 			newsel = items[newsel].l;
-		else if ( (paddp & 0x2000) != 0 )
+		else if ( (paddp & MPAD_D_RIGHT) != 0 )
 			newsel = items[newsel].r;
 	}
 	result = newsel;
@@ -768,62 +810,57 @@ navigation:
 void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection)
 {
 	int i;
-	void (*unselfunc)(void);
-	void (*selfunc)(void);
 
 	for ( i = 0; i < numItems; ++i )
 	{
-		unselfunc = menu[i].unselfunc;
 		ActiveMenuItem = i;
-		unselfunc();
+		menu[i].unselfunc();
 	}
-	selfunc = menu[selection].selfunc;
 	ActiveMenuItem = selection;
-	selfunc();
+	menu[selection].selfunc();
 }
 
 // [0x6C964] [D]
-int ShowPauseMenu(int mode)
+int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 {
 	char skipframe;
-	int result;
 	int i;
-	PAUSE_ITEM *menu;
 	PAUSE_TEXT *t;
-	char *msg;
+	char *cursor;
 	int score[2];
 
 	PauseSound();
 	skipframe = 1;
+
+	// the score may be entered when it makes the table and no cheat helped
+	allownameentry = 0;
+	if ( mission.active == 0
+		&& (gPracticeMode == 0 || GameType != GT_DIRTTRACK)
+		&& ((GameType != GT_CHECKPOINT && GameType != GT_DIRTTRACK) || mission.objective != MISSION_OBJ_FAILED)
+		&& gCheatFlags.RearWheelSteer == 0
+		&& gCheatFlags.MiniCars == 0
+		&& gCheatFlags.Stilts == 0
+		&& gCheatFlags.LowGravity == 0 )
 	{
-		int scorePosition;
+		// NOTE: the second word is the address of mission.count, as in the original
 		score[1] = (int)&mission.count;
 		score[0] = mission.timer;
-		scorePosition = FindPlayerScorePosition(score, GameType, gRaceIndex);
-		allownameentry = mission.active == 0
-			&& (gPracticeMode == 0 || GameType != 22)
-			&& (GameType != 18 && GameType != 22 || mission.objective != 4080)
-			&& gCheatFlags.RearWheelSteer == 0
-			&& gCheatFlags.MiniCars == 0
-			&& gCheatFlags.Stilts == 0
-			&& gCheatFlags.LowGravity == 0
-			&& scorePosition == 1;
+		allownameentry = FindPlayerScorePosition(score, GameType, gRaceIndex) == 1;
 	}
 	gNoSaveGameAllowed[0] = 0;
 	gNoReplaySaveAllowed = 0;
-	if ( GameType == 5 )
+	if ( GameType == GT_MISSION )
 	{
-		char *cursor;
-		if ( aNoSaveGameMissions[0] != -1 )
+		if ( NoSaveGameMissions[0] != -1 )
 		{
-			cursor = aNoSaveGameMissions;
+			cursor = NoSaveGameMissions;
 			do
 				gNoSaveGameAllowed[0] = gCurrentMissionNumber == *cursor++;
 			while ( *cursor != -1 && gNoSaveGameAllowed[0] == 0 );
 		}
-		if ( aNoReplaySaveMissions[0] != -1 && gNoReplaySaveAllowed == 0 )
+		if ( NoReplaySaveMissions[0] != -1 && gNoReplaySaveAllowed == 0 )
 		{
-			cursor = aNoReplaySaveMissions;
+			cursor = NoReplaySaveMissions;
 			do
 				gNoReplaySaveAllowed = gCurrentMissionNumber == *cursor++;
 			while ( *cursor != -1 && gNoReplaySaveAllowed == 0 );
@@ -837,7 +874,7 @@ int ShowPauseMenu(int mode)
 	StopPadVibration();
 	ReadInput();
 	PauseMode = mode;
-	PauseReturnValue = -1;
+	PauseReturnValue = PAUSE_RETURN_NONE;
 	PauseMenuDone = 0;
 	for ( i = 0; i < 3; ++i )
 	{
@@ -846,9 +883,9 @@ int ShowPauseMenu(int mode)
 	}
 	ActiveMenuItem = 1;
 	areyousure_items[1].selfunc();
-	if ( mode != 0 )
+	if ( mode != PM_PAUSE )
 	{
-		if ( GameType == 3 )
+		if ( GameType == GT_TRAINING )
 		{
 			if ( gTrainingDemo == 1 )
 				SelectMenu(demoover_items, demoover_text, 4);
@@ -857,9 +894,9 @@ int ShowPauseMenu(int mode)
 			else
 				SelectMenu(garagetrainingover_items, garagetrainingover_text, 4);
 		}
-		else if ( GameType == 5 )
+		else if ( GameType == GT_MISSION )
 		{
-			if ( mode == 2 )
+			if ( mode == PM_GAMEOVER )
 			{
 				if ( gNoReplaySaveAllowed != 0 )
 					SelectMenu(missionfailed_noreplay_items, missionfailed_noreplay_text, 5);
@@ -889,9 +926,9 @@ int ShowPauseMenu(int mode)
 	}
 	else
 	{
-		sprintf(SfxVolumeText, "%d", gMasterVolume / 100 + 100);
-		sprintf(MusicVolumeText, "%d", gMusicVolume / 100 + 100);
-		if ( GameType == 22 )
+		sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
+		sprintf(MusicVolumeText, "%d", gMusicVolume / VOLUME_STEP + 100);
+		if ( GameType == GT_DIRTTRACK )
 		{
 			BaseMenuNumItems = 8;
 			ActiveMenu = pausetraining_items;
@@ -900,7 +937,7 @@ int ShowPauseMenu(int mode)
 			BaseMenuText = pausetraining_text;
 			pausetraining_text[2].text = RestartText;
 		}
-		else if ( GameType == 3 )
+		else if ( GameType == GT_TRAINING )
 		{
 			BaseMenuNumItems = 8;
 			ActiveMenu = pausetraining_items;
@@ -917,7 +954,7 @@ int ShowPauseMenu(int mode)
 				pause_items[8].d = 9;
 				pause_items[10].u = 9;
 				pause_text[10].y = 203;
-				pause_text[9].text = off_8C388;
+				pause_text[9].text = pauseStrings[PAUSE_STRING_SHOW_MAP];
 			}
 			else
 			{
@@ -982,13 +1019,13 @@ int ShowPauseMenu(int mode)
 			else
 			{
 				SetTextColour(255, 255, 255);
-				PrintStringCentred("Unsupported Controller Connected", 120);
+				PrintStringCentred("Unsupported Controller Connected", PAUSE_MESSAGE_Y);
 			}
 		}
 		else
 		{
 			SetTextColour(255, 255, 255);
-			PrintStringCentred("No Controller Connected", 120);
+			PrintStringCentred("No Controller Connected", PAUSE_MESSAGE_Y);
 		}
 		if ( ActiveMenuItem != -1 )
 		{

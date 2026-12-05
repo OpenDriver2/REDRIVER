@@ -1,4 +1,4 @@
-/* IDA folder: GAME\LOADVIEW.C, addresses 0x505E0-0x50D48.
+/* IDA folder: GAME\LOADVIEW.C, addresses 0x505E0-0x50E28.
    Driver 1 PSX - loading bar, screen fades, loading screen and shutters.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
@@ -16,16 +16,19 @@ int FadingScreen;						/* 0x96CC4 */
 int loading_bar_pos;					/* 0x97504 */
 int load_steps;							/* 0x97508 */
 #if 0 // [A] psx-pc: a PSX platform type (stage 4)
+POLY_G4 fade_poly;						/* 0xBDEC0 */
+#endif
+// NOTE: guess: 12 bss bytes between fade_poly and fade_tpage_poly that nothing reads; kept here
+// as the neighbours are LOADVIEW.C data.
+static int loadview_unused_BDEE4[3];	/* 0xBDEE4 */
+#if 0 // [A] psx-pc: a PSX platform type (stage 4)
+POLY_GT4 fade_tpage_poly;				/* 0xBDEF0 */
+#endif
+#if 0 // [A] psx-pc: a PSX platform type (stage 4)
 DRAWENV load_draw;						/* 0xBDF24 */
 #endif
 #if 0 // [A] psx-pc: a PSX platform type (stage 4)
 DISPENV load_disp;						/* 0xBDF80 */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_G4 fade_poly;						/* 0xBDEC0 */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_GT4 fade_tpage_poly;				/* 0xBDEF0 */
 #endif
 /* [A] REDRIVER2: "fastLoadingScreens" in config.ini; loading screens and fades
    skip their VSync waits. */
@@ -57,9 +60,9 @@ void ShowLoading(void)
 		p.b0 = 0;
 		p.g2 = 0;
 		p.b2 = 0;
-		p.g1 = width;
+		p.g1 = (u_char)width;
 		p.b1 = 0;
-		p.g3 = width;
+		p.g3 = (u_char)width;
 		p.b3 = 0;
 		p.x0 = 32;
 		p.x1 = width + 32;
@@ -343,6 +346,7 @@ void ShowLoadingScreen(char *screen_name, int effect)
 	PsyX_EnableSwapInterval(1);
 #endif
 
+	/* the original then switches on GameLevel (cases 0-7); every case gives 32 */
 	loading_bar_pos = 0;
 	if ( gInFrontend != 0 )
 		load_steps = 32;

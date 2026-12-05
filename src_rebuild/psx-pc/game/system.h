@@ -94,6 +94,7 @@ DR_SIZE(SCRATCHPAD, 1024);
 /* ---- end of IDB types ---- */
 
 extern char *LevelFiles[8];                                                     /* 0x86EC0 */
+extern char *PaletteFiles[8];                                                   /* 0x86EE0 */
 extern char *DataFiles[4];                                                      /* 0x8AAFC */
 extern DRAW_MODE draw_mode_pal;                                                 /* 0x8AB8C */
 extern DRAW_MODE draw_mode_ntsc;                                                /* 0x8AB9C */

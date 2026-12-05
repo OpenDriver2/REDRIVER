@@ -2,11 +2,29 @@
 #ifndef DR_GAME_TILE_H
 #define DR_GAME_TILE_H
 
+extern unsigned int tiles_quad_indices[4];                                      /* 0x86F20 */
+extern unsigned int mesh_vertex_order_x4[5];                                    /* 0x89030 */
+extern unsigned int mesh_vertex_order_x1[2];                                    /* 0x89044 */
+extern unsigned int mesh_quad_indices_x1[4];                                    /* 0x8904C */
+extern unsigned int mesh_quad_indices_x4[16];                                   /* 0x8905C */
+extern DVECTOR *mesh_screen_ptr;                                                /* 0x96938 */
+extern DVECTOR *mesh_screen_ptr_alias;                                          /* 0x9693C */
+extern unsigned char *mesh_uv_ptr;                                              /* 0x96940 */
+extern short *mesh_depth_ptr;                                                   /* 0x96944 */
+extern DVECTOR *mesh_clip_xy_ptr;                                               /* 0x96948 */
+extern unsigned char *mesh_clip_uv_ptr;                                         /* 0x9694C */
+extern unsigned int *mesh_clip_colour_ptr;                                      /* 0x96950 */
+extern unsigned int mesh_clut;                                                  /* 0x97130 */
+extern unsigned int mesh_tpage;                                                 /* 0x97134 */
 extern int LowDetailColour;                                                     /* 0x97138 */
 extern unsigned short *Low2HighDetailTable;                                     /* 0x9713C */
 extern unsigned short *Low2LowerDetailTable;                                    /* 0x97140 */
 extern char *SubDivisionArrays;                                                 /* 0x9714C */
 extern int LowDetailColour2;                                                    /* 0x97150 */
+extern unsigned int *mesh_prim_link;                                            /* 0x97154 */
+extern int mesh_clip_count;                                                     /* 0x97158 */
+extern MVERTEX mesh_vertices[25];                                               /* 0xA1B00 */
+extern unsigned int mesh_clipped_verts[12];                                     /* 0xA1BC8 */
 
 void Tiles_StoreSXYLoadVerts(void);                                             /* 0x2686C */
 void Tiles_LoadVerts(void);                                                     /* 0x26878 */

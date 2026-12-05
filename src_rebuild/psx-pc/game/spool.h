@@ -119,7 +119,6 @@ extern SPL_REGIONINFO_D1 spool_regioninfo[8];                                   
 extern int unpack_cellptr_tbl[3];                                               /* 0xA7F44 */
 extern int tsetinfo[32];                                                        /* 0xA7F50 */
 extern int cell_slots_add[5];                                                   /* 0xAA7D4 */
-extern int regions_unpacked[4];                                                 /* 0xAAF90 */
 extern int cell_objects_add[5];                                                 /* 0xAB040 */
 
 void test_changemode(void);                                                     /* 0x32DEC */

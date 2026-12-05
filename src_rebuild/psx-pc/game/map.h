@@ -106,6 +106,7 @@ extern int cells_across_halved;                                                 
 extern int units_across_halved;                                                 /* 0x97398 */
 extern int pvs_square_sq;                                                       /* 0x973A8 */
 extern unsigned int RoadMapRegions[4];                                          /* 0x9E734 */
+extern int regions_unpacked[4];                                                 /* 0xA8024 */
 extern char CurrentPVS[7996];                                                   /* 0xA80C4 */
 extern char *PVS_Buffers[4];                                                    /* 0xAA7E8 */
 

@@ -41,6 +41,11 @@ unsigned short cd_icon[288] =
 int LoadingArea;	/* 0x969E8 */
 int spoolpos_reading;	/* 0x969EC */
 int spoolpos_writing;	/* 0x969F0 */
+// NOTE: guess, three zero words between spool.c's and pad.c's small data (0x96A00 = 9 follows,
+// before gDualShockMax); nothing reads them and the owner file is ambiguous
+static int spool_unused_969F4;	/* 0x969F4 */
+static int spool_unused_969F8;	/* 0x969F8 */
+static int spool_unused_969FC;	/* 0x969FC */
 char *target_address;	/* 0x971F0 */
 int current_sector;	/* 0x971F4 */
 int sectors_to_read;	/* 0x971F8 */
@@ -50,6 +55,10 @@ int switch_spooltype;	/* 0x97204 */
 int nTPchunks;	/* 0x97208 */
 int nTPchunks_reading;	/* 0x9720C */
 int nTPchunks_writing;	/* 0x97210 */
+// NOTE: guess, the spool_unused_* words below lie between this file's small common data and
+// nothing references them; the linker mixes other files' items into this range, so the owner
+// file is ambiguous
+static int spool_unused_97214;	/* 0x97214 */
 RECT16 tpage_send;	/* 0x97218 */
 int ntpages;	/* 0x97220 */
 int endchunk;	/* 0x97224 */
@@ -58,6 +67,7 @@ int new_area_location;	/* 0x97230 */
 int spoolpos;	/* 0x97234 */
 char *model_spool_buffer;	/* 0x97238 */
 SXYPAIR *Music_And_AmbientOffsets;	/* 0x9723C */
+static int spool_unused_97240;	/* 0x97240 */
 int loadbank_write;	/* 0x97244 */
 int models_ready;	/* 0x97248 */
 char *packed_cell_pointers;	/* 0x9724C */
@@ -68,10 +78,14 @@ short *unpack_roadm_src;	/* 0x9725C */
 int spoolseek;	/* 0x97260 */
 int NumAreas;	/* 0x97264 */
 int loadbank_read;	/* 0x97268 */
+static int spool_unused_9726C;	/* 0x9726C */
 u_char *AreaTPages;	/* 0x97270 */
 int sample_chunk;	/* 0x97274 */
+static int spool_unused_97278;	/* 0x97278 */
 int spool_regioncounter;	/* 0x9727C */
 int send_bank;	/* 0x97280 */
+static int spool_unused_97284;	/* 0x97284 */
+static int spool_unused_97288;	/* 0x97288 */
 short loading_region[4];	/* 0x9728C */
 AreaDataStr *AreaData;	/* 0x97294 */
 unsigned int spuaddress;	/* 0x9729C */
@@ -81,7 +95,9 @@ int unpack_roadinfo_flag;	/* 0x972A8 */
 unsigned short *spoolinfo_offsets;	/* 0x972AC */
 int spoolcounter;	/* 0x972B0 */
 int tsetcounter;	/* 0x972B4 */
+static int spool_unused_972B8;	/* 0x972B8 */
 int spool_regionpos;	/* 0x972BC */
+static int spool_unused_972C4;	/* 0x972C4, after map.c's LoadedArea (0x972C0) */
 int *unpack_roadi_dest;	/* 0x972C8 */
 int *unpack_roadi_src;	/* 0x972CC */
 unsigned short *newmodels;	/* 0x972D0 */
@@ -90,12 +106,16 @@ int spoolerror;	/* 0x972D8 */
 #if 0 // [A] psx-pc: a PSX platform type (stage 4)
 POLY_FT4 cd_sprite;	/* 0xA7B3C */
 #endif
+// NOTE: guess, 64 unreferenced bytes between cd_sprite and spooldata
+static int spool_unused_A7B64[16];	/* 0xA7B64 */
 SPOOLQ spooldata[48];	/* 0xA7BA4 */
 SPL_REGIONINFO_D1 spool_regioninfo[8];	/* 0xA7EA4 */
 int unpack_cellptr_tbl[3];	/* 0xA7F44 */
 int tsetinfo[32];	/* 0xA7F50 */
 int cell_slots_add[5];	/* 0xAA7D4 */
-int regions_unpacked[4];	/* 0xAAF90 */
+// NOTE: unnamed in the IDB: ProcessSpoolInfoLump fills it with -1 and nothing reads it; it is not
+// the map's regions_unpacked (0xA8024).
+static int dword_AAF90[4];	/* 0xAAF90 */
 int cell_objects_add[5];	/* 0xAB040 */
 
 // [0x32DEC] [D]
@@ -302,6 +322,7 @@ void FEInitCdIcon(void)
 	LoadImage(&rect, (u_long *)&cd_icon[24]);
 
 	setPolyFT4(&cd_sprite);
+	setSemiTrans(&cd_sprite, 1);
 	setRGB0(&cd_sprite, 128, 128, 128);
 
 	setUV4(&cd_sprite, 0, 172, 32, 172, 0, 204, 32, 204);
@@ -968,7 +989,7 @@ char *ProcessSpoolInfoLump(SXYPAIR *lumpData)
 	for (i = 0; i < 4; i++)
 	{
 		PVS_Buffers[i] = pvs;
-		regions_unpacked[i] = -1;
+		dword_AAF90[i] = -1;
 		cell_slots_add[i] = slots_count;
 		cell_objects_add[i] = objects_count;
 
@@ -1107,6 +1128,7 @@ void ready_cb_textures(u_char intr, u_char *result)
 {
 	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
 #if 0
+	SPOOLQ *current;
 	CdlLOC pos;
 
 	if (intr == CdlDataReady)
@@ -1120,6 +1142,8 @@ void ready_cb_textures(u_char intr, u_char *result)
 
 		if (sectors_this_chunk == 0)
 		{
+			current = &spooldata[spoolpos_reading];
+
 			if (nTPchunks_reading != 0)
 				loadbank_read++;
 
@@ -1129,7 +1153,7 @@ void ready_cb_textures(u_char intr, u_char *result)
 			if (sectors_to_read != 0)
 			{
 				sectors_this_chunk = 4;
-				target_address = spooldata[spoolpos_reading].addr + 0x2000 * (loadbank_read & 1);
+				target_address = current->addr + 0x2000 * (loadbank_read & 1);
 			}
 			else
 			{
@@ -1141,7 +1165,8 @@ void ready_cb_textures(u_char intr, u_char *result)
 					nTPchunks_reading = 0;
 					sectors_to_read = 17;
 					sectors_this_chunk = 1;
-					target_address = spooldata[spoolpos_reading].addr + 0x4000;
+					/* the address of the entry just read, not of the next one */
+					target_address = current->addr + 0x4000;
 				}
 				else
 				{

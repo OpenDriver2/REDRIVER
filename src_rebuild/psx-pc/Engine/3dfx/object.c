@@ -128,17 +128,21 @@ void CalcObjectRotationMatrices_f(void)
 
 // [A]
 // NOTE: [A] psx-pc: the draw matrix of an angle: its rotation times the camera
-// (inv_camera_matrix_f), made once a frame (current_object_computed_value) as the PC's
-// calculated_matrix. The PC multiplied with MulMatrixB(camera_matrix, ...) in its own layout;
-// here the plain product (row form: model -> world -> view).
+// (inv_camera_matrix_f), made once a frame (DRAW_FRAME_TAG) as the PC's calculated_matrix. The PC
+// multiplied with MulMatrixB(camera_matrix, ...) in its own layout; here the plain product (row
+// form: model -> world -> view).
+// NOTE: [A] psx-pc: the frame tag is FrameCnt, not the PC's current_object_computed_value: the PSX
+// one (draw.c DrawMap) is FrameCnt & 0xFF and repeats every 256 frames, which would keep a matrix
+// of an angle not drawn since then.
+#define DRAW_FRAME_TAG	FrameCnt
 static MATRIX *ObjectDrawMatrix(int yang)
 {
 	CalcObjectRotationMatrices_f();
 
-	if (!calculated_matrix_valid[yang] || current_matrix_computed_val[yang] != current_object_computed_value)
+	if (!calculated_matrix_valid[yang] || current_matrix_computed_val[yang] != DRAW_FRAME_TAG)
 	{
 		MulMatrix(&object_matrix_f[yang], &inv_camera_matrix_f, &calculated_matrix[yang]);
-		current_matrix_computed_val[yang] = current_object_computed_value;
+		current_matrix_computed_val[yang] = DRAW_FRAME_TAG;
 		calculated_matrix_valid[yang] = 1;
 	}
 
@@ -150,11 +154,11 @@ static MATRIX *ObjectDrawMatrix(int yang)
 // face_camera_work (camera.c, made every frame) times the camera, once a frame
 static MATRIX *SpriteDrawMatrix(void)
 {
-	if (!sprite_matrix_valid || sprite_matrix_computed_val != current_object_computed_value)
+	if (!sprite_matrix_valid || sprite_matrix_computed_val != DRAW_FRAME_TAG)
 	{
 		PsxToFloatMatrix(&face_camera_work, &sprite_matrix_f);
 		MulMatrix(&sprite_matrix_f, &inv_camera_matrix_f, &sprite_draw_matrix);
-		sprite_matrix_computed_val = current_object_computed_value;
+		sprite_matrix_computed_val = DRAW_FRAME_TAG;
 		sprite_matrix_valid = 1;
 	}
 

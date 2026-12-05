@@ -51,6 +51,7 @@ extern unsigned char barrel_region_z;                                           
 extern int num_cars_drawn;                                                      /* 0x973B4 */
 extern int gForceLowDetailCars;                                                 /* 0x973B8 */
 extern int first_paletised_page;                                                /* 0x975CC */
+extern int carDistanceBuffer[1];                                                /* 0x97848 */
 extern int car_distance[25];                                                    /* 0x9784C */
 extern IMATRIX frustrum_matrix;                                                  /* 0xA5E1C */
 extern MATRIX2 CompoundMatrix[64];                                              /* 0xA5E3C */

@@ -1,7 +1,7 @@
 #include "driver.h"
 /* Driver 1 PSX - the path events: monorails, trams, boats, cars, the blimp, helicopters and
    planes that drive along hard-coded node paths. IDA folder: GAME\EVENT.C, addresses
-   0x3181C-0x3246C. D1 has no event scripts (the PC game and REDRIVER2 do); each level has a
+   0x3181C-0x32DEC. D1 has no event scripts (the PC game and REDRIVER2 do); each level has a
    list of PATH_EVENTs, set up by SetUpEvents and moved by StepEvents. */
 
 #include <stdio.h>
@@ -64,6 +64,11 @@
 
 /* The paths: EVENT_PATH_END, the nodes, EVENT_PATH_END. Events start at node 1 heading for
    node 2. NOTE: the names of the paths and events are ours (unnamed in the IDB). */
+
+/* NOTE: 0x894B8 (zero) is never read; placed here as the word before the first path (guess, it
+   may belong to draw.c after the DrawAllBuildings save area). */
+static int event_unused_894B8 = 0;			/* 0x894B8 */
+
 static EVENT_NODE HeliPath[5] = {			/* 0x894BC */
 	{ EVENT_PATH_END, EVENT_PATH_END }, { -538303, 615900 }, { -540665, 632932 }, { -548953, 787764 },
 	{ EVENT_PATH_END, EVENT_PATH_END }
@@ -187,6 +192,10 @@ SVECTOR TramSparkOffsets[4] = {				/* 0x89EC4 */
 	{ -600, -40, 350 }, { 600, -40, -350 }, { -600, -40, 350 }, { 600, -40, 350 }
 };
 
+/* NOTE: 0x971C4 and 0x971C8 are never read; placed here as the words before EventStarted
+   (guess, they may belong to smashable.c after model_draw_flag). */
+static int event_unused_971C4;				/* 0x971C4 */
+static int event_unused_971C8;				/* 0x971C8 */
 int EventStarted;							/* 0x971CC */
 int EventFinished;							/* 0x971D4 */
 int EventAtSpeed;							/* 0x971D8 */
@@ -227,8 +236,9 @@ static void ResetEvent(PATH_EVENT *ev)
 	ev->field_36 = 0;
 }
 
-// [0x3181C] [D]
-// NOTE: the original breaks into the debugger after the "not found" message; left out.
+// [0x3181C] [D] [A]
+// NOTE: the original breaks into the debugger (break 1 unless FrameCnt == 2019902241) after the
+// "not found" message; left out, the host has no debugger break there.
 void SetUpEvents(int level, int loadModels)
 {
 	PATH_EVENT **list;

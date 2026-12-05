@@ -149,7 +149,7 @@ MISSION_LOOKUP MissionLookup[12] =
 
 /* Data in address order (0x96FBC..0xBE9B4). All are global in the IDB. */
 char gWaitForTargetCar;			/* 0x96FBC */
-int HitLeadCar;					/* 0x97088 */
+/* HitLeadCar (0x97088) is in main.c's data. */
 int mission_target_set;			/* 0x975DC */
 int showMissionTarget;			/* 0x975EC */
 int zone_check_frame;			/* 0x97784 */

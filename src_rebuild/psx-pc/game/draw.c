@@ -14,6 +14,12 @@
 // [A] psx-pc: #include "../stubs.h" - not in psx-pc (the PsyCross host build only)
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
+// NOTE: the area where the asm DrawAllBuildings saves $ra and $s0-$s7 (IDB: tileDrawFunc,
+// dword_89498..dword_894B4); not used by the C DrawAllBuildings, kept as unused words.
+static int draw_unused_89494[9];	/* 0x89494 */
+// NOTE: [A] psx-pc: the polygon handler tables PolygonDrawFunction (0x89FFC), the unread one at
+// 0x8A0DC and modelPolyDrawFuncs (0x8A1BC) are not here: the PSX model polygon handlers are not
+// in psx-pc (the PC drawing draws the models).
 IMATRIX fixedMeshMatrix = { { { 4096 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x890BC */
 /* 0x89F1C */
 int PolySizes[56] =
@@ -24,8 +30,14 @@ int PolySizes[56] =
 };
 CELL_OBJECT **groundDebrisPtr = (CELL_OBJECT **)&ground_debris;	/* 0x9697C */
 int alleycount;	/* 0x96984 */
+// NOTE: guess - nothing reads the words at 0x96988, 0x9698C, 0x96994 and 0x9699C; they lie
+// between this file's small data, the owner file is not known.
+static int draw_unused_96988 = 0;	/* 0x96988 */
+static int draw_unused_9698C = 0;	/* 0x9698C */
 int gCarPalette;	/* 0x96990 */
+static int draw_unused_96994 = 255;	/* 0x96994 */
 int treecount;	/* 0x96998 */
+static int draw_unused_9699C = 0x1F800038;	/* 0x9699C */
 int lvl5MeshColour0 = 7640224;	/* 0x969A8 */
 int lvl5MeshColour1 = 6321286;	/* 0x969AC */
 int lvl5MeshColour2 = 3159092;	/* 0x969B0 */
@@ -38,7 +50,10 @@ unsigned char barrel_region_z;	/* 0x97318 */
 int num_cars_drawn;	/* 0x973B4 */
 int gForceLowDetailCars;	/* 0x973B8 */
 int first_paletised_page;	/* 0x975CC */
-int car_distance[25];	/* 0x9784C */
+// NOTE: the word before car_distance: the original's sort in DrawAllTheCars reads
+// car_distance[j - 1] through it; not read by the C.
+int carDistanceBuffer[1];	/* 0x97848 */
+int car_distance[MAX_CIV_AI_DATA];	/* 0x9784C */
 IMATRIX frustrum_matrix;	/* 0xA5E1C */
 MATRIX2 CompoundMatrix[64];	/* 0xA5E3C */
 CELL_OBJECT *anim_obj_buffer[20];	/* 0xA663C */
@@ -351,7 +366,7 @@ static void SetPsxBarrelEnd(int cellx, int cellz)
 	int i;
 
 	barrel_region_z = cellz / region_size;
-	zcell = cellz - (cellz / region_size) * region_size;
+	zcell = cellz - barrel_region_z * region_size;	/* the stored byte, as the original */
 
 	for (i = 0; i < 19; i++)
 	{
@@ -364,7 +379,7 @@ static void SetPsxBarrelEnd(int cellx, int cellz)
 
 	cx = cellx + 4;
 	barrel_region_x = cx / region_size;
-	xcell = cx - (cx / region_size) * region_size;
+	xcell = cx - barrel_region_x * region_size;	/* the stored byte, as the original */
 
 	for (i = 4; i < 15; i++)
 	{
@@ -391,7 +406,7 @@ static void MapPsxObject(CELL_OBJECT *cop)
 	model = modelpointers[cop->type];
 	shape_flags = model->shape_flags;
 
-	if (cop->pos.vx == -45678912 || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0 ||
+	if (cop->pos.vx == (int)OBJECT_SMASHED_MARK || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0 ||
 		FrustrumCheck(cop, model->bounding_sphere) == -1)
 		return;
 
@@ -442,7 +457,7 @@ static void MapPsxObject(CELL_OBJECT *cop)
 		{
 			cmat = &CompoundMatrix[cop->yang];
 
-			if (cmat->computed != (short)current_object_computed_value)
+			if (cmat->computed != current_object_computed_value)
 			{
 				cmat->computed = current_object_computed_value;
 				Draw_MulMatrix0(&inv_camera_matrix, &matrixtable[cop->yang], (IMATRIX *)cmat);
@@ -777,7 +792,7 @@ static void MapDrawObject(CELL_OBJECT *cop)
 	model = modelpointers[cop->type];
 	shape_flags = model->shape_flags;
 
-	if (cop->pos.vx == -45678912 || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0)
+	if (cop->pos.vx == (int)OBJECT_SMASHED_MARK || (shape_flags & SHAPE_FLAG_NOCOLLIDE) != 0)
 		return;
 
 	/* NOTE: [A] psx-pc: the lists are bounds checked (the PC checks them only in the top-down view) */
@@ -868,25 +883,27 @@ void DrawMap(void)
 		grTexFilterMode(GR_TMU0, GR_TEXTUREFILTER_POINT_SAMPLED, GR_TEXTUREFILTER_POINT_SAMPLED);
 
 	/* the view planes of DrawMapPSX: right, left, back (cos, sin) */
-	angle = (camera_angle.vy - FrAng / 2) & 0xFFF;
-	planes[1] = rcossin_tbl[angle * 2];
-	planes[0] = rcossin_tbl[angle * 2 + 1];
+	angle = camera_angle.vy - FrAng / 2;
+	planes[1] = RSIN(angle);
+	planes[0] = RCOS(angle);
 
-	angle = (camera_angle.vy + FrAng / 2) & 0xFFF;
-	planes[3] = rcossin_tbl[angle * 2];
-	planes[2] = rcossin_tbl[angle * 2 + 1];
+	angle = camera_angle.vy + FrAng / 2;
+	planes[3] = RSIN(angle);
+	planes[2] = RCOS(angle);
 
-	angle = (camera_angle.vy + 1024) & 0xFFF;
-	planes[5] = rcossin_tbl[angle * 2];
-	planes[4] = rcossin_tbl[angle * 2 + 1];
+	angle = camera_angle.vy + 1024;
+	planes[5] = RSIN(angle);
+	planes[4] = RCOS(angle);
 
 	treecount = 0;
 
 	if (gInMotel == 0)
 		UpdateAnimObjectLampPolys();
 
-	current_object_computed_value = FrameCnt;
-	mark = current_object_computed_value + 1;
+	current_object_computed_value = FrameCnt & 0xFF;
+	/* [A] psx-pc: the drawing's mark counts the whole FrameCnt (current_object_computed_value
+	   repeats every 256 frames) */
+	mark = FrameCnt + 1;
 
 	SetupDrawMapPSX(&cellx, &cellz, &ambient);
 
@@ -971,7 +988,7 @@ void DrawMap(void)
 				cell_index = cell_ptr->next;
 
 				/* the PSX window: the game state, once a frame (cop->pad) */
-				if (psx_cell && cop->pad != (unsigned char)current_object_computed_value)
+				if (psx_cell && cop->pad != current_object_computed_value)
 				{
 					MapPsxObject(cop);
 					cop->pad = current_object_computed_value;
@@ -1234,17 +1251,17 @@ void InitFrustrumMatrix(void)
 	int angle;
 
 	angle = -camera_angle.vy;
-	frustrum_matrix.m[0][0] = rcossin_tbl[(angle & 0xFFF) * 2];
+	frustrum_matrix.m[0][0] = RSIN(angle);
 	frustrum_matrix.m[0][1] = 0;
 	frustrum_matrix.m[0][2] = rcos(angle);
 
 	angle = FrAng - 1024 - camera_angle.vy;
-	frustrum_matrix.m[1][0] = rcossin_tbl[(angle & 0xFFF) * 2];
+	frustrum_matrix.m[1][0] = RSIN(angle);
 	frustrum_matrix.m[1][1] = 0;
 	frustrum_matrix.m[1][2] = rcos(angle);
 
 	angle = -camera_angle.vy - (FrAng - 1024);
-	frustrum_matrix.m[2][0] = rcossin_tbl[(angle & 0xFFF) * 2];
+	frustrum_matrix.m[2][0] = RSIN(angle);
 	frustrum_matrix.m[2][1] = 0;
 	frustrum_matrix.m[2][2] = rcos(angle);
 
@@ -1363,8 +1380,6 @@ char *decomp_asm(char *destBuffer, char *compressedData)
 // NOTE: D1 has no view argument. It collects the visible civilian cars within 27000 (Manhattan
 // X/Z distance from the camera), sorts them near to far and draws them with their model slot;
 // car id = AI slot + 1. When the primitive buffer runs low the rest go low detail.
-// NOTE: the loop covers 25 slots, the IDB types civilian_ai_data as [24] while its 0x7D0 bytes
-// hold 25 CIV_STATEs (80 bytes); the count is taken from the array until the IDB is fixed.
 void DrawAllTheCars(void)
 {
 	int i, j;
@@ -1376,7 +1391,7 @@ void DrawAllTheCars(void)
 	u_char sortId;
 	CIV_STATE *civ;
 	CAR_DATA *cp;
-	u_char carList[25];
+	u_char carList[MAX_CIV_AI_DATA];
 
 	cameraX = camera_position.vx;
 	cameraZ = camera_position.vz;
@@ -1384,7 +1399,7 @@ void DrawAllTheCars(void)
 	num_cars_drawn = 0;
 	numCars = 0;
 
-	for (i = 0; i < (int)(sizeof(civilian_ai_data) / sizeof(civilian_ai_data[0])); i++)
+	for (i = 0; i < MAX_CIV_AI_DATA; i++)
 	{
 		if (civilian_ai_data[i].ctrlState != 0 && PositionVisible(&car_data[i + 1].location) == 1)
 		{
@@ -2245,8 +2260,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 		*(unsigned int *)&p->x3 = MFC2(12);
 		*(unsigned short *)&p->u0 = poly[7] >> 16;
 		*(unsigned short *)&p->u1 = poly[7];
-		*(unsigned short *)&p->u2 = poly[8];
-		*(unsigned short *)&p->u3 = poly[8] >> 16;
+		*(unsigned int *)&p->u2 = poly[8];		/* pad1 = the high half, as the original */
+		*(unsigned int *)&p->u3 = poly[8] >> 16;
 		p->clut = clut;
 		p->tpage = tpage;
 		addPrim(entry, p);
@@ -2269,8 +2284,8 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	*(unsigned int *)&p->x3 = sxy1;
 	*(unsigned short *)&p->u0 = poly[3] >> 16;
 	*(unsigned short *)&p->u1 = poly[3];
-	*(unsigned short *)&p->u2 = poly[2];
-	*(unsigned short *)&p->u3 = poly[2] >> 16;
+	*(unsigned int *)&p->u2 = poly[2];		/* pad1 = the high half, as the original */
+	*(unsigned int *)&p->u3 = poly[2] >> 16;
 	p->clut = clut;
 	p->tpage = tpage;
 	addPrim(entry, p);
@@ -2376,6 +2391,7 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 	Draw_GenericModel(model, &drawmat, &view, 0xFF);
 
 	gTempCarUVPtr += model->num_polys;
+	/* NOTE: the original clears only the low byte (sb) of the int; the flag is 0 or 1 */
 	transparent = 0;
 #if 0
 	SVECTOR *vertices;
@@ -2463,6 +2479,7 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 		}
 	}
 
+	/* NOTE: the original clears only the low byte (sb) of the int; the flag is 0 or 1 */
 	transparent = 0;
 #endif
 }

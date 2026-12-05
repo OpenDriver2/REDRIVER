@@ -15,7 +15,6 @@ extern IVECTOR Drift;                                                           
 extern IMATRIX explosionMatrix;                                                  /* 0x8BCC4 */
 extern int modelOtOffset;                                                       /* 0x96E6C */
 extern int explosionInitialised;                                                /* 0x96E74 */
-extern MODEL *gBoxModelPtr;                                                     /* 0x970C8 */
 extern int ExBoxDamage;                                                         /* 0x97768 */
 extern int TriggerBomb;                                                         /* 0x9776C */
 extern int ex_time;                                                             /* 0x97778 */

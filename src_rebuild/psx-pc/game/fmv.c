@@ -7,6 +7,9 @@
 
 #include "../dr_types.h"
 
+#define NFMV_LOAD_ADDR		0xFF800					/* NFMV.EXE is loaded here (IDB nfmv_load_addr) ... */
+#define NFMV_EXEC_ADDR		(NFMV_LOAD_ADDR + 0x10)	/* ... its EXEC header follows (IDB nfmv_exec) */
+
 // [0x6D56C] [D]
 void ReInitSystem(void)
 {
@@ -40,12 +43,11 @@ void PlayRender(int render)
 	FreeXM();
 	SpuQuit();
 #ifdef PSX
-	/* NFMV.EXE goes to 0xFF800 (nfmv_load_addr), its EXEC header is at 0xFF810 (nfmv_exec) */
-	Loadfile("NFMV\\NFMV.EXE", PSX_RAM(0xFF800));
+	Loadfile("NFMV\\NFMV.EXE", PSX_RAM(NFMV_LOAD_ADDR));
 	EnterCriticalSection();
 	FlushCache();
 	ExitCriticalSection();
-	Exec((struct EXEC *)PSX_RAM(0xFF810), 1, (char **)render);
+	Exec((struct EXEC *)PSX_RAM(NFMV_EXEC_ADDR), 1, (char **)render);
 #else
 	// [A] NFMV.EXE is a PlayStation program; the host build has no FMV player yet
 	(void)render;

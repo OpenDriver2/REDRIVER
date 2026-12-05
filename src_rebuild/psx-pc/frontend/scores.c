@@ -1,9 +1,26 @@
 #include "driver.h"
-/* Driver 1 PSX - high score event menu and the name-entry keyboard drawing.
-   IDA folder: FRONTEND\SCORES.C, addresses 0x1C8018-0x1C863C (data 0x1C08C4-0x1CEDF4).
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. */
+/* IDA folder: FRONTEND\SCORES.C, addresses 0x1C8018-0x1C8640 (SetupEnterPlayerName at
+   0x1C8330-0x1C84C0 is in another folder).
+   Driver 1 PSX - high score event menu and the name-entry keyboard drawing. */
 
 #include "frontend.h"
+
+#define SCORES_MENU_COUNT		3		/* SelectScores passes 3 for the four items (as in the original) */
+
+#define NAME_KEY_DELETE			128		/* selectedChar of the Delete and Accept keys */
+#define NAME_KEY_ACCEPT			129
+#define NAME_KEYS_X				34
+#define NAME_KEYS_Y				194
+#define NAME_KEYS_MAX_X			268
+#define NAME_KEYS_FLAGS			1
+#define NAME_KEYS_TEXT_Y		286
+#define NAME_KEYS_ACCEPT_X		274
+#define NAME_KEYS_BOX_X0		32
+#define NAME_KEYS_BOX_X1		292
+#define NAME_KEYS_BOX_Y0		190
+#define NAME_KEYS_BOX_Y1		310
+#define NAME_KEYS_BOX_GREY		16
+#define NAME_KEYS_BOX_OT		8
 
 /* Forward declarations for the menu callbacks in this file. */
 static void scores__checkpoint_selfunc(int flag);
@@ -19,9 +36,8 @@ static void scores__dirttrack_selfunc(int flag);
 static void scores__dirttrack_unselfunc(int flag);
 static int scores__dirttrack_choosefunc(void);
 
-/* Menu strings (0x1C08C4..0x1C092E), in address order. */
-
-/* 0x1CECD4: title and four event items whose text SetupScores fills, terminator. */
+/* Data owned by this file: the IDB types and initial values, in address order. */
+/* The title and four event items whose text SetupScores fills, terminator. */
 static FE_TEXT scores_textitems[6] =
 {
 	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
@@ -30,51 +46,47 @@ static FE_TEXT scores_textitems[6] =
 	{ 320, 265, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 300, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
-};
+};										/* 0x1CECD4 */
 
-/* 0x1CED84: Checkpoint, Trail Blazer, Survival, Dirt Track; SelectScores
-   passes count 3 to FESetMenu (as in the original). */
+/* Checkpoint, Trail Blazer, Survival, Dirt Track. */
 static FE_BUTTON scores_menufunc[4] =
 {
 	{ scores__checkpoint_selfunc,  scores__checkpoint_unselfunc,  scores__checkpoint_choosefunc,  0, 0, 3, 1 },
 	{ scores__trailblazer_selfunc, scores__trailblazer_unselfunc, scores__trailblazer_choosefunc, 1, 1, 0, 2 },
 	{ scores__survival_selfunc,    scores__survival_unselfunc,    scores__survival_choosefunc,    2, 2, 1, 3 },
 	{ scores__dirttrack_selfunc,   scores__dirttrack_unselfunc,   scores__dirttrack_choosefunc,   3, 3, 2, 0 },
-};
+};										/* 0x1CED84 */
 
-/* 0x1CEDF4. */
-int scores_selection;
+int scores_selection = 0;				/* 0x1CEDF4 */
 
 // [0x1C8018] [D]
-// NOTE: frontend (pc): PC SelectScores structure - SetupScores, then event menu
-// (Checkpoint / Trail Blazer / Survival / Dirt Track), each item runs SelectShowHighscore.
+// The high score event menu; each item runs SelectShowHighscore for its game type.
 int SelectScores(void)
 {
 	int ret;
 
 	SetupScores();
 	scores_selection = 0;
-	FESetMenu(scores_menufunc, 3, 0);
-	FEOpenCloseScreen(0, scores_textitems, 1);
-	for ( ;; )
+	FESetMenu(scores_menufunc, SCORES_MENU_COUNT, 0);
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
+	for (;;)
 	{
 		ReadInput();
 		ret = HandleMenu(scores_menufunc, &scores_selection);
-		if ( ret != 0 )
+		if (ret != 0)
 			break;
 		DrawFrontend();
 		DrawMenu(scores_textitems);
 		EndFrame();
 	}
-	FEOpenCloseScreen(0, scores_textitems, 0);
-	if ( ret == -1 )
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
+	if (ret == -1)
 		return 0;
 	return ret;
 }
 
 // [0x1C80EC] [D]
-// NOTE: frontend (pc): PC SetupScores - fills the event item labels. Hex-Rays
-// returned the last label pointer; no caller uses it, so this is void.
+// Fills the menu labels.
 void SetupScores(void)
 {
 	scores_textitems[0].text = "<High Scores>";
@@ -97,16 +109,14 @@ static void scores__checkpoint_unselfunc(int flag)
 }
 
 // [0x1C8150] [D]
-// NOTE: frontend: item labels and flags checked; table ids: Checkpoint 18,
-// Trail Blazer 17, Survival 19, Dirt Track 22.
 static int scores__checkpoint_choosefunc(void)
 {
 	int ret;
 
-	FEOpenCloseScreen(0, scores_textitems, 0);
-	highscore_type = 18;
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
+	highscore_type = GT_CHECKPOINT;
 	ret = SelectShowHighscore();
-	FEOpenCloseScreen(0, scores_textitems, 1);
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
 	return ret;
 }
 
@@ -127,10 +137,10 @@ static int scores__trailblazer_choosefunc(void)
 {
 	int ret;
 
-	FEOpenCloseScreen(0, scores_textitems, 0);
-	highscore_type = 17;
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
+	highscore_type = GT_TRAILBLAZER;
 	ret = SelectShowHighscore();
-	FEOpenCloseScreen(0, scores_textitems, 1);
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
 	return ret;
 }
 
@@ -151,10 +161,10 @@ static int scores__survival_choosefunc(void)
 {
 	int ret;
 
-	highscore_type = 19;
-	FEOpenCloseScreen(0, scores_textitems, 0);
+	highscore_type = GT_SURVIVAL;
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
 	ret = SelectShowHighscore();
-	FEOpenCloseScreen(0, scores_textitems, 1);
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
 	return ret;
 }
 
@@ -175,10 +185,10 @@ static int scores__dirttrack_choosefunc(void)
 {
 	int ret;
 
-	highscore_type = 22;
-	FEOpenCloseScreen(0, scores_textitems, 0);
+	highscore_type = GT_DIRTTRACK;
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
 	ret = SelectShowHighscore();
-	FEOpenCloseScreen(0, scores_textitems, 1);
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
 	return ret;
 }
 
@@ -191,39 +201,31 @@ int SetupEnterPlayerName_stub(char *nameBuffer)
 }
 
 // [0x1C84C0] [D]
-// NOTE: frontend (guess): draws the name entry character set with Delete /
-// Accept. The LIBGPU setPolyF4 macro is expanded as IDA shows it.
+// Draws the name entry characters with the Delete and Accept keys on a dark box.
 char *DrawEnterNameKeys(int selectedChar)
 {
 	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
 #if 0
-	POLY_F4 *primptr;
+	POLY_F4 *poly;
 
-	DrawNameEntryChars(34, 194, 268, selectedChar, 1);
-	if ( selectedChar == 128 )
-		SetTextColour(0xFF, 0, 0);
-	PrintString("Delete", 34, 286);
-	SetTextColour(0xFF, 0xFF, 0xFF);
-	if ( selectedChar == 129 )
-		SetTextColour(0xFF, 0, 0);
-	PrintStringRightAligned("Accept", 274, 286);
-	SetTextColour(0xFF, 0xFF, 0xFF);
-	primptr = (POLY_F4 *)current->primptr;
-	setPolyF4(primptr);
-	setSemiTrans(primptr, 1);
-	primptr->r0 = 16;
-	primptr->g0 = 16;
-	primptr->b0 = 16;
-	primptr->x0 = 32;
-	primptr->y0 = 190;
-	primptr->x1 = 292;
-	primptr->y1 = 190;
-	primptr->x2 = 32;
-	primptr->y2 = 310;
-	primptr->x3 = 292;
-	primptr->y3 = 310;
-	addPrimOT(current->ot, 8, primptr);
-	current->primptr = (char *)(primptr + 1);
+	DrawNameEntryChars(NAME_KEYS_X, NAME_KEYS_Y, NAME_KEYS_MAX_X, selectedChar, NAME_KEYS_FLAGS);
+	if (selectedChar == NAME_KEY_DELETE)
+		SetTextColour(255, 0, 0);
+	PrintString("Delete", NAME_KEYS_X, NAME_KEYS_TEXT_Y);
+	SetTextColour(255, 255, 255);
+	if (selectedChar == NAME_KEY_ACCEPT)
+		SetTextColour(255, 0, 0);
+	PrintStringRightAligned("Accept", NAME_KEYS_ACCEPT_X, NAME_KEYS_TEXT_Y);
+	SetTextColour(255, 255, 255);
+
+	poly = (POLY_F4 *)current->primptr;
+	setPolyF4(poly);
+	setSemiTrans(poly, 1);
+	setRGB0(poly, NAME_KEYS_BOX_GREY, NAME_KEYS_BOX_GREY, NAME_KEYS_BOX_GREY);
+	setXY4(poly, NAME_KEYS_BOX_X0, NAME_KEYS_BOX_Y0, NAME_KEYS_BOX_X1, NAME_KEYS_BOX_Y0,
+		NAME_KEYS_BOX_X0, NAME_KEYS_BOX_Y1, NAME_KEYS_BOX_X1, NAME_KEYS_BOX_Y1);
+	addPrimOT(current->ot, NAME_KEYS_BOX_OT, poly);
+	current->primptr += sizeof(POLY_F4);
 	return current->primptr;
 #endif
 	return 0;

@@ -62,6 +62,7 @@ extern int gDoCredits;                                                          
 extern int gInMotel;                                                            /* 0x96804 */
 extern int gCurrentMissionNumber;                                               /* 0x96808 */
 extern int gTrainingLesson;                                                     /* 0x96810 */
+extern int gMissionCompletionState;                                             /* 0x96818 */
 extern int gInvincibleCar;                                                      /* 0x9681C */
 extern int gPlayerImmune;                                                       /* 0x96820 */
 extern int GameLevel;                                                           /* 0x96834 */
@@ -75,11 +76,14 @@ extern int PlayerCar;                                                           
 extern char gKeepReplayCameras;                                                 /* 0x96895 */
 extern unsigned char NoPlayerControl;                                           /* 0x96899 */
 extern int gLastChase;                                                          /* 0x96914 */
+extern int saved_game_over;                                                     /* 0x96928 */
 extern int lightning;                                                           /* 0x96980 */
 extern short gCameraYawOffset;                                                  /* 0x96A68 */
 extern int MaxPlayerDamage;                                                     /* 0x96E7C */
+extern unsigned int gSavedSp;                                                   /* 0x97068 */
 extern int gMissionCompleted;                                                   /* 0x970A8 */
 extern int gSinkingTimer;                                                       /* 0x970DC */
+extern int gTrainingDemoShown;                                                  /* 0x97110 */
 extern int NightAmbient;                                                        /* 0x97128 */
 extern int building_far_dist;                                                   /* 0x97144 */
 extern int building_near_dist;                                                  /* 0x97148 */

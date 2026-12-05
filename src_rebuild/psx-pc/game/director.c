@@ -128,20 +128,30 @@ unsigned char menu4[4] = { 19, 255 };								/* 0x8B6B4: chase */
 unsigned char menu5[8] = { 15, 16, 17, 18, 255 };					/* 0x8B6B8: tripod */
 unsigned char menu6[8] = { 10, 11, 12, 21, 6, 22, 255 };			/* 0x8B6C0: change camera */
 
+int *savemapinfo;						/* 0x967A0 */
+int gCameraMaxDistance = 1600;			/* 0x96A64 */
 int SetFastForward;						/* 0x96DA4 */
 int EditMode;							/* 0x96DA8 */
 PLAYBACKCAMERA *NextChange;				/* 0x96DAC */
 PLAYBACKCAMERA *ThisChange;				/* 0x96DB0 */
 PLAYBACKCAMERA *LastChange;				/* 0x96DB4 */
+static int director_unused_96DB8;		/* 0x96DB8: never read */
+static int director_unused_96DBC;		/* 0x96DBC: never read */
 int editing_existing_camera;			/* 0x96DC0 */
 int FastForward;						/* 0x96DC4 */
 int time_taken;							/* 0x9760C */
+// NOTE: guess; the unread words at 0x97610 and 0x97674 lie between this file's variables
+// and those of replays.c, kept here.
+static int director_unused_97610;		/* 0x97610: never read */
 int PlayMode;							/* 0x97618 */
 int CursorX;							/* 0x97624 */
 int CursorY;							/* 0x97628 */
+int cammapht2;							/* 0x97630 */
 int frame_advance_count;				/* 0x9764C */
 int MenuOffset;							/* 0x97650 */
+static int director_unused_97674;		/* 0x97674: never read */
 int ReplayContinue;						/* 0x97678 */
+int mapstuff;							/* 0x9767C */
 char GreyIcons[MAX_REPLAY_ICONS];		/* 0xBEEBC */
 
 // [A]
@@ -193,11 +203,7 @@ static void RandomChaseCamera(void)
 	gCameraMaxDistance = gCameraDistance;
 }
 
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int *savemapinfo;	/* 0x967A0 */
-int gCameraMaxDistance = 1600;	/* 0x96A64 */
-int cammapht2;	/* 0x97630 */
-int mapstuff;	/* 0x9767C */
+
 
 // [0x58A84] [D]
 void setCamera(PLAYBACKCAMERA *Change)
@@ -560,7 +566,7 @@ int DeleteAllCameras(void)
 // Draws an icon row; greys the icons that cannot be used now.
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
-	static int FlashCnt = 0;			/* IDB FlashCnt$42 */
+	static int FlashCnt = 0;			/* 0x97604, IDB FlashCnt$42 */
 	REPLAY_ICON *icon;
 	TEXTURE_DETAILS *Icon_texture;
 	int flags;
@@ -652,7 +658,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 			FastForward = 1;
 	}
 #if 0 // the PSX code
-	static int FlashCnt = 0;			/* IDB FlashCnt$42 */
+	static int FlashCnt = 0;			/* 0x97604, IDB FlashCnt$42 */
 	REPLAY_ICON *icon;
 	TEXTURE_DETAILS *Icon_texture;
 	SPRT *sprite;
@@ -736,7 +742,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		sprite->h = Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1;
 		addPrim(current->ot, sprite);
 		// NOTE: the original steps 40 bytes past the 20 byte SPRT before the tpage poly.
-		current->primptr += sizeof(SPRT);
+		current->primptr += 2 * sizeof(SPRT);
 
 		null = (POLY_FT3 *)current->primptr;
 		setPolyFT3(null);
@@ -914,8 +920,8 @@ static void SaveEditedCamera(void)
 // NOTE: psx-pc: the replay save to the memory card waits for the PC save (stage 6, #if 0).
 void ControlReplay(void)
 {
-	static int debounce = 0;
-	static int first_time = 0;
+	static int debounce = 0;			/* 0x96E18 */
+	static int first_time = 0;			/* 0x96E1C */
 	ROUTE_DATA routeData;
 	int move;
 	int speed;
@@ -1449,6 +1455,7 @@ SXYPAIR *DoAutoDirect(void)
 {
 	SXYPAIR *result;
 	int height;
+	int car;
 
 	if ((quick_replay != 0 || AutoDirect != 0) && gStopPadReads == 0)
 	{
@@ -1468,9 +1475,17 @@ SXYPAIR *DoAutoDirect(void)
 					break;
 				case 3:
 				case 4:
-					CameraCar = SelectCameraCar(0);
-					// NOTE: SelectCameraCar 0 (no car) keeps CameraCar 0 and a tripod
-					cameraview = (CameraCar != 0) ? CAMERA_VIEW_IN_CAR : CAMERA_VIEW_TRIPOD;
+					// no pursuer near: a tripod, CameraCar stays as it is
+					car = SelectCameraCar(0);
+					if (car != 0)
+					{
+						CameraCar = car;
+						cameraview = CAMERA_VIEW_IN_CAR;
+					}
+					else
+					{
+						cameraview = CAMERA_VIEW_TRIPOD;
+					}
 					break;
 				case 5:
 					CameraCar = SelectCameraCar(CameraCar);

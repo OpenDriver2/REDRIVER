@@ -23,32 +23,40 @@
 #define OCCUPANCY_FRONT_LENGTH		450
 #define OCCUPANCY_BIAS_CELLS		10000	/* keeps the half-cell division positive (rounds down) */
 
+/* Data in address order. */
+
 /* The cost of stepping into a cell, by roadInfo: plain road 7 or 3 (bit 0), other road bits 8,
    30/31 blocked; 9 with a car in the cell. */
-int roadCostValues[64] = {
+int roadCostValues[64] = {	/* 0x8BA0C */
 	7, 3, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
 	8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, ROAD_COST_BLOCKED, ROAD_COST_BLOCKED,
 	7, 3, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
 	9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, ROAD_COST_BLOCKED, ROAD_COST_BLOCKED
 };
 
+/* NOTE: never read; the (dx, dz) grid steps of routeNeighborTable, in the same order. */
+static int pathfind_unused_8BB0C[16] = {	/* 0x8BB0C */
+	-1, -1, 0, -1, 1, -1, 1, 0, 1, 1, 0, 1, -1, 1, -1, 0
+};
+
 /* The eight neighbour steps of a grid node, visited from index 7 down to 0. Even indices are
    diagonals; a blocked orthogonal neighbour forbids the diagonal next to it. */
-int routeNeighborTable[8] = {
+int routeNeighborTable[8] = {	/* 0x8BB4C */
 	-ROUTE_GRID_SIZE - 1, -ROUTE_GRID_SIZE, -ROUTE_GRID_SIZE + 1, 1,
 	ROUTE_GRID_SIZE + 1, ROUTE_GRID_SIZE, ROUTE_GRID_SIZE - 1, -1
 };
 
-unsigned char closeCopCarCount;
-ROUTE_SEARCH_NODE_PSX routeHeapSentinel;
-ROUTE_SEARCH_NODE_PSX routeHeapRootNode;
-int num_route_entries;
-int num_nodes_to_copy;
-int routeHeapCount;
-ROUTE_SEARCH_NODE_PSX routeSearchNodes[ROUTE_GRID_NODES];
-unsigned char closeCopCarSlots[MAX_CIV_CARS];
-ROUTE_SEARCH_NODE_PSX *routeHeap[ROUTE_HEAP_SIZE];
-COP_ROUTE_ENTRY routeNodeScratch[ROUTE_SCRATCH_ENTRIES];
+unsigned char closeCopCarCount;							/* 0x976DC */
+ROUTE_SEARCH_NODE_PSX routeHeapSentinel;				/* 0x976E0 */
+ROUTE_SEARCH_NODE_PSX routeHeapRootNode;				/* 0x976E4 */
+int num_route_entries;									/* 0x976E8 */
+int num_nodes_to_copy;									/* 0x976EC */
+static int pathfind_unused_976F0;						/* 0x976F0 */
+int routeHeapCount;										/* 0x976F4 */
+ROUTE_SEARCH_NODE_PSX routeSearchNodes[ROUTE_GRID_NODES];	/* 0xC039C */
+unsigned char closeCopCarSlots[MAX_CIV_CARS];			/* 0xC439C */
+ROUTE_SEARCH_NODE_PSX *routeHeap[ROUTE_HEAP_SIZE];		/* 0xC43B4 */
+COP_ROUTE_ENTRY routeNodeScratch[ROUTE_SCRATCH_ENTRIES];	/* 0xC4B8C */
 
 #define ROUTE_GRID_CENTRE	(&routeSearchNodes[ROUTE_GRID_CENTER])
 
