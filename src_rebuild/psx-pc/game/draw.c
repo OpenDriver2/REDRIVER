@@ -261,6 +261,13 @@ static CELL_OBJECT *trans_objects[MAX_DRAWN_OBJECTS];
 static int water_count;
 static int trans_count;
 
+/* [A] psx-pc: the rear view mirror (DrawMirrorMap): drawing only, and the camera cell of the
+   frame's DrawMap, whose PSX PVS it takes */
+static int map_mirror;
+static int map_main_mark;		/* [A] the drawing mark of the frame's DrawMap (DrawMirrorMap's lamps) */
+static int map_main_camx;
+static int map_main_camz;
+
 /* the PSX window's own state (DrawMapPSX) */
 static int map_psx_tiles;
 static int map_anim_objs;
@@ -296,9 +303,9 @@ static int InPsxPlanes(int dx, int dz, const int *planes)
 // The PC view arc (mirror.c CalculateNormalViewArc / PackViewArc) for this frame: arc[0] the
 // first row, arc[1] the number of rows, then per row the first cell (-1 none) and the number of
 // cells. A cell is in it when its centre is within far_clip and a half cell diagonal and it is
-// in front of the camera (the PSX view planes), or when it is in the PSX window. camx / camz: the
-// camera cell.
-static void CalculateViewArc(short *arc, int camx, int camz, const int *planes)
+// in front of the camera (the PSX view planes), or when it is in the PSX window (window 1). camx /
+// camz: the camera cell.
+static void CalculateViewArc(short *arc, int camx, int camz, const int *planes, int window)
 {
 	int limit;
 	int ccx, ccz;
@@ -323,7 +330,7 @@ static void CalculateViewArc(short *arc, int camx, int camz, const int *planes)
 			if (!InPsxPlanes(dx, dz, planes))
 				continue;
 
-			if (!InPsxWindow(dx, dz))
+			if (!window || !InPsxWindow(dx, dz))
 			{
 				// the distance of the cell centre, in hundreds
 				ccx = ((camx + dx) * CELL_SIZE + CELL_SIZE / 2 - units_across_halved - camera_position.vx) / 100;
@@ -704,7 +711,8 @@ void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
 
-	if (flags & SHAPE_FLAG_SPRITE)
+	/* [A] psx-pc: not in the rear view mirror (the shadows take the PSX camera) */
+	if ((flags & SHAPE_FLAG_SPRITE) && !map_mirror)
 		DrawSpriteShadows(cop, model);
 #if 0
 	VECTOR4 pos;
@@ -904,8 +912,22 @@ void DrawMap(void)
 	/* [A] psx-pc: the drawing's mark counts the whole FrameCnt (current_object_computed_value
 	   repeats every 256 frames) */
 	mark = FrameCnt + 1;
+	map_main_mark = mark;
 
 	SetupDrawMapPSX(&cellx, &cellz, &ambient);
+
+	/* [A] psx-pc: the lamps of the frame, as the PC Game_Draw adds them before DrawMap(1)
+	   (FlushLamps, DoNightSpecificStuff at night, DoExplosionLamps); here after the PSX PVS of
+	   SetupDrawMapPSX, which AddLamp tests. No ProcessLamps: the PSX levels have no lamps lump
+	   (GLMP); the street lamps are the pending lamps of the lamp posts the PSX draws
+	   (debris.c AddSmallStreetLight, AddLightEffect) */
+	FlushLamps();
+	SetLampDawnScale();
+
+	if (gNight)
+		DoNightSpecificStuff();
+
+	DoExplosionLamps();
 
 	/* the PC DrawMap(1) */
 	GenerateAxisPrecalcs();
@@ -913,7 +935,11 @@ void DrawMap(void)
 	camx = cellx + MAP_PSX_HALF;
 	camz = cellz + MAP_PSX_HALF;
 
-	CalculateViewArc(map_view_arc, camx, camz, planes);
+	CalculateViewArc(map_view_arc, camx, camz, planes, 1);
+
+	/* [A] psx-pc: the rear view mirror: its PVS is this cell's */
+	map_main_camx = camx;
+	map_main_camz = camz;
 	arc = map_view_arc;
 
 	water_count = 0;
@@ -1005,7 +1031,10 @@ void DrawMap(void)
 				}
 
 				if (draw_new)
+				{
 					MapDrawObject(cop);
+					AddAnimObjectLamps(cop);	/* [A] psx-pc: the lamp posts' lamps, next frame */
+				}
 			}
 		}
 	}
@@ -1113,6 +1142,136 @@ void DrawMap(void)
 		cellz++;
 	}
 #endif
+}
+
+// [A]
+// NOTE: [A] psx-pc: the world of the rear view mirror (game/mirror.c), as the PC mirror draws it
+// with DrawMap(1) and DrawWater under the mirror's camera (camera_position and the float camera
+// set by the caller; view_angle its PSX y angle for the view planes): the walk of DrawMap on a view
+// arc within far_clip (the mirror's), the cells of the PSX window by the PVS of the frame's camera
+// cell, the others from loaded regions; the objects drawn as DrawMap draws them, water after. It
+// writes no game state: no cop->pad, debris, counts, barrel globals or animated objects (their
+// lights), no sprite shadows; the water, then the shiny (SHAPE_FLAG_TRANS) objects after the others
+// (DrawTransparentObjects, the reflection scrolled by the mirror's camera).
+void DrawMirrorMap(int view_angle)
+{
+	int camx;
+	int camz;
+	int angle;
+	int planes[6];
+	int vloop, vcount;
+	int hloop, hpos, hcount;
+	int dx, dz;
+	int cx, cz;
+	int rx, rz;
+	int slot;
+	int mark;
+	int index;
+	int cell_index;
+	int lamp;
+	short *arc;
+	CELL_DATA *cell_ptr;
+	CELL_OBJECT *cop;
+
+	angle = view_angle - FrAng / 2;
+	planes[1] = RSIN(angle);
+	planes[0] = RCOS(angle);
+
+	angle = view_angle + FrAng / 2;
+	planes[3] = RSIN(angle);
+	planes[2] = RCOS(angle);
+
+	angle = view_angle + 1024;
+	planes[5] = RSIN(angle);
+	planes[4] = RCOS(angle);
+
+	camx = (camera_position.vx + units_across_halved) / CELL_SIZE;
+	camz = (camera_position.vz + units_down_halved) / CELL_SIZE;
+
+	CalculateViewArc(map_view_arc, camx, camz, planes, 0);
+	arc = map_view_arc;
+
+	/* a mark of its own: the frame's DrawMap marks with FrameCnt + 1 */
+	mark = -(FrameCnt + 1);
+
+	water_count = 0;
+	trans_count = 0;
+	map_mirror = 1;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	vloop = arc[0];
+	vcount = arc[1] + vloop;
+
+	for (; vloop < vcount; vloop++)
+	{
+		hpos = arc[2 * vloop + 2];
+
+		if (hpos == -1)
+			continue;
+
+		hcount = arc[2 * vloop + 3] + hpos;
+		cz = camz + vloop - MAP_ARC_HALF;
+
+		for (hloop = hpos; hloop < hcount; hloop++)
+		{
+			cx = camx + hloop - MAP_ARC_HALF;
+
+			if (cx < 0 || cz < 0 || cx >= cells_across || cz >= cells_down)
+				continue;
+
+			dx = cx - map_main_camx;
+			dz = cz - map_main_camz;
+
+			if (dx >= -MAP_PSX_HALF && dx <= MAP_PSX_HALF && dz >= -MAP_PSX_HALF && dz <= MAP_PSX_HALF)
+			{
+				if (CurrentPVS[(dz + MAP_PSX_HALF) * pvs_square + dx + MAP_PSX_HALF] == 0)
+					continue;
+			}
+
+			rx = cx / region_size;
+			rz = cz / region_size;
+			slot = (rx & 1) + (rz & 1) * 2;
+
+			if (regions_unpacked[slot] != rx + rz * (cells_across / region_size) || loading_region[slot] != -1)
+				continue;
+
+			cell_index = cell_ptrs[slot * region_size * region_size + (cx % region_size) + (cz % region_size) * region_size];
+
+			while (cell_index != 0xFFFF)
+			{
+				cell_ptr = &cells[cell_index];
+				cop = (CELL_OBJECT *)cell_objects + cell_ptr->num;
+				cell_index = cell_ptr->next;
+
+				index = cop - (CELL_OBJECT *)cell_objects;
+				lamp = 1;
+
+				if (index >= 0 && index < MAP_MAX_MARKS)
+				{
+					if (map_draw_mark[index] == mark)
+						continue;
+
+					lamp = map_draw_mark[index] != map_main_mark;
+					map_draw_mark[index] = mark;
+				}
+
+				MapDrawObject(cop);
+
+				if (lamp)
+					AddAnimObjectLamps(cop);
+			}
+		}
+	}
+
+	DrawWater();
+	DrawTransparentObjects();
+
+	water_count = 0;
+	trans_count = 0;
+	map_mirror = 0;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
 }
 
 // [0x4f1429] [D] [A]
@@ -2670,6 +2829,27 @@ int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECT
 	drawn = DrawEventModel(model, matrix, pos);
 	draw_model_world = NULL;
 	return drawn;
+}
+
+// [A]
+// NOTE: [A] psx-pc: a model of the rear view mirror (game/event.c DrawMirrorEvents): matrix the
+// PSX rotation of the model into the world, world its world position; drawn as RenderModel /
+// DrawEventModel draw it (Draw_GenericModel, the PC frustum of the mirror's camera) without their
+// writes to the game globals (gTempCarUVPtr, transparent). far: DrawEventModel's depth limit,
+// tested on the view z of the position (the PSX averages the depths of the vertices).
+int DrawMirrorModel(MODEL *model, IMATRIX *matrix, const IVECTOR *world, int far)
+{
+	MATRIX drawmat;
+	VECTOR4 view;
+
+	Draw_WorldViewPos(world->vx, world->vy, world->vz, &view);
+
+	if (far && view.vz >= (float)(EVENT_MODEL_MAX_DEPTH << 3))
+		return 0;
+
+	Draw_ObjectMatrix(matrix, &drawmat);
+
+	return Draw_GenericModel(model, &drawmat, &view, 0xFF);
 }
 
 /* DrawShinyObjects: the window reflections */

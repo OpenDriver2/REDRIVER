@@ -58,6 +58,7 @@ void SetUpEvents(int level, int loadModels);                                    
 void DrawEvents(int level);                                                     /* 0x31AE0 */
 void StepEvents(int level);                                                     /* 0x32088 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void DrawMirrorEvents(int level);	/* [A] psx-pc: the events of the rear view mirror (game/mirror.c) */
 /* ---- end of hand-written ---- */
 
 #endif

@@ -124,6 +124,9 @@ VINF *clip_ptr;
 // [A] psx-pc: the light of the polygons drawn (object.c: a building's plane group; 1.0 none)
 float poly_light_intensity = 1.0f;
 
+// [A] psx-pc: the view is a mirror image (polydraw.h)
+char poly_mirror_view;
+
 // [A] psx-pc: the next subdivision word of the tile being drawn (TileNxN: from word 0x2C)
 unsigned int *poly_tile_subdiv;
 
@@ -429,19 +432,23 @@ static void ViewPosition(VERTEX *v, int clip, float *out)
 // NOTE: [A] psx-pc: the PSX NormalClip (the screen cross product of v0 v1 v2) as the triple
 // product of the view vertices: the same sign where they are in front, and right for the near
 // clipped polygons too
+// NOTE: [A] psx-pc: the sign turned in a mirror image view (poly_mirror_view)
 static float PsxNormalClip(VERTEX *v0, VERTEX *v1, VERTEX *v2, int clip)
 {
 	float a[3];
 	float b[3];
 	float c[3];
+	float sign;
 
 	ViewPosition(v0, clip, a);
 	ViewPosition(v1, clip, b);
 	ViewPosition(v2, clip, c);
 
-	return a[0] * (b[1] * c[2] - b[2] * c[1])
+	sign = poly_mirror_view ? -1.0f : 1.0f;
+
+	return sign * (a[0] * (b[1] * c[2] - b[2] * c[1])
 		- a[1] * (b[0] * c[2] - b[2] * c[0])
-		+ a[2] * (b[0] * c[1] - b[1] * c[0]);
+		+ a[2] * (b[0] * c[1] - b[1] * c[0]));
 }
 
 // [A]
@@ -585,19 +592,88 @@ static void SetPsxGlideVertex(GrVertex *out, PSX_POLY *p, int i, int trans)
 }
 
 // [A]
+// The colour r, g, b at a vertex plus the light of the lamps reaching the model
+// (CalcVisibleLamps), each component up to 255. tx, ty, vz: the vertex in camera space.
+// NOTE: [A] psx-pc: the PC function on the PSX_POLY colours of vertex i (view: its view position)
+static void AddLampLight(PSX_POLY *p, int i, float *view)
+{
+	GAMELAMP *lamp;
+	float dx;
+	float dy;
+	float dz;
+	float dist;
+	float scale;
+	float r;
+	float g;
+	float b;
+	int k;
+
+	r = p->r[i];
+	g = p->g[i];
+	b = p->b[i];
+
+	for (k = 0; k < num_potential_lamps; k++)
+	{
+		lamp = &lamps[potential_lamps[k]];
+
+		dx = lamp->position.vx - view[0];
+		dy = lamp->position.vy - view[1];
+		dz = lamp->position.vz - view[2];
+
+		dist = dx * dx + dy * dy + dz * dz;
+
+		if (dist < lamp->sqradius)
+		{
+			scale = (lamp->sqradius - dist) * lamp->scale;
+
+			r += scale * lamp->color.vx;
+
+			if (r > 255.0f)
+				r = 255.0f;
+
+			g += scale * lamp->color.vy;
+
+			if (g > 255.0f)
+				g = 255.0f;
+
+			b += scale * lamp->color.vz;
+
+			if (b > 255.0f)
+				b = 255.0f;
+		}
+	}
+
+	p->r[i] = r;
+	p->g[i] = g;
+	p->b[i] = b;
+}
+
+// [A]
 // NOTE: [A] psx-pc: draws a PSX polygon as the PC Glide draw functions do (DrawPOLYFT4,
 // DrawClippedPOLYGT4, DrawFarClippedPOLYGT4, ...): clip 0 the projected vertices, off screen
 // test when do_clipping, triangles v0 v1 v2 or v0 v2 v1 + v0 v2 v3; clip 1 / 2 the rotated
 // vertices clipped against the near / far plane with their colours and uvs, projected and drawn
 // as a fan. The state: the colour combine, SetPsxTexture, SetTransparency, the decal depth bias.
+// The lamps reaching the model (num_potential_lamps) add their light to the vertex colours first,
+// as the PC lit draw functions do (AddLampLight).
 static void DrawPsxPoly(PSX_POLY *p, int clip)
 {
 	VERTEX scr[5];
+	float view[3];
 	int count;
 	int trans;
 	int flags;
 	int i;
 	int j;
+
+	if (num_potential_lamps)
+	{
+		for (i = 0; i < p->n; i++)
+		{
+			ViewPosition(p->v[i], clip, view);
+			AddLampLight(p, i, view);
+		}
+	}
 
 	if (clip == 0)
 	{

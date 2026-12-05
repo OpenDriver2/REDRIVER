@@ -94,6 +94,12 @@ static MATRIX sprite_draw_matrix;
 static int sprite_matrix_computed_val;
 static char sprite_matrix_valid;
 
+static void SetModelLamps(VECTOR4 *pos, float radius);
+
+// NOTE: [A] psx-pc: the bounding sphere of a car for its lamps (the PSX CAR_MODEL has none; the
+// radius the PSX DrawCar tests the frustum with, cars.c CAR_FRUSTUM_RADIUS)
+#define CAR_LAMP_RADIUS		800.0f
+
 // [A]
 // NOTE: [A] psx-pc: the PSX IMATRIX m (applied as m * v, 4096 = 1.0) as a float MATRIX of the PC
 // row form (v * M): transposed / 4096 (object.h: the car and pedestrian drawing uses it too)
@@ -743,6 +749,8 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 
 	input_vertices_ptr = (SVECTOR *)model->vertices;
 
+	SetModelLamps(pos, (float)model->bounding_sphere);
+
 	drawmat = sprite ? SpriteDrawMatrix() : ObjectDrawMatrix(yang);
 
 	// the light in model space
@@ -776,6 +784,7 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 		DrawBuildingGroups(model, &cpos, yang, clip);
 
 	current_vertex_computed_value++;
+	num_potential_lamps = 0;
 }
 
 // [0x42a993] [D] [A]
@@ -789,8 +798,7 @@ void DrawObjectOS(MODEL *model, int yang, VECTOR4 *pos, char clip_mode)
 
 // [0x4296b3] [D] [A]
 // Draws a model at an object angle, the draw matrix made once a frame per angle.
-// NOTE: [A] psx-pc: the PSX model by its kind (DrawPsxObject); no lamps (CalcVisibleLamps: the
-// PSX has no PC lamps)
+// NOTE: [A] psx-pc: the PSX model by its kind (DrawPsxObject)
 void DrawObjectOSReuseMatrices(MODEL *model, int yang, VECTOR4 *pos, char clip_mode)
 {
 	DrawPsxObject(model, yang, pos, clip_mode, KIND_AUTO);
@@ -859,18 +867,20 @@ static void SetupObjectMatrix(MATRIX *matrix, VECTOR4 *pos, MATRIX *drawmat)
 // relative to the camera in view space) drawn as a generic model, polygon by polygon through the
 // PSX type tables of polydraw.c (PolygonDrawFunction_Glide ...): the PSX back-face test of each
 // polygon (NormalClip) in place of the PC's per normal one, the PSX colours (combointensity) in
-// place of the PC light (the PSX models have no PC planes / lit normals); no lamps
-// (CalcVisibleLamps); a sprite model is not turned to the camera (no caller draws one)
+// place of the PC light (the PSX models have no PC planes / lit normals); a sprite model is not turned to the camera (no caller draws one)
 void DrawObject(MODEL *model, MATRIX *matrix, VECTOR4 *position, char clip_mode)
 {
 	MATRIX drawmat;
 
 	input_vertices_ptr = (SVECTOR *)model->vertices;
 
+	SetModelLamps(position, (float)model->bounding_sphere);
+
 	SetupObjectMatrix(matrix, position, &drawmat);
 	DrawGenericPolys(model, clip_mode);
 
 	current_vertex_computed_value++;
+	num_potential_lamps = 0;
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
 }
@@ -884,8 +894,8 @@ void DrawObject(MODEL *model, MATRIX *matrix, VECTOR4 *position, char clip_mode)
 // DrawCarPolys in clip_mode (poly_clip_mode). In place of the PC's arguments (id, carmodel,
 // maxdamage, shine): the PSX shine is the PSX polygons of the shiny lists (the player's model),
 // queued and drawn after the car (SetupCarShine / DrawCarShine, the PC once a frame); no PC light
-// (the PSX cars take combointensity), no back-face planes (the PSX NormalClip of each polygon), no
-// lamps, no bilinear filter switch (the texture filter is glide_gl's setting).
+// (the PSX cars take combointensity), no back-face planes (the PSX NormalClip of each polygon), the
+// lamps within CAR_LAMP_RADIUS, no bilinear filter switch (the texture filter is glide_gl's setting).
 void DrawCarModel(CAR_MODEL *car, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int ghost)
 {
 	MATRIX drawmat;
@@ -893,10 +903,13 @@ void DrawCarModel(CAR_MODEL *car, MATRIX *matrix, VECTOR4 *pos, char clip_mode, 
 	poly_clip_mode = clip_mode;
 	input_vertices_ptr = car->vlist;
 
+	SetModelLamps(pos, CAR_LAMP_RADIUS);
+
 	SetupObjectMatrix(matrix, pos, &drawmat);
 
 	SetupCarShine();
 	plotNewCarModel(car, ghost);
+	num_potential_lamps = 0;	// the shine is not lit (the PC SetShine)
 	DrawCarShine();
 
 	current_vertex_computed_value++;
@@ -917,10 +930,13 @@ void DrawWheelModel(MODEL *model, SVECTOR *verts, MATRIX *matrix, VECTOR4 *pos, 
 	poly_clip_mode = clip_mode;
 	input_vertices_ptr = verts;
 
+	SetModelLamps(pos, (float)model->bounding_sphere);
+
 	SetupObjectMatrix(matrix, pos, &drawmat);
 	DrawWheelPolys(model, transparent);
 
 	current_vertex_computed_value++;
+	num_potential_lamps = 0;
 
 	poly_clip_mode = 0;
 	CurrentRotationMatrix = &inv_camera_matrix_f;
@@ -937,13 +953,200 @@ void DrawCarLowModel(MODEL *model, MATRIX *matrix, VECTOR4 *pos, char clip_mode,
 	poly_clip_mode = clip_mode;
 	input_vertices_ptr = (SVECTOR *)model->vertices;
 
+	SetModelLamps(pos, CAR_LAMP_RADIUS);
+
 	SetupObjectMatrix(matrix, pos, &drawmat);
 	DrawCarLowPolys(model, palette);
 
 	current_vertex_computed_value++;
+	num_potential_lamps = 0;
 
 	poly_clip_mode = 0;
 	CurrentRotationMatrix = &inv_camera_matrix_f;
+}
+
+//------------------------------------------------------------------------------------------
+// the lamps: the dynamic lights of the PC (headlights, sirens, street lamps, explosions) that
+// light the models drawn after them (polydraw.c DrawPsxPoly)
+
+int num_lamps;
+GAMELAMP lamps[MAX_LAMPS];
+int num_potential_lamps;
+int potential_lamps[MAX_LAMPS];		// indices into lamps reaching the model being drawn
+int num_pending_lamps;
+PENDING_LAMP plamps[MAX_LAMPS];
+
+// [0x426e50] [D]
+void FlushLamps(void)
+{
+	num_lamps = 0;
+}
+
+// [A]
+// NOTE: [A] psx-pc: PositionVisible within the PSX window, visible past it
+static int LampInPvs(IVECTOR *pos)
+{
+	int dx;
+	int dz;
+
+	dx = (pos->vx + units_across_halved) / CELL_SIZE - current_cell_x;
+	dz = (pos->vz + units_down_halved) / CELL_SIZE - current_cell_z;
+
+	if (ABS(dx) > view_dist || ABS(dz) > view_dist)
+		return 1;
+
+	return PositionVisible(pos);
+}
+
+// [0x426e5f] [D] [A]
+// Adds a lamp lighting the models this frame when it is in the PVS and the view (or the rear
+// view mirror's); stored in camera space.
+// NOTE: [A] psx-pc: pos is a PSX world position (y down, as the float camera); the PVS is the
+// PSX one (PositionVisible: CurrentPVS of the PSX window, made by SetupDrawMapPSX; a lamp past the
+// window is visible, as DrawMap draws the cells there: LampInPvs), the view the float frustum
+// (FrustrumCheckFar, whose do_clipping is put back); camera_position_f and inv_camera_matrix_f
+// are the PC camera_position and inv_camera_matrix
+void AddLamp(VECTOR4 *pos, int range, int red, int green, int blue)
+{
+	GAMELAMP *lamp;
+	IVECTOR ipos;
+	VECTOR4 v;
+	char clipping;
+	int visible;
+
+	if (num_lamps == MAX_LAMPS)
+		return;
+
+	ipos.vx = (int)pos->vx;
+	ipos.vy = (int)pos->vy;
+	ipos.vz = (int)pos->vz;
+
+	if (!LampInPvs(&ipos))
+		return;
+
+	clipping = do_clipping;
+
+	visible = FrustrumCheckFar(pos, (float)range);
+
+	if (visible == 0 && gDoRearViewMirror == 1)
+	{
+		// the position mirrored through the camera
+		v.vx = camera_position_f.vx - pos->vx;
+		v.vy = camera_position_f.vy - pos->vy;
+		v.vz = camera_position_f.vz - pos->vz;
+
+		v.vx += camera_position_f.vx;
+		v.vy += camera_position_f.vy;
+		v.vz += camera_position_f.vz;
+
+		visible = FrustrumCheckFar(&v, (float)range);
+	}
+
+	do_clipping = clipping;
+
+	if (visible == 0)
+		return;
+
+	v.vx = pos->vx - camera_position_f.vx;
+	v.vy = pos->vy - camera_position_f.vy;
+	v.vz = pos->vz - camera_position_f.vz;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+	MatrixRotate(&v);
+
+	lamp = &lamps[num_lamps++];
+
+	lamp->position.vx = v.vx;
+	lamp->position.vy = v.vy;
+	lamp->position.vz = v.vz;
+
+	lamp->radius = range;
+	lamp->sqradius = (float)(range * range);
+	lamp->scale = 1.0f / lamp->sqradius;
+
+	lamp->color.vx = (float)((gLampDawnScale * red) >> 8);
+	lamp->color.vy = (float)((gLampDawnScale * green) >> 8);
+	lamp->color.vz = (float)((gLampDawnScale * blue) >> 8);
+}
+
+// [0x42702c] [D]
+void AddPendingLamp(VECTOR4 *position, int range, int red, int green, int blue)
+{
+	PENDING_LAMP *plamp;
+
+	if (num_pending_lamps == MAX_LAMPS)
+		return;
+
+	plamp = &plamps[num_pending_lamps++];
+
+	plamp->position.vx = position->vx;
+	plamp->position.vy = position->vy;
+	plamp->position.vz = position->vz;
+
+	plamp->range = range;
+
+	plamp->colour.red = (float)red;
+	plamp->colour.green = (float)green;
+	plamp->colour.blue = (float)blue;
+}
+
+// [0x4270a4] [D] [A]
+// The lamps whose range reaches the model's bounding sphere, into potential_lamps.
+// NOTE: [A] psx-pc: the bounding sphere given (CalcVisibleLamps of the models below: the PSX
+// MODEL's); pos the model in view space
+void CalcVisibleLampsRadius(VECTOR4 *pos, float radius)
+{
+	GAMELAMP *lamp;
+	float dist;
+	float dx;
+	float dy;
+	float dz;
+	int i;
+
+	lamp = lamps;
+	num_potential_lamps = 0;
+
+	for (i = 0; i < num_lamps; i++)
+	{
+		dist = (float)lamp->radius + radius;
+		dist = dist * dist;
+
+		dx = pos->vx - lamp->position.vx;
+		dy = pos->vy - lamp->position.vy;
+		dz = pos->vz - lamp->position.vz;
+
+		if (dx * dx + dy * dy + dz * dz < dist)
+			potential_lamps[num_potential_lamps++] = i;
+
+		lamp++;
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: CalcVisibleLamps of the PC with the PSX MODEL's bounding sphere
+void CalcVisibleLamps(VECTOR4 *pos, MODEL *model)
+{
+	CalcVisibleLampsRadius(pos, (float)model->bounding_sphere);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the lamps of a model about to be drawn, as the PC draw functions begin: those
+// reaching it when there are any, else none
+static void SetModelLamps(VECTOR4 *pos, float radius)
+{
+	if (num_lamps)
+		CalcVisibleLampsRadius(pos, radius);
+	else
+		num_potential_lamps = 0;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the matrices of the object angles and of the sprites made again at their next
+// use (a second view of the frame: the rear view mirror)
+void InvalidateObjectMatrices(void)
+{
+	memset(calculated_matrix_valid, 0, sizeof(calculated_matrix_valid));
+	sprite_matrix_valid = 0;
 }
 
 // TODO: psx-pc stage 4 - the PC drawing on the PC MODEL layout; the world / car drawing makes

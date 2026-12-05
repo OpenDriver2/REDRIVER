@@ -79,6 +79,28 @@ extern void DrawCarModel(CAR_MODEL *car, MATRIX *matrix, VECTOR4 *pos, char clip
 extern void DrawWheelModel(MODEL *model, SVECTOR *verts, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int transparent);
 extern void DrawCarLowModel(MODEL *model, MATRIX *matrix, VECTOR4 *pos, char clip_mode, int palette);
 
+// the lamps (PC dynamic lights): FlushLamps at the start of the frame's drawing, AddLamp (pos a
+// PSX world position) after SetupFrustrum and the PSX PVS, before the models they light; the
+// lamps reaching the model being drawn (potential_lamps, set by the draw functions above) light
+// its polygons (polydraw.c). AddPendingLamp keeps one for the next frame's DoNightSpecificStuff.
+extern int num_lamps;
+extern GAMELAMP lamps[MAX_LAMPS];
+extern int num_potential_lamps;
+extern int potential_lamps[MAX_LAMPS];
+extern int num_pending_lamps;
+extern PENDING_LAMP plamps[MAX_LAMPS];
+extern int gLampDawnScale;				// game/effects.c: the lamp colour scale, 256 = 1
+extern int gDoRearViewMirror;			// game/mirror.c
+extern void FlushLamps(void);
+extern void AddLamp(VECTOR4 *pos, int range, int red, int green, int blue);
+extern void AddPendingLamp(VECTOR4 *position, int range, int red, int green, int blue);
+extern void CalcVisibleLampsRadius(VECTOR4 *pos, float radius);
+extern void CalcVisibleLamps(VECTOR4 *pos, MODEL *model);
+
+// [A] psx-pc: a second view of the frame (the rear view mirror, game/mirror.c): the matrix caches
+// made again
+extern void InvalidateObjectMatrices(void);
+
 #endif // ENGINE_3DFX_OBJECT_PSX_H
 
 // TODO: psx-pc stage 4 - the PC drawing on the PC MODEL layout; the world / car drawing makes

@@ -29,6 +29,8 @@ void DrawCrate(void);                                                           
 BOOL initExplosion(void);                                                       /* 0x66CCC */
 BOOL DrawExplosion(int angle);                                                  /* 0x66FF0 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* [A] psx-pc: the lamp of the explosion (PC 0x4EB03E) */
+void DoExplosionLamps(void);
 /* ---- end of hand-written ---- */
 
 #endif

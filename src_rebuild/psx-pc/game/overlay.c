@@ -234,23 +234,25 @@ void DrawCompass(void)
 #endif
 }
 
-// [0x542CC] [D]
+// [0x542CC] [D] [A]
+// NOTE: [A] psx-pc: the bars at the PC's places (HUD_BAR_LEFT_X / HUD_BAR_RIGHT_X, overlay.h) in
+// place of x 16 / 332
 void InitOverlays(void)
 {
 	if ( gInMotel != 1 && GameLevel != 2 )
 	{
 		InitPercentageBar(&FreakBar, 0, freakColour, "Freak");
-		FreakBar.xpos = 332;
+		FreakBar.xpos = HUD_BAR_RIGHT_X;
 		FreakBar.ypos = 24;
 		FreakBar.flags = 1;
 		mission_target_set = 0;
 		InitOverheadMap();
 		InitPercentageBar(&FelonyBar, 4096, felonyColour, "Felony");
-		FelonyBar.xpos = 16;
+		FelonyBar.xpos = HUD_BAR_LEFT_X;
 		FelonyBar.ypos = 46;
 		FelonyBar.active = 1;
 		InitPercentageBar(&DamageBar, gChaseModeHitsRequired, damageColour, "Damage");
-		DamageBar.xpos = 332;
+		DamageBar.xpos = HUD_BAR_RIGHT_X;
 		DamageBar.ypos = 24;
 		DamageBar.flags = 1;
 	}
@@ -463,13 +465,14 @@ char *CopIndicator(short xpos, int strength)
 #endif
 }
 
-// [0x56B5C] [D]
+// [0x56B5C] [D] [A]
+// NOTE: [A] psx-pc: the PC bar width (HUD_BAR_WIDTH, overlay.h) in place of 164
 void InitPercentageBar(PERCENTAGE_BAR *bar, short size, COLOUR_BAND *pColourBand, char *tag)
 {
 	ClearMem(bar, sizeof(PERCENTAGE_BAR));
 	bar->xpos = 150;
 	bar->ypos = 10;
-	bar->width = 164;
+	bar->width = HUD_BAR_WIDTH;
 	bar->height = 10;
 	bar->position = 0;
 	bar->max = size;

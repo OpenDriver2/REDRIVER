@@ -54,7 +54,8 @@ void InitControllers(void)
 // NOTE: [A] psx-pc: in the game, F1 / F2 change the PC far_clip as the PC's CheckMiscKeys (general.c:
 // 3000 a frame while held, 15000 - 45000; the view arc is made every frame by DrawMap, so there is
 // no CalculateNormalViewArc call; the PC gDetailLevel is not in psx-pc). Drawing only: the step
-// does not read far_clip.
+// does not read far_clip. F3 / F4 change mirror_far_clip the same way (15000 - 42000; the PC
+// CalculateMirrorViewArc is not needed either, game/mirror.c).
 void ReadControllers(void)
 {
 	int menu;
@@ -72,6 +73,12 @@ void ReadControllers(void)
 
 		if ((keys & INPUT_MORE_FAR_CLIP) && far_clip < FAR_CLIP_MAX)
 			far_clip = far_clip + FAR_CLIP_STEP;
+
+		if ((keys & INPUT_LESS_MIRROR_FAR_CLIP) && mirror_far_clip > MIRROR_FAR_CLIP_MIN)
+			mirror_far_clip = mirror_far_clip - FAR_CLIP_STEP;
+
+		if ((keys & INPUT_MORE_MIRROR_FAR_CLIP) && mirror_far_clip < MIRROR_FAR_CLIP_MAX)
+			mirror_far_clip = mirror_far_clip + FAR_CLIP_STEP;
 	}
 
 	MapPad(0, (PADRAW *)padbuffer);

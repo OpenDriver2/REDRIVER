@@ -1311,26 +1311,16 @@ void DrawCarObject(CAR_MODEL *car, IMATRIX *matrix, IVECTOR *pos)
 #endif
 }
 
-// [0x3B208] [D] [A]
-// NOTE: zclip is unused; cosmeticsIndex selects car_cosmetics. The player's wheels with a lost
-// hubcap use the damaged model.
-// NOTE: [A] psx-pc: the PC drawing (as the PC DrawCarWheels draws each wheel with DrawObject): the
-// transform of a wheel is the car's own matrix (car_draw_mat; the front wheels times SteerMatrix,
-// Car_MulMatrix0) as a float rotation and the wheel's position, the car's world position plus the
-// car matrix times the wheel offset (Car_RotV0), relative to the camera in view space; they go to
-// DrawWheelObject in wheel_draw_mat / wheel_draw_pos (its PSX arguments kept). The integer wheel
-// matrix and translation of the PSX (camera x car, MulMatrix0 / gte_rtv0 of matrix and pos) were
-// only for the GTE projection and are not made. The game-state writes (FrontWheelRotation,
-// BackWheelRotation, the spun rim vertices of the wheel models) are unchanged.
-void DrawCarWheels(int id, IMATRIX *matrix, IVECTOR *pos, int zclip, int cosmeticsIndex)
+// [A]
+// NOTE: [A] psx-pc: the part of DrawCarWheels after the wheel rotation step: the spun rims of the
+// wheel models (from FrontWheelRotation / BackWheelRotation), the four wheels drawn. Also used by
+// the rear view mirror (DrawMirrorCar), which does not step the rotation.
+static void Car_DrawWheels(int id, CAR_DATA *cp, CAR_COSMETICS *carCos, int FrontWheelIncrement, int BackWheelIncrement)
 {
 	int FW1z, FW2z;
 	int BW1z, BW2z;
-	int FrontWheelIncrement, BackWheelIncrement;
 	int wheelnum;
 	SVECTOR *VertPtr;
-	CAR_DATA *cp;
-	CAR_COSMETICS *carCos;
 	MODEL *WheelModelFront;
 	MODEL *WheelModelBack;
 	MODEL *model;
@@ -1338,30 +1328,6 @@ void DrawCarWheels(int id, IMATRIX *matrix, IVECTOR *pos, int zclip, int cosmeti
 	SVECTOR sWheelPos;
 	IMATRIX FrontObjMatrix;		/* [A] psx-pc: the PC drawing: car x steer */
 	SVECTOR wheelOfs;			/* [A] psx-pc: the PC drawing: the wheel offset in world axes */
-
-	cp = &car_data[id];
-
-	BackWheelIncrement = FrontWheelIncrement = cp->wheel_speed / 256;
-
-	if (id != 0)
-		carCos = &car_cosmetics[cosmeticsIndex];
-	else
-		carCos = &car_cosmetics[0];
-
-	if (cp->wheelspin != 0)
-		BackWheelIncrement = -WHEELSPIN_ROTATION;
-
-	if (cp->wheel[0].locked != 0)
-		FrontWheelIncrement = 0;
-
-	if (cp->wheel[3].locked != 0)
-		BackWheelIncrement = 0;
-
-	if (pauseflag == 0)
-	{
-		FrontWheelRotation[id] = (FrontWheelRotation[id] + FrontWheelIncrement) & 0xfff;
-		BackWheelRotation[id] = (BackWheelRotation[id] + BackWheelIncrement) & 0xfff;
-	}
 
 	if (FrontWheelIncrement + FAST_WHEEL_SPEED < 2U * FAST_WHEEL_SPEED + 1)
 		WheelModelFront = gCleanWheelModelPtr;
@@ -1470,6 +1436,51 @@ void DrawCarWheels(int id, IMATRIX *matrix, IVECTOR *pos, int zclip, int cosmeti
 
 		wheelnum++;
 	} while (wheelnum < 4);
+}
+
+// [0x3B208] [D] [A]
+// NOTE: zclip is unused; cosmeticsIndex selects car_cosmetics. The player's wheels with a lost
+// hubcap use the damaged model.
+// NOTE: [A] psx-pc: the PC drawing (as the PC DrawCarWheels draws each wheel with DrawObject): the
+// transform of a wheel is the car's own matrix (car_draw_mat; the front wheels times SteerMatrix,
+// Car_MulMatrix0) as a float rotation and the wheel's position, the car's world position plus the
+// car matrix times the wheel offset (Car_RotV0), relative to the camera in view space; they go to
+// DrawWheelObject in wheel_draw_mat / wheel_draw_pos (its PSX arguments kept). The integer wheel
+// matrix and translation of the PSX (camera x car, MulMatrix0 / gte_rtv0 of matrix and pos) were
+// only for the GTE projection and are not made. The game-state writes (FrontWheelRotation,
+// BackWheelRotation, the spun rim vertices of the wheel models) are unchanged. The part after the
+// rotation step is Car_DrawWheels (also drawn by the rear view mirror).
+void DrawCarWheels(int id, IMATRIX *matrix, IVECTOR *pos, int zclip, int cosmeticsIndex)
+{
+	int FrontWheelIncrement, BackWheelIncrement;
+	CAR_DATA *cp;
+	CAR_COSMETICS *carCos;
+
+	cp = &car_data[id];
+
+	BackWheelIncrement = FrontWheelIncrement = cp->wheel_speed / 256;
+
+	if (id != 0)
+		carCos = &car_cosmetics[cosmeticsIndex];
+	else
+		carCos = &car_cosmetics[0];
+
+	if (cp->wheelspin != 0)
+		BackWheelIncrement = -WHEELSPIN_ROTATION;
+
+	if (cp->wheel[0].locked != 0)
+		FrontWheelIncrement = 0;
+
+	if (cp->wheel[3].locked != 0)
+		BackWheelIncrement = 0;
+
+	if (pauseflag == 0)
+	{
+		FrontWheelRotation[id] = (FrontWheelRotation[id] + FrontWheelIncrement) & 0xfff;
+		BackWheelRotation[id] = (BackWheelRotation[id] + BackWheelIncrement) & 0xfff;
+	}
+
+	Car_DrawWheels(id, cp, carCos, FrontWheelIncrement, BackWheelIncrement);
 #if 0 // the PSX code
 	int FW1z, FW2z;
 	int BW1z, BW2z;
@@ -2449,4 +2460,182 @@ void InitCarCosmetics(void)
 	car_cosmetics[2] = player_car_cosmetics[base + 6];
 	car_cosmetics[3] = player_car_cosmetics[base + 7];
 	UpdateWheelPoints();
+}
+
+// [A]
+// NOTE: [A] psx-pc: a car in the rear view mirror (game/mirror.c), drawn as DrawCar draws it but
+// without the game: no drawCarMat / car_draw_* left behind, no smoke, water, shadow, lights,
+// lighting levels or wheel rotation step; the globals the drawing sets (gTempCarUVPtr,
+// gCarPalette, transparent, the car model's vlist, the spun wheel rims) put back. The matrix is
+// SetDrawCarMatrix's (the mini cars scale included), the detail switch DrawCar's on the view z of
+// the mirror's camera; the PSX FrustrumCheck is the PC frustum (Car_ClipMode).
+static void DrawMirrorCar(int id, int slot, int palette)
+{
+	int cosmeticsIndex;
+	int detailDistance;
+	int FrontWheelIncrement, BackWheelIncrement;
+	int i;
+	CAR_DATA *cp;
+	MODEL *lowModel;
+	IMATRIX mat;
+	IVECTOR pos;
+	MATRIX lowMat;
+	VECTOR4 view;
+	char clip;
+	DENTUVS *save_uvs;
+	SVECTOR *save_vlist;
+	IMATRIX *save_mat;
+	IVECTOR save_pos;
+	char save_clip;
+	int save_palette;
+	int save_transparent;
+	SVECTOR save_front[8];
+	SVECTOR save_back[8];
+
+	cp = &car_data[id];
+	cosmeticsIndex = slot & 3;
+
+	pos.vx = cp->location.vx;
+	pos.vy = -cp->location.vy;
+	pos.vz = cp->location.vz;
+
+	if (gCheatFlags.MiniCars != 0)
+	{
+		pos.vy = -cp->location.vy + MINICARS_LIFT;
+
+		if (gCheatFlags.Stilts != 0)
+			pos.vy = -cp->location.vy + STILTS_LIFT;
+	}
+
+	clip = Car_ClipMode(pos.vx, pos.vy, pos.vz, CAR_FRUSTUM_RADIUS);
+
+	if (clip < 0)
+		return;
+
+	// SetDrawCarMatrix
+	mat.m[0][0] = ~cp->where.m[0][0];
+	mat.m[0][1] = ~cp->where.m[0][1];
+	mat.m[0][2] = ~cp->where.m[0][2];
+	mat.m[1][0] = cp->where.m[1][0];
+	mat.m[1][1] = cp->where.m[1][1];
+	mat.m[1][2] = cp->where.m[1][2];
+	mat.m[2][0] = ~cp->where.m[2][0];
+	mat.m[2][1] = ~cp->where.m[2][1];
+	mat.m[2][2] = ~cp->where.m[2][2];
+
+	if (gCheatFlags.MiniCars != 0)
+	{
+		for (i = 0; i < 9; i++)
+			(&mat.m[0][0])[i] >>= 2;
+	}
+
+	save_uvs = gTempCarUVPtr;
+	save_palette = gCarPalette;
+	save_transparent = transparent;
+	save_vlist = NewCarModel[cosmeticsIndex].vlist;
+	save_mat = car_draw_mat;
+	save_pos = car_draw_pos;
+	save_clip = car_draw_clip;
+
+	gCarPalette = palette;
+
+	Car_ViewPos(pos.vx, pos.vy, pos.vz, &view);
+
+	detailDistance = GameLevel == 2 ? switch_detail_distance * LOD_LEVEL2_SCALE : switch_detail_distance;
+
+	if (id != MISSION_CAR_ID && (view.vz > (float)detailDistance || gForceLowDetailCars != 0))
+	{
+		lowModel = gCarLowModelPtr[cosmeticsIndex];
+		gTempCarUVPtr = gTempLDCarUVDump[cosmeticsIndex];
+
+		if (lowModel != NULL)
+		{
+			clip = Car_ClipMode(pos.vx, pos.vy, pos.vz, lowModel->bounding_sphere);
+
+			if (clip >= 0)
+			{
+				PsxToFloatMatrix(&mat, &lowMat);
+				DrawCarLowModel(lowModel, &lowMat, &view, clip, gCarPalette);
+			}
+		}
+	}
+	else if (id != 0 || gTrainingDemo != 1)
+	{
+		// NOTE: [A] psx-pc: a car of the player's model slot (slot 0) keeps the lighting levels
+		// its DrawCar made (ComputeCarLightingLevels is not run again)
+		if ((slot & 3) != 0 && id >= 1)
+			gTempCarUVPtr = gTempHDCarUVDump[id - 1];
+		else
+			gTempCarUVPtr = gTempPlayerCarUVDump;
+
+		NewCarModel[cosmeticsIndex].vlist = gTempCarVertDump[id];
+
+		car_draw_mat = &mat;
+		car_draw_pos = pos;
+
+		transparent = ReplayMode == REPLAY_MODE_GHOST && id == MISSION_CAR_ID && gTrainingDemo == 0;
+
+		DrawCarObject(&NewCarModel[cosmeticsIndex], &mat, &pos);
+
+		// the wheels: DrawCarWheels's increments, no rotation step; the rims put back
+		FrontWheelIncrement = BackWheelIncrement = cp->wheel_speed / 256;
+
+		if (cp->wheelspin != 0)
+			BackWheelIncrement = -WHEELSPIN_ROTATION;
+
+		if (cp->wheel[0].locked != 0)
+			FrontWheelIncrement = 0;
+
+		if (cp->wheel[3].locked != 0)
+			BackWheelIncrement = 0;
+
+		memcpy(save_front, (SVECTOR *)gCleanWheelModelPtr->vertices + 8, sizeof(save_front));
+		memcpy(save_back, (SVECTOR *)gFastWheelModelPtr->vertices + 8, sizeof(save_back));
+
+		Car_DrawWheels(id, cp, id != 0 ? &car_cosmetics[cosmeticsIndex] : &car_cosmetics[0], FrontWheelIncrement, BackWheelIncrement);
+
+		memcpy((SVECTOR *)gCleanWheelModelPtr->vertices + 8, save_front, sizeof(save_front));
+		memcpy((SVECTOR *)gFastWheelModelPtr->vertices + 8, save_back, sizeof(save_back));
+	}
+
+	gTempCarUVPtr = save_uvs;
+	gCarPalette = save_palette;
+	transparent = save_transparent;
+	NewCarModel[cosmeticsIndex].vlist = save_vlist;
+	car_draw_mat = save_mat;
+	car_draw_pos = save_pos;
+	car_draw_clip = save_clip;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the cars of the rear view mirror (game/mirror.c; the PC mirror called
+// DrawCivilianCars): the cars draw.c DrawAllTheCars picks (a civilian slot in use, in the PSX PVS,
+// within 27000 of the camera, here the mirror's), drawn by DrawMirrorCar with their model slot and
+// palette; not the player's car, which the mirror looks out of.
+void DrawMirrorCars(void)
+{
+	int i;
+	int dx;
+	int dz;
+	CIV_STATE *civ;
+	CAR_DATA *cp;
+
+	for (i = 0; i < MAX_CIV_AI_DATA; i++)
+	{
+		civ = &civilian_ai_data[i];
+		cp = &car_data[i + 1];
+
+		if (civ->ctrlState == 0 || PositionVisible(&cp->location) != 1)
+			continue;
+
+		dx = ABS(camera_position.vx - cp->location.vx);
+		dz = ABS(camera_position.vz - cp->location.vz);
+
+		if (dx + dz >= 27000)
+			continue;
+
+		DrawMirrorCar(i + 1, civ->model, civ->palette);
+	}
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
 }

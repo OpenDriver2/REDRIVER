@@ -13,6 +13,11 @@ void DisplaySplashes(void);                                                     
 char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords);/* 0x4A398 */
 void DoLightning(void);                                                         /* 0x4A654 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* [A] psx-pc: the lamps of the PC (Engine/3dfx/object.c AddLamp) */
+extern int gLampDawnScale;
+void SetLampDawnScale(void);
+void AddStreetLampCandidate(float x, float y, float z, int range, int level);	/* [A] psx-pc: a lamp post lamp for the next frame */
+void DoNightSpecificStuff(void);                                                /* [A] PC 0x4CBD15 */
 /* ---- end of hand-written ---- */
 
 #endif

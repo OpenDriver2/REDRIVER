@@ -66,6 +66,7 @@ void AddTrafficLight2(short angle, CELL_OBJECT *cop, int zOffset);              
 void UpdateAnimObjectLampPolys(void);                                           /* 0x53828 */
 int SetStreetLampPolys(MODEL *model);                                           /* 0x538E8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void AddAnimObjectLamps(CELL_OBJECT *cop);	/* [A] psx-pc: the lamps of the lamp posts (draw.c map walks) */
 /* ---- end of hand-written ---- */
 
 #endif

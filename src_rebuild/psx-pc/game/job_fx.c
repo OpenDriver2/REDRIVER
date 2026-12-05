@@ -741,3 +741,54 @@ BOOL DrawExplosion(int angle)
 #endif
 	return 0;
 }
+
+#include "Engine/3dfx/object.h"	/* [A] psx-pc: AddLamp */
+
+// [0x4eb03e] [D] [A]
+// The light of the explosion at ex_centre: white, then yellow, then dark red as it burns out.
+// NOTE: [A] psx-pc: the PC function (game6.4g job_fx.c, after TriggerBomb) on the PSX crate
+// explosion (DrawCrate: ExBoxDamage, EXPLOSION_FRAMES frames of ex_time): ex_time scaled to the
+// PC's 0 .. 192 (EXPLOSION_TIME); not on the frame ex_centre is set (ex_time 0, DrawCrate sets it
+// after the lamps)
+#define EXPLOSION_LAMP_TIME		192		/* the PC EXPLOSION_TIME */
+#define EXPLOSION_LAMP_RANGE	6000
+
+void DoExplosionLamps(void)
+{
+	VECTOR4 pos;
+	int t;
+	int red;
+	int green;
+	int blue;
+
+	if (ExBoxDamage < CRATE_EXPLODE_DAMAGE || ex_time == 0 || ex_time >= EXPLOSION_FRAMES)
+		return;
+
+	t = ex_time * EXPLOSION_LAMP_TIME / EXPLOSION_FRAMES;
+
+	if (t < 64)
+	{
+		red = 255 - t;
+		green = 255 - t;
+		blue = 255 - 4 * t;
+	}
+	else if (t < 128)
+	{
+		red = 255 - t;
+		green = 63 - 2 * t;
+		blue = 0;
+	}
+	else
+	{
+		red = 127 - 2 * t;
+		green = 192 - t;
+		blue = 0;
+	}
+
+	pos.vx = (float)ex_centre.vx;
+	pos.vy = (float)ex_centre.vy;
+	pos.vz = (float)ex_centre.vz;
+	pos.vw = 0.0f;
+
+	AddLamp(&pos, EXPLOSION_LAMP_RANGE, (unsigned char)red, (unsigned char)green, (unsigned char)blue);
+}

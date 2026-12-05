@@ -895,3 +895,316 @@ void DoLightning(void)
 		}
 	}
 }
+
+/* ---- [A] psx-pc: the lamps of the PC (Engine/3dfx/object.c AddLamp) ---- */
+
+#include "Engine/3dfx/gfxinit.h"
+#include "Engine/3dfx/object.h"
+#include "shell.h"
+#include <math.h>
+
+#define LAMP_HEADLIGHT_AHEAD	3500	/* the player's headlight lamp: this far ahead of the car ... */
+#define LAMP_HEADLIGHT_RANGE	3000	/* ... and its range */
+#define LAMP_HEADLIGHT_DAMAGE	1000	/* a front corner this damaged has no headlight */
+#define LAMP_SIREN_RED_RANGE	2000
+#define LAMP_SIREN_BLUE_RANGE	1500
+#define LAMP_COP_UPRIGHT		100		/* where.m[1][1]: a cop car on its side has no siren light */
+
+// [A] game6.4g effects.c: the lamp colour scale, 256 = 1 (SetupLightning: 255 dawn, 0 dusk, 128 night)
+int gLampDawnScale;
+
+// [A] game6.4g effects.c: the siren phase, 0 - 127 (red below 64, blue above)
+static int gLightFrame;
+
+// [A] psx-pc: the lamps of the lamp posts the map walks met (AddStreetLampCandidate), lit the next
+// frame nearest first (AddStreetLamps)
+#define MAX_STREET_LAMPS	96
+#define LAMP_FADE_PART		0.3f	/* the far part of the lamps' distance they fade out over */
+
+typedef struct STREET_LAMP
+{
+	VECTOR4 pos;
+	int range;
+	int level;
+	float dist;
+} STREET_LAMP;
+
+static STREET_LAMP street_lamps[MAX_STREET_LAMPS];
+static int num_street_lamps;
+
+// [A]
+// NOTE: [A] psx-pc: a lamp post's lamp for the next frame (debris.c AddCellStreetLamp); when the
+// list is full the farthest one goes
+void AddStreetLampCandidate(float x, float y, float z, int range, int level)
+{
+	STREET_LAMP *sl;
+	float dx;
+	float dy;
+	float dz;
+	float dist;
+	int far;
+	int i;
+
+	dx = x - (float)camera_position.vx;
+	dy = y - (float)camera_position.vy;
+	dz = z - (float)camera_position.vz;
+	dist = dx * dx + dy * dy + dz * dz;
+
+	if (num_street_lamps < MAX_STREET_LAMPS)
+	{
+		sl = &street_lamps[num_street_lamps++];
+	}
+	else
+	{
+		far = 0;
+
+		for (i = 1; i < MAX_STREET_LAMPS; i++)
+		{
+			if (street_lamps[i].dist > street_lamps[far].dist)
+				far = i;
+		}
+
+		if (street_lamps[far].dist <= dist)
+			return;
+
+		sl = &street_lamps[far];
+	}
+
+	sl->pos.vx = x;
+	sl->pos.vy = y;
+	sl->pos.vz = z;
+	sl->pos.vw = 0.0f;
+	sl->range = range;
+	sl->level = level;
+	sl->dist = dist;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the lamp posts' lamps of the last frame, nearest to the camera first, as many as
+// AddLamp takes (MAX_LAMPS; it leaves out those out of the PVS and the view). They fade out over
+// the far LAMP_FADE_PART of the distance they reach: far_clip, or the distance of the first lamp
+// there was no room for, so a lamp comes and goes gradually.
+static void AddStreetLamps(void)
+{
+	STREET_LAMP tmp;
+	float added_dist[MAX_LAMPS];
+	float fade_end;
+	float fade_start;
+	float f;
+	float dx;
+	float dy;
+	float dz;
+	int first;
+	int before;
+	int i;
+	int j;
+
+	for (i = 0; i < num_street_lamps; i++)
+	{
+		dx = street_lamps[i].pos.vx - (float)camera_position.vx;
+		dy = street_lamps[i].pos.vy - (float)camera_position.vy;
+		dz = street_lamps[i].pos.vz - (float)camera_position.vz;
+		street_lamps[i].dist = (float)sqrt(dx * dx + dy * dy + dz * dz);
+	}
+
+	for (i = 1; i < num_street_lamps; i++)
+	{
+		tmp = street_lamps[i];
+
+		for (j = i; j > 0 && street_lamps[j - 1].dist > tmp.dist; j--)
+			street_lamps[j] = street_lamps[j - 1];
+
+		street_lamps[j] = tmp;
+	}
+
+	fade_end = far_clip;
+	first = num_lamps;
+
+	for (i = 0; i < num_street_lamps; i++)
+	{
+		if (num_lamps == MAX_LAMPS)
+		{
+			if (street_lamps[i].dist < fade_end)
+				fade_end = street_lamps[i].dist;
+			break;
+		}
+
+		before = num_lamps;
+		AddLamp(&street_lamps[i].pos, street_lamps[i].range, street_lamps[i].level, street_lamps[i].level, street_lamps[i].level);
+
+		if (num_lamps != before)
+			added_dist[before] = street_lamps[i].dist;
+	}
+
+	fade_start = fade_end * (1.0f - LAMP_FADE_PART);
+
+	for (i = first; i < num_lamps; i++)
+	{
+		if (added_dist[i] <= fade_start)
+			continue;
+
+		f = (fade_end - added_dist[i]) / (fade_end - fade_start);
+
+		if (f < 0.0f)
+			f = 0.0f;
+
+		lamps[i].color.vx *= f;
+		lamps[i].color.vy *= f;
+		lamps[i].color.vz *= f;
+	}
+
+	num_street_lamps = 0;
+}
+
+// [A]
+// NOTE: [A] psx-pc: gLampDawnScale as the PC SetupLightning sets it at the start of a level (dawn,
+// dusk, night; by day it keeps its value: 0 at first); here every frame from the PSX flags
+void SetLampDawnScale(void)
+{
+	if (gDoDawn)
+		gLampDawnScale = 255;
+	else if (gDoDusk)
+		gLampDawnScale = 0;
+	else if (gNight)
+		gLampDawnScale = 128;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the PC test of a siren against far_clip: the octagonal distance to the camera
+static int LampWithinFarClip(VECTOR4 *pos)
+{
+	int dx;
+	int dz;
+	int dist;
+
+	dx = camera_position.vx - (int)pos->vx;
+	dz = camera_position.vz - (int)pos->vz;
+
+	if (dx < 0)
+		dx = -dx;
+
+	if (dz < 0)
+		dz = -dz;
+
+	if (dx >= dz)
+		dist = dz / 2 + dx;
+	else
+		dist = dx / 2 + dz;
+
+	return (float)dist < far_clip;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the siren lamp of the PC, red then blue by gLightFrame
+static void AddSirenLamp(VECTOR4 *pos)
+{
+	if (!LampWithinFarClip(pos))
+		return;
+
+	if (gLightFrame >= 64)
+		AddLamp(pos, LAMP_SIREN_BLUE_RANGE, 0, 0, 4 * gLightFrame);
+	else
+		AddLamp(pos, LAMP_SIREN_RED_RANGE, 4 * gLightFrame, 0, 0);
+}
+
+// [0x4cbd15] [D] [A]
+// Lamps of the night: the player's headlights, siren lights, the interview car park lamps and
+// the pending lamps (AddPendingLamp).
+// NOTE: [A] psx-pc: the PC function (game6.4g effects.c) on the PSX game:
+// - the lamp positions in the PSX world (y down: the car at -location.vy, as the PC);
+// - the headlight of car 0 by its front corner damage (damage[0], damage[1]), always on (the PC
+//   gDoPlayerHeadlight, set at the start of a level; no mission recording here);
+// - the siren of the player's car: the PSX cop car of the player (gPlayerCopCar; the PC
+//   gPlayerCarModelType 10) with its siren on, upright;
+// - the cop cars whose roof lights the PSX draws (draw.c DrawAllTheCars: AddCopCarLight for a cop
+//   model in pursuit, ctrlState 4, or ctrlState 9); the PC's cop health test has no PSX data;
+// - no interview car park lamps: they light the PC interview level, and their flicker takes
+//   rand(), which the PSX step owns;
+// - gLightFrame steps while the game is not paused (pauseflag);
+// - the street lamps: those of the lamp posts the map walks met (AddStreetLamps), nearest first,
+//   faded out with the distance, after the pending lamps (the PC: ProcessLamps of its lamps lump).
+void DoNightSpecificStuff(void)
+{
+	CIV_STATE *civ;
+	CAR_DATA *cp;
+	VECTOR4 pos;
+	int left;
+	int right;
+	int level;
+	int i;
+
+	if (pauseflag == 0)
+		gLightFrame = (gLightFrame + 16) & 0x7F;
+
+	// a headlight per undamaged front corner
+	left = car_data[0].damage[0];
+	right = car_data[0].damage[1];
+
+	if (left < LAMP_HEADLIGHT_DAMAGE || right < LAMP_HEADLIGHT_DAMAGE)
+	{
+		cp = &car_data[0];
+		level = (((right < LAMP_HEADLIGHT_DAMAGE) + (left < LAMP_HEADLIGHT_DAMAGE)) << 7) - 1;
+
+		pos.vx = (float)cp->location.vx;
+		pos.vy = (float)-cp->location.vy;
+		pos.vz = (float)cp->location.vz;
+		pos.vw = 0.0f;
+		pos.vx = pos.vx + (float)(LAMP_HEADLIGHT_AHEAD * RSIN(cp->direction) / 4096);
+		pos.vz = pos.vz + (float)(LAMP_HEADLIGHT_AHEAD * RCOS(cp->direction) / 4096);
+
+		AddLamp(&pos, LAMP_HEADLIGHT_RANGE, level, level, level);
+	}
+
+	// the player's police car siren
+	if (gPlayerCopCar && gPlayerSirenOn == 1 && car_data[0].where.m[1][1] > LAMP_COP_UPRIGHT)
+	{
+		pos.vx = (float)car_data[0].location.vx;
+		pos.vy = (float)-car_data[0].location.vy;
+		pos.vz = (float)car_data[0].location.vz;
+		pos.vw = 0.0f;
+
+		AddSirenLamp(&pos);
+	}
+
+	if (gRealTimeLights)
+	{
+		// cop cars in pursuit
+		civ = civilian_ai_data;
+
+		for (i = 0; i < MAX_CIV_AI_DATA; i++, civ++)
+		{
+			cp = &car_data[i + 1];
+
+			if (civ->model != 1 || !(civ->IsCopCar != 0 && civ->ctrlState == 4 || civ->ctrlState == 9))
+				continue;
+
+			if (cp->where.m[1][1] < LAMP_COP_UPRIGHT)
+				continue;
+
+			pos.vx = (float)cp->location.vx;
+			pos.vy = (float)-cp->location.vy;
+			pos.vz = (float)cp->location.vz;
+			pos.vw = 0.0f;
+
+			AddSirenLamp(&pos);
+		}
+
+		for (i = 0; i < num_pending_lamps; i++)
+		{
+			pos.vx = plamps[i].position.vx;
+			pos.vy = plamps[i].position.vy;
+			pos.vz = plamps[i].position.vz;
+			pos.vw = 0.0f;
+
+			AddLamp(&pos, plamps[i].range, (int)plamps[i].colour.red, (int)plamps[i].colour.green, (int)plamps[i].colour.blue);
+		}
+
+		num_pending_lamps = 0;
+
+		AddStreetLamps();
+	}
+	else
+	{
+		num_street_lamps = 0;
+	}
+}

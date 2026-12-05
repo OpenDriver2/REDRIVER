@@ -686,3 +686,116 @@ int SetStreetLampPolys(MODEL *model)
 	// NOTE: the original returns 0 on every path (the last compare)
 	return 0;
 }
+
+// [A]
+// NOTE: [A] psx-pc: the lamps of the lamp posts of animate_object (the cases that call
+// AddSmallStreetLight / AddLightEffect, with their gLightsOn tests; LA has none), for
+// debris.c AddCellStreetLamp
+static void AnimObjectLamp(CELL_OBJECT *cop, int type)
+{
+	switch (GameLevel)
+	{
+		case 0:		// Miami
+			if (!gLightsOn)
+				break;
+
+			switch (type)
+			{
+				case 2:
+					AddCellStreetLamp(cop, 0, -700, 0, 0);
+					break;
+				case 3:
+					AddCellStreetLamp(cop, 625, -1350, 0, 1);
+					AddCellStreetLamp(cop, -625, -1350, 0, 1);
+					break;
+				case 4:
+					AddCellStreetLamp(cop, -600, -1450, 0, 1);
+					break;
+			}
+			break;
+		case 1:		// Frisco
+			if (!gLightsOn)
+				break;
+
+			switch (type)
+			{
+				case 2:
+					AddCellStreetLamp(cop, -750, -1850, 0, 1);
+					break;
+				case 3:
+					AddCellStreetLamp(cop, -300, -1750, 0, 1);
+					break;
+				case 4:
+					AddCellStreetLamp(cop, 0, -1400, 0, 0);
+					break;
+				case 5:
+					AddCellStreetLamp(cop, 0, -1350, 0, 0);
+					break;
+			}
+			break;
+		case 3:		// LA
+			switch (type)
+			{
+				case 2:
+					AddCellStreetLamp(cop, -900, -2350, 0, 1);
+					break;
+				case 3:
+					AddCellStreetLamp(cop, 1100, -2150, 0, 1);
+					AddCellStreetLamp(cop, -1100, -2150, 0, 1);
+					break;
+			}
+			break;
+		case 5:		// New York
+			if (!gLightsOn)
+				break;
+
+			switch (type)
+			{
+				case 2:
+					AddCellStreetLamp(cop, -750, -2250, 0, 1);
+					break;
+				case 3:
+					AddCellStreetLamp(cop, 1450, -3850, 0, 1);
+					AddCellStreetLamp(cop, -1450, -3850, 0, 1);
+					break;
+				case 4:
+					AddCellStreetLamp(cop, 0, -1170, 0, 0);
+					break;
+			}
+			break;
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: the lamps of a cell object at night: an animated object as DrawAnimatingObject
+// finds it (its internal id, every match), its lamp posts by AnimObjectLamp. Called by the PC map
+// walks (draw.c DrawMap, DrawMirrorMap) for each object they meet, so the lamps do not depend on
+// the PSX window and frustum (MapPsxObject) that the PSX lights (AddSmallStreetLight) are made in.
+void AddAnimObjectLamps(CELL_OBJECT *cop)
+{
+	ANIMATED_OBJECT *aop;
+	int type;
+	int i;
+
+	if (!gNight)
+		return;
+
+	type = cop->type;
+
+	if ((modelpointers[type]->shape_flags & SHAPE_FLAG_ANIMOBJ) == 0)
+		return;
+
+	aop = Level_AnimatingObjectPtrs[GameLevel];
+
+	if (modelpointers[type]->instance_number != -1)
+		type = modelpointers[type]->instance_number;
+
+	for (i = 0; i < num_anim_objects; i++, aop++)
+	{
+		if (type == aop->model_num)
+		{
+			type = aop->internal_id;
+			AnimObjectLamp(cop, aop->internal_id);
+		}
+	}
+}

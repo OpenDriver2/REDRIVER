@@ -14,6 +14,8 @@
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/tset.h"
 
+extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_types.h before driver.h)
+
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
 // -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall; -stepdump <file> [steps]
@@ -84,6 +86,11 @@ int main(int argc, char **argv)
 	// [A] [render] drawDistance: the PC's far_clip, 15000 - 45000 (F1 / F2 in the game)
 	farClip = FAR_CLIP_DEFAULT;
 
+	// [A] [render] rearViewMirror (on by default) and mirrorDrawDistance: the far clip of the
+	// mirror (game/mirror.c), 15000 - 42000 (F3 / F4 in the game); the default the PC detail level
+	// 2 one
+	mirror_far_clip = MIRROR_FAR_CLIP_DEFAULT;
+
 	config = ini_load(configFilename);
 	if (config)
 	{
@@ -92,6 +99,8 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "windowHeight", "%d", &display_height);
 		ini_sget(config, "render", "bilinearFiltering", "%d", &filter);
 		ini_sget(config, "render", "drawDistance", "%f", &farClip);
+		ini_sget(config, "render", "rearViewMirror", "%d", &gDoRearViewMirror);
+		ini_sget(config, "render", "mirrorDrawDistance", "%f", &mirror_far_clip);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
@@ -115,6 +124,11 @@ int main(int argc, char **argv)
 	if (farClip > FAR_CLIP_MAX)
 		farClip = FAR_CLIP_MAX;
 	far_clip = farClip;
+
+	if (mirror_far_clip < MIRROR_FAR_CLIP_MIN)
+		mirror_far_clip = MIRROR_FAR_CLIP_MIN;
+	if (mirror_far_clip > MIRROR_FAR_CLIP_MAX)
+		mirror_far_clip = MIRROR_FAR_CLIP_MAX;
 
 	InitMemoryMap();
 

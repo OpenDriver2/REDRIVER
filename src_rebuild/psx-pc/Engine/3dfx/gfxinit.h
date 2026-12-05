@@ -60,6 +60,11 @@ extern float wide_aspect;		// [A] game6.4g: how much wider than 4:3 the screen i
 #define FAR_CLIP_MAX		45000.0f
 #define FAR_CLIP_STEP		3000.0f
 #define FAR_CLIP_DEFAULT	42000.0f
+// [A] psx-pc: the range of mirror_far_clip, as the PC keys (general.c CheckMiscKeys) and menus;
+// the step FAR_CLIP_STEP
+#define MIRROR_FAR_CLIP_MIN		15000.0f
+#define MIRROR_FAR_CLIP_MAX		42000.0f
+#define MIRROR_FAR_CLIP_DEFAULT	30000.0f	// the PC detail level 2 (frontend/config.c; 3: 42000)
 
 // functions
 extern int Detect3dfx(void);

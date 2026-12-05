@@ -2346,6 +2346,82 @@ void AddGroundDebris(void)
 	}
 }
 
+// [A]
+// NOTE: [A] psx-pc: the lamp of a lamp post at night (the PC lights its lamps from the lamps lump,
+// GLMP, which the PSX levels do not have), for objanim.c AddAnimObjectLamps: the light of
+// AddSmallStreetLight (effect 0: at cop->pos + x, y, z; STREET_LAMP_RANGE; a damaged lamp as
+// bright as the middle of its flicker, a broken one none) or of AddLightEffect (effect 1: x, z
+// turned by the quarter of cop->yang; LIGHT_EFFECT_RANGE), at its world position, to
+// effects.c AddStreetLampCandidate. Writes no game state (no rand(), no MapHeight).
+#define STREET_LAMP_RANGE	2000	/* the PC AddDamageStreetLight */
+// NOTE: guess - the range of the big lamps (AddLightEffect)
+#define LIGHT_EFFECT_RANGE	3000
+#define STREET_LAMP_FLICKER	121		/* the middle of the flicker of a damaged lamp, before damage * 32 */
+
+void AddCellStreetLamp(CELL_OBJECT *cop, int x, int y, int z, int effect)
+{
+	int dx;
+	int dz;
+	int range;
+	int level;
+	int i;
+
+	level = 255;
+
+	if (effect)
+	{
+		switch (cop->yang >> 4)
+		{
+			case 0:
+				dx = x;
+				dz = z;
+				break;
+			case 1:
+				dx = z;
+				dz = -x;
+				break;
+			case 2:
+				dx = -x;
+				dz = -z;
+				break;
+			case 3:
+				dx = -z;
+				dz = x;
+				break;
+			default:
+				return;
+		}
+
+		range = LIGHT_EFFECT_RANGE;
+	}
+	else
+	{
+		dx = x;
+		dz = z;
+
+		for (i = 0; i < DAMAGED_LAMP_SLOTS; i++)
+		{
+			if (damaged_lamp[i].cop != cop)
+				continue;
+
+			if (damaged_lamp[i].damage >= 3)
+				return;
+
+			level = (STREET_LAMP_FLICKER - damaged_lamp[i].damage * 32) * 255 / streetLightColour.r;
+			break;
+		}
+
+		if (level < 0)
+			level = 0;
+		else if (level > 255)
+			level = 255;
+
+		range = STREET_LAMP_RANGE;
+	}
+
+	AddStreetLampCandidate((float)(cop->pos.vx + dx), (float)(cop->pos.vy + y), (float)(cop->pos.vz + dz), range, level);
+}
+
 // [0x42C8C] [D]
 // NOTE: the reflection height is MapHeight of the camera-relative lamp position, as in the original.
 int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type)

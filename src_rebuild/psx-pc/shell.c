@@ -45,6 +45,11 @@ int gWindowed = 1;
 // [A] the SDL window
 SDL_Window *gWindow;
 
+// the real time lights of the detail options (the cop sirens and street lamps as lamps,
+// game/effects.c DoNightSpecificStuff)
+// NOTE: [A] psx-pc: no option sets it yet; on, the PC default
+int gRealTimeLights = 1;
+
 // NOTE: moved here from the generated stubs; no IDA mark, the owner is a guess from the users
 // and the neighbouring data
 // NOTE: [A] psx-pc: SCREEN is two ints of the PC dr_types.h, kept here

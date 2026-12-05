@@ -841,3 +841,69 @@ void StepEvents(int level)
 		}
 	}
 }
+
+// [A]
+// NOTE: [A] psx-pc: the events of the rear view mirror (game/mirror.c; the PC mirror called
+// DisplayEvents): those DrawEvents draws (active; in the PSX PVS unless EV_FAR_MODEL), at the
+// position and rotation DrawEvents left this frame (the ground tilt), drawn by draw.c
+// DrawMirrorModel with the mirror's camera; no wake smoke, no tram sparks, no tilt, no PSX
+// FrustrumCheck (the PC frustum of DrawMirrorModel). The EV_DISTANCE_CULL test is on the world x / z
+// distance to the camera (the PSX: the view x / z).
+// NOTE: [A] psx-pc: the helicopter rotor turns by rand() in DrawEvents; here by FrameCnt
+// (MIRROR_ROTOR_STEP a frame, a guess) so the mirror does not call rand()
+#define MIRROR_ROTOR_STEP	1229
+
+void DrawMirrorEvents(int level)
+{
+	PATH_EVENT **list;
+	PATH_EVENT *ev;
+	unsigned int flags;
+	IMATRIX m;
+	IVECTOR world;
+	SVECTOR angles;
+
+	for (list = LevelEvents[level]; (ev = *list) != NULL; list++)
+	{
+		flags = ev->flags;
+
+		if ((flags & EV_ACTIVE) == 0)
+			continue;
+
+		if ((flags & EV_FAR_MODEL) == 0 && PositionVisible((IVECTOR *)&ev->position) == 0)
+			continue;
+
+		if ((flags & EV_HELICOPTER) != 0)
+		{
+			world.vx = ev->position.vx;
+			world.vy = ev->position.vy - ROTOR_HEIGHT;
+			world.vz = ev->position.vz;
+
+			angles.vx = ev->rotation.vx;
+			angles.vy = (short)((FrameCnt * MIRROR_ROTOR_STEP) & 0xFFF);
+			angles.vz = ev->rotation.vz;
+
+			Calc_Object_MatrixXYZ(&m, &angles);
+			DrawMirrorModel(gRotorPtr, &m, &world, 1);
+		}
+
+		world.vx = ev->position.vx;
+		world.vy = ev->position.vy;
+		world.vz = ev->position.vz;
+
+		angles.vx = ev->rotation.vx;
+		angles.vy = ev->rotation.vy + 1024;
+		angles.vz = ev->rotation.vz;
+
+		Calc_Object_MatrixYZX(&m, &angles);
+
+		if ((flags & EV_FAR_MODEL) != 0)
+		{
+			DrawMirrorModel(ev->model, &m, &world, 1);
+		}
+		else if ((flags & (EV_ON_GROUND | EV_DISTANCE_CULL)) != EV_DISTANCE_CULL || ev->position.vy >= camera_position.vy ||
+			ABS(ev->position.vx - camera_position.vx) + ABS(ev->position.vz - camera_position.vz) <= EVENT_CULL_DIST)
+		{
+			DrawMirrorModel(ev->model, &m, &world, 0);
+		}
+	}
+}

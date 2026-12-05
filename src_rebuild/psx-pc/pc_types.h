@@ -117,4 +117,33 @@ typedef struct DSOUND_CARD_INFO
 	char name[32];
 } DSOUND_CARD_INFO;
 
+// lamps.h of the PC engine
+
+#define MAX_LAMPS		20
+
+// a lamp lighting the models this frame (AddLamp); position in camera space
+typedef struct GAMELAMP
+{
+	VECTOR position;
+	int radius;
+	VECTOR color;
+	float sqradius;
+	float scale;			// 1 / sqradius
+} GAMELAMP;
+
+typedef struct PLAMP_RGB
+{
+	float red;
+	float green;
+	float blue;
+} PLAMP_RGB;
+
+// a lamp to add later in the frame (AddPendingLamp)
+typedef struct PENDING_LAMP
+{
+	VECTOR position;
+	int range;
+	PLAMP_RGB colour;
+} PENDING_LAMP;
+
 #endif // PC_TYPES_H

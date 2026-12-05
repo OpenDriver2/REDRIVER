@@ -492,6 +492,8 @@ static void DrawCountOfTotal(char *buffer, int count, int total)
 // [0x6B4AC] [D] [A]
 // NOTE: [A] the text buffers are 16 bytes, the original's 8 byte buffers overrun into the spare
 // stack ("+255 sec" and the MM:SS:hh time take 9 bytes).
+// NOTE: [A] psx-pc: with the rear view mirror on the screen (game/mirror.c) the timer goes to the
+// bottom left (MIRROR_TIMER_X / Y), as the PC DisplayTimer moves it there from the top middle
 void DrawMission(MISSION_PSX *pMission)
 {
 	DMSVariable *var;
@@ -541,10 +543,21 @@ void DrawMission(MISSION_PSX *pMission)
 		SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
 
 		timer = FormatTimeString(buffer, mission.timer, 0) & 0xFF;
-		textX = PrintDigit(187, 24, buffer);
 
-		sprintf(buffer, ":%02d", timer);
-		PrintString(buffer, textX, 37);
+		if (RearViewMirrorShown())
+		{
+			textX = PrintDigit(MIRROR_TIMER_X, MIRROR_TIMER_Y, buffer);
+
+			sprintf(buffer, ":%02d", timer);
+			PrintString(buffer, textX, MIRROR_TIMER_Y + 13);
+		}
+		else
+		{
+			textX = PrintDigit(187, 24, buffer);
+
+			sprintf(buffer, ":%02d", timer);
+			PrintString(buffer, textX, 37);
+		}
 
 		SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
 	}

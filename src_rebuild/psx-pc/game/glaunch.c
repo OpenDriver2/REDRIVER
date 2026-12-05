@@ -100,6 +100,7 @@ PERCENTAGE_BAR PlayerDamageBar;	/* 0xBE9E0 */
 
 // [0x22818] [D] [A]
 // NOTE: psx-pc: VBlankCount for VSync(-1) (the chase replay choice).
+// NOTE: [A] psx-pc: the player's damage bar at the PC's place (HUD_BAR_LEFT_X, overlay.h), not x 16
 void GameInit(void)
 {
 	int chase;
@@ -272,7 +273,7 @@ void GameInit(void)
 	else
 		DeleteAllCameras();
 	InitPercentageBar(&PlayerDamageBar, MaxPlayerDamage, playerDamageColour, "Damage");
-	PlayerDamageBar.xpos = 16;
+	PlayerDamageBar.xpos = HUD_BAR_LEFT_X;
 	PlayerDamageBar.ypos = 24;
 	PlayerDamageBar.active = 1;
 	frAng = 400;
@@ -539,6 +540,7 @@ frameSetup:
 		else
 		{
 			HandleDebris();
+			DrawRearViewMirror();		/* [A] psx-pc: the PC mirror over the frame (game/mirror.c) */
 		}
 		if ( AttractMode == 0 && paddp == 2048 && pauseflag == 0 )
 		{

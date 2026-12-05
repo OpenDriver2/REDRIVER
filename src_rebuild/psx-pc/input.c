@@ -231,8 +231,9 @@ void Input_ReadPad(PADRAW *raw, int menu)
 }
 
 // [A]
-// The far clip keys of the PC held (KeySet.LessFarClip / MoreFarClip: F1, F2): INPUT_LESS_FAR_CLIP
-// and / or INPUT_MORE_FAR_CLIP, as the PC's KeyMap tests them one by one (CheckMiscKeys).
+// The far clip keys of the PC held (KeySet.LessFarClip / MoreFarClip: F1, F2; LessMirrorFarClip /
+// MoreMirrorFarClip: F3, F4): the INPUT_*_FAR_CLIP bits, as the PC's KeyMap tests them one by one
+// (CheckMiscKeys).
 int Input_FarClipKeys(void)
 {
 	const Uint8 *keyState;
@@ -246,6 +247,12 @@ int Input_FarClipKeys(void)
 
 	if (keyState[SDL_SCANCODE_F2])
 		keys |= INPUT_MORE_FAR_CLIP;
+
+	if (keyState[SDL_SCANCODE_F3])
+		keys |= INPUT_LESS_MIRROR_FAR_CLIP;
+
+	if (keyState[SDL_SCANCODE_F4])
+		keys |= INPUT_MORE_MIRROR_FAR_CLIP;
 
 	return keys;
 }

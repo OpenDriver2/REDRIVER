@@ -667,6 +667,7 @@ int DrawGame(void)
 	ReadInput();
 	RenderGame();
 	DisplayEffects();
+	DrawRearViewMirror();		/* [A] psx-pc: the PC mirror over the frame (game/mirror.c) */
 	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
 
 	/* VSync(0) */

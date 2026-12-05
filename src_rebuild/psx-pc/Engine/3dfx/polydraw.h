@@ -46,6 +46,9 @@ void DrawCarLowPolys(MODEL *model, int palette);
 void DrawPsxViewPoly(int n, VECTOR4 *view, unsigned int *uv, unsigned int rgb, int tpage, int clut, int trans);
 void ClipTestScaleRGBUV(VERTEX *from, VERTEX *to, float r0, float g0, float b0, float u0, float v0, float r1, float g1, float b1, float u1, float v1);
 void FarClipTestScaleRGBUV(VERTEX *from, VERTEX *to, float r0, float g0, float b0, float u0, float v0, float r1, float g1, float b1, float u1, float v1);
+// [A] psx-pc: the camera is a mirror image (the rear view mirror, game/mirror.c): the polygons
+// facing the camera turn the other way round in view space
+extern char poly_mirror_view;
 
 #endif // ENGINE_3DFX_POLYDRAW_PSX_H
 
