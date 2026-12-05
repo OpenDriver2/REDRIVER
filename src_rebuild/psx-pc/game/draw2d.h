@@ -68,5 +68,8 @@ extern void D2_SetPointSampled(int point);
 extern void D2_End(void);
 // the 2D of the frame, after its 3D (SwapDrawBuffers)
 extern void D2_DrawFrame(void);
+// the PSX screen of the primitives: w x h (the game's 512 x 240, the frontend's 320 x 480), over
+// the viewport of the 3D or (window) the whole window
+extern void D2_SetScreenSize(int w, int h, int window);
 
 #endif // GAME_DRAW2D_H

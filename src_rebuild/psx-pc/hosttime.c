@@ -16,3 +16,15 @@ int VBlankCount(void)
 {
 	return (int)((unsigned long long)SDL_GetTicks() * 60 / 1000);
 }
+
+// [A]
+// NOTE: waits for the next 60 Hz vertical blank (the PSX VSync(0)), sleeping meanwhile.
+void WaitVBlank(void)
+{
+	int count;
+
+	count = VBlankCount();
+
+	while (VBlankCount() == count)
+		SDL_Delay(1);
+}

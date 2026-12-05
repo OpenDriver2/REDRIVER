@@ -6,6 +6,7 @@
 
 #include <stddef.h>
 #include "frontend.h"
+#include "pcoptions.h"	/* [A] psx-pc: the PC Controls and Detail screens */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct PAD PAD;
@@ -57,14 +58,21 @@ void options__control_unselfunc(int flag)
 	options_textitems[3].font = 0;
 }
 
-/* [0x1C36F8] [D]
+/* [0x1C36F8] [D] [A]
    NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+// NOTE: [A] psx-pc: the PC Controls screen (frontend/pcoptions.c) in place of the PSX pad picture.
 int options__control_choosefunc(void)
 {
+	FEOpenCloseScreen(0, options_textitems, 0);
+	SelectPCControls();
+	FEOpenCloseScreen(0, options_textitems, 1);
+	return 0;
+#if 0 // the PSX code
 	FEOpenCloseScreen(0, options_textitems, 0);
 	SelectController();
 	FEOpenCloseScreen(0, options_textitems, 1);
 	return 0;
+#endif
 }
 
 #ifndef PSX

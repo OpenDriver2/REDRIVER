@@ -4,6 +4,7 @@
 
 #include "driver.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 
 /* Global state owned by GAME\LOADVIEW.C, in address order. */
@@ -34,13 +35,41 @@ DISPENV load_disp;						/* 0xBDF80 */
    skip their VSync waits. */
 int gFastLoadingScreens = 0;
 
-// [0x505E0] [D] [A]
+// [0x505E0] [D] [A] [A]
 // NOTE: [A] with gFastLoadingScreens the two VSync(0) waits are skipped (REDRIVER2
 // fast loading); each call cost two frames, about 96 calls while the motel loads.
+// NOTE: [A] psx-pc: the POLY_G4 through the 2D drawing (D2_DRAWPRIM), drawn over the last frame shown
+// (ShowFrame2D keep: the loading screen stays in the PSX display buffer), shown twice as the PSX
+// draws it into both buffers.
 void ShowLoading(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int value;
+	int width;
+	D2_VERT v[4];
+	int i;
+
+	if ( NewLevel != 0 || gInFrontend != 0 )
+	{
+		value = ++loading_bar_pos * load_steps;
+		width = value >= 256 ? 255 : value;
+		for ( i = 0; i < 4; i++ )
+		{
+			v[i].x = (short)((i & 1) ? width + 32 : 32);
+			v[i].y = (short)((i & 2) ? 461 : 431);
+			v[i].u = 0;
+			v[i].v = 0;
+			v[i].r = 255;
+			v[i].g = (unsigned char)((i & 1) ? width : 0);
+			v[i].b = 0;
+			v[i].pad = 0;
+		}
+		for ( i = 0; i < 2; i++ )
+		{
+			D2_AddPoly(D2_DRAWPRIM, 4, D2_GOURAUD, 0, 0, v);
+			ShowFrame2D(gFastLoadingScreens == 0, 1);
+		}
+	}
+#if 0 // the PSX code
 	int value;
 	short width;
 	POLY_G4 p;
@@ -199,15 +228,93 @@ void FadeGameScreen(int flag, int speed)
 #endif
 }
 
-// [0x508B0] [D] [A]
+// [0x508B0] [D] [A] [A]
 // NOTE: [A] with gFastLoadingScreens the fade runs without VSync and with the swap
 // interval off (REDRIVER2); the swap interval is restored at the end.
 // NOTE: D2 ShowLoadingScreen. D1 takes no loading_steps argument: load_steps is
 // derived from gInFrontend/gInMotel at the end.
+// NOTE: [A] psx-pc: the picture goes to the texture store (LoadClutImage, LoadTPageImage at the
+// VRAM places of LoadClut / LoadImage) and is drawn on the 320 x 480 screen of the 2D drawing
+// (D2_SetScreenSize, the whole window; SetupDrawBuffer sets the game's back) by the sprites and
+// the null polygons of their tpage (D2_DRAWPRIM), a frame each fade step (ShowFrame2D, without
+// the vertical blank with gFastLoadingScreens); SetDispMask and the swap interval are left out.
 void ShowLoadingScreen(char *screen_name, int effect)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int done;
+	int fade;
+	int fade_step;
+	int i, j;
+	unsigned int tp;
+	unsigned short clut;
+	RECT16 dest;
+
+	fade = 255;
+	fade_step = -4;
+
+	D2_SetScreenSize(320, 480, 1);
+
+	Loadfile(screen_name, _other_buffer);
+	dest.x = 320;
+	dest.y = 511;
+	dest.w = 256;
+	dest.h = 1;
+	LoadClutImage(&dest, &_other_buffer[20]);
+	dest.x = 320;
+	dest.y = 0;
+	dest.w = 160;
+	dest.h = 511;
+	LoadTPageImage(&dest, &_other_buffer[544]);
+	clut = getClut(320, 511);
+
+	if ( effect == 1 )
+	{
+		fade = 0;
+		fade_step = 2;
+	}
+	else if ( effect == 2 )
+	{
+		fade = 128;
+		fade_step = -2;
+	}
+
+	done = 0;
+	i = 0;
+	do
+	{
+		/* the two halves, each two 256 x 256 sprites of an 8 bit page set by a null polygon */
+		for ( j = 0; j < 4; j++ )
+		{
+			tp = 320 + (j & 1) * 128;
+			D2_AddDrawMode(D2_DRAWPRIM, getTPage(1, 0, tp, (j & 2) ? 256 : 0));
+			D2_AddSprite(D2_DRAWPRIM, 0, (j & 1) << 8, (j & 2) ? 256 : 0, 256, 256, 0, 0, clut, D2_RGB(fade, fade, fade));
+		}
+
+		ShowFrame2D(gFastLoadingScreens == 0, 0);
+
+		fade += fade_step;
+		i++;
+
+		if ( effect == 1 )
+		{
+			if ( fade >= 128 )
+				done = 1;
+		}
+		else if ( effect == 2 && fade < 0 )
+		{
+			done = 1;
+		}
+	}
+	while ( done == 0 );
+
+	/* the original then switches on GameLevel (cases 0-7); every case gives 32 */
+	loading_bar_pos = 0;
+	if ( gInFrontend != 0 )
+		load_steps = 32;
+	else if ( gInMotel != 0 )
+		load_steps = 42;
+	else
+		load_steps = 32;
+#if 0 // the PSX code
 	int done;
 	int fade;
 	int fade_step;

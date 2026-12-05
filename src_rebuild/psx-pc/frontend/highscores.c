@@ -348,13 +348,18 @@ static void hiscoreoptions__loadhiscores_unselfunc(int flag)
 	hiscoreoptions_textitems[2].font = 0;
 }
 
-// [0x1C7E08] [D]
+// [0x1C7E08] [D] [A]
 // NOTE: frontend: loads hi-scores from the memory card via the MCARD overlay
 // entry (mode 2) and copies the whole save area into gSaveData.
+// NOTE: [A] psx-pc: no memory card yet (the saves, stage 6): the load fails as with no card
+// (gCardLoadOk 0); the frontend screens stay loaded.
 static int hiscoreoptions__loadhiscores_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FEOpenCloseScreen(0, hiscoreoptions_textitems, 0);
+	gCardLoadOk = 0;
+	FEOpenCloseScreen(0, hiscoreoptions_textitems, 1);
+	return 0;
+#if 0 // the PSX code
 	int *src;
 	int *dst;
 	int *end;
@@ -391,7 +396,6 @@ static int hiscoreoptions__loadhiscores_choosefunc(void)
 	FEOpenCloseScreen(0, hiscoreoptions_textitems, 1);
 	return 0;
 #endif
-	return 0;
 }
 
 // [0x1C7F2C] [D]
@@ -406,13 +410,16 @@ static void hiscoreoptions__savehiscores_unselfunc(int flag)
 	hiscoreoptions_textitems[3].font = 0;
 }
 
-// [0x1C7F48] [D]
+// [0x1C7F48] [D] [A]
 // NOTE: frontend: saves hi-scores to the memory card via the MCARD overlay
 // entry (mode 6, 0x1E00 bytes from gSaveData).
+// NOTE: [A] psx-pc: no memory card yet (the saves, stage 6): nothing is saved.
 static int hiscoreoptions__savehiscores_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FEOpenCloseScreen(0, hiscoreoptions_textitems, 0);
+	FEOpenCloseScreen(0, hiscoreoptions_textitems, 1);
+	return 0;
+#if 0 // the PSX code
 	FEOpenCloseScreen(0, hiscoreoptions_textitems, 0);
 	ClearOTagR(MPBuff[0].ot, 4224);
 	ClearOTagR(MPBuff[1].ot, 4224);
@@ -428,5 +435,4 @@ static int hiscoreoptions__savehiscores_choosefunc(void)
 	FEOpenCloseScreen(0, hiscoreoptions_textitems, 1);
 	return 0;
 #endif
-	return 0;
 }

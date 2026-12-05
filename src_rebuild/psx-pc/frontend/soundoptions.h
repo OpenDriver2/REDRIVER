@@ -11,12 +11,8 @@ int EffectsVolumeDown(void);                                                    
 int MusicVolumeUp(void);                                                        /* 0x1C6D20 */
 int MusicVolumeDown(void);                                                      /* 0x1C6D78 */
 /* ---- hand-written, kept by gen_headers.py ---- */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_FT4 slider_bar[2];
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_FT4 slider_knob[2];
-#endif
+extern FE_QUAD slider_bar[2];		/* [A] psx-pc: FE_QUAD for the POLY_FT4 */
+extern FE_QUAD slider_knob[2];		/* [A] psx-pc: FE_QUAD for the POLY_FT4 */
 void options__audio_selfunc(int flag);
 void options__audio_unselfunc(int flag);
 int options__audio_choosefunc(void);

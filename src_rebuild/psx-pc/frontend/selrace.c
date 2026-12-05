@@ -258,12 +258,54 @@ static void selectrace__city_unselfunc(int flag)
 		selectrace_textitems[selectrace_prev_selection].font = 0;
 }
 
-// [0x1C56A0] [D]
+// [0x1C56A0] [D] [A]
 // NOTE: frontend menu handler; see above for the name.
+// NOTE: [A] psx-pc: SetDispMask is left out.
 static int selectrace__city_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int enabled;
+
+	if ( drivinggames_selection < 4 )
+		enabled = selectrace_typeenabled[drivinggames_selection];
+	else
+		enabled = 1;
+
+	FEOpenCloseScreen(0, 0, 0);
+	if ( enabled != 0 )
+	{
+		gCityMenuTitle = 0;
+		if ( drivinggames_selection != 0 )
+			gCurrentMissionNumber = 10 * drivinggames_selection + selectrace_selection + 60;
+		else
+			gCurrentMissionNumber = selectrace_selection + 110;
+		switch ( drivinggames_selection )
+		{
+			case 0:
+				GameType = GT_PURSUIT;
+				gCurrentMissionNumber = selectrace_selection + 110;
+				break;
+			case 1:
+				GameType = GT_GETAWAY;
+				gCurrentMissionNumber = selectrace_selection + 70;
+				break;
+			case 2:
+				GameType = GT_CHECKPOINT;
+				break;
+			case 3:
+				GameType = GT_TRAILBLAZER;
+				break;
+			case 5:
+				GameType = GT_DIRTTRACK;
+				gCurrentMissionNumber = selectrace_selection + (gPracticeMode != 0 ? 155 : 151);
+				break;
+			default:
+				break;
+		}
+		StartGameFromFrontend(selectrace_selection);
+		gFrontendScreen = 6;
+	}
+	return 1;
+#if 0 // the PSX code
 	int enabled;
 
 	/* NOTE: IDA reads selectrace_typeenabled[drivinggames_selection] beyond its
@@ -312,7 +354,6 @@ static int selectrace__city_choosefunc(void)
 	}
 	return 1;
 #endif
-	return 0;
 }
 
 // [0x1C57FC] [D]

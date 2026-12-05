@@ -69,12 +69,9 @@ static char force_volume_slider_update = 0;
    SetupSliders/DrawSliders in FEMAIN.C (UpdateVolumeSliders writes their geometry).
    [0] is the effects (master) volume, [1] the music volume; DrawSliders steps
    through them with a pointer, so each pair is an array. */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_FT4 slider_bar[2];			/* 0x1D2C70: IDA slider_master_bar, slider_music_bar */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_FT4 slider_knob[2];		/* 0x1D2CC0: IDA slider_master_knob, slider_music_knob */
-#endif
+/* NOTE: [A] psx-pc: FE_QUAD for the POLY_FT4 (femain.h) */
+FE_QUAD slider_bar[2];			/* 0x1D2C70: IDA slider_master_bar, slider_music_bar */
+FE_QUAD slider_knob[2];			/* 0x1D2CC0: IDA slider_master_knob, slider_music_knob */
 
 /* 0x1D2E38 / 0x1D2E3C: saved volumes, restored on Cancel. */
 static int sound_saved_music_volume = 0;
@@ -240,13 +237,64 @@ static int sound__musicvolume_choosefunc(void)
 	return 0;
 }
 
-/* [0x1C6990] [D]
+/* [0x1C6990] [D] [A]
    NOTE: frontend (guess): recomputes the Sound menu slider polys from
    gMasterVolume/gMusicVolume. */
+// NOTE: [A] psx-pc: the same corners in the FE_QUAD (x0..x3, u0..u3 as v[0..3]).
 int UpdateVolumeSliders(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int result = force_volume_slider_update;
+	int offset;
+	FE_QUAD *bar;
+	FE_QUAD *knob;
+
+	if (effectsSliderActive || result)
+	{
+		bar = &slider_bar[0];
+		knob = &slider_knob[0];
+		bar->v[0].x = 226;
+		bar->v[0].y = 225;
+		bar->v[1].y = 225;
+		bar->v[2].x = 226;
+		knob->v[0].y = 225;
+		knob->v[1].y = 225;
+		bar->v[1].x = bar->v[1].u - bar->v[0].u + 226;
+		bar->v[2].y = bar->v[2].v - bar->v[0].v + 225;
+		bar->v[3].x = bar->v[1].x;
+		bar->v[3].y = bar->v[2].y;
+		knob->v[2].y = knob->v[2].v - knob->v[0].v + 225;
+		offset = ((gMasterVolume + 10000) * (((bar->v[1].u - bar->v[0].u) << 12) / 10000)) >> 12;
+		knob->v[1].x = offset + knob->v[1].u - knob->v[0].u + 227;
+		knob->v[0].x = offset + 227;
+		knob->v[2].x = offset + 227;
+		knob->v[3].x = knob->v[1].x;
+		knob->v[3].y = knob->v[2].y;
+	}
+	if (musicSliderActive || result)
+	{
+		bar = &slider_bar[1];
+		knob = &slider_knob[1];
+		bar->v[0].x = 226;
+		bar->v[0].y = 200;
+		bar->v[1].y = 200;
+		bar->v[2].x = 226;
+		knob->v[0].y = 200;
+		knob->v[1].y = 200;
+		bar->v[1].x = bar->v[1].u - bar->v[0].u + 226;
+		bar->v[2].y = bar->v[2].v - bar->v[0].v + 200;
+		bar->v[3].x = bar->v[1].x;
+		bar->v[3].y = bar->v[2].y;
+		knob->v[2].y = knob->v[2].v - knob->v[0].v + 200;
+		offset = ((gMusicVolume + 10000) * (((bar->v[1].u - bar->v[0].u) << 12) / 10000)) >> 12;
+		knob->v[0].x = offset + 227;
+		knob->v[1].x = offset + knob->v[1].u - knob->v[0].u + 227;
+		knob->v[2].x = offset + 227;
+		knob->v[3].x = knob->v[1].x;
+		knob->v[3].y = knob->v[2].y;
+		return knob->v[2].v - knob->v[0].v + 200;
+	}
+	return result;
+#if 0 // the PSX code
 	int result = force_volume_slider_update;
 	int offset;
 
@@ -293,7 +341,6 @@ int UpdateVolumeSliders(void)
 	}
 	return result;
 #endif
-	return 0;
 }
 
 /* [0x1C6C3C] [D]

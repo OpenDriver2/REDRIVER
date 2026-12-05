@@ -14,13 +14,15 @@
 
 /* 0x1CDEE8: NOTE: invented name (IDA "options.textitems"). Options title,
    Sound, Gameplay, View Controls, Center Screen, terminator. */
+// NOTE: [A] psx-pc: "View Controls" and "Center Screen" are "Controls" and "Detail", the PC
+// settings of frontend/pcoptions.c (options__control_choosefunc, options__centerscreen_choosefunc).
 FE_TEXT options_textitems[6] =
 {
 	{  40, 150, 0, 0, 0, 0, "Options:",      { 255, 255, 255, 255 } },
 	{ 200, 200, 0, 0, 0, 0, "Sound",        { 255, 255, 255, 255 } },
 	{ 200, 240, 0, 0, 0, 0, "Gameplay",     { 255, 255, 255, 255 } },
-	{ 200, 280, 0, 0, 0, 0, "View Controls", { 255, 255, 255, 255 } },
-	{ 200, 320, 0, 0, 0, 0, "Center Screen", { 255, 255, 255, 255 } },
+	{ 200, 280, 0, 0, 0, 0, "Controls",     { 255, 255, 255, 255 } },
+	{ 200, 320, 0, 0, 0, 0, "Detail",       { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
 };
 

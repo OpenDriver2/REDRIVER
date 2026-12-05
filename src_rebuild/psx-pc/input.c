@@ -4,7 +4,9 @@
  * [A] psx-pc: no such file in the original. The PSX reads the pad through libpad into a PADRAW
  * buffer; here SDL fills the same PADRAW for MapPad (game/pad.c). The default bindings are those
  * of the psx-port config.ini (REDRIVER2 / PsyCross style): one set in the game, another in the
- * menus. There is no config for them yet.
+ * menus. The game set of the keyboard and the game controller buttons are read from config.ini
+ * ([kbcontrols_game], [controls_game], the psx-port names) and changed in the frontend's Controls
+ * screen (frontend/pcoptions.c), which saves them there.
  *
  * The keyboard state comes from the event pump (HandleWinMessages), which runs once a frame.
  */
@@ -13,14 +15,7 @@
 
 #include "driver.h"
 #include "input.h"
-
-// the PSX pad buttons, active high, in the order of the mapped word (game/pad.h MPAD_*)
-enum
-{
-	PSX_L2, PSX_R2, PSX_L1, PSX_R1, PSX_TRIANGLE, PSX_CIRCLE, PSX_CROSS, PSX_SQUARE,
-	PSX_SELECT, PSX_L3, PSX_R3, PSX_START, PSX_UP, PSX_RIGHT, PSX_DOWN, PSX_LEFT,
-	PSX_BUTTONS
-};
+#include "utils/ini.h"
 
 // keys of each button, up to two; 0 is no key
 typedef struct
@@ -28,8 +23,8 @@ typedef struct
 	SDL_Scancode keys[PSX_BUTTONS][2];
 } KEY_MAPPING;
 
-// the psx-port config.ini [kbcontrols_game]
-static const KEY_MAPPING gameKeys =
+// the psx-port config.ini [kbcontrols_game]: the defaults of gameKeys
+static const KEY_MAPPING defaultGameKeys =
 {
 	{
 		{ SDL_SCANCODE_A },			// L2
@@ -74,12 +69,15 @@ static const KEY_MAPPING menuKeys =
 	}
 };
 
-// the game controller buttons, the same in the game and the menus (config.ini [controls_game]);
-// L2 and R2 are the triggers
-static const SDL_GameControllerButton padButtons[PSX_BUTTONS] =
+// the game keys (Input_LoadConfig, the Controls screen)
+static KEY_MAPPING gameKeys;
+
+// the game controller binds of the game (config.ini [controls_game]): an SDL_GameControllerButton,
+// or INPUT_BIND_TRIGGER_LEFT / RIGHT, or INPUT_BIND_NONE; the defaults, which the menus always use
+static const int defaultPadButtons[PSX_BUTTONS] =
 {
-	SDL_CONTROLLER_BUTTON_INVALID,			// L2
-	SDL_CONTROLLER_BUTTON_INVALID,			// R2
+	INPUT_BIND_TRIGGER_LEFT,				// L2
+	INPUT_BIND_TRIGGER_RIGHT,				// R2
 	SDL_CONTROLLER_BUTTON_LEFTSHOULDER,		// L1
 	SDL_CONTROLLER_BUTTON_RIGHTSHOULDER,	// R1
 	SDL_CONTROLLER_BUTTON_Y,				// triangle
@@ -94,6 +92,15 @@ static const SDL_GameControllerButton padButtons[PSX_BUTTONS] =
 	SDL_CONTROLLER_BUTTON_DPAD_RIGHT,		// right
 	SDL_CONTROLLER_BUTTON_DPAD_DOWN,		// down
 	SDL_CONTROLLER_BUTTON_DPAD_LEFT,		// left
+};
+
+static int padButtons[PSX_BUTTONS];
+
+// the names of the buttons in config.ini (the psx-port's)
+static const char *buttonNames[PSX_BUTTONS] =
+{
+	"l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square",
+	"select", "l3", "r3", "start", "up", "right", "down", "left",
 };
 
 #define TRIGGER_THRESHOLD	16000
@@ -137,6 +144,22 @@ static SDL_GameController *GetController(void)
 	}
 
 	return gController;
+}
+
+// [A]
+// A game controller bind held: a button, or a trigger pressed past TRIGGER_THRESHOLD.
+static int PadBindDown(SDL_GameController *controller, int bind)
+{
+	if (bind == INPUT_BIND_TRIGGER_LEFT)
+		return SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > TRIGGER_THRESHOLD;
+
+	if (bind == INPUT_BIND_TRIGGER_RIGHT)
+		return SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > TRIGGER_THRESHOLD;
+
+	if (bind >= 0 && bind < SDL_CONTROLLER_BUTTON_MAX)
+		return SDL_GameControllerGetButton(controller, (SDL_GameControllerButton)bind) != 0;
+
+	return 0;
 }
 
 // [A]
@@ -188,18 +211,9 @@ void Input_ReadPad(PADRAW *raw, int menu)
 	{
 		for (i = 0; i < PSX_BUTTONS; i++)
 		{
-			if (padButtons[i] != SDL_CONTROLLER_BUTTON_INVALID &&
-				SDL_GameControllerGetButton(controller, padButtons[i]))
-			{
+			if (PadBindDown(controller, menu ? defaultPadButtons[i] : padButtons[i]))
 				word |= 1 << i;
-			}
 		}
-
-		if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERLEFT) > TRIGGER_THRESHOLD)
-			word |= 1 << PSX_L2;
-
-		if (SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > TRIGGER_THRESHOLD)
-			word |= 1 << PSX_R2;
 
 		stickX = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
 
@@ -255,4 +269,237 @@ int Input_FarClipKeys(void)
 		keys |= INPUT_MORE_MIRROR_FAR_CLIP;
 
 	return keys;
+}
+
+//------------------------------------------------------------------------------------------
+// [A] the binds of the game: config.ini and the Controls screen (frontend/pcoptions.c)
+
+// [A]
+// The default keys of the game (the psx-port config.ini).
+void Input_ResetKeyBinds(void)
+{
+	gameKeys = defaultGameKeys;
+}
+
+// [A]
+// The default game controller binds of the game (the psx-port config.ini).
+void Input_ResetPadBinds(void)
+{
+	int i;
+
+	for (i = 0; i < PSX_BUTTONS; i++)
+		padButtons[i] = defaultPadButtons[i];
+}
+
+// [A]
+// The default keys and game controller binds.
+void Input_ResetBinds(void)
+{
+	Input_ResetKeyBinds();
+	Input_ResetPadBinds();
+}
+
+// [A]
+// A value of config.ini without its comment (# or ;) and the blanks around it; NULL when there is
+// none.
+static const char *ConfigValue(ini_t *config, const char *section, const char *key, char *buf, int size)
+{
+	const char *value;
+	int len;
+
+	value = ini_get(config, section, key);
+
+	if (!value)
+		return NULL;
+
+	len = (int)strcspn(value, "#;");
+
+	if (len >= size)
+		len = size - 1;
+
+	memcpy(buf, value, len);
+
+	while (len > 0 && (buf[len - 1] == ' ' || buf[len - 1] == '\t'))
+		len--;
+
+	buf[len] = '\0';
+
+	return buf;
+}
+
+// [A]
+// The game binds from config.ini: [kbcontrols_game] the SDL key names, [controls_game] the SDL
+// game controller button names or lefttrigger / righttrigger (the psx-port format); an empty value
+// is no bind, a missing one the default.
+void Input_LoadConfig(ini_t *config)
+{
+	char buf[64];
+	const char *value;
+	SDL_Scancode key;
+	SDL_GameControllerButton button;
+	int i;
+
+	Input_ResetBinds();
+
+	if (!config)
+		return;
+
+	for (i = 0; i < PSX_BUTTONS; i++)
+	{
+		value = ConfigValue(config, "kbcontrols_game", buttonNames[i], buf, sizeof(buf));
+
+		if (value)
+		{
+			key = value[0] ? SDL_GetScancodeFromName(value) : SDL_SCANCODE_UNKNOWN;
+			gameKeys.keys[i][0] = key;
+			gameKeys.keys[i][1] = SDL_SCANCODE_UNKNOWN;
+		}
+
+		value = ConfigValue(config, "controls_game", buttonNames[i], buf, sizeof(buf));
+
+		if (value)
+		{
+			if (!_stricmp(value, "lefttrigger"))
+				padButtons[i] = INPUT_BIND_TRIGGER_LEFT;
+			else if (!_stricmp(value, "righttrigger"))
+				padButtons[i] = INPUT_BIND_TRIGGER_RIGHT;
+			else
+			{
+				button = value[0] ? SDL_GameControllerGetButtonFromString(value) : SDL_CONTROLLER_BUTTON_INVALID;
+				padButtons[i] = button == SDL_CONTROLLER_BUTTON_INVALID ? INPUT_BIND_NONE : (int)button;
+			}
+		}
+	}
+}
+
+// [A]
+// The config.ini name of a PSX button (PSX_*).
+const char *Input_ButtonName(int button)
+{
+	return buttonNames[button];
+}
+
+// [A]
+// The key of a PSX button in the game (0 none).
+int Input_GetKeyBind(int button)
+{
+	return gameKeys.keys[button][0];
+}
+
+// [A]
+// The key of a PSX button in the game; a key bound to another button is taken from it.
+void Input_SetKeyBind(int button, int key)
+{
+	int i;
+	int k;
+
+	for (i = 0; i < PSX_BUTTONS; i++)
+	{
+		for (k = 0; k < 2; k++)
+		{
+			if (gameKeys.keys[i][k] == (SDL_Scancode)key)
+				gameKeys.keys[i][k] = SDL_SCANCODE_UNKNOWN;
+		}
+	}
+
+	gameKeys.keys[button][0] = (SDL_Scancode)key;
+	gameKeys.keys[button][1] = SDL_SCANCODE_UNKNOWN;
+}
+
+// [A]
+// The game controller bind of a PSX button (INPUT_BIND_*, or an SDL_GameControllerButton).
+int Input_GetPadBind(int button)
+{
+	return padButtons[button];
+}
+
+// [A]
+// The game controller bind of a PSX button; one bound to another button is taken from it.
+void Input_SetPadBind(int button, int bind)
+{
+	int i;
+
+	for (i = 0; i < PSX_BUTTONS; i++)
+	{
+		if (padButtons[i] == bind)
+			padButtons[i] = INPUT_BIND_NONE;
+	}
+
+	padButtons[button] = bind;
+}
+
+// [A]
+// The name of a key as the config and the Controls screen show it ("" none).
+const char *Input_KeyName(int key)
+{
+	if (key == SDL_SCANCODE_UNKNOWN)
+		return "";
+
+	return SDL_GetScancodeName((SDL_Scancode)key);
+}
+
+// [A]
+// The config.ini name of a game controller bind ("" none).
+const char *Input_PadBindName(int bind)
+{
+	const char *name;
+
+	if (bind == INPUT_BIND_TRIGGER_LEFT)
+		return "lefttrigger";
+
+	if (bind == INPUT_BIND_TRIGGER_RIGHT)
+		return "righttrigger";
+
+	if (bind < 0)
+		return "";
+
+	name = SDL_GameControllerGetStringForButton((SDL_GameControllerButton)bind);
+
+	return name ? name : "";
+}
+
+// [A]
+// The first key held (0 none), for the Controls screen.
+int Input_KeyDown(void)
+{
+	const Uint8 *keyState;
+	int numKeys;
+	int i;
+
+	keyState = SDL_GetKeyboardState(&numKeys);
+
+	for (i = 1; i < numKeys; i++)
+	{
+		if (keyState[i])
+			return i;
+	}
+
+	return 0;
+}
+
+// [A]
+// The first game controller bind held (INPUT_BIND_NONE none), for the Controls screen.
+int Input_PadBindDown(void)
+{
+	SDL_GameController *controller;
+	int i;
+
+	controller = GetController();
+
+	if (!controller)
+		return INPUT_BIND_NONE;
+
+	if (PadBindDown(controller, INPUT_BIND_TRIGGER_LEFT))
+		return INPUT_BIND_TRIGGER_LEFT;
+
+	if (PadBindDown(controller, INPUT_BIND_TRIGGER_RIGHT))
+		return INPUT_BIND_TRIGGER_RIGHT;
+
+	for (i = 0; i < SDL_CONTROLLER_BUTTON_MAX; i++)
+	{
+		if (PadBindDown(controller, i))
+			return i;
+	}
+
+	return INPUT_BIND_NONE;
 }

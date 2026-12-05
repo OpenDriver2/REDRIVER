@@ -46,12 +46,16 @@ void daynight__daynight_unselfunc(int flag)
 		daynight_textitems[daynight_prev_selection].font = 0;
 }
 
-// [0x1C4A7C] [D]
+// [0x1C4A7C] [D] [A]
 // NOTE: frontend menu handler; see above for the name.
+// NOTE: [A] psx-pc: DrawSync, VSync and SetDispMask are left out (EndFrame waits for the vertical blank).
 int daynight__daynight_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	EndFrame();
+	FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
+	gCurrentMissionNumber += daynight_selection;
+	return daynight_selection + 1;
+#if 0 // the PSX code
 	EndFrame();
 	DrawSync(0);
 	VSync(0);
@@ -60,7 +64,6 @@ int daynight__daynight_choosefunc(void)
 	gCurrentMissionNumber += daynight_selection;
 	return daynight_selection + 1;
 #endif
-	return 0;
 }
 
 // [0x1C4AE4] [D]

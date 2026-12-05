@@ -5,6 +5,7 @@
 
 #include <stddef.h>
 #include "frontend.h"
+#include "pcoptions.h"	/* [A] psx-pc: the PC Controls and Detail screens */
 
 static int frame_count = 0;		// IDB main._frame_count (0x1CFDB0)
 
@@ -93,11 +94,60 @@ int main__selection = 0;
 int gCityMenuTitle = 0;
 int demo_timer_count = 0;
 
-/* [0x1C0AE8] [D] */
+/* [0x1C0AE8] [D] [A] */
+// NOTE: [A] psx-pc: ResetGraph and SetDispMask are left out.
 void DoFrontEnd(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int selection;
+
+	gInFrontend = 1;
+	demo_timer_count = 0;
+	if ( ReInitFrontend() != 0 )
+	{
+		FESetMenu(menufunc, 8, main__selection);
+		for ( ;; )
+		{
+			if ( frame_count == 2 )
+			{
+				PlayXA(8, 4, 7);
+				SetXAVolume(gMusicVolume);
+			}
+			ReadInput();
+			selection = HandleMenu(menufunc, &main__selection);
+			if ( selection == -1 )
+			{
+				demo_timer_count = 0;
+				FESetMenu(menufunc, 8, main__selection);
+			}
+			else if ( selection <= 0 )
+			{
+				if ( selection == -2 )
+				{
+					demo_timer_count = 0;
+					frame_count = 0;
+				}
+			}
+			else
+			{
+				main__selection = selection - 1;
+				FESetMenu(menufunc, 8, selection - 1);
+				FEOpenCloseScreen(polyitems, 0, 1);
+				PlayXA(8, 4, 7);
+				SetXAVolume(gMusicVolume);
+			}
+			DrawFrontendBackground();
+			DrawMenu(textitems);
+			EndFrame();
+			DrawFrontendBackground();
+			DrawMenu(textitems);
+			EndFrame();
+			if ( demo_timer_count >= 1500 )
+				StartDemoGame();
+			++demo_timer_count;
+			++frame_count;
+		}
+	}
+#if 0 // the PSX code
 	int selection;
 
 	gInFrontend = 1;
@@ -169,12 +219,24 @@ static void replay_unselfunc(int flag)
 	polyitems[3].flags = 0;
 }
 
-/* [0x1C0CF8] [D]
+/* [0x1C0CF8] [D] [A]
    NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+// NOTE: [A] psx-pc: DrawSync, VSync and SetDispMask are left out (EndFrame waits for the vertical blank).
 static int replay_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FEOpenCloseScreen(polyitems, 0, 0);
+	gFrontendScreen = 6;
+	SelectReplay();
+	if ( gCardLoadOk != 0 )
+	{
+		EndFrame();
+		GameType = GT_LOADEDREPLAY;
+		FEOpenCloseScreen(0, textitems, 0);
+		GameStart();
+	}
+	gFrontendScreen = 1;
+	return 2;
+#if 0 // the PSX code
 	FEOpenCloseScreen(polyitems, 0, 0);
 	gFrontendScreen = 6;
 	SelectReplay();
@@ -191,7 +253,6 @@ static int replay_choosefunc(void)
 	gFrontendScreen = 1;
 	return 2;
 #endif
-	return 0;
 }
 
 /* [0x1C0DA4] [D]
@@ -406,13 +467,21 @@ void options__centerscreen_unselfunc(int flag)
 	options_textitems[4].font = 0;
 }
 
-/* [0x1C3768] [D]
+/* [0x1C3768] [D] [A]
    NOTE: frontend menu handler, name in the PC scheme from the PSX menu table;
    item not in Driver PC or shared by several items. */
+// NOTE: [A] psx-pc: the PC Detail screen (frontend/pcoptions.c) in place of the PSX Center Screen:
+// the picture is the window's, there is no TV picture to move.
 int options__centerscreen_choosefunc(void)
 {
+	FEOpenCloseScreen(0, options_textitems, 0);
+	SelectPCDetail();
+	FEOpenCloseScreen(0, options_textitems, 1);
+	return 0;
+#if 0 // the PSX code
 	FEOpenCloseScreen(0, options_textitems, 0);
 	SelectCenterScreen();
 	FEOpenCloseScreen(0, options_textitems, 1);
 	return 0;
+#endif
 }

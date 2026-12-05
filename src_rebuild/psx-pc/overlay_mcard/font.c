@@ -85,13 +85,45 @@ void FEResetTextParams(void)
 	feTextParams.startx = 0;
 }
 
-// [0xE7398] [D]
+// [0xE7398] [D] [A]
 // LIBGPU: setPolyFT4(primptr); addPrimOT(current->ot, 1, primptr).
+// NOTE: [A] psx-pc: the POLY_FT4 through the 2D drawing (D2_AddPoly at OT 1), opaque and colour modulated.
 void FEDrawChar(int x, short y, int width, short height,
 	unsigned char u, unsigned char v, short tpage, int clut, RGB *colour)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT vert[4];
+	int r;
+	int g;
+	int b;
+	int right;
+	int i;
+
+	r = colour->r;
+	if (r == 255)
+	{
+		r = 0x80;
+		g = 0x80;
+		b = 0x80;
+	}
+	else
+	{
+		g = colour->g;
+		b = colour->b;
+	}
+	right = (x >> 1) + (width >> 1);
+	for (i = 0; i < 4; i++)
+	{
+		vert[i].x = (short)((i & 1) ? right : x >> 1);
+		vert[i].y = (short)((i & 2) ? y + height : y);
+		vert[i].u = (unsigned char)((i & 1) ? u + width - 1 : u);
+		vert[i].v = (unsigned char)((i & 2) ? v + height - 1 : v);
+		vert[i].r = (unsigned char)r;
+		vert[i].g = (unsigned char)g;
+		vert[i].b = (unsigned char)b;
+		vert[i].pad = 0;
+	}
+	D2_AddPoly(1, 4, D2_TEXTURED, tpage, FE_CLUT(clut), vert);
+#if 0 // the PSX code
 	POLY_FT4 *primptr;
 	int r;
 	unsigned char b;

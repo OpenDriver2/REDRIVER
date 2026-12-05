@@ -37,6 +37,25 @@ BOOL ReloadFrontendScreens(void);                                               
 int StartGameFromFrontend(int index);                                           /* 0x1C4BC8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 extern int frontend_move_sound;
+
+#include "game/draw2d.h"
+
+/* [A] psx-pc: a POLY_FT4 / POLY_F4 of the frontend as the 2D drawing takes it (game/draw2d.h):
+   the vertices in the PSX order (x0..x3, u0..u3, r0 g0 b0 in v[0]), the tpage and clut words
+   and the D2_* flags (D2_TEXTURED for a POLY_FT4) */
+typedef struct FE_QUAD
+{
+	D2_VERT v[4];
+	unsigned short tpage;
+	unsigned short clut;
+	int flags;
+} FE_QUAD;
+
+#define FE_CLUT(clutid)		getClut(960, (clutid) + 256)	/* GetClut(960, clutid + 256) */
+
+void FE_SetQuad(FE_QUAD *q, int x, int y, TEXTURE_DETAILS *info, int flags);	/* [A] */
+void FE_SetQuadRect(FE_QUAD *q, int x0, int y0, int x1, int y1);				/* [A] */
+void FE_AddQuad(int ot, FE_QUAD *q);											/* [A] */
 /* ---- end of hand-written ---- */
 
 #endif

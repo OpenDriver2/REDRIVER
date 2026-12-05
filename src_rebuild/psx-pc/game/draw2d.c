@@ -24,7 +24,7 @@
 #define D2_MAX_COMMANDS		16384	// a ring; more than a frame of the full screen map and its text
 #define D2_MAX_GROUPS		4096
 
-#define D2_SCREEN_W			512		// the PSX draw area (SetDefDrawEnv 512 x 240)
+#define D2_SCREEN_W			512		// the PSX draw area of the game (SetDefDrawEnv 512 x 240)
 #define D2_SCREEN_H			240
 
 // command types
@@ -76,6 +76,11 @@ static int d2_point;						// D2_SetPointSampled
 // the GPU state as the drawing goes (kept from one group to the next, as the GPU keeps it)
 static unsigned short d2_tpage;
 static short d2_area[4] = { 0, 0, D2_SCREEN_W, D2_SCREEN_H };
+
+// the PSX screen of the 2D (D2_SetScreenSize): the game's, or the frontend's 320 x 480
+static int d2_screen_w = D2_SCREEN_W;
+static int d2_screen_h = D2_SCREEN_H;
+static int d2_whole_window;				// over the whole window, not the viewport of the 3D
 static int d2_filter;						// the filter set, -1 none yet in this group
 
 // the PSX screen on the PC one
@@ -229,6 +234,21 @@ void D2_End(void)
 	d2_open = 0;
 }
 
+// [A]
+// The PSX screen the coordinates of the primitives are on: w x h, over the viewport of the 3D or
+// (window) the whole window. The draw area is reset to the whole screen.
+void D2_SetScreenSize(int w, int h, int window)
+{
+	d2_screen_w = w;
+	d2_screen_h = h;
+	d2_whole_window = window;
+
+	d2_area[0] = 0;
+	d2_area[1] = 0;
+	d2_area[2] = (short)w;
+	d2_area[3] = (short)h;
+}
+
 //------------------------------------------------------------------------------------------
 // Drawing
 
@@ -240,19 +260,19 @@ void D2_End(void)
 // it too (the PC keeps its HUD in proportion there; the PSX layout has no place for it)
 static void D2_SetScreen(void)
 {
-	if (clipxmax > clipxmin && clipymax > clipymin)
+	if (!d2_whole_window && clipxmax > clipxmin && clipymax > clipymin)
 	{
 		d2_x0 = clipxmin;
 		d2_y0 = clipymin;
-		d2_sx = (clipxmax - clipxmin) / (float)D2_SCREEN_W;
-		d2_sy = (clipymax - clipymin) / (float)D2_SCREEN_H;
+		d2_sx = (clipxmax - clipxmin) / (float)d2_screen_w;
+		d2_sy = (clipymax - clipymin) / (float)d2_screen_h;
 	}
 	else
 	{
 		d2_x0 = 0.0f;
 		d2_y0 = 0.0f;
-		d2_sx = (float)display_width / (float)D2_SCREEN_W;
-		d2_sy = (float)display_height / (float)D2_SCREEN_H;
+		d2_sx = (float)display_width / (float)d2_screen_w;
+		d2_sy = (float)display_height / (float)d2_screen_h;
 	}
 }
 
@@ -260,7 +280,7 @@ static void D2_SetScreen(void)
 // The clip window of the viewport, as ResetViewport sets it.
 static void D2_ViewportClip(void)
 {
-	if (clipxmax > clipxmin && clipymax > clipymin)
+	if (!d2_whole_window && clipxmax > clipxmin && clipymax > clipymin)
 		grClipWindow((FxU32)(int)clipxmin, (FxU32)(int)clipymin, (FxU32)(int)clipxmax, (FxU32)(int)clipymax);
 	else
 		grClipWindow(0, 0, display_width, display_height);
@@ -719,7 +739,7 @@ static void D2_Replay(unsigned int serial)
 	grDepthBufferFunction(GR_CMP_ALWAYS);
 	d2_filter = -1;
 
-	if (d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != D2_SCREEN_W || d2_area[3] != D2_SCREEN_H)
+	if (d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != d2_screen_w || d2_area[3] != d2_screen_h)
 		D2_AreaClip();
 	else
 		D2_ViewportClip();

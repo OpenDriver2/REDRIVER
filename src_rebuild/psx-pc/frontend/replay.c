@@ -109,13 +109,16 @@ static int replay__chase_choosefunc(void)
 	return 1;
 }
 
-// [0x1C8F54] [D]
+// [0x1C8F54] [D] [A]
 // NOTE: frontend (guess): loads a replay from the memory card (MCARD overlay entry mode 1)
 // and starts it; from replay__chase_choosefunc.
+// NOTE: [A] psx-pc: no memory card yet (the saves, stage 6): the load fails as with no card
+// (gCardLoadOk 0); the frontend screens stay loaded.
 int LoadReplayFromMemCard(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	gCardLoadOk = 0;
+	return 0;
+#if 0 // the PSX code
 	SetupMemCardScreen(0);
 	LoadFont2("frontend\\font3.bnk", "DRFONT3", 1, -2);
 	ClearOTagR(MPBuff[0].ot, 4224);
@@ -137,5 +140,4 @@ int LoadReplayFromMemCard(void)
 	SetDispMask(1);
 	return 0;
 #endif
-	return 0;
 }

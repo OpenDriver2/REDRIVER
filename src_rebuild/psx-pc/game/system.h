@@ -126,6 +126,7 @@ void SetupDrawBuffer(void);                                                     
 void data_ready(void);                                                          /* 0x5167C */
 void CopyFrameBuffer(void);                                                     /* 0x5B70C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void ShowFrame2D(int vsync, int keep);	/* [A] psx-pc: a frame of the 2D only (the frontend, the loading screens) */
 
 /* Shared buffers: fixed PSX RAM areas (see the IDB comment at 0xD0200).
    PSX: the pointers hold the original addresses (game/main.c).

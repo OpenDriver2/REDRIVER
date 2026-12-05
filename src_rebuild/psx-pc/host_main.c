@@ -13,6 +13,8 @@
 #include "shell.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/tset.h"
+#include "config.h"
+#include "input.h"
 
 extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_types.h before driver.h)
 
@@ -23,7 +25,6 @@ extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_t
 int main(int argc, char **argv)
 {
 	ini_t *config;
-	const char *configFilename = "config.ini";
 	const char *dataFolderStr;
 	int len;
 	int filter;
@@ -35,7 +36,10 @@ int main(int argc, char **argv)
 	for (i = 1; i < argc; i++)
 	{
 		if (!strcmp(argv[i], "-ini") && i + 1 < argc)
-			configFilename = argv[++i];
+		{
+			strncpy(gConfigFile, argv[++i], sizeof(gConfigFile) - 1);
+			gConfigFile[sizeof(gConfigFile) - 1] = '\0';
+		}
 		else if (!strcmp(argv[i], "-motel"))
 			gStartInMotel = 1;
 		else if (!strcmp(argv[i], "-mission") && i + 1 < argc)
@@ -91,7 +95,10 @@ int main(int argc, char **argv)
 	// 2 one
 	mirror_far_clip = MIRROR_FAR_CLIP_DEFAULT;
 
-	config = ini_load(configFilename);
+	// [A] the game binds of the keyboard and the game controller ([kbcontrols_game],
+	// [controls_game]; the defaults without a config)
+	config = ini_load(gConfigFile);
+	Input_LoadConfig(config);
 	if (config)
 	{
 		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
@@ -101,6 +108,7 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "drawDistance", "%f", &farClip);
 		ini_sget(config, "render", "rearViewMirror", "%d", &gDoRearViewMirror);
 		ini_sget(config, "render", "mirrorDrawDistance", "%f", &mirror_far_clip);
+		ini_sget(config, "render", "realTimeLights", "%d", &gRealTimeLights);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))

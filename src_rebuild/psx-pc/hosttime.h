@@ -4,5 +4,6 @@
 #define HOSTTIME_H
 
 int VBlankCount(void);
+void WaitVBlank(void);
 
 #endif // HOSTTIME_H

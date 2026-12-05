@@ -12,6 +12,7 @@
 // [A] psx-pc: no PsyCross (#include "PsyX/PsyX_public.h")
 #endif
 #include "frontend.h"
+#include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 
 /* Other named string/page tables were inlined at their use sites. */
 
@@ -32,10 +33,78 @@ int fe_line_count = 312;
 int video_mode = 0;
 int on_slider = 0;
 
-/* 0x1CF888: icon polys, [i][0] *ICO1, [i][1] *ICO2, [6][2] MCARICO3. */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-static POLY_FT4 main_bgpolys[11][3];
-#endif
+/* 0x1CF888: icon polys, [i][0] *ICO1, [i][1] *ICO2, [6][2] MCARICO3.
+   NOTE: [A] psx-pc: FE_QUAD for the POLY_FT4 (femain.h) */
+static FE_QUAD main_bgpolys[11][3];
+
+/* [A] psx-pc: EndFrame draws over the last frame shown (the closing shutters of FEOpenCloseScreen,
+   drawn into the buffers that keep the menu on the PSX) */
+static int fe_keep_frame;
+
+/* [A] psx-pc: the 2D of the frontend (game/draw2d.c), its POLY_FT4 / POLY_F4 as FE_QUAD */
+
+// [A]
+// A textured quad of the picture info at x, y, as setXYWH / setUV4 set it (the width and height
+// of the picture), the neutral colour 128, the tpage and the CLUT of the frontend's pictures;
+// flags: D2_SEMITRANS (setSemiTrans), D2_SHADETEX (setShadeTex).
+void FE_SetQuad(FE_QUAD *q, int x, int y, TEXTURE_DETAILS *info, int flags)
+{
+	int i;
+
+	FE_SetQuadRect(q, x, y, x + info->coords.u1 - info->coords.u0 + 1, y + info->coords.v2 - info->coords.v0 + 1);
+
+	q->v[0].u = info->coords.u0;
+	q->v[0].v = info->coords.v0;
+	q->v[1].u = info->coords.u1;
+	q->v[1].v = info->coords.v1;
+	q->v[2].u = info->coords.u2;
+	q->v[2].v = info->coords.v2;
+	q->v[3].u = info->coords.u3;
+	q->v[3].v = info->coords.v3;
+
+	for (i = 0; i < 4; i++)
+	{
+		q->v[i].r = 128;
+		q->v[i].g = 128;
+		q->v[i].b = 128;
+	}
+
+	q->tpage = info->tpageid;
+	q->clut = FE_CLUT(info->clutid);
+	q->flags = D2_TEXTURED | flags;
+}
+
+// [A]
+// The corners of a quad: x0, y0 top left, x1, y1 bottom right.
+void FE_SetQuadRect(FE_QUAD *q, int x0, int y0, int x1, int y1)
+{
+	q->v[0].x = (short)x0;
+	q->v[0].y = (short)y0;
+	q->v[1].x = (short)x1;
+	q->v[1].y = (short)y0;
+	q->v[2].x = (short)x0;
+	q->v[2].y = (short)y1;
+	q->v[3].x = (short)x1;
+	q->v[3].y = (short)y1;
+}
+
+// [A]
+// addPrimOT(current->ot, ot, q): the quad in the 2D of the frame, its colour that of v[0].
+void FE_AddQuad(int ot, FE_QUAD *q)
+{
+	D2_VERT v[4];
+	int i;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i] = q->v[i];
+		v[i].r = q->v[0].r;
+		v[i].g = q->v[0].g;
+		v[i].b = q->v[0].b;
+	}
+
+	D2_AddPoly(ot, 4, q->flags, q->tpage, q->clut, v);
+}
 
 /* 0x1CFDE8: 1 while FESetMenu runs the menu callbacks. */
 int gFESettingMenu = 0;
@@ -43,11 +112,23 @@ int gFESettingMenu = 0;
 /* 0x1CFDF0: frontend texture pages, loaded from frnt\tpdata.dat. */
 FE_TPAGE fe_tpages[32];
 
-/* [0x25638] [D] */
+/* [0x25638] [D] [A] */
+// NOTE: [A] psx-pc: the PSX display calls (EnableDisplay, DrawSync, VSync, SetDispMask, ClearImage, ClearOTagR)
+// are left out: the PC device has its own frame (EndFrame).
 int InitFrontend(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	gInFrontend = 1;
+	gPracticeMode = 0;
+	StopPadVibration();
+	FreeXM();
+	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
+	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+	SetFEDrawMode();
+	LoadFrontendScreens();
+	InitFrontendSound();
+	LoadedLevel = 255;
+	return 255;
+#if 0 // the PSX code
 	RECT16 rect;
 
 	EnableDisplay();
@@ -82,7 +163,6 @@ int InitFrontend(void)
 	LoadedLevel = 255;
 	return 255;
 #endif
-	return 0;
 }
 
 /* [0xE6F98] [D]
@@ -181,11 +261,14 @@ void StartDemoGame(void)
 	++demo;
 }
 
-/* [0x1C11E4] [D] */
+/* [0x1C11E4] [D] [A] */
+// NOTE: [A] psx-pc: the frame is shown on the PC device (game/system.c ShowFrame2D: the 2D of the
+// frame by game/draw2d.c, after the vertical blank of VSync(0)); the PSX double buffer and
+// ordering table are kept below. fe_keep_frame: the frame is drawn over the last one shown.
 void EndFrame(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	ShowFrame2D(1, fe_keep_frame);
+#if 0 // the PSX code
 	DB *old;
 	DB *new_db;
 	OTTYPE *ot;
@@ -209,13 +292,44 @@ void EndFrame(void)
 #endif
 }
 
-/* [0x1C1270] [D]
+/* [0x1C1270] [D] [A]
    LIBGPU: setPolyFT4(v3)/setSemiTrans(v3,1), setPolyFT4(v8)/setShadeTex(v8,1),
    setPolyFT4(v11)/setSemiTrans(v11,1). */
+// NOTE: [A] psx-pc: the quads are FE_QUAD (FE_SetQuad: the same position, UVs, colour, tpage and CLUT).
 void SetupBackgroundPolys(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	TEXTURE_DETAILS info;
+	FE_POLY *item;
+	int i;
+	static char *icon2names[7] =
+	{
+		"FLAGICO2", "TANRICO2", "RUSHICO2", "CONEICO2",
+		"TYREICO2", "PCARICO2", "MCARICO2",
+	};
+
+	for (i = 0; i < 7; ++i)
+	{
+		item = &polyitems[i + 1];
+		frontend__GetTextureDetails(item->text, &info);
+		FE_SetQuad(&main_bgpolys[i][0], item->x, item->y, &info, D2_SEMITRANS);
+	}
+	for (i = 7; i < 11; ++i)
+	{
+		item = &polyitems[i + 1];
+		frontend__GetTextureDetails(item->text, &info);
+		FE_SetQuad(&main_bgpolys[i][0], item->x, item->y, &info, D2_SHADETEX);
+	}
+	for (i = 0; i < 7; ++i)
+	{
+		frontend__GetTextureDetails(icon2names[i], &info);
+		item = &polyitems[i + 1];
+		FE_SetQuad(&main_bgpolys[i][1], item->x, item->y, &info, D2_SEMITRANS);
+	}
+
+	/* MCARICO3 highlight */
+	frontend__GetTextureDetails("MCARICO3", &info);
+	FE_SetQuad(&main_bgpolys[6][2], polyitems[7].x, polyitems[7].y, &info, D2_SEMITRANS);
+#if 0 // the PSX code
 	TEXTURE_DETAILS info;
 	POLY_FT4 *p;
 	FE_POLY *item;
@@ -284,12 +398,24 @@ void SetupBackgroundPolys(void)
 #endif
 }
 
-/* [0x1C18AC] [D]
+/* [0x1C18AC] [D] [A]
    NOTE: frontend (guess): DrawFrontend plus the icon polys and a FlatPoly. */
+// NOTE: [A] psx-pc: the quads through the 2D drawing (FE_AddQuad).
 void DrawFrontendBackground(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned char rgb[8];
+	FE_POLY *item;
+	int i;
+
+	memset(rgb, 0, 4);
+	DrawFrontend();
+	for (i = 0; i < 7; ++i)
+	{
+		item = &polyitems[i + 1];
+		FE_AddQuad(item->otz, &main_bgpolys[i][item->flags]);
+	}
+	FlatPoly(111, 140, rgb, 96, 142, 9);
+#if 0 // the PSX code
 	unsigned char rgb[8];
 	POLY_FT4 *poly;
 	FE_POLY *item;
@@ -307,12 +433,24 @@ void DrawFrontendBackground(void)
 #endif
 }
 
-/* [0x1C19C4] [D]
+/* [0x1C19C4] [D] [A]
    NOTE: frontend (guess): per-frame frontend draw in every menu loop. */
+// NOTE: [A] psx-pc: the quads through the 2D drawing (FE_AddQuad).
 void DrawFrontend(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned char rgb[8];
+	FE_POLY *item;
+	int i;
+
+	memset(rgb, 0, 4);
+	for (i = 7; i < 11; ++i)
+	{
+		item = &polyitems[i + 1];
+		FE_AddQuad(item->otz, &main_bgpolys[i][item->flags]);
+	}
+	FlatPoly(0, 0, rgb, 320, 48, 10);
+	FlatPoly(0, 432, rgb, 320, 80, 10);
+#if 0 // the PSX code
 	unsigned char rgb[8];
 	POLY_FT4 *poly;
 	FE_POLY *item;
@@ -360,14 +498,26 @@ void DrawMenu(FE_TEXT *textitems)
 	}
 }
 
-/* [0x1C1C4C] [D]
+/* [0x1C1C4C] [D] [A]
    NOTE: frontend (guess): builds slider polys from SLIDEPSX/BUTTPSX.
    NOTE: Hex-Rays merges the UV byte stores into dword writes named
    "slider_*_uv0"; the field-by-field assignments below match the disassembly. */
+// NOTE: [A] psx-pc: the slider quads are FE_QUAD (FE_SetQuad at 0, 0: the same corners, UVs, tpage and CLUT).
 int SetupSliders(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	TEXTURE_DETAILS info;
+	int i;
+
+	frontend__GetTextureDetails("SLIDEPSX", &info);
+	for (i = 0; i < 2; ++i)
+		FE_SetQuad(&slider_bar[i], 0, 0, &info, D2_SEMITRANS);
+
+	frontend__GetTextureDetails("BUTTPSX", &info);
+	for (i = 0; i < 2; ++i)
+		FE_SetQuad(&slider_knob[i], 0, 0, &info, D2_SEMITRANS);
+
+	return slider_knob[1].clut;
+#if 0 // the PSX code
 	TEXTURE_DETAILS info;
 	int result;
 
@@ -469,15 +619,22 @@ int SetupSliders(void)
 	slider_knob[1].v3 = info.coords.v3;
 	return result;
 #endif
-	return 0;
 }
 
-/* [0x1C1F40] [D]
+/* [0x1C1F40] [D] [A]
    NOTE: frontend (guess): adds n slider + knob polys to OT 5/4. */
+// NOTE: [A] psx-pc: the quads through the 2D drawing (FE_AddQuad); the result (the loop test) is not read.
 int DrawSliders(int sliderCount)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int sliderIndex;
+
+	for (sliderIndex = 0; sliderIndex < sliderCount; ++sliderIndex)
+	{
+		FE_AddQuad(5, &slider_bar[sliderIndex]);
+		FE_AddQuad(4, &slider_knob[sliderIndex]);
+	}
+	return 0;
+#if 0 // the PSX code
 	int sliderIndex;
 	DB *db;
 	POLY_FT4 *knobPrim;
@@ -503,19 +660,30 @@ int DrawSliders(int sliderCount)
 	}
 	return result;
 #endif
-	return 0;
 }
 
-/* [0x1C2014] [D]
+/* [0x1C2014] [D] [A]
    NOTE: frontend (guess): adds a flat POLY_F4 (x, y, rgb, w, h, ot) with the
    screen offset; PC FlatPoly name.
    NOTE: the OT entry VALUE is used as the next-primitive address (source bug
    noted in IDA); after ClearOTagR ot[n] points at ot[n-1], so the poly lands
    in ot[otIndex - 1] and the game still works. Returns the new primptr. */
+// NOTE: [A] psx-pc: the POLY_F4 through the 2D drawing at otIndex - 1, where the PSX one lands (the
+// note above); the primptr is not returned (no caller reads it).
 char *FlatPoly(int x, int y, unsigned char *rgb, int width, int height, int otIndex)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FE_QUAD q;
+
+	FE_SetQuadRect(&q, x + fe_offset_x, y + fe_offset_y, x + fe_offset_x + width, y + fe_offset_y + height);
+	q.v[0].r = rgb[0];
+	q.v[0].g = rgb[1];
+	q.v[0].b = rgb[2];
+	q.tpage = 0;
+	q.clut = 0;
+	q.flags = D2_SHADETEX;
+	FE_AddQuad(otIndex - 1, &q);
+	return 0;
+#if 0 // the PSX code
 	POLY_F4 *poly;
 	short x0;
 	short y0;
@@ -545,19 +713,97 @@ char *FlatPoly(int x, int y, unsigned char *rgb, int width, int height, int otIn
 	db->primptr = result;
 	return result;
 #endif
-	return 0;
 }
 
-/* [0x1C2114] [D]
+/* [0x1C2114] [D] [A]
    NOTE: frontend (guess): screen open/close transition around choosecallbacks.
    NOTE: argument names guessed: DoFrontEnd passes (polyitems, 0, 1) when
    entering a submenu, choosefuncs pass (polyitems, 0, 0) or (0, textitems, 0).
    NOTE: Hex-Rays writes the second shutter at poly4[1] after advancing
    primptr by one primitive; the two 24-byte allocations are inlined here. */
+// NOTE: [A] psx-pc: the shutters through the 2D drawing (FE_AddQuad). The closing shutters are drawn
+// over the last frame on the PSX (nothing else is drawn into the buffer): here the 2D drawing
+// keeps the last frame (fe_keep_frame) until the screen is closed.
+// NOTE: [A] psx-pc: SetDispMask is left out (the PC device shows each frame drawn).
 void FEOpenCloseScreen(FE_POLY *polyitems, FE_TEXT *textitems, int open)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int done;
+	int height;
+	int frame;
+	FE_QUAD q;
+	FE_TEXT *item;
+
+	memset(&q, 0, sizeof(q));
+	q.flags = D2_SHADETEX;		/* black */
+	done = 0;
+	if (open != 0)
+	{
+		height = 256;
+		frame = 0;
+		do
+		{
+			switch (gFrontendScreen)
+			{
+				case 1:
+					DrawFrontendBackground();
+					break;
+				case 2:
+					DrawFrontend();
+					DrawCityPicture();
+					break;
+				case 3:
+					DrawFrontend();
+					DrawTrainingPicture();
+					break;
+				case 4:
+				case 5:
+				case 6:
+					DrawFrontend();
+					break;
+				default:
+					break;
+			}
+			FE_SetQuadRect(&q, fe_offset_x, fe_offset_y, fe_offset_x + 320, fe_offset_y + height);
+			FE_AddQuad(1, &q);
+			FE_SetQuadRect(&q, fe_offset_x, 512 - height + fe_offset_y, fe_offset_x + 320, 512 + fe_offset_y);
+			FE_AddQuad(1, &q);
+
+			if (textitems != 0)
+			{
+				FEResetTextParams();
+				for (item = textitems; item->text != 0; ++item)
+				{
+					FESetTextParams(item->x, item->y, item->font, item->justify, &item->color);
+					FEPrintString(item->text);
+				}
+			}
+			if (frame >= 3)
+				height -= 48;
+			++frame;
+			if (height <= 0)
+				done = 1;
+			EndFrame();
+		} while (done == 0);
+	}
+	else
+	{
+		height = 1;
+		fe_keep_frame = 1;
+		do
+		{
+			FE_SetQuadRect(&q, fe_offset_x, fe_offset_y, fe_offset_x + 320, fe_offset_y + height);
+			FE_AddQuad(1, &q);
+			FE_SetQuadRect(&q, fe_offset_x, 512 - height + fe_offset_y, fe_offset_x + 320, 512 + fe_offset_y);
+			FE_AddQuad(1, &q);
+
+			height += 48;
+			if (height >= 256)
+				done = 1;
+			EndFrame();
+		} while (done == 0);
+		fe_keep_frame = 0;
+	}
+#if 0 // the PSX code
 	CVECTOR black;
 	int done;
 	int height;
@@ -892,13 +1138,32 @@ move:
 	goto common;
 }
 
-/* [0x1C2DAC] [D]
+/* [0x1C2DAC] [D] [A]
    NOTE: frontend: D2 SetFEDrawMode role - PAL/NTSC video mode and the two
    draw/disp envs. */
+// NOTE: [A] psx-pc: the frontend's screen (320 x 480 NTSC, 320 x 512 PAL) is that of the 2D drawing
+// (D2_SetScreenSize), over the whole window; the PSX video mode, draw and display envs are kept
+// below.
 void SetFEDrawMode(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	DRAW_MODE *mode;
+
+	if (video_mode == 1)
+	{
+		mode = &fe_draw_mode_pal;
+		fe_frame_rate = 50;
+		fe_line_count = 302;
+	}
+	else
+	{
+		mode = &fe_draw_mode_ntsc;
+		fe_frame_rate = 60;
+		fe_line_count = 262;
+	}
+	fe_screen_w = mode->width;
+	fe_screen_h = mode->height;
+	D2_SetScreenSize(mode->width, mode->height, 1);
+#if 0 // the PSX code
 	DRAW_MODE *mode;
 	int video;
 	int line_count;
@@ -954,11 +1219,106 @@ void SetFEDrawMode(void)
 #endif
 }
 
-/* [0x1C2F78] [D] */
+/* [0x1C2F78] [D] [A] */
+// NOTE: [A] psx-pc: the pages and CLUTs go to the texture store (LoadTPageImage, LoadClutImage at the
+// VRAM places of LoadImage / LoadClut2); the PSX display calls (ResetGraph, SetVideoMode,
+// SetDispMask, DrawSync) are left out.
 void LoadFrontendScreens(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	RECT16 rect;
+	int bank_pages[3];
+	char name[16];
+	FE_TPAGE *tp;
+	unsigned short *src;
+	int i;
+	int slot;
+	int bank;
+	int page;
+	int clut_y;
+	int clut_index;
+
+	bank_pages[0] = 8;
+	bank_pages[1] = 8;
+	bank_pages[2] = 5;
+	if (gFirstFrontendLoad != 0)
+	{
+		ShowLoadingScreen("GFX\\MLOAD.TIM", 1);
+		ShowLoading();
+		gFirstFrontendLoad = 0;
+	}
+	else
+	{
+		ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
+		ShowLoading();
+	}
+	Loadfile("frnt\\tpdata.dat", (char *)fe_tpages);
+	for (i = 31; i >= 0; --i)
+		fe_tpages[i].loaded = 0;
+	ShowLoading();
+	fontclutpos.x = 976;
+	fontclutpos.y = 259;
+	fontclutpos.w = 16;
+	fontclutpos.h = 1;
+	LoadFont();
+	slot = 0;
+	bank = 0;
+	rect.w = 64;
+	rect.h = 256;
+	do
+	{
+		sprintf(name, "FRNT\\FRNT.B%d", bank + 1);
+		Loadfile(name, _primTab1);
+		page = 0;
+		/* NOTE: _primTab1[0] is the first word of the loaded TIM header. */
+		src = (unsigned short *)&_primTab1[(unsigned char)_primTab1[0]];
+		if (bank_pages[bank] > 0)
+		{
+			tp = &fe_tpages[slot];
+			do
+			{
+				++page;
+				rect.x = ((slot % 11) << 6) + 0x140;
+				rect.y = (slot / 11) << 8;
+				tp->tpageid = ((rect.y & 0x100) >> 4) | ((rect.x & 0x3FF) >> 6) | (4 * (rect.y & 0x200));
+				tp->vram_slot = slot;
+				tp->loaded = 1;
+				LoadTPageImage(&rect, src);
+				src += 64 * 256;			/* one 64x256 16-bit page */
+				++tp;
+				++slot;
+			} while (page < bank_pages[bank]);
+		}
+		--slot;
+		ShowLoading();
+		++bank;
+	} while (bank < 3);
+	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
+	ShowLoading();
+	Loadfile("frnt\\feclut.clt", _other_buffer);
+	src = (unsigned short *)&_other_buffer[4];
+	clut_y = 256;
+	clut_index = 0;
+	for (i = *(int *)_other_buffer; clut_index < i; ++clut_y)
+	{
+		if (*src == 128)		/* the first colour (lh/sh) */
+			*src = 0xFFFF;
+		rect.x = 960;
+		rect.y = clut_y;
+		rect.w = 16;
+		rect.h = 1;
+		LoadClutImage(&rect, src);
+		src += 16;
+		++clut_index;
+	}
+	LoadFont2("gfx\\font1.bnk", "DRFONT1", 0, -2);
+	ShowLoading();
+	LoadFont2("gfx\\font1.bnk", "DRFONT2", 1, -2);
+	ShowLoading();
+	LoadFont2("gfx\\font3.bnk", "DRFONT3", 2, -2);
+	ShowLoading();
+	LoadFont2("gfx\\font3.bnk", "DRFONT4", 3, -2);
+	SetupBackgroundPolys();
+#if 0 // the PSX code
 	RECT16 rect;
 	int bank_pages[3];
 	char name[16];
@@ -1058,12 +1418,66 @@ void LoadFrontendScreens(void)
 #endif
 }
 
-/* [0x1C3FD0] [D]
+/* [0x1C3FD0] [D] [A]
    NOTE: frontend (guess): reloads FRNT\FRNT.B1/B2 image pages into VRAM. */
+// NOTE: [A] psx-pc: the pages go to the texture store (LoadTPageImage).
 int ReloadFrontendScreens(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	RECT16 rect;
+	int banks[3];
+	char buffer[16];
+	FE_TPAGE *tp;
+	int bank;
+	int page;
+	int idx;
+	int slot;
+	int offset;
+	int result;
+
+	banks[0] = 8;
+	banks[1] = 8;
+	banks[2] = 5;
+	slot = 0;
+	bank = 0;
+	idx = 0;
+	rect.w = 64;
+	rect.h = 256;
+	do
+	{
+		sprintf(buffer, "FRNT\\FRNT.B%d", bank + 1);
+		LoadfileSeg(buffer, _primTab1, 4, 0x8000);
+		offset = (unsigned char)_primTab1[0];	/* lbu */
+		page = 0;
+		if (banks[idx] - 1 > 0)
+		{
+			tp = &fe_tpages[slot];
+			do
+			{
+				if (bank == 1 && (page - 3) >= 4)
+				{
+					offset += 0x8000;
+				}
+				else
+				{
+					LoadfileSeg(buffer, _primTab1, offset, 0x8000);
+					offset += 0x8000;
+					rect.x = ((slot % 11) << 6) + 320;
+					rect.y = (slot / 11) << 8;
+					tp->tpageid = ((rect.y & 0x100) >> 4) | ((rect.x & 0x3FF) >> 6) | (4 * (rect.y & 0x200));
+					tp->vram_slot = slot;
+					tp->loaded = 1;
+					LoadTPageImage(&rect, _primTab1);
+				}
+				++tp;
+				++page;
+				++slot;
+			} while (page < banks[idx] - 1);
+		}
+		result = ++bank < 2;
+		++idx;
+	} while (bank < 2);
+	return result;
+#if 0 // the PSX code
 	RECT16 rect;
 	int banks[3];
 	char buffer[16];
@@ -1119,7 +1533,6 @@ int ReloadFrontendScreens(void)
 	} while (bank < 2);
 	return result;
 #endif
-	return 0;
 }
 
 /* [0x1C4BC8] [D]

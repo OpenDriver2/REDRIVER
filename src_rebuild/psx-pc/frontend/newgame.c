@@ -69,12 +69,17 @@ static void newgame__newgame_unselfunc(int flag)
 	newgame_textitems[0].font = 0;
 }
 
-// [0x1C6EC8] [D]
+// [0x1C6EC8] [D] [A]
 // NOTE: frontend menu handler; name from Driver PC.
+// NOTE: [A] psx-pc: DrawSync, VSync and SetDispMask are left out (EndFrame waits for the vertical blank).
 static int newgame__newgame_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	EndFrame();
+	GameType = GT_NEWGAME;
+	FEOpenCloseScreen(0, newgame_textitems, 0);
+	GameStart();
+	return 1;
+#if 0 // the PSX code
 	DrawSync(0);
 	VSync(0);
 	EndFrame();
@@ -84,7 +89,6 @@ static int newgame__newgame_choosefunc(void)
 	GameStart();
 	return 1;
 #endif
-	return 0;
 }
 
 // [0x1C6F24] [D]
@@ -101,12 +105,18 @@ static void newgame__loadgame_unselfunc(int flag)
 	newgame_textitems[1].font = 0;
 }
 
-// [0x1C6F40] [D]
+// [0x1C6F40] [D] [A]
 // NOTE: frontend menu handler; name from Driver PC.
+// NOTE: [A] psx-pc: no memory card yet (the saves, docs/psx_platform_update.md stage 6): the load
+// fails as with no card (gCardLoadOk 0), the menu opens again.
 static int newgame__loadgame_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FEOpenCloseScreen(0, newgame_textitems, 0);
+	gCardLoadOk = 0;
+	FESetMenu(newgame_menufunc, 2, newgame_selection);
+	FEOpenCloseScreen(0, newgame_textitems, 1);
+	return 0;
+#if 0 // the PSX code
 	int mask;
 
 	FEOpenCloseScreen(0, newgame_textitems, 0);
@@ -146,5 +156,4 @@ static int newgame__loadgame_choosefunc(void)
 	FEOpenCloseScreen(0, newgame_textitems, 1);
 	return 0;
 #endif
-	return 0;
 }

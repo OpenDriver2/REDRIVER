@@ -59,10 +59,9 @@ static char *cityselect_picnames[4] = { "MIAMI", "SF2", "LA2", "NY2" };
 static int cityselect_pic_y[4] = { 182, 168, 194, 156 };
 
 /* 0x1D2D10 and 0x1D2DB0 (bss). */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-static POLY_FT4 cityselect_citypics[4];
-#endif
-POLY_FT4 *cityselect_curcitypic;
+/* NOTE: [A] psx-pc: FE_QUAD for the POLY_FT4 (femain.h) */
+static FE_QUAD cityselect_citypics[4];
+FE_QUAD *cityselect_curcitypic;
 
 // [0x1C41D8] [D]
 // NOTE: frontend (guess): runs the city menu (Take A Ride, Survival).
@@ -139,8 +138,6 @@ int SelectCity(void)
 // NOTE: frontend menu handler, name in the PC scheme; item not in Driver PC or shared by several items.
 static void cityselect__miami_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	cityselect_polyitems[0].text = "MIAMI";	/* 0x1C03AC, the picture name, not "Miami" */
 	cityselect_polyitems[0].x = 327;
 	cityselect_polyitems[0].y = 182;
@@ -148,7 +145,6 @@ static void cityselect__miami_selfunc(int flag)
 	cityselect_state = 0;
 	GameLevel = 0;
 	cityselect_curcitypic = cityselect_citypics;
-#endif
 }
 
 // [0x1C4440] [D]
@@ -184,8 +180,6 @@ static int cityselect__miami_choosefunc(void)
 // NOTE: frontend menu handler, name in the PC scheme; see above.
 static void cityselect__sanfran_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	cityselect_polyitems[0].text = "San Francisco";
 	cityselect_polyitems[0].x = 328;
 	cityselect_polyitems[0].y = 154;
@@ -193,7 +187,6 @@ static void cityselect__sanfran_selfunc(int flag)
 	cityselect_state = 0;
 	GameLevel = 1;
 	cityselect_curcitypic = &cityselect_citypics[1];
-#endif
 }
 
 // [0x1C4554] [D]
@@ -229,8 +222,6 @@ static int cityselect__sanfran_choosefunc(void)
 // NOTE: frontend menu handler, name in the PC scheme; see above.
 static void cityselect__losang_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	cityselect_polyitems[0].text = "Los Angeles";
 	cityselect_polyitems[0].x = 328;
 	cityselect_polyitems[0].y = 200;
@@ -238,7 +229,6 @@ static void cityselect__losang_selfunc(int flag)
 	cityselect_state = 0;
 	GameLevel = 3;
 	cityselect_curcitypic = &cityselect_citypics[2];
-#endif
 }
 
 // [0x1C4668] [D]
@@ -248,13 +238,24 @@ static void cityselect__losang_unselfunc(int flag)
 	cityselect_textitems[3].font = 0;
 }
 
-// [0x1C4674] [D]
+// [0x1C4674] [D] [A]
 // NOTE: frontend menu handler; see above for the name. Los Angeles does not
 // run the day/night menu in the original.
+// NOTE: [A] psx-pc: DrawSync, VSync and SetDispMask are left out (EndFrame waits for the vertical blank).
 static int cityselect__losang_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	if ( GameType == GT_SURVIVAL )
+	{
+		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
+	}
+	else
+	{
+		EndFrame();
+		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
+		gCurrentMissionNumber = 124;
+	}
+	return 1;
+#if 0 // the PSX code
 	if ( GameType == GT_SURVIVAL )
 	{
 		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
@@ -270,15 +271,12 @@ static int cityselect__losang_choosefunc(void)
 	}
 	return 1;
 #endif
-	return 0;
 }
 
 // [0x1C46FC] [D]
 // NOTE: frontend menu handler, name in the PC scheme; see above.
 static void cityselect__newyork_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	cityselect_polyitems[0].text = "New York";
 	cityselect_polyitems[0].x = 327;
 	cityselect_polyitems[0].y = 138;
@@ -286,7 +284,6 @@ static void cityselect__newyork_selfunc(int flag)
 	cityselect_state = 0;
 	GameLevel = 5;
 	cityselect_curcitypic = &cityselect_citypics[3];
-#endif
 }
 
 // [0x1C4754] [D]
@@ -318,13 +315,22 @@ static int cityselect__newyork_choosefunc(void)
 	return result;
 }
 
-// [0x1C4810] [D]
+// [0x1C4810] [D] [A]
 // NOTE: frontend (guess): builds the four city picture polys.
 // The LIBGPU setPolyFT4 macro is expanded here, as in the IDA pseudocode.
+// NOTE: [A] psx-pc: the pictures are FE_QUAD (FE_SetQuad: the same corners, UVs, colour, tpage and CLUT).
 void SetupCityPictures(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int i;
+	TEXTURE_DETAILS info;
+
+	for (i = 0; i < 4; ++i)
+	{
+		frontend__GetTextureDetails(cityselect_picnames[i], &info);
+		FE_SetQuad(&cityselect_citypics[i], 160, cityselect_pic_y[i], &info, 0);
+	}
+	cityselect_curcitypic = cityselect_citypics;
+#if 0 // the PSX code
 	int i;
 	POLY_FT4 *poly;
 	char **name;
@@ -367,12 +373,13 @@ void SetupCityPictures(void)
 #endif
 }
 
-// [0x1C49C8] [D]
+// [0x1C49C8] [D] [A]
 // NOTE: frontend (guess): adds the selected city picture poly to OT order 2.
+// NOTE: [A] psx-pc: the quad through the 2D drawing (FE_AddQuad).
 void DrawCityPicture(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FE_AddQuad(2, cityselect_curcitypic);
+#if 0 // the PSX code
 	addPrimOT(current->ot, 2, cityselect_curcitypic);
 #endif
 }

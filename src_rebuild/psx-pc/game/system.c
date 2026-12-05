@@ -15,6 +15,7 @@
 #include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: the frame on the PC device */
 #include "D3DGlide/glide_gl.h"
 #include "D3DGlide/glide_ptrs.h"
+#include "../hosttime.h"	/* [A] psx-pc: WaitVBlank */
 #include "D3DGlide/system.h"
 #include "game/draw2d.h"
 #include "eax/pcsound.h"	/* [A] psx-pc: UpdateSound */
@@ -858,11 +859,34 @@ void SwapDrawBuffers(void)
 #endif
 }
 
-// [0x51540] [D]
+// [A]
+// NOTE: [A] psx-pc: a frame of the 2D only (the frontend, the loading screens: the PSX VSync(0),
+// PutDispEnv / PutDrawEnv and DrawOTag of their loops) shown as SwapDrawBuffers shows the game's;
+// vsync: after the next vertical blank, with the vertical blank callback of the PSX sound
+// (VsyncProc); keep: drawn over the last frame shown (the PSX buffer was not cleared).
+void ShowFrame2D(int vsync, int keep)
+{
+	D2_End();
+
+	if (keep)
+		keep_last_frame = 1;
+
+	if (vsync)
+	{
+		WaitVBlank();
+		VsyncProc();
+	}
+
+	SwapDrawBuffers();
+}
+
+// [0x51540] [D] [A]
+// NOTE: [A] psx-pc: the 2D drawing is on the game's 512 x 240 screen (D2_SetScreenSize), over the
+// viewport of the 3D; the PSX draw and display envs are kept below.
 void SetupDrawBuffer(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_SetScreenSize(512, 240, 0);
+#if 0 // the PSX code
 	SetDefDrawEnv(&MPBuff[0].draw, 0, 0, 512, 240);
 	SetDefDrawEnv(&MPBuff[1].draw, 0, 256, 512, 240);
 	SetDefDispEnv(&MPBuff[0].disp, 0, 256, 512, 240);

@@ -45,10 +45,9 @@ static char *training_picnames[2] = { "GARAGE", "DESERT" };
 static int training_pic_y[2] = { 201, 201 };
 
 /* 0x1D2DD0, 0x1D2E20 (bss). */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-static POLY_FT4 training_pics[2];
-#endif
-POLY_FT4 *training_curpic;
+/* NOTE: [A] psx-pc: FE_QUAD for the POLY_FT4 (femain.h) */
+static FE_QUAD training_pics[2];
+FE_QUAD *training_curpic;
 
 // [0x1C5A30] [D]
 // NOTE: frontend (pc): runs the Training menu.
@@ -80,12 +79,9 @@ int SelectTraining(void)
 // NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order.
 static void training__carpark_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	training_polyitems[0].text = "GARAGE";
 	training_textitems[1].font = 1;
 	training_curpic = training_pics;
-#endif
 }
 
 // [0x1C5B1C] [D]
@@ -95,12 +91,26 @@ static void training__carpark_unselfunc(int flag)
 	training_textitems[1].font = 0;
 }
 
-// [0x1C5B28] [D]
+// [0x1C5B28] [D] [A]
 // NOTE: frontend menu handler; name from Driver PC.
+// NOTE: [A] psx-pc: SetDispMask is left out.
 static int training__carpark_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	GameLevel = 2;
+	gDoTraining = 1;
+	GameType = GT_TRAINING;
+	FEOpenCloseScreen(training_polyitems, training_textitems, 0);
+	GameStart();
+	training_selection = 1;
+	SetupTrainingPictures();
+	FESetMenu(training_menufunc, 2, 0);
+	gFrontendScreen = 3;
+	training_selection = 0;
+	training_polyitems[0].text = "GARAGE";
+	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
+	gDoTraining = 0;
+	return 0;
+#if 0 // the PSX code
 	GameLevel = 2;
 	gDoTraining = 1;
 	GameType = GT_TRAINING;
@@ -117,19 +127,15 @@ static int training__carpark_choosefunc(void)
 	gDoTraining = 0;
 	return 0;
 #endif
-	return 0;
 }
 
 // [0x1C5C10] [D]
 // NOTE: frontend menu handler; name from Driver PC.
 static void training__desert_selfunc(int flag)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	training_polyitems[0].text = "DESERT";
 	training_textitems[2].font = 1;
 	training_curpic = &training_pics[1];
-#endif
 }
 
 // [0x1C5C40] [D]
@@ -139,12 +145,25 @@ static void training__desert_unselfunc(int flag)
 	training_textitems[2].font = 0;
 }
 
-// [0x1C5C4C] [D]
+// [0x1C5C4C] [D] [A]
 // NOTE: frontend menu handler; name from Driver PC.
+// NOTE: [A] psx-pc: SetDispMask is left out.
 static int training__desert_choosefunc(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	GameLevel = 6;
+	GameType = GT_TRAINING;
+	FEOpenCloseScreen(training_polyitems, training_textitems, 0);
+	GameStart();
+	training_selection = 1;
+	SetupTrainingPictures();
+	FESetMenu(training_menufunc, 2, 1);
+	training_polyitems[0].text = "DESERT";
+	training_selection = 1;
+	gFrontendScreen = 3;
+	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
+	gDoTraining = 0;
+	return 0;
+#if 0 // the PSX code
 	GameLevel = 6;
 	GameType = GT_TRAINING;
 	FEOpenCloseScreen(training_polyitems, training_textitems, 0);
@@ -160,16 +179,24 @@ static int training__desert_choosefunc(void)
 	gDoTraining = 0;
 	return 0;
 #endif
-	return 0;
 }
 
-// [0x1C5D28] [D]
+// [0x1C5D28] [D] [A]
 // NOTE: frontend (guess): builds the training picture polys (GARAGE/DESERT).
 // The LIBGPU setPolyFT4 macro is expanded here, as in the IDA pseudocode.
+// NOTE: [A] psx-pc: the pictures are FE_QUAD (FE_SetQuad: the same corners, UVs, colour, tpage and CLUT).
 void SetupTrainingPictures(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int i;
+	TEXTURE_DETAILS info;
+
+	for (i = 0; i < 2; ++i)
+	{
+		frontend__GetTextureDetails(training_picnames[i], &info);
+		FE_SetQuad(&training_pics[i], 160, training_pic_y[i], &info, 0);
+	}
+	training_curpic = training_pics;
+#if 0 // the PSX code
 	int i;
 	POLY_FT4 *poly;
 	char **name;
@@ -212,12 +239,13 @@ void SetupTrainingPictures(void)
 #endif
 }
 
-// [0x1C5EE0] [D]
+// [0x1C5EE0] [D] [A]
 // NOTE: frontend (guess): adds the training picture poly to OT order 2.
+// NOTE: [A] psx-pc: the quad through the 2D drawing (FE_AddQuad).
 void DrawTrainingPicture(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	FE_AddQuad(2, training_curpic);
+#if 0 // the PSX code
 	addPrimOT(current->ot, 2, training_curpic);
 #endif
 }
