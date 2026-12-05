@@ -18,6 +18,9 @@ void StartOfMotelFrame(void);                                                   
 int MotelMenuKeyControl(FE_BUTTON *buttons, int selection);                     /* 0x1CB790 */
 void DrawMotelMenu(FE_TEXT *texts);                                             /* 0x1CB95C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+#define MOTEL_FADE_OT	0x1000		/* [A] the fade quad: under all the 2D of the motel */
+void DrawMotelFade(void);		/* [A] */
+void MotelEndFrame(void);		/* [A] */
 /* ---- end of hand-written ---- */
 
 #endif

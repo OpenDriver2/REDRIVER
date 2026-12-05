@@ -1071,6 +1071,43 @@ static void DrawModelPoly(int trans, int clip)
 }
 
 // [A]
+// NOTE: [A] psx-pc: a motel model (flat.c DrawMotelModel): its polygons by the type & 3 (the
+// motel_polyfuncs): 2 FT3, 3 FT4 in the layouts of the generic FT3 / FT4 (texture set byte 1,
+// texture id u16 at 2, vertex bytes 4-7, uv at 8), 0 and 1 nothing; stepped past by PolySizes of
+// the type & 0x1F. Back facing ones skipped (nclip, as TransformMotelTri), the colour 0x808080.
+// The PSX subdivided them (AddMotelTri / AddMotelQuad) for its affine texturing and pushed the
+// barrier models to the back of the OT (4221) and the indoor ones by 90 / 40: the PC drawing
+// is perspective correct and Z buffered.
+void DrawMotelModelPolys(MODEL *model, int clip)
+{
+	unsigned char *poly;
+	PSX_POLY p;
+	int type;
+	int i;
+
+	polyblock = model->poly_block;
+
+	for (i = 0; i < model->num_polys; i++)
+	{
+		poly = (unsigned char *)polyblock;
+		polyblock += PolySizes[poly[0] & 0x1F];
+
+		type = poly[0] & 3;
+
+		if (type < 2)
+			continue;
+
+		if (ReadModelPolyType(poly, type == 2 ? 4 : 5, &p, clip) == 0)
+			continue;
+
+		for (type = 0; type < p.n; type++)
+			SetPsxColour(&p, type, 0x808080, 1.0f);
+
+		DrawPsxPoly(&p, clip);
+	}
+}
+
+// [A]
 // NOTE: [A] psx-pc: the generic polygon draw functions of the three tables (the PC DrawPOLY*,
 // DrawClippedPOLY*, DrawFarClippedPOLY* families read the converted layouts)
 void DrawPsxModelPoly(int trans)

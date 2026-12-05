@@ -21,6 +21,7 @@
 
 #include "pc_types.h"
 #include "shell.h"
+void Input_TextEvent(const SDL_Event *event);	/* [A] psx-pc: input.c (input.h needs the PSX types) */
 #include "D3DGlide/glide_gl.h"
 #include "D3DGlide/system.h"
 #include "Engine/3dfx/gfxinit.h"
@@ -72,6 +73,8 @@ void HandleWinMessages(void)
 	{
 		if (event.type == SDL_QUIT)
 			CloseGame();
+
+		Input_TextEvent(&event);	/* [A] psx-pc: the names of the saves (saves.c) */
 
 		if (event.type == SDL_KEYDOWN && !event.key.repeat &&
 			event.key.keysym.scancode == SDL_SCANCODE_RETURN && (event.key.keysym.mod & KMOD_ALT))

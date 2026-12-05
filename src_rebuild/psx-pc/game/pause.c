@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 
 #define PT(x, y, just, text, r, g, b, a) { (x), (y), (just), { 0, 0, 0 }, (text), (r), (g), (b), (a) }
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
@@ -408,6 +409,182 @@ static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 	items[1].selfunc();
 }
 
+//------------------------------------------------------------------------------------------
+// [A] psx-pc: Debug Options of the pause, as the Driver 2 review code's (REDRIVER2 pause.c
+// DebugOptionsItems): a row above Exit of the game's pause menu opens it, triangle goes back.
+// Only in the debug build (or with DEBUG_OPTIONS), as in REDRIVER2.
+#if defined(_DEBUG) || defined(DEBUG_OPTIONS)
+
+#define DEBUG_ROW_Y_STEP	15
+#define DEBUG_ITEMS			6		// the title and 5 rows
+
+static int debugoptions_func(void);
+static int debug_complete_func(void);
+static int debug_fail_func(void);
+static int debug_invincible_func(void);
+static int debug_immune_func(void);
+static int debug_ghost_func(void);
+
+static char DebugInvincibleText[32];
+static char DebugImmuneText[32];
+static char DebugGhostText[32];
+
+// the game's pause menu (pause_text / pause_items) with the Debug Options row above Exit
+static PAUSE_TEXT pausedebug_text[13];
+static PAUSE_ITEM pausedebug_items[12];
+
+static PAUSE_TEXT debug_text[DEBUG_ITEMS + 1] =
+{
+	PT(240, 83, 1, "Debug Options", 255, 255, 64, 255),
+	PT(0, 98, 1, "Complete Mission", 255, 255, 255, 255),
+	PT(0, 113, 1, "Fail Mission", 255, 255, 255, 255),
+	PT(0, 128, 1, DebugInvincibleText, 255, 255, 255, 255),
+	PT(0, 143, 1, DebugImmuneText, 255, 255, 255, 255),
+	PT(0, 158, 1, DebugGhostText, 255, 255, 255, 255),
+	PT(-1, -1, 0, 0, 255, 255, 255, 255),
+};
+
+static PAUSE_ITEM debug_items[DEBUG_ITEMS] =
+{
+	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
+	PI(default_selfunc, default_unselfunc, debug_complete_func, 1, 1, 5, 2),
+	PI(default_selfunc, default_unselfunc, debug_fail_func, 2, 2, 1, 3),
+	PI(default_selfunc, default_unselfunc, debug_invincible_func, 3, 3, 2, 4),
+	PI(default_selfunc, default_unselfunc, debug_immune_func, 4, 4, 3, 5),
+	PI(default_selfunc, default_unselfunc, debug_ghost_func, 5, 5, 4, 1),
+};
+
+// [A]
+static void DebugOptionsText(void)
+{
+	sprintf(DebugInvincibleText, "Invincibility %s", gInvincibleCar ? "On" : "Off");
+	sprintf(DebugImmuneText, "Immunity %s", gPlayerImmune ? "On" : "Off");
+	sprintf(DebugGhostText, "Player Ghost %s", playerghost ? "On" : "Off");
+}
+
+// [A]
+// The game's pause menu (ShowPauseMenu: pause_text, pause_items as set for the map) with the
+// Debug Options row above Exit (row 10, Exit row 11 one line lower), into ActiveMenu / BaseMenu.
+static void PauseAddDebugOptions(void)
+{
+	memcpy(pausedebug_text, pause_text, sizeof(pause_text));
+	memcpy(pausedebug_items, pause_items, sizeof(pause_items));
+
+	/* Exit one row down */
+	pausedebug_text[11] = pause_text[10];
+	pausedebug_text[11].y = pause_text[10].y + DEBUG_ROW_Y_STEP;
+	pausedebug_text[12] = pause_text[11];
+
+	pausedebug_items[11] = pause_items[10];
+	pausedebug_items[11].l = 11;
+	pausedebug_items[11].r = 11;
+	pausedebug_items[11].u = 10;
+	pausedebug_items[11].d = 1;
+	pausedebug_items[1].u = 11;
+
+	/* Debug Options in its place: the rows above lead to it (their d is 10) */
+	pausedebug_text[10].text = "Debug Options";
+	pausedebug_items[10].func = debugoptions_func;
+	pausedebug_items[10].d = 11;
+
+	BaseMenuNumItems = 12;
+	ActiveMenu = pausedebug_items;
+	BaseMenu = pausedebug_items;
+	ActiveMenuText = pausedebug_text;
+	BaseMenuText = pausedebug_text;
+}
+
+// [A]
+static int debugoptions_func(void)
+{
+	int prev;
+
+	prev = ActiveMenuItem;
+	MenuChanged = 1;
+	ActiveMenu = debug_items;
+	ActiveMenuText = debug_text;
+	BaseMenuItem = prev;
+	DebugOptionsText();
+	SetupMenu(debug_items, DEBUG_ITEMS, 1);
+	return ActiveMenuItem;
+}
+
+// [A]
+// Back to the game once the buttons are let go: the end of the mission opens its menu at once
+// (the menu keys again), where the Cross that chose the row would choose its first row.
+static int DebugContinue(void)
+{
+	do
+		DrawGame();
+	while ( padd != 0 );
+
+	return continue_func();
+}
+
+// [A]
+// The mission ends as the script's DMS_COM_MISSIONEND ends it (dms.c ExecuteMissionScript); the
+// interview as when the job is got (interview.c INTERVIEW_PASSED).
+static int debug_complete_func(void)
+{
+	if ( gDoInterview != 0 )
+	{
+		gMissionCompleted = 1;
+		game_over = 1;
+	}
+	else if ( mission.active != 0 && mission.objective != MISSION_OBJ_FAILED )
+	{
+		game_over = 1;
+		mission.active = 0;
+	}
+
+	return DebugContinue();
+}
+
+// [A]
+// The mission fails as when its time runs out (dms.c MissionHandler); the interview as when it is
+// over without the job (interview.c INTERVIEW_OVER).
+static int debug_fail_func(void)
+{
+	if ( gDoInterview != 0 )
+	{
+		gMissionCompleted = 0;
+		game_over = 1;
+	}
+	else if ( mission.active != 0 )
+	{
+		mission.objective = MISSION_OBJ_FAILED;
+		mission.failed_reason = MISSION_FAIL_TIME_UP;
+		mission.timer_flags &= ~MISSION_TIMER_RUNNING;
+	}
+
+	return DebugContinue();
+}
+
+// [A]
+static int debug_invincible_func(void)
+{
+	gInvincibleCar ^= 1;
+	DebugOptionsText();
+	return ActiveMenuItem;
+}
+
+// [A]
+static int debug_immune_func(void)
+{
+	gPlayerImmune ^= 1;
+	DebugOptionsText();
+	return ActiveMenuItem;
+}
+
+// [A]
+static int debug_ghost_func(void)
+{
+	playerghost ^= 1;
+	DebugOptionsText();
+	return ActiveMenuItem;
+}
+#endif // _DEBUG || DEBUG_OPTIONS
+
 // [0x6BD58] [D]
 void default_selfunc(void)
 {
@@ -580,11 +757,14 @@ int quickreplay_func(void)
 	return ActiveMenuItem;
 }
 
-// [0x6C1E4] [D]
+// [0x6C1E4] [D] [A]
+// NOTE: [A] psx-pc: no memory card: the replay into one of the 8 named slots of SAVES\REPLAYn.BIN
+// (saves.c), as the PC's Save Replay; the screen over the paused game.
 int SaveReplay(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	Saves_SelectSaveSlot(SAVE_KIND_REPLAY, replayBuffer, REPLAY_BUFFER_SIZE, Saves_GameFrameStart, NULL);
+	return ActiveMenuItem;
+#if 0 // the PSX code
 	SetDispMask(0);
 	SpoolSYNC();
 	SwapDrawBuffers();
@@ -604,14 +784,28 @@ int SaveReplay(void)
 	SetDispMask(1);
 	return ActiveMenuItem;
 #endif
-	return 0;
 }
 
-// [0x6C2BC] [D]
+// [0x6C2BC] [D] [A]
+// NOTE: [A] psx-pc: no memory card: the progress of the mission ladder (gSaveData, set as the PSX
+// set it) into one of the 8 named slots of SAVES\GAMEn.BIN (saves.c), as the PC's motel save;
+// the screen over the paused game.
 int SaveGame(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	InitMissionLadder();
+
+	if ( GameLevel == 2 )
+		gSaveData.mladder_index = 0;
+	else
+		gSaveData.mladder_index = (16 * mladder_command->next_cmd) >> 4;
+
+	gSaveData.numCitiesOpen = gNumCitiesOpen;
+	gSaveData.mladder_flags = mladder_flags;
+	gSaveData.mladder_level = mladder_level;
+
+	Saves_SelectSaveSlot(SAVE_KIND_GAME, NULL, 0, Saves_GameFrameStart, NULL);
+	return ActiveMenuItem;
+#if 0 // the PSX code
 	SetDispMask(0);
 	SpoolSYNC();
 	SwapDrawBuffers();
@@ -637,7 +831,6 @@ int SaveGame(void)
 	SetDispMask(1);
 	return ActiveMenuItem;
 #endif
-	return 0;
 }
 
 // [0x6C3FC] [D]
@@ -691,7 +884,8 @@ void title_unselfunc(void)
 {
 }
 
-// [0x6C4BC] [D]
+// [0x6C4BC] [D] [A]
+// NOTE: [A] psx-pc: triangle also goes back from Debug Options (debug_items, debug build).
 int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 {
 	PAUSE_ITEM *items;
@@ -760,7 +954,12 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 	if ( (paddp & MPAD_TRIANGLE) != 0 )
 	{
 		// back from Are You Sure, as no_func
+#if defined(_DEBUG) || defined(DEBUG_OPTIONS)
+		// [A] psx-pc: and from Debug Options
+		if ( ActiveMenu == areyousure_items || ActiveMenu == debug_items )
+#else
 		if ( ActiveMenu == areyousure_items )
+#endif
 		{
 			MenuChanged = 1;
 			PauseReturnValue = PAUSE_RETURN_NONE;
@@ -820,7 +1019,9 @@ void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection)
 	menu[selection].selfunc();
 }
 
-// [0x6C964] [D]
+// [0x6C964] [D] [A]
+// NOTE: [A] psx-pc: the game's pause menu gets the Debug Options row (PauseAddDebugOptions,
+// debug build).
 int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 {
 	char skipframe;
@@ -967,6 +1168,9 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			BaseMenu = pause_items;
 			ActiveMenuText = pause_text;
 			BaseMenuText = pause_text;
+#if defined(_DEBUG) || defined(DEBUG_OPTIONS)
+			PauseAddDebugOptions();	/* [A] psx-pc: Debug Options, as the Driver 2 review code */
+#endif
 		}
 
 		/* the volume values are drawn as their own (left-justified) rows */

@@ -162,6 +162,9 @@ static int PadBindDown(SDL_GameController *controller, int bind)
 	return 0;
 }
 
+// 1 while a name is typed, 2 after it until the keyboard buttons are let go (Input_SetTextMode)
+static int textMode;
+
 // [A]
 // Fills raw as libpad would: the buttons active low, buttons[0] the high byte of the word.
 // The pad is analog (id 7) while the left stick of the game controller is out of the dead zone,
@@ -187,6 +190,14 @@ void Input_ReadPad(PADRAW *raw, int menu)
 				word |= 1 << i;
 		}
 	}
+
+	// while a name is typed the keyboard gives characters only, and after it no buttons until
+	// they are let go (the Return that ended the name is no button press)
+	if (textMode == 2 && word == 0)
+		textMode = 0;
+
+	if (textMode)
+		word = 0;
 
 	// Alt-Enter is the full screen switch, not a button
 	if (SDL_GetModState() & KMOD_ALT)
@@ -502,4 +513,93 @@ int Input_PadBindDown(void)
 	}
 
 	return INPUT_BIND_NONE;
+}
+
+//------------------------------------------------------------------------------------------
+// [A] the characters typed, for the names of the saves (saves.c), as the PC's GetASCIIInput
+
+#define TEXT_QUEUE_SIZE		32
+
+static int textQueue[TEXT_QUEUE_SIZE];
+static int textHead;
+static int textTail;
+
+// [A]
+static void PushChar(int ch)
+{
+	int next;
+
+	next = (textTail + 1) % TEXT_QUEUE_SIZE;
+
+	if (next == textHead)
+		return;
+
+	textQueue[textTail] = ch;
+	textTail = next;
+}
+
+// [A]
+// An SDL event of the window (HandleWinMessages): the text typed and the editing keys.
+void Input_TextEvent(const SDL_Event *event)
+{
+	const char *p;
+
+	if (event->type == SDL_TEXTINPUT)
+	{
+		for (p = event->text.text; *p; p++)
+		{
+			if ((unsigned char)*p >= 32 && (unsigned char)*p < 127)
+				PushChar(*p);
+		}
+	}
+	else if (event->type == SDL_KEYDOWN && !(event->key.keysym.mod & KMOD_ALT))
+	{
+		switch (event->key.keysym.scancode)
+		{
+			case SDL_SCANCODE_BACKSPACE:
+				PushChar(INPUT_CHAR_BACKSPACE);
+				break;
+			case SDL_SCANCODE_RETURN:
+			case SDL_SCANCODE_KP_ENTER:
+				if (!event->key.repeat)
+					PushChar(INPUT_CHAR_RETURN);
+				break;
+			case SDL_SCANCODE_ESCAPE:
+				if (!event->key.repeat)
+					PushChar(INPUT_CHAR_ESCAPE);
+				break;
+			default:
+				break;
+		}
+	}
+}
+
+// [A]
+void Input_ClearChars(void)
+{
+	textHead = textTail;
+}
+
+// [A]
+// While on, the keyboard gives no pad buttons (Input_ReadPad), only the characters and the editing
+// keys: a letter bound to a button does not act on the menu while a name is typed.
+void Input_SetTextMode(int on)
+{
+	textMode = on ? 1 : 2;
+	Input_ClearChars();
+}
+
+// [A]
+// The next character typed (INPUT_CHAR_* for the keys), 0 when there is none.
+int Input_GetChar(void)
+{
+	int ch;
+
+	if (textHead == textTail)
+		return 0;
+
+	ch = textQueue[textHead];
+	textHead = (textHead + 1) % TEXT_QUEUE_SIZE;
+
+	return ch;
 }

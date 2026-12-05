@@ -54,13 +54,60 @@ static TEXTURE_DETAILS answerphone_ffwd_texture;
 static TEXTURE_DETAILS answerphone_return_texture;
 static ANSWERPHONE_MESSAGE answerphone_messages[4];
 
-// [0x1CA600] [D]
+// [0x1CA600] [D] [A]
 // NOTE: the two `_break` calls in the Hex-Rays output are MSVC division guards
 // (divide by zero / INT_MIN / -1), not source-level statements; omitted.
+// NOTE: [A] psx-pc: the frames end with MotelEndFrame (DrawSync, SwapDrawBuffers).
 int DoMotelAnswerphone(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int camera_frames;
+	int music_step;
+	int ret;
+
+	SetFade(0, 0, 0, 64);
+	camera_frames = DoMotelCamera(9);
+	music_step = (gMusicVolume - 10000) / camera_frames;
+	if ( answerphone_initialized == 0 )
+		SetupMotelAnswerphone();
+	answerphone_highlighted_icon = 1;
+	answerphone_current_message = 0;
+	answerphone_wait_frames = 0;
+	answerphone_fade_music = 1;
+	for ( ;; )
+	{
+		ReadInput();
+		ret = CheckMotelAnswerphoneKeys();
+		if ( ret != 0 )
+			break;
+		if ( answerphone_wait_frames == 2 )
+		{
+			gMusicVolume = -10000;
+			SetXMVolume(gMusicVolume);
+			answerphone_fade_music = 0;
+			if ( answerphone_unplayed_messages > 0 )
+				PlayCurrentMessage(1);
+		}
+		StartOfMotelFrame();
+		FadeTextToFadeColour();
+		if ( answerphone_fade_music != 0 )
+		{
+			gMusicVolume += music_step;
+			SetXMVolume(gMusicVolume);
+		}
+		if ( motel_camera_moving == 0 )
+		{
+			DrawMotelMenu(answerphone_textitems);
+			DrawMotelAnswerphone();
+			++answerphone_wait_frames;
+		}
+		MotelEndFrame();
+	}
+	SetTextColour(0, 0, 0);
+	SetFade(0, 0, 0, 64);
+	if ( ret != -1 )
+		FadeMotel(0, 32);
+	return ret;
+#if 0 // the PSX code
 	int camera_frames;
 	int music_step;
 	int ret;
@@ -110,7 +157,6 @@ int DoMotelAnswerphone(void)
 		FadeMotel(0, 32);
 	return ret;
 #endif
-	return 0;
 }
 
 // [0x1CA7EC] [D]

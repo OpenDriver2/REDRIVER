@@ -61,10 +61,27 @@ static MLADDER_RENDER mladder_msg_renders[7] =
 };
 
 // [A] plays a render with its XA speech; the shared body of both RunLadderRoom tables
+// NOTE: [A] psx-pc: the stack pointer saves around PlayRender are left out; the wait for the speech
+// shows frames of the last picture (ShowFrame2D), the PSX display stayed as it was.
 static void PlayLadderRender(MLADDER_RENDER *r)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PlayRender(r->render);
+	ReInitSystem();
+	PrepareXA();
+
+	if (r->xa >= MLADDER_XA_CUTS)
+		PlayXA(XA_PLAY_CUTS, 0, r->xa - MLADDER_XA_CUTS);
+	else
+		PlayXA(XA_PLAY_MISSION, r->xa / XA_CHANNELS, r->xa % XA_CHANNELS);
+
+	while (XAPrepared() != 0)
+	{
+		ReadInput();
+		if (paddp != 0)
+			StopXA();
+		ShowFrame2D(1, 1);
+	}
+#if 0 // the PSX code
 	unsigned int sp;
 
 	sp = GetSp();
@@ -352,12 +369,91 @@ BOOL FlagTriggered(int flagIndex)
 	return (mladder_flags & (1 << flagIndex)) != 0;
 }
 
-// [0x6EEC4] [D]
+// [0x6EEC4] [D] [A]
 // Returns the command of the chosen message, NULL when the player quits.
+// NOTE: [A] psx-pc: the overlays are not loaded (the MCARD one is gone: the motel saves as the PC,
+// flat/savegame.c), the stack pointer saves around PlayRender and SetDispMask are left out.
 MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	MLADDER_ROOM_PSX copy;
+	MLADDER_RENDER *r;
+	int choice;
+	int oldState;
+
+	copy = *room;
+	StopAllChannels();
+	FreeXM();
+	GameLevel = mladder_level;
+
+	/* a room that is only a render: play it and go on with its first message */
+	for (r = mladder_renders; r->mission != MLADDER_TABLE_END; r++)
+	{
+		if (copy.messages[0].data == r->mission)
+		{
+			PlayLadderRender(r);
+			Loadfile("data\\mladder.psx", mladder_file);
+			return &mladder_commands[room->messages[0].command];
+		}
+	}
+
+	while (1)
+	{
+		GameLevel = mladder_level;
+
+		choice = DoFlat(&copy);
+		if (choice >= 0)
+			break;
+		if (choice == FLAT_QUIT)
+			return NULL;
+
+		/* Take A Ride */
+		oldState = gLadderState;
+		GameType = GT_TAKEARIDE;
+		gLadderState = 3;
+
+		switch (mladder_level)
+		{
+			case 0:
+				gCurrentMissionNumber = TAKEARIDE_MIAMI;
+				break;
+			case 1:
+				gCurrentMissionNumber = TAKEARIDE_FRISCO;
+				break;
+			case 2:
+				gCurrentMissionNumber = TAKEARIDE_LA;
+				break;
+			case 3:
+				gCurrentMissionNumber = TAKEARIDE_NEWYORK;
+				break;
+		}
+
+		GameStart();
+		gLadderState = oldState;
+		GameType = GT_AFTERMISSION;
+		PauseSound();
+		FreeXM();
+	}
+
+	for (r = mladder_msg_renders; r->mission != MLADDER_TABLE_END; r++)
+	{
+		if (room->messages[choice].data == r->mission)
+		{
+			PlayLadderRender(r);
+			Loadfile("data\\mladder.psx", mladder_file);
+			break;
+		}
+	}
+
+	if (room->messages[choice].data == MLADDER_MSG_EXTRA_RENDER)
+	{
+		PlayRender(MLADDER_EXTRA_RENDER);
+		ReInitSystem();
+	}
+
+	Loadfile("data\\mladder.psx", mladder_file);	/* redundant in the original */
+
+	return &mladder_commands[room->messages[choice].command];
+#if 0 // the PSX code
 	MLADDER_ROOM_PSX copy;
 	MLADDER_RENDER *r;
 	int choice;
@@ -443,5 +539,4 @@ MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room)
 
 	return &mladder_commands[room->messages[choice].command];
 #endif
-	return 0;
 }

@@ -29,11 +29,33 @@ static int areyousure_unused_1CF274 = 2;
 int areyousure_answer = -1;
 int areyousure_done = 0;
 
-// [0x1CAF70] [D]
+// [0x1CAF70] [D] [A]
+// NOTE: [A] psx-pc: the frames end with MotelEndFrame (DrawSync, SwapDrawBuffers).
 int DoMotelExit(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	areyousure_selected = 1;
+	areyousure_textitems[1].color.r = 255;
+	areyousure_textitems[1].color.g = 255;
+	areyousure_textitems[1].color.b = 255;
+	areyousure_textitems[2].color.r = 255;
+	areyousure_textitems[2].color.g = 0;
+	areyousure_textitems[2].color.b = 0;
+	areyousure_done = 0;
+	on_slider = 0;
+	do
+	{
+		ReadInput();
+		areyousure_selected = MotelMenuKeyControl(areyousure_buttons, areyousure_selected);
+		if ( areyousure_selected == -1 )
+			areyousure_done = 1;
+		StartOfMotelFrame();
+		FadeTextToFadeColour();
+		DrawMotelMenu(areyousure_textitems);
+		MotelEndFrame();
+	}
+	while ( areyousure_done == 0 );
+	return areyousure_answer;
+#if 0 // the PSX code
 	areyousure_selected = 1;
 	areyousure_textitems[1].color.r = 255;
 	areyousure_textitems[1].color.g = 255;
@@ -58,7 +80,6 @@ int DoMotelExit(void)
 	while ( areyousure_done == 0 );
 	return areyousure_answer;
 #endif
-	return 0;
 }
 
 // [0x1CB054] [D]

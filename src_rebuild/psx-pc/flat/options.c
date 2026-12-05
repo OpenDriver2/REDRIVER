@@ -373,13 +373,57 @@ static int motelcontrols__forcefeedback_choosefunc(void)
 	return 0;
 }
 
-// [0x1CD5A8] [D]
+// [0x1CD5A8] [D] [A]
 // NOTE: frontend (pc): PC DoMotelOptions - motel Options menu (Music Volume,
 // Sfx Volume, Auto Handbrake, Vibration, Accept).
+// NOTE: [A] psx-pc: the frames end with MotelEndFrame (VSync(0), DrawSync, SwapDrawBuffers).
 int DoMotelOptions(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	DoMotelCamera(8);
+	moteloptions_saved_master_volume = gMasterVolume;
+	moteloptions_saved_music_volume = gMusicVolume;
+	moteloptions_saved_vibration = gVibration;
+	moteloptions_saved_training = gTrainingMode;
+	SetupMotelOptions();
+	moteloptions_accepted = 0;
+	moteloptions_selected = 0;
+	on_slider = 1;
+	do
+	{
+		ReadInput();
+		if ( motel_camera_moving == 0 )
+		{
+			moteloptions_selected = MotelMenuKeyControl(moteloptions_buttons, moteloptions_selected);
+			FlashMotelOptionsItem();
+		}
+		StartOfMotelFrame();
+		if ( motel_camera_moving == 0 )
+		{
+			FadeTextToFadeColour();
+			DrawMotelMenu(moteloptions_textitems);
+		}
+		MotelEndFrame();
+	}
+	while ( moteloptions_selected != -1 && moteloptions_accepted == 0 );
+	if ( moteloptions_accepted != 0 )
+	{
+		motel_saved_music_volume = gMusicVolume;
+	}
+	else
+	{
+		gMasterVolume = moteloptions_saved_master_volume;
+		gMusicVolume = moteloptions_saved_music_volume;
+		gVibration = moteloptions_saved_vibration;
+		gTrainingMode = moteloptions_saved_training;
+		SetXMVolume(moteloptions_saved_music_volume);
+		SetMasterVolume(gMasterVolume);
+	}
+	ResetMotelMenuItem(9);
+	SetTextColour(0, 0, 0);
+	SetFade(255, 255, 255, 64);
+	DoMotelCamera(3);
+	return -1;
+#if 0 // the PSX code
 	DoMotelCamera(8);
 	moteloptions_saved_master_volume = gMasterVolume;
 	moteloptions_saved_music_volume = gMusicVolume;
@@ -427,7 +471,6 @@ int DoMotelOptions(void)
 	DoMotelCamera(3);
 	return -1;
 #endif
-	return 0;
 }
 
 // [0x1CD780] [D]

@@ -4,6 +4,8 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "../saves.h"		/* [A] psx-pc: the saves of the PC */
+#include "loadslot.h"
 
 /* NOTE: IDA's jump table at 0x1C0990 is compiler-generated and is not rebuilt. */
 
@@ -112,11 +114,24 @@ static int replay__chase_choosefunc(void)
 // [0x1C8F54] [D] [A]
 // NOTE: frontend (guess): loads a replay from the memory card (MCARD overlay entry mode 1)
 // and starts it; from replay__chase_choosefunc.
-// NOTE: [A] psx-pc: no memory card yet (the saves, stage 6): the load fails as with no card
-// (gCardLoadOk 0); the frontend screens stay loaded.
+// NOTE: [A] psx-pc: no memory card: the 8 named slots of SAVES\REPLAYn.BIN (saves.c) as a menu
+// (FE_SelectLoadSlot), as the PC's Load Replay; the replay chosen goes into replay_buffer
+// (gCardLoadOk 1, as CallMemoryCard set it).
 int LoadReplayFromMemCard(void)
 {
+	int slot;
+
 	gCardLoadOk = 0;
+	slot = FE_SelectLoadSlot(SAVE_KIND_REPLAY, "Load Replay");
+
+	if ( slot >= 0 && Saves_LoadReplay(slot, replay_buffer, REPLAY_SAVE_SIZE) )
+	{
+		gCardLoadOk = 1;
+		gKeepReplayCameras = 1;
+		quick_replay = 0;
+		return 1;
+	}
+
 	return 0;
 #if 0 // the PSX code
 	SetupMemCardScreen(0);

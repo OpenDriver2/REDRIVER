@@ -5,6 +5,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 
 /* NOTE: IDA places these in FRONTEND/SELRACE.C; dirttrack.c uses them extern.
    prev_selection = -1 is required by timetrial__mode_unselfunc's != -1 guard. */
@@ -85,7 +86,9 @@ FE_BUTTON timetrial_menufunc[2] =
 	{ timetrial__mode_selfunc, timetrial__mode_unselfunc, timetrial__mode_choosefunc, 1, 1, 0, 0 },
 };
 
-// [0x6E644] [D]
+// [0x6E644] [D] [A]
+// NOTE: [A] psx-pc: the tables are saved to SAVES\SCORES.HI after a name is entered
+// (Saves_SaveScores), as the PC; the best lap insert falls through to it.
 // NOTE: hiscore (pc): PC AddScore - CheckForRecord/FindPlayerScorePosition inlined,
 // then SetupEnterPlayerName and InsertHighScore. NOTE: score[0] is the result
 // value, score[1] points at more result data (trailblazer: its first dword;
@@ -148,7 +151,8 @@ int AddScore(int *score, int type, int index)
 		if ( position != -1 )
 			result = InsertHighScore(table, position, name, score_value);
 		if ( best_lap_score != -1 )
-			return InsertHighScore(table, 5, name, best_lap_score);
+			result = InsertHighScore(table, 5, name, best_lap_score);
+		Saves_SaveScores();	/* [A] psx-pc: the tables into SAVES\SCORES.HI, as the PC */
 	}
 	return result;
 }

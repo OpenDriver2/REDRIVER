@@ -5,6 +5,8 @@
 
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
+#include "../hosttime.h"
+#include "../game/draw2d.h"
 
 /* Data at 0x1CEF64..0x1CEF6C and 0x1CF290..0x1CF2F8. */
 int motel_arrow_flash_value = 50;
@@ -87,11 +89,31 @@ void InitFlat(void)
 	InitAnswerphoneMessages();
 }
 
-// [0x1CB380] [D]
+// [0x1CB380] [D] [A]
+// NOTE: [A] psx-pc: SetGeomScreen is scr_z (the PC projection takes it, BuildWorldMatrix); the fade of the
+// motel models (motel_fade_intensity, DrawMotelModel) is drawn over the picture (DrawMotelFade).
 void StartOfMotelFrame(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	IMATRIX matrix;
+
+	scr_z = motel_geom_screen;
+	FollowCameraPath();
+	if ( inv_camera_matrix.m[0][0] * inv_camera_matrix.m[0][0]
+	   + inv_camera_matrix.m[0][1] * inv_camera_matrix.m[0][1]
+	   + inv_camera_matrix.m[0][2] * inv_camera_matrix.m[0][2] <= 17639999 )
+	{
+		matrix = inv_camera_matrix;
+		MulMatrix0(&motel_base_matrix, &matrix, &inv_camera_matrix);
+	}
+	Set_Inv_CameraMatrix();
+	SetCameraVector();
+	InitFrustrumMatrix();
+	SetFrustrumMatrix();
+	DrawMap();
+	DrawMotelFade();
+	nullsub_12();
+	++FrameCnt;
+#if 0 // the PSX code
 	IMATRIX matrix;
 
 	SetGeomScreen(motel_geom_screen);
@@ -230,4 +252,44 @@ void DrawMotelMenu(FE_TEXT *texts)
 			PrintString(text_left, x, y_left);
 		}
 	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: the fade of the motel (FadeMotel): the PSX darkened the motel models by
+// motel_fade_intensity as DrawMotelModel drew them; the PC drawing draws them itself, so the
+// picture is darkened by a subtractive quad of that grey over the whole 3D, under the 2D.
+void DrawMotelFade(void)
+{
+	D2_VERT v[4];
+	int i;
+
+	if (motel_fade_intensity <= 0)
+		return;
+
+	for (i = 0; i < 4; i++)
+	{
+		memset(&v[i], 0, sizeof(v[i]));
+		v[i].x = (short)((i & 1) ? 512 : 0);
+		v[i].y = (short)((i & 2) ? 240 : 0);
+		v[i].r = (unsigned char)motel_fade_intensity;
+		v[i].g = (unsigned char)motel_fade_intensity;
+		v[i].b = (unsigned char)motel_fade_intensity;
+	}
+
+	D2_AddPoly(MOTEL_FADE_OT, 4, D2_SEMITRANS, 0, 0, v);
+	D2_AddDrawMode(MOTEL_FADE_OT, getTPage(0, 2, 0, 0));	/* drawn first: the subtractive ABR */
+	D2_End();
+}
+
+// [A]
+// NOTE: [A] psx-pc: the end of a motel frame: DoFlat waits for two vertical blanks since the last
+// frame (30 frames a second: the camera paths are counted in frames), then the PC frame is shown
+// (SwapDrawBuffers). The menus of the motel (DrawSync, VSync(0), SwapDrawBuffers) take the same.
+void MotelEndFrame(void)
+{
+	while (VBlankCount() - motel_last_vsync < 2)
+		WaitVBlank();
+
+	motel_last_vsync = VBlankCount();
+	SwapDrawBuffers();
 }

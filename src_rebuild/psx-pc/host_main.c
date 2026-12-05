@@ -15,6 +15,7 @@
 #include "Engine/3dfx/tset.h"
 #include "config.h"
 #include "input.h"
+#include "saves.h"
 
 extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_types.h before driver.h)
 
@@ -99,6 +100,7 @@ int main(int argc, char **argv)
 	// [controls_game]; the defaults without a config)
 	config = ini_load(gConfigFile);
 	Input_LoadConfig(config);
+	Saves_LoadScores();		// [A] the high scores of SAVES\SCORES.HI (saves.c), as the PC
 	if (config)
 	{
 		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);

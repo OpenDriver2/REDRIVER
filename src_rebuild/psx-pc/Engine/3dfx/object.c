@@ -32,6 +32,7 @@
 #include "D3DGlide/glide_ptrs.h"
 #include "D3DGlide/glide_gl.h"
 #include "game/testmath.h"
+#include "game/glaunch.h"		// [A] psx-pc: gInMotel (DrawPsxObject)
 
 // the number of object angles (the PSX cell object yang, matrixtable)
 #define NUM_ANGLES			64
@@ -776,6 +777,8 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 
 	if (sprite)
 		DrawSpriteModel(model, clip);
+	else if (kind == KIND_AUTO && gInMotel == 1 && !IsTileModel(model))
+		DrawMotelModelPolys(model, clip);	/* the PSX DrawMotelModel: the other models of the motel */
 	else if (kind == KIND_GENERIC || model->point_normals == 0 && !IsTileModel(model))
 		DrawGenericPolys(model, clip);
 	else if (IsTileModel(model))

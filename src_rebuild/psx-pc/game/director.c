@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
+#include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 
 /* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE. */
 
@@ -1212,8 +1213,17 @@ void ControlReplay(void)
 				case CURSOR_SAVE:
 					if (move == MOVE_SELECT)
 					{
-						// TODO: psx-pc stage 6 - the replay save to the memory card becomes the PC save; the PSX code is kept below
-#if 0
+						/* [A] psx-pc: no memory card: the replay into one of the 8 named slots of
+						   SAVES\REPLAYn.BIN (saves.c) over the game; the menu keys meanwhile */
+						{
+							int saved_pauseflag;
+
+							saved_pauseflag = pauseflag;
+							pauseflag = 1;
+							Saves_SelectSaveSlot(SAVE_KIND_REPLAY, replayBuffer, REPLAY_SAVE_SIZE, Saves_GameFrameStart, NULL);
+							pauseflag = saved_pauseflag;
+						}
+#if 0 // the PSX code
 						SetDispMask(0);
 						SpoolSYNC();
 						SwapDrawBuffers();

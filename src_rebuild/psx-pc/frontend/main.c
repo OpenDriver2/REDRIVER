@@ -438,15 +438,25 @@ static void scores_unselfunc(int flag)
 	polyitems[1].flags = 0;
 }
 
-/* [0x1C1110] [D]
+/* [0x1C1110] [D] [A]
    NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
+// NOTE: [A] psx-pc: the tables at once (SelectScores), as the PC: the high scores are saved to
+// SAVES\SCORES.HI when one is entered (AddScore) and loaded at the start, so the PSX Hi-Score
+// Options (View Tables / Load / Save Hi-Scores on the memory card) are not shown.
 static int scores_choosefunc(void)
 {
+	FEOpenCloseScreen(polyitems, 0, 0);
+	gFrontendScreen = 6;
+	SelectScores();
+	gFrontendScreen = 1;
+	return 8;
+#if 0 // the PSX code
 	FEOpenCloseScreen(polyitems, 0, 0);
 	gFrontendScreen = 6;
 	SelectHiScoreOptions();
 	gFrontendScreen = 1;
 	return 8;
+#endif
 }
 
 /* NOTE: the PSX IDB places these options handlers in FRONTEND\MAIN.C; they are

@@ -350,7 +350,9 @@ void GameLoop(void)
 	if ( gPlayerCarModelType == 2 && (GameLevel == 5 || GameLevel == 3) )
 		copCar = 1;
 	gPlayerCopCar = copCar;
-	CloseShutters(2, 320, 512);
+	/* [A] psx-pc: speed 16, as the non-PSX build: the PSX drew the shutters without waiting for
+	   the vertical blank, here each step is a frame (128 frames at speed 2) */
+	CloseShutters(16, 320, 512);
 	FEInitCdIcon();
 	DentCar(23);
 	DisableDisplay();

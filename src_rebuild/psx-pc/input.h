@@ -36,6 +36,16 @@ const char *Input_KeyName(int key);
 const char *Input_PadBindName(int bind);
 int Input_KeyDown(void);
 int Input_PadBindDown(void);
+
+// the characters typed (the names of the saves): a character, or one of these keys; 0 none
+#define INPUT_CHAR_BACKSPACE	(-1)
+#define INPUT_CHAR_RETURN		(-2)
+#define INPUT_CHAR_ESCAPE		(-3)
+union SDL_Event;
+void Input_TextEvent(const union SDL_Event *event);
+void Input_ClearChars(void);
+void Input_SetTextMode(int on);
+int Input_GetChar(void);
 // the far clip keys held (Input_FarClipKeys)
 #define INPUT_LESS_FAR_CLIP		1		// F1
 #define INPUT_MORE_FAR_CLIP		2		// F2

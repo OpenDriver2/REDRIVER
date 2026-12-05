@@ -4,16 +4,32 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "../game/draw2d.h"
 
-// [0x1CA408] [D]
+// [0x1CA408] [D] [A]
 // NOTE: `mirror` is present in the IDB signature but unused by the body.
 // LIBGPU: setSprt(primptr), setSemiTrans(primptr, 1), addPrimOT(db->ot, 1, primptr),
 // setPolyFT3(primptr2), setSemiTrans(primptr2, 1), addPrim(db->ot, primptr2).
+// NOTE: [A] psx-pc: the SPRT through the 2D drawing with the tpage of the icon set right before it. The PSX
+// set it with an off-screen POLY_FT3 at OT 0, drawn after the sprites of OT 1, so a sprite took the
+// tpage current then.
 void MyDrawIcon(short x, short y, TEXTURE_DETAILS *texture,
 	unsigned char red, unsigned char green, unsigned char blue, int mirror, unsigned char blend)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned short tpage;
+
+	if ( blend == 3 )
+		tpage = GetTPage(0, 0, 576, 0);
+	else
+		tpage = texture->tpageid;
+
+	/* added last, drawn first: the icon's tpage, then the sprite */
+	D2_AddSprite(1, D2_SEMITRANS, x, y,
+		texture->coords.u1 - texture->coords.u0 + 1, texture->coords.v2 - texture->coords.v0 + 1,
+		texture->coords.u0, texture->coords.v0, texture->clutid, D2_RGB(red, green, blue));
+	D2_AddDrawMode(1, tpage);
+	D2_End();
+#if 0 // the PSX code
 	SPRT *primptr;
 	DB *db1;
 	POLY_FT3 *primptr2;

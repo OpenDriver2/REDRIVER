@@ -464,14 +464,42 @@ void ShowLoadingScreen(char *screen_name, int effect)
 #endif
 }
 
-// [0x50CF8] [D] [A]
+// [0x50CF8] [D] [A] [A]
 // NOTE: [A] host build, as REDRIVER2: each step is synced and presented (DrawSync, VSync,
 // PsyX_EndScene); PsyCross only draws DrawPrim batches into VRAM when a scene is presented,
 // so without it the shutters never cover the loading screen.
+// NOTE: [A] psx-pc: the two POLY_F4 (DrawPrim) over the last frame shown (ShowFrame2D), on the
+// width x height screen of the caller; then the game's 2D screen again (SetupDrawBuffer).
 void CloseShutters(int speed, int width, int height)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	int grow;
+	int done;
+	int i;
+
+	grow = 0;
+	done = 0;
+	D2_SetScreenSize(width, height, 1);
+	memset(v, 0, sizeof(v));
+	do
+	{
+		for (i = 0; i < 4; i++)
+		{
+			v[i].x = (short)((i & 1) ? width : 0);
+			v[i].y = (short)((i & 2) ? grow : 0);
+		}
+		D2_AddPoly(D2_DRAWPRIM, 4, 0, 0, 0, v);
+		for (i = 0; i < 4; i++)
+			v[i].y = (short)((i & 2) ? height : height - grow);
+		D2_AddPoly(D2_DRAWPRIM, 4, 0, 0, 0, v);
+		ShowFrame2D(1, 1);
+		grow += speed;
+		if ( grow >= 256 )
+			done = 1;
+	}
+	while ( done == 0 );
+	D2_SetScreenSize(512, 240, 0);
+#if 0 // the PSX code
 	POLY_F4 top;
 	POLY_F4 bottom;
 	int grow;

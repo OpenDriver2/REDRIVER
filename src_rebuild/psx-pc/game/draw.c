@@ -678,6 +678,10 @@ void DrawCellObject(CELL_OBJECT *cop)
 // NOTE: [A] psx-pc: as DrawCellObject (the PSX models, no axis models, the PSX window keeps the
 // debris and the animated objects); a sprite by day also gets its PSX shadows on the PD path
 // (DrawSpriteShadows) for now.
+// NOTE: [A] psx-pc: an object of an empty slot of the model lump (size word 0: ProcessMDSLump leaves
+// its offsets unrelocated, the MODEL is the bytes of the next entry) is not drawn. The motel
+// (FLAT.LEV) has such cell objects; the PSX drew whatever their offsets pointed at in low RAM,
+// here they would be read outside the memory.
 void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
 {
 	VECTOR4 pos;
@@ -686,6 +690,9 @@ void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
 	int clip;
 
 	model = modelpointers[cop->type];
+
+	if (((int *)model)[-1] == 0)
+		return;
 
 	MapWorldPos(cop, &pos);
 	clip = FrustrumCheckFar(&pos, (float)model->bounding_sphere);

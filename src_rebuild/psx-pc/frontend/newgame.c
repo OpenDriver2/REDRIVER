@@ -4,6 +4,8 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "../saves.h"		/* [A] psx-pc: the saves of the PC */
+#include "loadslot.h"
 
 /* Forward declarations for the menu callbacks in this file. */
 static void newgame__newgame_selfunc(int flag);
@@ -107,13 +109,32 @@ static void newgame__loadgame_unselfunc(int flag)
 
 // [0x1C6F40] [D] [A]
 // NOTE: frontend menu handler; name from Driver PC.
-// NOTE: [A] psx-pc: no memory card yet (the saves, docs/psx_platform_update.md stage 6): the load
-// fails as with no card (gCardLoadOk 0), the menu opens again.
+// NOTE: [A] psx-pc: no memory card: the 8 named slots of SAVES\GAMEn.BIN (saves.c) as a menu
+// (FE_SelectLoadSlot), as the PC's Load Game; the save chosen goes into gCardBuffer
+// (gCardLoadOk 1) and the game starts as after the card. Back, the menu opens again.
 static int newgame__loadgame_choosefunc(void)
 {
+	int slot;
+
 	FEOpenCloseScreen(0, newgame_textitems, 0);
 	gCardLoadOk = 0;
+	slot = FE_SelectLoadSlot(SAVE_KIND_GAME, "Load Saved Game");
+
+	if ( slot >= 0 && Saves_LoadGame(slot, &gCardBuffer) )
+		gCardLoadOk = 1;
+
 	FESetMenu(newgame_menufunc, 2, newgame_selection);
+
+	if ( gCardLoadOk != 0 )
+	{
+		if ( gCardBuffer.numCitiesOpen == -1 )
+			gCardLoadOk = 0;
+		EndFrame();
+		GameType = GT_NEWGAME;
+		GameStart();
+		return 1;
+	}
+
 	FEOpenCloseScreen(0, newgame_textitems, 1);
 	return 0;
 #if 0 // the PSX code

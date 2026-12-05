@@ -30,6 +30,7 @@ extern unsigned int *poly_tile_subdiv;
 
 // [A] psx-pc: the draw functions of the other PSX layouts; clip 0, 1 near, 2 far (clip_mode)
 void DrawBuildingPoly(int clip);						// a DrawTile polygon at polyblock
+void DrawMotelModelPolys(MODEL *model, int clip);		// [A] the polygons of a motel model
 void DrawTilePoly(int mode, int near_tile, int clip);	// a tile polygon at polyblock by its mode
 void DrawTileFlatModel(MODEL *model, int clip);		// the 3x3 grid of a flat tile
 void DrawTileFlatModelFT4(MODEL *model, int clip);		// a flat tile as one quad
