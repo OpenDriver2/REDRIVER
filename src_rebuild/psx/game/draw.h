@@ -58,7 +58,6 @@ extern MATRIX2 CompoundMatrix[64];                                              
 extern CELL_OBJECT *anim_obj_buffer[20];                                        /* 0xA663C */
 extern MATRIX inv_matrixtable[64];                                              /* 0xA668C */
 extern MATRIX matrixtable[64];                                                  /* 0xA6E8C */
-extern CELL_OBJECT *model_object_ptrs[256];                                     /* 0xA76AC */
 extern MATRIX face_camera;                                                      /* 0xAF9C0 */
 
 void DrawAllTheCars(void);                                                      /* 0x14A8C */
@@ -130,6 +129,17 @@ void SkipDrawPOLY(void);                                                        
 void DrawPOLYGT3_CAR(void);                                                     /* 0x38DA4 */
 void DrawPOLYGT4_CAR(void);                                                     /* 0x390C8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* [A] the host build draws more buildings, as REDRIVER2 (MAX_DRAWN_BUILDINGS 384 on the PC);
+   the original has 256 entries and no bound check (DrawMapPSX) */
+#ifdef PSX
+#define MAX_DRAWN_BUILDINGS		256
+#else
+#define MAX_DRAWN_BUILDINGS		384
+#endif
+#define MAX_DRAWN_TILES			(128 + 512)	/* scratchpad.plot.tiles + tile_overflow_buffer (2048 bytes) */
+#define MAX_DRAWN_SHINY			64			/* transparent_buffer (256 bytes after the tile overflow) */
+
+extern CELL_OBJECT *model_object_ptrs[MAX_DRAWN_BUILDINGS];						/* 0xA76AC */
 extern void (*PolygonDrawFunction[56])(void);						/* 0x89FFC */
 extern void (*modelPolyDrawFuncs[8])(void);							/* 0x8A1BC */
 /* ---- end of hand-written ---- */

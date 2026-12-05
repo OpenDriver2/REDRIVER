@@ -120,7 +120,7 @@ MATRIX2 CompoundMatrix[64];	/* 0xA5E3C */
 CELL_OBJECT *anim_obj_buffer[20];	/* 0xA663C */
 MATRIX inv_matrixtable[64];	/* 0xA668C */
 MATRIX matrixtable[64];	/* 0xA6E8C */
-CELL_OBJECT *model_object_ptrs[256];	/* 0xA76AC */
+CELL_OBJECT *model_object_ptrs[MAX_DRAWN_BUILDINGS];	/* 0xA76AC */
 MATRIX face_camera;	/* 0xAF9C0 */
 
 
@@ -583,7 +583,11 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	return prim + sizeof(POLY_FT4);
 }
 
-// [0x2C8FC] [D]
+// [0x2C8FC] [D] [A]
+// NOTE: [A] host build: the models, tiles and shiny objects stop at the size of their lists
+// (MAX_DRAWN_BUILDINGS 384, as REDRIVER2; MAX_DRAWN_TILES, MAX_DRAWN_SHINY). The original has no
+// bound check: with more than 256 visible models CopyBlocks32 wrote past model_object_ptrs into
+// matrixtable (the next array on the host) and the buildings with yang 0..5 got broken matrices.
 // Scans the 19x19 cell window (the corners clipped by 4 cells) against the PVS and the
 // right, left and back planes of the view, then sorts each visible cell object: sprites
 // (Asm_PlotSprite, with shadows by day), road and ground tiles (DrawTILES), shiny objects
@@ -788,16 +792,24 @@ void DrawMapPSX(void)
 										*groundDebrisPtr++ = cop;
 								}
 
-								if (tiles_found < 128)
-									scratchpad.plot.tiles[tiles_found] = cop;
-								else
-									tile_overflow_buffer[tiles_found - 128] = cop;
+#ifndef PSX
+								if (tiles_found < MAX_DRAWN_TILES)
+#endif
+								{
+									if (tiles_found < 128)
+										scratchpad.plot.tiles[tiles_found] = cop;
+									else
+										tile_overflow_buffer[tiles_found - 128] = cop;
 
-								tiles_found++;
+									tiles_found++;
+								}
 							}
 							else if (shape_flags & SHAPE_FLAG_TRANS)
 							{
-								transparent_buffer[shiny_found++] = cop;
+#ifndef PSX
+								if (shiny_found < MAX_DRAWN_SHINY)
+#endif
+									transparent_buffer[shiny_found++] = cop;
 							}
 							else
 							{
@@ -827,13 +839,18 @@ void DrawMapPSX(void)
 								}
 
 								/* 32 at a time through the scratchpad */
-								scratch_models[other_models_found & 0x1F] = cop;
-								other_models_found++;
-
-								if ((other_models_found & 0x1F) == 0)
+#ifndef PSX
+								if (other_models_found < MAX_DRAWN_BUILDINGS)
+#endif
 								{
-									CopyBlocks32(&model_object_ptrs[copied / 4], scratch_models, 128);
-									copied += 128;
+									scratch_models[other_models_found & 0x1F] = cop;
+									other_models_found++;
+
+									if ((other_models_found & 0x1F) == 0)
+									{
+										CopyBlocks32(&model_object_ptrs[copied / 4], scratch_models, 128);
+										copied += 128;
+									}
 								}
 							}
 						}
