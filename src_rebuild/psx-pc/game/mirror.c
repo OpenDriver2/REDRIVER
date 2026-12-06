@@ -173,10 +173,16 @@ static void MirrorLamps(MATRIX *main_cam, VECTOR4 *main_pos)
 // NOTE: [A] psx-pc: the rear view mirror is drawn this frame (DrawRearViewMirror; DrawMission
 // moves the timer then): on, the player drives (not in the replays, the attract mode, the
 // credits, the map, the fast forward; the PC left it out in the interview (states 2, 3), the cut
-// scenes, the director and the fly-by, which the PSX has as these), a display
+// scenes, the director and the fly-by, which the PSX has as these), a display. As the PC: not while
+// the game ends (exit_flag: the fade out, FadingScreen), the bomb goes off (TriggerBomb) or the
+// interview is over (giInterviewState INTERVIEW_PASSED / INTERVIEW_OVER).
 int RearViewMirrorShown(void)
 {
-	if (!gDoRearViewMirror || NoPlayerControl != 0 || AttractMode != 0 || gDoCredits != 0 || gShowMap != 0 || FastForward != 0)
+	if (!gDoRearViewMirror || NoPlayerControl != 0 || AttractMode != 0 || gDoCredits != 0 || gShowMap != 0 || FastForward != 0 ||
+		FadingScreen != 0 || TriggerBomb != 0)
+		return 0;
+
+	if (gDoInterview != 0 && (giInterviewState == INTERVIEW_PASSED || giInterviewState == INTERVIEW_OVER))
 		return 0;
 
 	return CurrentGameMode == 5 && gl_IsActive() != 0;

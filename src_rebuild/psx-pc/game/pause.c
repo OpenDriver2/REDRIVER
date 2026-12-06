@@ -886,6 +886,8 @@ void title_unselfunc(void)
 
 // [0x6C4BC] [D] [A]
 // NOTE: [A] psx-pc: triangle also goes back from Debug Options (debug_items, debug build).
+// NOTE: [A] psx-pc: Start with triangle (the keyboard's Esc) goes back from a submenu or continues,
+// instead of acting on the selected row as well.
 int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 {
 	PAUSE_ITEM *items;
@@ -945,6 +947,24 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 				SetXMVolume(value);
 				sprintf(MusicVolumeText, "%d", gMusicVolume / VOLUME_STEP + 100);
 				ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
+			}
+		}
+	}
+	// [A] psx-pc: the keyboard's Esc is both Start and triangle of the menus (input.c menuKeys), and
+	// Start acts on the row: Esc goes back from a submenu, continues a menu with a Continue row and
+	// does nothing in another
+	if ( (paddp & (MPAD_START | MPAD_TRIANGLE)) == (MPAD_START | MPAD_TRIANGLE) )
+	{
+		paddp &= ~MPAD_START;
+
+		if ( ActiveMenu == BaseMenu )
+		{
+			paddp &= ~MPAD_TRIANGLE;
+
+			for ( value = 0; value < BaseMenuNumItems; ++value )
+			{
+				if ( BaseMenu[value].func == continue_func )
+					return continue_func();
 			}
 		}
 	}

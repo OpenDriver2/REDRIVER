@@ -125,6 +125,16 @@ static void MapRotTrans(IMATRIX *m, SVECTOR *v, IVECTOR *out)
 }
 
 // [A]
+// MapRotTrans without the truncation to whole pixels: the x, y of the result between them.
+static void MapRotTransF(IMATRIX *m, SVECTOR *v, float *out)
+{
+	int i;
+
+	for (i = 0; i < 2; i++)
+		out[i] = (float)m->t[i] + (float)((long long)m->m[i][0] * v->vx + (long long)m->m[i][1] * v->vy + (long long)m->m[i][2] * v->vz) / 4096.0f;
+}
+
+// [A]
 // A D2_VERT at x, y with a colour and u, v.
 static void MapVert(D2_VERT *v, int x, int y, int r, int g, int b, int u, int tv)
 {
@@ -148,61 +158,93 @@ static void MapBlipQuad(D2_VERT *v, int x0, int y0, int x1, int y1, char *colour
 	MapVert(&v[3], x1, y1, 0, 0, 0, light_texture.coords.u3, light_texture.coords.v3);
 }
 
-/* [A] map tile loads in the drawing order (QueueMapTileLoad) */
-#define MAP_TILE_LOADS		256		/* more than the tiles of the biggest full screen map (14 x 11) and one */
-
-typedef struct MAP_TILE_LOAD
-{
-	RECT16 rect;
-	unsigned short data[8 * 32];
-} MAP_TILE_LOAD;
-
-static MAP_TILE_LOAD map_tile_loads[MAP_TILE_LOADS];
-static int map_tile_load_next;
-
 // [A]
-static void MapTileLoadCallback(void *data)
+// The 4 bit texels of the map tile x, y as LoadMapTile unpacks it (MapBuffer: 32 rows of 16
+// bytes), the dummy tile outside the map.
+static void UnpackMapTile(int x, int y)
 {
-	MAP_TILE_LOAD *load;
+	int idx, i;
 
-	load = (MAP_TILE_LOAD *)data;
-	LoadTPageImage(&load->rect, load->data);	/* SetPsxTexture makes the page's texture again */
+	idx = x + y * tilehnum;
+
+	if (MapBitMaps != NULL && idx < overlaidmaps[GameLevel].toptile && idx >= 0 &&
+		(GameLevel == 3 || x * 32 < overlaidmaps[GameLevel].width) && x * 32 >= 0)
+	{
+		UnpackRNC(MapBitMaps + ((short *)MapBitMaps)[idx], MapBuffer);
+	}
+	else
+	{
+		for (i = 0; i < MAP_TILE_BYTES; i++)
+			MapBuffer[i] = overlaidmaps[GameLevel].dummy;
+	}
 }
 
 // [A]
-// NOTE: [A] psx-pc: the PSX full screen map loads every tile into map tile 0 and draws it at once
-// (DrawPrim). The PC drawing comes at the end of the frame, so the load is put into the drawing
-// order too: the pixels of map tile 'tile' as the texture store has them now are loaded again by
-// a D2_DRAWPRIM callback (game/draw2d.c), right before the primitives drawn after it.
-void QueueMapTileLoad(int tile)
+// NOTE: [A] psx-pc: the full screen map as the PC draws it (the PC DrawFullscreenMap: the map
+// bitmap in 256 x 256 texture pages) in place of the PSX one (every tile unpacked and loaded into
+// map tile 0 before its polygon, each frame): the tiles of the map unpacked once, in the colours of
+// MapClut, into the image slots of tset.c (GetPsxImage), slot (x * 32 / 256) + (y * 32 / 256) * 2 at
+// u, v (x * 32) & 255, (y * 32) & 255. Made again when the level, its map data or the colours change.
+void MakeFullscreenMapImage(void)
 {
-	MAP_TILE_LOAD *load;
-	unsigned short *area;
-	int x;
-	int y;
-	int px;
-	int py;
+	static int made_level = -1;
+	static char *made_bitmaps;
+	static int made_tilehnum;
+	static unsigned short made_colours[16];
+	unsigned short colours[16];
+	unsigned short *image;
+	unsigned char *src;
+	OVERMAP *map;
+	int tiles_x, tiles_y;
+	int x, y;
+	int tx, ty;
+	int slot;
+	int u, v;
 
-	load = &map_tile_loads[map_tile_load_next];
-	map_tile_load_next = (map_tile_load_next + 1) % MAP_TILE_LOADS;
+	memcpy(colours, GetClutData(MapClut), sizeof(colours));
 
-	load->rect.x = MapRect.x + MapSegmentPos[tile].x;
-	load->rect.y = MapRect.y + MapSegmentPos[tile].y;
-	load->rect.w = 8;
-	load->rect.h = 32;
+	if (made_level == GameLevel && made_bitmaps == MapBitMaps && made_tilehnum == tilehnum &&
+		memcmp(made_colours, colours, sizeof(colours)) == 0)
+		return;
 
-	for (y = 0; y < 32; y++)
+	made_level = GameLevel;
+	made_bitmaps = MapBitMaps;
+	made_tilehnum = tilehnum;
+	memcpy(made_colours, colours, sizeof(colours));
+
+	map = &overlaidmaps[GameLevel];
+	tiles_x = map->width >> 5;
+	tiles_y = map->height >> 5;
+
+	for (slot = 0; slot < PSX_IMAGE_COUNT; slot++)
+		memset(GetPsxImage(slot), 0, PSX_IMAGE_SIZE * PSX_IMAGE_SIZE * sizeof(unsigned short));
+
+	for (x = 0; x < tiles_x; x++)
 	{
-		for (x = 0; x < 8; x++)
+		for (y = 0; y < tiles_y; y++)
 		{
-			px = (load->rect.x + x) & 1023;
-			py = (load->rect.y + y) & 511;
-			area = GetTPageArea(px / PSX_TPAGE_WIDTH + (py / PSX_TPAGE_HEIGHT) * 16);
-			load->data[y * 8 + x] = area[(py % PSX_TPAGE_HEIGHT) * PSX_TPAGE_WIDTH + (px % PSX_TPAGE_WIDTH)];
+			slot = ((x * 32) >> 8) + ((y * 32) >> 8) * 2;
+
+			if (slot >= PSX_IMAGE_COUNT)
+				continue;
+
+			UnpackMapTile(x, y);
+
+			image = GetPsxImage(slot);
+			src = (unsigned char *)MapBuffer;
+			u = (x * 32) & 255;
+			v = (y * 32) & 255;
+
+			for (ty = 0; ty < 32; ty++)
+			{
+				for (tx = 0; tx < 32; tx++)
+					image[(v + ty) * PSX_IMAGE_SIZE + u + tx] = colours[(src[ty * 16 + (tx >> 1)] >> ((tx & 1) * 4)) & 15];
+			}
 		}
 	}
 
-	D2_AddCallback(D2_DRAWPRIM, MapTileLoadCallback, load);
+	for (slot = 0; slot < PSX_IMAGE_COUNT; slot++)
+		PsxImageChanged(slot);
 }
 
 // [0x539C8] [D] [A]
@@ -373,6 +415,9 @@ void InitOverheadMap(void)
 // rotation about z built here, gte_SetRotMatrix / gte_ldtr / RotTrans are MapRotTrans: the same
 // integers without the step's GTE.
 // NOTE: the flash table is read through FlashValue: the original reads ptab2[12].
+// NOTE: [A] psx-pc: the map polygons are drawn at the mesh positions between the whole PSX pixels
+// (MapRotTransF, D2_AddPolyF), so the map turns smoothly as the PC one (its overhead map is a quad
+// rotated in floats); the PSX snaps each corner to a whole pixel and the map wobbles as it turns.
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -391,6 +436,8 @@ void DrawOverheadMap(void)
 	IMATRIX matrix;
 	int angle;
 	D2_VERT v[4];
+	float MapMeshF[5][5][2];	/* [A] MapMeshO between the whole pixels */
+	float xy[8];
 
 	translate = map_translate;
 
@@ -594,7 +641,10 @@ void DrawOverheadMap(void)
 	for (i = 0; i <= MeshWidth; i++)
 	{
 		for (j = 0; j <= MeshHeight; j++)
+		{
 			MapRotTrans(&matrix, &MapMesh[i][j], &MapMeshO[i][j]);
+			MapRotTransF(&matrix, &MapMesh[i][j], MapMeshF[i][j]);
+		}
 	}
 
 	for (i = 0; i < MeshHeight; i++)
@@ -624,7 +674,16 @@ void DrawOverheadMap(void)
 			MapVert(&v[3], MapMeshO[j + 1][i + 1].vx, MapMeshO[j + 1][i + 1].vy, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y + th);
 
-			D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
+			xy[0] = MapMeshF[j][i][0];
+			xy[1] = MapMeshF[j][i][1];
+			xy[2] = MapMeshF[j + 1][i][0];
+			xy[3] = MapMeshF[j + 1][i][1];
+			xy[4] = MapMeshF[j][i + 1][0];
+			xy[5] = MapMeshF[j][i + 1][1];
+			xy[6] = MapMeshF[j + 1][i + 1][0];
+			xy[7] = MapMeshF[j + 1][i + 1][1];
+
+			D2_AddPolyF(0, 4, D2_TEXTURED | D2_SEMITRANS, texture_pages[icon_tpage], MapClut, v, xy);
 		}
 	}
 

@@ -35,10 +35,16 @@ void ReInitSystem(void)
 // [0x6D610] [D] [A]
 // NOTE: D1 passes the render number itself as Exec's argv pointer (the PC
 // build passes a RENDER_ARGS structure, and also reloads the system after).
+// NOTE: [A] psx-pc: no FMV player yet; the sound is stopped as before the PSX one (the channels and
+// the XM song: without it the song of the last game played on into the frontend); SpuQuit left out.
 void PlayRender(int render)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	(void)render;
+	StopAllChannels();
+	FreeXM();
+	// [A] psx-pc: SpuQuit(); left out
+	// TODO: psx-pc stage 4 - the FMV player; the PSX code is kept below
+#if 0 // the PSX code
 	StopAllChannels();
 	FreeXM();
 	SpuQuit();

@@ -52,6 +52,9 @@ typedef struct D2_CMD
 	unsigned short tpage;
 	unsigned short clut;
 	D2_VERT v[4];				// a tile / sprite: v[0] x, y, u, v, colour; v[1] x, y = w, h
+	signed char image;			// a polygon textured from an image slot (GetPsxImage), -1 a page
+	unsigned char subpixel;		// a polygon at the positions xy, not those of v
+	float xy[8];
 	void (*func)(void *data);
 	void *data;
 } D2_CMD;
@@ -72,6 +75,8 @@ static int d2_open;							// a group takes the calls
 static unsigned int d2_open_group;			// its serial
 static unsigned int d2_frame_first;		// the first group of the frame not drawn yet (D2_DrawFrame)
 static int d2_point;						// D2_SetPointSampled
+static int d2_transform;					// D2_SetTransform: the positions added are scaled and moved
+static float d2_tsx, d2_tsy, d2_tox, d2_toy;
 
 // the GPU state as the drawing goes (kept from one group to the next, as the GPU keeps it)
 static unsigned short d2_tpage;
@@ -124,14 +129,31 @@ static D2_CMD *D2_NewCommand(int ot, int type)
 	memset(cmd, 0, sizeof(D2_CMD));
 	cmd->type = (unsigned char)type;
 	cmd->point = (unsigned char)d2_point;
+	cmd->image = -1;
 
 	return cmd;
+}
+
+// [A]
+// The positions xy of the n vertices of cmd (between the whole pixels), by D2_SetTransform when set.
+static void D2_SetPositions(D2_CMD *cmd, int n, const float *xy)
+{
+	int i;
+
+	for (i = 0; i < n; i++)
+	{
+		cmd->xy[i * 2] = d2_transform ? xy[i * 2] * d2_tsx + d2_tox : xy[i * 2];
+		cmd->xy[i * 2 + 1] = d2_transform ? xy[i * 2 + 1] * d2_tsy + d2_toy : xy[i * 2 + 1];
+	}
+
+	cmd->subpixel = 1;
 }
 
 // [A]
 void D2_AddPoly(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const D2_VERT *v)
 {
 	D2_CMD *cmd;
+	float xy[8];
 	int i;
 
 	cmd = D2_NewCommand(ot, D2_CMD_POLY);
@@ -141,19 +163,60 @@ void D2_AddPoly(int ot, int nverts, int flags, unsigned short tpage, unsigned sh
 	cmd->clut = clut;
 
 	for (i = 0; i < cmd->count; i++)
+	{
 		cmd->v[i] = v[i];
+		xy[i * 2] = (float)v[i].x;
+		xy[i * 2 + 1] = (float)v[i].y;
+	}
+
+	if (d2_transform)
+		D2_SetPositions(cmd, cmd->count, xy);
+}
+
+// [A]
+void D2_AddPolyImage(int ot, int nverts, int flags, unsigned short tpage, int image, const D2_VERT *v)
+{
+	D2_CMD *cmd;
+
+	D2_AddPoly(ot, nverts, flags | D2_TEXTURED, tpage, 0, v);
+
+	cmd = &d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS];
+	cmd->image = (signed char)image;
+}
+
+// [A]
+void D2_AddPolyF(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const D2_VERT *v, const float *xy)
+{
+	D2_CMD *cmd;
+
+	D2_AddPoly(ot, nverts, flags, tpage, clut, v);
+
+	cmd = &d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS];
+	D2_SetPositions(cmd, cmd->count, xy);
 }
 
 // [A]
 void D2_AddLine(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1)
 {
 	D2_CMD *cmd;
+	float xy[4];
 
 	cmd = D2_NewCommand(ot, D2_CMD_LINE);
 	cmd->flags = (unsigned char)(flags & ~D2_TEXTURED);
 	cmd->count = 2;
 	cmd->v[0] = *v0;
 	cmd->v[1] = *v1;
+
+	// the centres of the end pixels
+	if (d2_transform)
+	{
+		xy[0] = v0->x + 0.5f;
+		xy[1] = v0->y + 0.5f;
+		xy[2] = v1->x + 0.5f;
+		xy[3] = v1->y + 0.5f;
+
+		D2_SetPositions(cmd, 2, xy);
+	}
 }
 
 // [A]
@@ -223,6 +286,22 @@ void D2_AddCallback(int ot, void (*func)(void *data), void *data)
 }
 
 // [A]
+void D2_SetTransform(float sx, float sy, float ox, float oy)
+{
+	d2_transform = 1;
+	d2_tsx = sx;
+	d2_tsy = sy;
+	d2_tox = ox;
+	d2_toy = oy;
+}
+
+// [A]
+void D2_ResetTransform(void)
+{
+	d2_transform = 0;
+}
+
+// [A]
 void D2_SetPointSampled(int point)
 {
 	d2_point = point != 0;
@@ -237,8 +316,14 @@ void D2_End(void)
 // [A]
 // The PSX screen the coordinates of the primitives are on: w x h, over the viewport of the 3D or
 // (window) the whole window. The draw area is reset to the whole screen.
+// NOTE: [A] psx-pc: a new screen drops the 2D added for the old one and not drawn yet
+// (D2_DiscardFrame): its positions and draw areas are of the old screen (the game's last frame, its
+// DR_AREA of 512 x 240, clipped the frontend's 320 x 480 to the top half).
 void D2_SetScreenSize(int w, int h, int window)
 {
+	if (w != d2_screen_w || h != d2_screen_h || window != d2_whole_window)
+		D2_DiscardFrame();
+
 	d2_screen_w = w;
 	d2_screen_h = h;
 	d2_whole_window = window;
@@ -338,7 +423,7 @@ static int D2_Transparency(int flags, int tpage)
 // [A]
 // The colour combine, alpha and blend of a primitive, as polydraw.c sets them for its polygons
 // (SetFlatColorCombine / SetTexturedColorCombine, SetTransparency), and its texture.
-static void D2_SetState(int textured, int trans, int tpage, int clut, int point, int part)
+static void D2_SetState(int textured, int trans, int tpage, int clut, int point, int part, int image)
 {
 	int filter;
 
@@ -367,7 +452,10 @@ static void D2_SetState(int textured, int trans, int tpage, int clut, int point,
 			d2_filter = filter;
 		}
 
-		SetPsxTexturePart(tpage, clut, part);
+		if (image >= 0)
+			SetPsxImagePart(image, part);
+		else
+			SetPsxTexturePart(tpage, clut, part);
 	}
 	else
 	{
@@ -444,41 +532,62 @@ static void D2_MakeVertex(GrVertex *out, float x, float y, const D2_VERT *c, int
 }
 
 // [A]
-// The u, v of the n vertices: with the bilinear filter half a texel in from the edges of their
-// rectangle, so a filtered texel does not take the next one of the page (as DrawMapTPage does).
+// The u, v of the n vertices. Filtered, the texel centres are put on the whole u, v (+ 0.5), as the
+// bilinear filter of REDRIVER2 (PsyCross bilinearTextureSample) samples the PSX texels: a polygon of
+// u0 .. u0 + w - 1 shows those w texels, the first and the last at its edges, none of the next ones.
+// NOTE: [A] psx-pc: in place of half a texel in from the edges of the u, v rectangle, which showed a
+// texel less (the full screen map tiles one texel short)
 static void D2_TexCoords(const D2_VERT *v, int n, int filtered, float *u, float *t)
 {
-	int umin, umax, vmin, vmax;
 	int i;
 
-	umin = umax = v[0].u;
-	vmin = vmax = v[0].v;
+	for (i = 0; i < n; i++)
+	{
+		u[i] = (float)v[i].u + (filtered ? 0.5f : 0.0f);
+		t[i] = (float)v[i].v + (filtered ? 0.5f : 0.0f);
+	}
+}
+
+// [A]
+// The u, v of a polygon of an image slot (D2_AddPolyImage): a bitmap drawn as the PC draws its map
+// pages (DrawMapTPage), a texel to a pixel: the corners on the edges of the texels, the highest u, v
+// one past its texel, so the filter takes the true neighbours of the bitmap across the polygon
+// edges; filtered half a texel in only at the edges of the image (the next image is not there).
+// NOTE: [A] psx-pc: the PSX draws a 32 pixel map tile from the 32 texels u0 .. u0 + 31 stretched
+// over it (the last one shown only in part), which a filter shows as a seam at each tile edge
+static void D2_ImageTexCoords(const D2_VERT *v, int n, int filtered, float *u, float *t)
+{
+	int umax, vmax;
+	int i;
+
+	umax = v[0].u;
+	vmax = v[0].v;
 
 	for (i = 1; i < n; i++)
 	{
-		if (v[i].u < umin)
-			umin = v[i].u;
 		if (v[i].u > umax)
 			umax = v[i].u;
-		if (v[i].v < vmin)
-			vmin = v[i].v;
 		if (v[i].v > vmax)
 			vmax = v[i].v;
 	}
 
 	for (i = 0; i < n; i++)
 	{
-		u[i] = (float)v[i].u;
-		t[i] = (float)v[i].v;
+		u[i] = (float)(v[i].u == umax ? v[i].u + 1 : v[i].u);
+		t[i] = (float)(v[i].v == vmax ? v[i].v + 1 : v[i].v);
 
 		if (!filtered)
 			continue;
 
-		if (umax > umin)
-			u[i] += v[i].u == umin ? 0.5f : (v[i].u == umax ? -0.5f : 0.0f);
+		if (u[i] == 0.0f)
+			u[i] = 0.5f;
+		else if (u[i] == (float)PSX_IMAGE_SIZE)
+			u[i] -= 0.5f;
 
-		if (vmax > vmin)
-			t[i] += v[i].v == vmin ? 0.5f : (v[i].v == vmax ? -0.5f : 0.0f);
+		if (t[i] == 0.0f)
+			t[i] = 0.5f;
+		else if (t[i] == (float)PSX_IMAGE_SIZE)
+			t[i] -= 0.5f;
 	}
 }
 
@@ -491,14 +600,16 @@ static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int
 	float t[4];
 	int i;
 
-	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point, part);
+	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point, part, cmd->image);
 
-	if (textured)
+	if (textured && cmd->image >= 0)
+		D2_ImageTexCoords(cmd->v, cmd->count, d2_filter == 1, u, t);
+	else if (textured)
 		D2_TexCoords(cmd->v, cmd->count, d2_filter == 1, u, t);
 
 	for (i = 0; i < cmd->count; i++)
 	{
-		D2_MakeVertex(&gv[i], (float)cmd->v[i].x, (float)cmd->v[i].y, (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
+		D2_MakeVertex(&gv[i], cmd->subpixel ? cmd->xy[i * 2] : (float)cmd->v[i].x, cmd->subpixel ? cmd->xy[i * 2 + 1] : (float)cmd->v[i].y, (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
 			textured, cmd->flags & D2_SHADETEX, trans, textured ? u[i] : 0.0f, textured ? t[i] : 0.0f);
 	}
 
@@ -556,7 +667,7 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 	w = cmd->v[1].x;
 	h = cmd->v[1].y;
 
-	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part);
+	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part, -1);
 
 	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 	for (i = 0; i < 4; i++)
@@ -567,7 +678,8 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 	}
 
 	// the texels u .. u + w - 1, v .. v + h - 1 (u + w may be 256, past the byte); filtered half a
-	// texel in from the edges, as D2_TexCoords
+	// texel in from the edges (the texel centres of the first and the last at the corners, as
+	// D2_TexCoords puts them)
 	for (i = 0; i < 4; i++)
 	{
 		u[i] = (i & 1) ? cmd->v[0].u + w - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].u + (d2_filter == 1 ? 0.5f : 0.0f);
@@ -621,10 +733,10 @@ static void D2_DrawLine(D2_CMD *cmd)
 	int trans;
 
 	trans = D2_Transparency(cmd->flags, d2_tpage);
-	D2_SetState(0, trans, d2_tpage, 0, cmd->point, PSX_TEX_ALL);
+	D2_SetState(0, trans, d2_tpage, 0, cmd->point, PSX_TEX_ALL, -1);
 
-	D2_MakeVertex(&a, cmd->v[0].x + 0.5f, cmd->v[0].y + 0.5f, &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
-	D2_MakeVertex(&b, cmd->v[1].x + 0.5f, cmd->v[1].y + 0.5f, (cmd->flags & D2_GOURAUD) ? &cmd->v[1] : &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
+	D2_MakeVertex(&a, cmd->subpixel ? cmd->xy[0] : cmd->v[0].x + 0.5f, cmd->subpixel ? cmd->xy[1] : cmd->v[0].y + 0.5f, &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
+	D2_MakeVertex(&b, cmd->subpixel ? cmd->xy[2] : cmd->v[1].x + 0.5f, cmd->subpixel ? cmd->xy[3] : cmd->v[1].y + 0.5f, (cmd->flags & D2_GOURAUD) ? &cmd->v[1] : &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
 
 	width = (float)floor((d2_sx < d2_sy ? d2_sx : d2_sy) + 0.5f);
 
@@ -838,6 +950,15 @@ void D2_DrawFrame(void)
 			D2_Replay(serial);
 	}
 
+	d2_frame_first = d2_group_serial;
+	d2_open = 0;
+}
+
+// [A]
+// The 2D added since the last D2_DrawFrame is not drawn: the PSX ordering table of a frame that is
+// never drawn (cleared by ClearOTagR, as CloseShutters does).
+void D2_DiscardFrame(void)
+{
 	d2_frame_first = d2_group_serial;
 	d2_open = 0;
 }

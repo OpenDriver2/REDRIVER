@@ -60,7 +60,7 @@ void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target);               
 BOOL DrawBigCompass(IVECTOR *root);                                              /* 0x585D8 */
 int Long2DDistance(IVECTOR *pPoint1, IVECTOR *pPoint2);                           /* 0x67EE0 */
 /* ---- hand-written, kept by gen_headers.py ---- */
-void QueueMapTileLoad(int tile);	/* [A] psx-pc: the load of a map tile in the drawing order (DrawFullscreenMap) */
+void MakeFullscreenMapImage(void);	/* [A] psx-pc: the full screen map in the image slots of tset.c (DrawFullscreenMap) */
 /* ---- end of hand-written ---- */
 
 #endif

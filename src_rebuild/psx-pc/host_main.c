@@ -103,7 +103,6 @@ int main(int argc, char **argv)
 	Saves_LoadScores();		// [A] the high scores of SAVES\SCORES.HI (saves.c), as the PC
 	if (config)
 	{
-		ini_sget(config, "game", "fastLoadingScreens", "%d", &gFastLoadingScreens);
 		ini_sget(config, "render", "windowWidth", "%d", &display_width);
 		ini_sget(config, "render", "windowHeight", "%d", &display_height);
 		ini_sget(config, "render", "bilinearFiltering", "%d", &filter);

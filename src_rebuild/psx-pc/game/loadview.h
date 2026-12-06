@@ -28,7 +28,6 @@ void FadeGameScreen(int flag, int speed);                                       
 void ShowLoadingScreen(char *screen_name, int effect);                          /* 0x508B0 */
 void CloseShutters(int speed, int width, int height);                           /* 0x50CF8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
-extern int gFastLoadingScreens;	/* [A] REDRIVER2: fast loading screens and fades */
 /* ---- end of hand-written ---- */
 
 #endif

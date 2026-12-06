@@ -696,14 +696,40 @@ void DrawPercentageBar(PERCENTAGE_BAR *bar)
 #endif
 }
 
+// [A]
+// The full screen map as the PC shows it: square texels (the PSX draws a texel to a pixel of its
+// 512 x 240 screen, which a 4:3 picture shows 1.6 times as high as wide) and the whole map in the
+// screen, centred (the PSX scrolls the San Francisco map, too high for it, with the player): the
+// D2 positions of the rectangle x0, y0 .. x1, y1 the PSX code draws the map in are scaled into it.
+static void SetFullscreenMapTransform(int x0, int y0, int x1, int y1)
+{
+	float aspect;
+	float scale;
+	float sx, sy;
+
+	aspect = (240.0f / 3.0f) / (512.0f / 4.0f);		/* a PSX pixel's width / height on a 4:3 picture */
+
+	sx = 512.0f * aspect / (float)(x1 - x0);
+	sy = 240.0f / (float)(y1 - y0);
+	scale = sx < sy ? sx : sy;
+
+	sx = scale / aspect;
+	sy = scale;
+
+	D2_SetTransform(sx, sy, 256.0f - (x0 + x1) * 0.5f * sx, 120.0f - (y0 + y1) * 0.5f * sy);
+}
+
 // [0x57AE4] [D] [A]
 // NOTE: [A] psx-pc: every DrawPrim is a D2_Add* at D2_DRAWPRIM (Glide, game/draw2d.c), the off-screen
 // POLY_FT3 a D2_AddDrawMode; filtered as the 3D, as the PC full screen map (only its overhead map
-// is point sampled). The PSX loads
-// each map tile into the same place (map tile 0) right before the DrawPrim that draws it; the PC
-// drawing is deferred to the end of the frame, so QueueMapTileLoad (overmap.c) puts each tile's load
-// into the drawing order before its polygon, and once more after InitOverheadMap for the tile the
-// small map has there.
+// is point sampled). The PSX unpacks each map tile and loads it into the same place (map tile 0)
+// right before the DrawPrim that draws it, every frame; here the map is drawn as the PC draws it,
+// from a bitmap of the whole map in texture pages of its own: MakeFullscreenMapImage (overmap.c)
+// unpacks the tiles once into the image slots of tset.c, each tile polygon is textured from its
+// place there (D2_AddPolyImage) with the PSX tpage (ABR) and the PSX u, v order. LoadMapTile is
+// left out (the tile 0 of the small map is not loaded over; InitOverheadMap loads it again anyway).
+// NOTE: [A] psx-pc: the map, its blips, compass and arrow are drawn with square texels, the whole
+// map in the screen (SetFullscreenMapTransform), as the PC shows it.
 void DrawFullscreenMap(void)
 {
 	OVERMAP *map;
@@ -718,8 +744,11 @@ void DrawFullscreenMap(void)
 	IVECTOR target;
 	D2_VERT v[4];
 	int i;
+	int slot, mu, mv;
 
 	FastForward = 1;
+
+	MakeFullscreenMapImage();
 
 	/* clear the screen */
 	D2_AddTile(D2_DRAWPRIM, 0, 0, 0, 512, 240, D2_RGB(0, 0, 0));
@@ -750,6 +779,14 @@ void DrawFullscreenMap(void)
 		offsetX = (240 - width) >> 1;
 		offsetY = (512 - height) >> 1;
 	}
+
+	/* [A] the rectangle of the tiles below */
+	if ( GameLevel == 0 || GameLevel == 5 )
+		SetFullscreenMapTransform(offsetX, offsetY, offsetX + (width >> 5) * 32, offsetY + (height >> 5) * 32);
+	else if ( GameLevel == 1 )
+		SetFullscreenMapTransform(width - ((height >> 5) - 1) * 32 + offsetY, offsetX, width + 32 + offsetY, offsetX + (width >> 5) * 32);
+	else
+		SetFullscreenMapTransform(offsetY, width - offsetX - ((width >> 5) - 1) * 32, offsetY + (height >> 5) * 32, width - offsetX + 32);
 
 	/* 32x32 map tiles; every city but Miami (0) and its night version (5) is rotated or mirrored */
 	tx = 0;
@@ -795,28 +832,30 @@ void DrawFullscreenMap(void)
 			v[3].v = (y0 & 0x40) + 63;
 			D2_AddPoly(D2_DRAWPRIM, 4, D2_TEXTURED | D2_GOURAUD, texture_pages[ShinyTexturePage] | 0x20, texture_cluts[ShinyTexturePage][0], v);
 
-			/* the map tile, loaded to (128, 0) of the icon page */
-			LoadMapTile(0, x, y);
-			QueueMapTileLoad(0);
+			/* the map tile (the PSX: loaded to (128, 0) of the icon page; here its place in the map
+			   image, u 128 and v 0 of the PSX are mu and mv) */
+			slot = ((x * 32) >> 8) + ((y * 32) >> 8) * 2;
+			mu = (x * 32) & 255;
+			mv = (y * 32) & 255;
 			for ( i = 0; i < 4; i++ )
 				OverlayVert(&v[i], (i & 1) ? x1 : x0, (i & 2) ? y1 : y0, 128, 128, 128);
 
 			if ( GameLevel == 0 || GameLevel == 5 )
 			{
-				v[0].u = 128; v[0].v = 0; v[1].u = 159; v[1].v = 0;
-				v[2].u = 128; v[2].v = 31; v[3].u = 159; v[3].v = 31;
+				v[0].u = mu; v[0].v = mv; v[1].u = mu + 31; v[1].v = mv;
+				v[2].u = mu; v[2].v = mv + 31; v[3].u = mu + 31; v[3].v = mv + 31;
 			}
 			else if ( GameLevel == 1 )
 			{
-				v[0].u = 128; v[0].v = 31; v[1].u = 128; v[1].v = 0;
-				v[2].u = 159; v[2].v = 31; v[3].u = 159; v[3].v = 0;
+				v[0].u = mu; v[0].v = mv + 31; v[1].u = mu; v[1].v = mv;
+				v[2].u = mu + 31; v[2].v = mv + 31; v[3].u = mu + 31; v[3].v = mv;
 			}
 			else
 			{
-				v[0].u = 159; v[0].v = 0; v[1].u = 159; v[1].v = 31;
-				v[2].u = 128; v[2].v = 0; v[3].u = 128; v[3].v = 31;
+				v[0].u = mu + 31; v[0].v = mv; v[1].u = mu + 31; v[1].v = mv + 31;
+				v[2].u = mu; v[2].v = mv; v[3].u = mu; v[3].v = mv + 31;
 			}
-			D2_AddPoly(D2_DRAWPRIM, 4, D2_TEXTURED | D2_SEMITRANS, texture_pages[icon_tpage], MapClut, v);
+			D2_AddPolyImage(D2_DRAWPRIM, 4, D2_TEXTURED | D2_SEMITRANS, texture_pages[icon_tpage], slot, v);
 
 			ty += 32;
 		}
@@ -851,8 +890,9 @@ void DrawFullscreenMap(void)
 		DrawFullscreenPlayerArrow(&player, &target);
 	}
 
+	D2_ResetTransform();	/* [A] */
+
 	InitOverheadMap();
-	QueueMapTileLoad(0);	/* [A] map tile 0 back as InitOverheadMap loaded it */
 
 	/* an off-screen POLY_FT3 that sets the font texture page */
 	D2_AddDrawMode(D2_DRAWPRIM, fonttpage);

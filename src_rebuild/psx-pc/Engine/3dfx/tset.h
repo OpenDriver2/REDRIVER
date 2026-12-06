@@ -52,4 +52,15 @@ extern void SetPsxTexture(int tpage, int clut);
 
 extern void SetPsxTexturePart(int tpage, int clut, int part);
 
+// [A] psx-pc: images of PSX colours (15 bit + STP) apart from the texture pages, for a bitmap the
+// PC draws from texture pages of its own (the full screen map, overmap.c): GetPsxImage gives the
+// 256 x 256 colours of a slot to fill, PsxImageChanged tells they changed, SetPsxImagePart makes
+// the part (PSX_TEX_*) of the slot the current texture, as SetPsxTexturePart
+#define PSX_IMAGE_COUNT		4
+#define PSX_IMAGE_SIZE		256
+
+extern unsigned short *GetPsxImage(int slot);
+extern void PsxImageChanged(int slot);
+extern void SetPsxImagePart(int slot, int part);
+
 #endif // ENGINE_3DFX_TSET_H

@@ -653,7 +653,6 @@ void RenderGame(void)
 }
 
 // [0x25c04] [D] [A]
-// NOTE: [A] with gFastLoadingScreens the fade step is 128 instead of 8 (REDRIVER2 FadeScreen).
 // NOTE: [A] psx-pc: VSync(0) waits for the next VBlankCount; DrawSync(0) left out (the PC drawing has
 // no queue). Used by the pause menu loop (ShowPauseMenu).
 // NOTE: [A] psx-pc: the effects RenderGame adds go to the PC effects list (debris.c), which the
@@ -668,7 +667,7 @@ int DrawGame(void)
 	RenderGame();
 	DisplayEffects();
 	DrawRearViewMirror();		/* [A] psx-pc: the PC mirror over the frame (game/mirror.c) */
-	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
+	FadeGameScreen(0, 8);
 
 	/* VSync(0) */
 	vbl = VBlankCount();
@@ -680,7 +679,7 @@ int DrawGame(void)
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
-	FadeGameScreen(0, gFastLoadingScreens ? 128 : 8);
+	FadeGameScreen(0, 8);
 	VSync(0);
 	DrawSync(0);
 	return ++FrameCnt;

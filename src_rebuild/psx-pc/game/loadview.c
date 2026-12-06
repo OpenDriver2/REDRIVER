@@ -31,16 +31,13 @@ DRAWENV load_draw;						/* 0xBDF24 */
 #if 0 // [A] psx-pc: a PSX platform type (stage 4)
 DISPENV load_disp;						/* 0xBDF80 */
 #endif
-/* [A] REDRIVER2: "fastLoadingScreens" in config.ini; loading screens and fades
-   skip their VSync waits. */
-int gFastLoadingScreens = 0;
 
-// [0x505E0] [D] [A] [A]
-// NOTE: [A] with gFastLoadingScreens the two VSync(0) waits are skipped (REDRIVER2
-// fast loading); each call cost two frames, about 96 calls while the motel loads.
+// [0x505E0] [D] [A]
 // NOTE: [A] psx-pc: the POLY_G4 through the 2D drawing (D2_DRAWPRIM), drawn over the last frame shown
 // (ShowFrame2D keep: the loading screen stays in the PSX display buffer), shown twice as the PSX
 // draws it into both buffers.
+// NOTE: [A] psx-pc: shown without waiting for the vertical blank (the PSX VSync(0)): each call
+// cost two frames, about 96 calls while the motel loads.
 void ShowLoading(void)
 {
 	int value;
@@ -66,7 +63,7 @@ void ShowLoading(void)
 		for ( i = 0; i < 2; i++ )
 		{
 			D2_AddPoly(D2_DRAWPRIM, 4, D2_GOURAUD, 0, 0, v);
-			ShowFrame2D(gFastLoadingScreens == 0, 1);
+			ShowFrame2D(0, 1);
 		}
 	}
 #if 0 // the PSX code
@@ -100,14 +97,12 @@ void ShowLoading(void)
 		p.x3 = width + 32;
 		p.y3 = 461;
 		DrawPrim(&p);
-		if ( gFastLoadingScreens == 0 )
-			VSync(0);
+		VSync(0);
 		DrawSync(0);
 		PutDrawEnv(&load_draw);
 		PutDispEnv(&load_disp);
 		DrawPrim(&p);
-		if ( gFastLoadingScreens == 0 )
-			VSync(0);
+		VSync(0);
 		DrawSync(0);
 		PutDrawEnv(&load_draw);
 		PutDispEnv(&load_disp);
@@ -228,16 +223,14 @@ void FadeGameScreen(int flag, int speed)
 #endif
 }
 
-// [0x508B0] [D] [A] [A]
-// NOTE: [A] with gFastLoadingScreens the fade runs without VSync and with the swap
-// interval off (REDRIVER2); the swap interval is restored at the end.
+// [0x508B0] [D] [A]
 // NOTE: D2 ShowLoadingScreen. D1 takes no loading_steps argument: load_steps is
 // derived from gInFrontend/gInMotel at the end.
 // NOTE: [A] psx-pc: the picture goes to the texture store (LoadClutImage, LoadTPageImage at the
 // VRAM places of LoadClut / LoadImage) and is drawn on the 320 x 480 screen of the 2D drawing
 // (D2_SetScreenSize, the whole window; SetupDrawBuffer sets the game's back) by the sprites and
-// the null polygons of their tpage (D2_DRAWPRIM), a frame each fade step (ShowFrame2D, without
-// the vertical blank with gFastLoadingScreens); SetDispMask and the swap interval are left out.
+// the null polygons of their tpage (D2_DRAWPRIM), a frame each fade step (ShowFrame2D) without
+// waiting for the vertical blank (the PSX VSync(0)), as ShowLoading; SetDispMask is left out.
 void ShowLoadingScreen(char *screen_name, int effect)
 {
 	int done;
@@ -289,7 +282,7 @@ void ShowLoadingScreen(char *screen_name, int effect)
 			D2_AddSprite(D2_DRAWPRIM, 0, (j & 1) << 8, (j & 2) ? 256 : 0, 256, 256, 0, 0, clut, D2_RGB(fade, fade, fade));
 		}
 
-		ShowFrame2D(gFastLoadingScreens == 0, 0);
+		ShowFrame2D(0, 0);
 
 		fade += fade_step;
 		i++;
@@ -331,10 +324,6 @@ void ShowLoadingScreen(char *screen_name, int effect)
 
 	if ( effect == 1 )
 		SetDispMask(0);
-
-#ifndef PSX
-	PsyX_EnableSwapInterval(gFastLoadingScreens == 0);
-#endif
 
 	SetDefDrawEnv(&load_draw, 0, 0, 320, 480);
 	SetDefDispEnv(&load_disp, 0, 0, 320, 480);
@@ -427,8 +416,7 @@ void ShowLoadingScreen(char *screen_name, int effect)
 		}
 
 		DrawSync(0);
-		if ( gFastLoadingScreens == 0 )
-			VSync(0);
+		VSync(0);
 		PutDispEnv(&load_disp);
 		PutDrawEnv(&load_draw);
 #ifndef PSX
@@ -449,10 +437,6 @@ void ShowLoadingScreen(char *screen_name, int effect)
 	}
 	while ( done == 0 );
 
-#ifndef PSX
-	PsyX_EnableSwapInterval(1);
-#endif
-
 	/* the original then switches on GameLevel (cases 0-7); every case gives 32 */
 	loading_bar_pos = 0;
 	if ( gInFrontend != 0 )
@@ -470,6 +454,9 @@ void ShowLoadingScreen(char *screen_name, int effect)
 // so without it the shutters never cover the loading screen.
 // NOTE: [A] psx-pc: the two POLY_F4 (DrawPrim) over the last frame shown (ShowFrame2D), on the
 // width x height screen of the caller; then the game's 2D screen again (SetupDrawBuffer).
+// NOTE: [A] psx-pc: the 2D of the last frame drawn before (the HUD, the fade) is dropped first
+// (D2_DiscardFrame): the PSX never drew that frame's ordering table (ClearOTagR at the end); drawn
+// with the first shutters it showed the HUD a second time on their screen, over the top half.
 void CloseShutters(int speed, int width, int height)
 {
 	D2_VERT v[4];
@@ -479,6 +466,7 @@ void CloseShutters(int speed, int width, int height)
 
 	grow = 0;
 	done = 0;
+	D2_DiscardFrame();
 	D2_SetScreenSize(width, height, 1);
 	memset(v, 0, sizeof(v));
 	do

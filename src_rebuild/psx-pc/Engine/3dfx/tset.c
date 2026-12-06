@@ -511,7 +511,8 @@ unsigned short *GetClutData(int clut)
 // (PSX_TEX_STP), the others not drawn; a semi-transparent primitive is drawn twice, the opaque part
 // opaque and the STP part blended (draw2d.c).
 
-#define PSX_TEX_COUNT		GL_PSX_TEXTURES
+#define PSX_IMAGE_PARTS		3		// PSX_TEX_ALL, PSX_TEX_OPAQUE, PSX_TEX_STP
+#define PSX_TEX_COUNT		(GL_PSX_TEXTURES - PSX_IMAGE_COUNT * PSX_IMAGE_PARTS)	// the images (GetPsxImage) take the last ones
 #define PSX_TEX_HASH		512
 #define PSX_TEX_FREE		0xFFFFFFFF
 #define PSX_TEX_SIZE		256
@@ -832,6 +833,61 @@ void SetPsxTexturePart(int tpage, int clut, int part)
 
 	if (PsxTextureStale(index))
 		MakePsxTexture(index);
+
+	gl_SelectPsxTexture(index);
+}
+
+//------------------------------------------------------------------------------------------
+// [A] psx-pc: images of PSX colours apart from the texture pages (tset.h GetPsxImage)
+//
+// A slot is PSX_IMAGE_SIZE x PSX_IMAGE_SIZE PSX colours, made into a glide_gl image per part
+// (PSX_TEX_*) when drawn after a change, as the textures of the pages are.
+
+static unsigned short psx_image[PSX_IMAGE_COUNT][PSX_IMAGE_SIZE * PSX_IMAGE_SIZE];
+static unsigned int psx_image_version[PSX_IMAGE_COUNT];
+static unsigned int psx_image_built[PSX_IMAGE_COUNT][PSX_IMAGE_PARTS];	// the version made, 0 none
+
+// [A]
+unsigned short *GetPsxImage(int slot)
+{
+	return psx_image[slot & (PSX_IMAGE_COUNT - 1)];
+}
+
+// [A]
+void PsxImageChanged(int slot)
+{
+	slot &= PSX_IMAGE_COUNT - 1;
+
+	if (++psx_image_version[slot] == 0)
+		psx_image_version[slot] = 1;
+}
+
+// [A]
+void SetPsxImagePart(int slot, int part)
+{
+	unsigned short *src;
+	int index;
+	int i;
+
+	if (!gl_IsActive())
+		return;
+
+	slot &= PSX_IMAGE_COUNT - 1;
+	part = part >= 0 && part < PSX_IMAGE_PARTS ? part : PSX_TEX_ALL;
+	index = PSX_TEX_COUNT + slot * PSX_IMAGE_PARTS + part;
+
+	if (psx_image_version[slot] == 0)
+		psx_image_version[slot] = 1;
+
+	if (psx_image_built[slot][part] != psx_image_version[slot] || !gl_PsxTextureMade(index))
+	{
+		src = psx_image[slot];
+
+		for (i = 0; i < PSX_IMAGE_SIZE * PSX_IMAGE_SIZE; i++)
+			psx_tex_pixels[i] = PsxTexel(src[i], part);
+
+		psx_image_built[slot][part] = gl_UploadPsxTexture(index, psx_tex_pixels) ? psx_image_version[slot] : 0;
+	}
 
 	gl_SelectPsxTexture(index);
 }

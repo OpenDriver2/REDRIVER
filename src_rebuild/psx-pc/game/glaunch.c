@@ -313,10 +313,20 @@ void GameInit(void)
 
 // [A]
 // The repeated "fade out through DrawGame" block of LaunchGame (inlined in the original).
+// NOTE: psx-pc: SetDispMask(0) left out, as in the other fades of LaunchGame.
 static void FadeOutWithDrawGame(int *oldPause)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	*oldPause = pauseflag;
+	pauseflag = 1;
+	SetupScreenFade(0, 255, 8);
+	FadingScreen = 1;
+	do
+		DrawGame();
+	while ( FadingScreen == 1 );
+	// [A] psx-pc: SetDispMask(0); left out
+	pauseflag = *oldPause;
+	FrameCnt = 0;
+#if 0 // the PSX code
 	*oldPause = pauseflag;
 	pauseflag = 1;
 	SetupScreenFade(0, 255, 8);
