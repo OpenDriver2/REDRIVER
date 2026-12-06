@@ -57,6 +57,9 @@ extern void D2_AddPolyImage(int ot, int nverts, int flags, unsigned short tpage,
 extern void D2_AddPolyF(int ot, int nverts, int flags, unsigned short tpage, unsigned short clut, const D2_VERT *v, const float *xy);
 // LINE_F2 / G2
 extern void D2_AddLine(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1);
+// [A] a line between the PSX screen positions xy (x, y an end: the centre of its end pixel, between
+// the whole pixels), the rest of v0 / v1
+extern void D2_AddLineF(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1, const float *xy);
 // TILE, TILE_1 / 8 / 16
 extern void D2_AddTile(int ot, int flags, int x, int y, int w, int h, unsigned int rgb);
 // SPRT, SPRT_8 / 16: the current tpage

@@ -5,6 +5,23 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "game/draw2d.h"		/* [A] psx-pc: the 2D through Glide */
+
+/* [A] psx-pc: the ghost trail through Glide as the PC DrawGhostTrail (0x4e8430) */
+#include "pc_types.h"
+#include "Engine/3dfx/object.h"
+#include "game/testmath.h"
+
+/* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
+void MatrixRotate(VECTOR4 *v);
+
+/* [A] psx-pc: the Glide helpers of shadow.c */
+extern void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const float *rgb);
+extern void PcSetTexturedState(int tpage, int clut);
+extern void PcSetTrans(int trans);
+
+#define PC_TRANS_ADD				3		/* the PC transparencies (polydraw SetTransparency) */
+#define PSX_COLOUR_SCALE			2.0f	/* the PSX textured colour 128 = 1.0 (the Glide 255) */
 
 /* the training lead car (it records and replays its pad stream) and its civilian slot */
 #define TRAINING_CAR				23
@@ -703,12 +720,71 @@ void InitInterview(void)
 		sprintf(gszTrainingTextBuffer, "Follow my leader...");
 }
 
-// [0x1E1248] [D]
+// [A]
+// psx-pc: the vertices of a POLY_FT4 from x0, y0 to x1, y1 with the u, v of tex and the colour r, g, b.
+static void InterviewQuad(D2_VERT *v, int x0, int y0, int x1, int y1, const TEXTURE_DETAILS *tex, int r, int g, int b)
+{
+	int i;
+
+	memset(v, 0, sizeof(D2_VERT) * 4);
+
+	v[0].x = (short)x0;
+	v[0].y = (short)y0;
+	v[1].x = (short)x1;
+	v[1].y = (short)y0;
+	v[2].x = (short)x0;
+	v[2].y = (short)y1;
+	v[3].x = (short)x1;
+	v[3].y = (short)y1;
+
+	v[0].u = tex->coords.u0;
+	v[0].v = tex->coords.v0;
+	v[1].u = tex->coords.u1;
+	v[1].v = tex->coords.v1;
+	v[2].u = tex->coords.u2;
+	v[2].v = tex->coords.v2;
+	v[3].u = tex->coords.u3;
+	v[3].v = tex->coords.v3;
+
+	for (i = 0; i < 4; i++)
+	{
+		v[i].r = (unsigned char)r;
+		v[i].g = (unsigned char)g;
+		v[i].b = (unsigned char)b;
+	}
+}
+
+// [0x1E1248] [D] [A]
 // The stopwatch (flashing red in the last quarter) and its hand.
+// NOTE: [A] psx-pc: the POLY_FT4 and the LINE_F2 are D2_AddPoly / D2_AddLine (Glide, game/draw2d.c).
 void DrawStopwatch(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	unsigned char flash;
+
+	if ( gStopwatchAngle > INTERVIEW_STOPWATCH_FLASH )
+	{
+		flash = StopwatchFlash[CameraCnt & 0xF];
+		InterviewQuad(v, 12, 14, 108, 96, &gStopwatchTexture, 128 + flash, 128 - flash, 128 - flash);
+	}
+	else
+	{
+		InterviewQuad(v, 12, 14, 108, 96, &gStopwatchTexture, 128, 128, 128);
+	}
+
+	D2_AddPoly(1, 4, D2_TEXTURED, gStopwatchTexture.tpageid | 0x20, gStopwatchTexture.clutid, v);
+
+	v[0].x = 60;
+	v[0].y = 70;
+	v[1].x = (short)(((60 * RSIN(gStopwatchAngle)) >> 13) + 60);
+	v[1].y = (short)(((-20 * RCOS(gStopwatchAngle)) >> 12) + 70);
+	v[0].r = 40;
+	v[0].g = 40;
+	v[0].b = 40;
+
+	D2_AddLine(0, 0, &v[0], &v[1]);
+	D2_End();
+#if 0 // the PSX code
 	POLY_FT4 *poly;
 	LINE_F2 *hand;
 	unsigned char flash;
@@ -770,13 +846,46 @@ void DrawStopwatch(void)
 #endif
 }
 
-// [0x1E14D4] [D]
+// [0x1E14D4] [D] [A]
 // The task list: grows one crossout a frame, draws the done ones and the crash crosses; all
 // tasks done passes the interview.
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly (Glide, game/draw2d.c).
 void DrawTasks(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	int i, grown, done;
+
+	InterviewQuad(v, 380, 10, 508, 131, &gTasksTexture, 100, 100, 100);
+	D2_AddPoly(3, 4, D2_TEXTURED, gTasksTexture.tpageid | 0x20, gTasksTexture.clutid, v);
+	D2_End();
+
+	grown = 0;
+	done = 0;
+
+	for ( i = 0; i < INTERVIEW_NUM_TASKS; i++ )
+	{
+		if ( TaskStatus[i] == 0 )
+			continue;
+
+		if ( grown == 0 )
+			grown = HandleCrossouts(i);
+
+		if ( TaskStatus[i] >= 2 )
+			DrawScaledLine(i);
+
+		done++;
+	}
+
+	DrawCrossout();
+
+	if ( done == INTERVIEW_NUM_TASKS && giInterviewState != INTERVIEW_PASSED )
+	{
+		gInterviewFrames = 0;
+		giInterviewState = INTERVIEW_PASSED;
+		cameraview = 0;
+		tracking_car = 1;
+	}
+#if 0 // the PSX code
 	POLY_FT4 *poly;
 	int i, grown, done;
 
@@ -840,12 +949,48 @@ void DrawTasks(void)
 #endif
 }
 
-// [0x1E16D8] [D]
+// [0x1E16D8] [D] [A]
 // The joypad of the demonstration with its pressed buttons lit (steering from gPlayerSteer).
+// NOTE: [A] psx-pc: the POLY_FT4s are D2_AddPoly (Glide, game/draw2d.c).
 void DrawJoypad(int x)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	JOYPAD_BUTTON_PSX *button;
+	int i;
+	short bx, by;
+
+	InterviewQuad(v, x, 10, x + 128, 70, &gJoypadTexture, 100, 100, 100);
+	D2_AddPoly(3, 4, D2_TEXTURED, gJoypadTexture.tpageid | 0x20, gJoypadTexture.clutid, v);
+	D2_End();
+
+	gPlayerPad &= ~(CAR_PAD_LEFT | CAR_PAD_RIGHT);
+
+	if ( gPlayerSteer < -20 )
+		gPlayerPad |= CAR_PAD_LEFT;
+
+	if ( gPlayerSteer > 20 )
+		gPlayerPad |= CAR_PAD_RIGHT;
+
+	// the recording has ended: only the handbrake is lit
+	if ( CameraCnt >= *ReplayParameterPtr )
+		gPlayerPad = CAR_PAD_HANDBRAKE;
+
+	button = JoypadButtons;
+
+	for ( i = 0; i < 8; i++, button++ )
+	{
+		if ( (gPlayerPad & button->mask) == 0 )
+			continue;
+
+		bx = x + button->x;
+		by = button->y;
+
+		InterviewQuad(v, bx - 15, by + 1, bx + 15, by + 19, &flare_texture, 80, 80, 80);
+		D2_AddPoly(2, 4, D2_TEXTURED | D2_SEMITRANS, flare_texture.tpageid | 0x20, flare_texture.clutid, v);
+	}
+
+	D2_End();
+#if 0 // the PSX code
 	POLY_FT4 *poly;
 	JOYPAD_BUTTON_PSX *button;
 	int i;
@@ -950,12 +1095,26 @@ int CompleteInterviewTask(int task)
 	return 1;
 }
 
-// [0x1E1A14] [D]
+// [0x1E1A14] [D] [A]
 // The crossout line of a done task, TaskStatus[task] pixels long.
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly (Glide, game/draw2d.c).
 void DrawScaledLine(int task)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	int x, y, length;
+
+	x = CrossoutPositions[task][0];
+	y = CrossoutPositions[task][1];
+	length = TaskStatus[task];
+
+	InterviewQuad(v, x, y, x + length, y + 8, &gLineTexture, 128, 128, 128);
+	v[1].u = (unsigned char)(gLineTexture.coords.u0 + length);
+	v[2].u = gLineTexture.coords.u0;
+	v[3].u = (unsigned char)(gLineTexture.coords.u0 + length);
+
+	D2_AddPoly(2, 4, D2_TEXTURED, gLineTexture.tpageid | 0x20, gLineTexture.clutid, v);
+	D2_End();
+#if 0 // the PSX code
 	POLY_FT4 *poly;
 	int x, y, length;
 
@@ -1014,12 +1173,22 @@ int HandleCrossouts(int task)
 	return 1;
 }
 
-// [0x1E1BCC] [D]
+// [0x1E1BCC] [D] [A]
 // A cross at the top of the task list for each crash.
+// NOTE: [A] psx-pc: the POLY_FT4s are D2_AddPoly (Glide, game/draw2d.c).
 void DrawCrossout(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	D2_VERT v[4];
+	int i, x;
+
+	for ( i = 0, x = 396; i < giInterviewDamage; i++, x += 28 )
+	{
+		InterviewQuad(v, x, 16, x + 14, 32, &gCrossTexture, 128, 128, 128);
+		D2_AddPoly(2, 4, D2_TEXTURED, gCrossTexture.tpageid | 0x20, gCrossTexture.clutid, v);
+	}
+
+	D2_End();
+#if 0 // the PSX code
 	POLY_FT4 *poly;
 	int i, x;
 
@@ -1258,13 +1427,131 @@ void InitInterviewGhost(void)
 	gGhostWrap = 0;
 }
 
-// [0x1E232C] [D]
+// [0x1E232C] [D] [A]
 // The ghost trail of the lead car: projects every piece, fades it, and draws the pieces from
 // the newest back to the oldest as semi-transparent quads.
+// NOTE: [A] psx-pc: drawn at once through Glide as the PC DrawGhostTrail (0x4e8430): the pieces in
+// the PC view space (camera_position_f, inv_camera_matrix_f, MatrixRotate), the quads additive
+// (the ABR 1 of the PSX page) and depth tested (PcViewPoly: the PC near plane), in place of the
+// GTE projection and the OT by depth. depth is the view z (the GTE SZ); view_left / view_right
+// (the screen positions only this function reads) are not set. The PSX colours, the fade and the
+// order of the pieces are kept.
 void DrawGhostTrail(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	static VECTOR4 view[GHOST_TRAIL_LENGTH][2];
+	GHOST_TRAIL_PSX *gt, *gt0, *gt1;
+	VECTOR4 p[4];
+	float s[4], t[4], rgb[12];
+	int i, n, next, wrapped, depth;
+
+	if ( gTrainingDemo != 0 )
+		return;
+
+	CurrentRotationMatrix = &inv_camera_matrix_f;
+
+	for ( i = GHOST_TRAIL_LENGTH - 1; i >= 0; i-- )
+	{
+		gt = &gGhostTrail[i];
+
+		view[i][0].vx = (float)gt->left.vx - camera_position_f.vx;
+		view[i][0].vy = (float)gt->left.vy - camera_position_f.vy;
+		view[i][0].vz = (float)gt->left.vz - camera_position_f.vz;
+		view[i][0].vw = 0.0f;
+		MatrixRotate(&view[i][0]);
+
+		view[i][1].vx = (float)gt->right.vx - camera_position_f.vx;
+		view[i][1].vy = (float)gt->right.vy - camera_position_f.vy;
+		view[i][1].vz = (float)gt->right.vz - camera_position_f.vz;
+		view[i][1].vw = 0.0f;
+		MatrixRotate(&view[i][1]);
+
+		if ( pauseflag == 0 )
+		{
+			if ( gt->r != 0 )
+				gt->r--;
+
+			if ( gt->g >= 2 )
+				gt->g -= 2;
+
+			if ( gt->b >= 2 )
+				gt->b -= 2;
+		}
+
+		gt->depth = ((int)view[i][0].vz + (int)view[i][1].vz) >> 1;
+	}
+
+	wrapped = 0;
+	n = gCurrentGhostTrail - 2;
+
+	if ( n < 0 )
+	{
+		if ( gGhostWrap == 0 )
+			return;
+
+		n += GHOST_TRAIL_LENGTH;
+		wrapped = 1;
+	}
+
+	PcSetTexturedState(gGhostTexture.tpageid | 0x20, gGhostTexture.clutid);
+	PcSetTrans(PC_TRANS_ADD);
+
+	for ( ;; )
+	{
+		next = n + 1;
+		if ( next >= GHOST_TRAIL_LENGTH )
+			next = 0;
+
+		gt0 = &gGhostTrail[n];
+		gt1 = &gGhostTrail[next];
+
+		depth = (gt0->depth + gt1->depth) >> 1;
+
+		if ( depth > GHOST_MIN_DEPTH )
+		{
+			// the PSX vertices 0 1 3 2 (gt0 left, gt0 right, gt1 right, gt1 left) around the quad
+			p[0] = view[n][0];
+			p[1] = view[n][1];
+			p[2] = view[next][1];
+			p[3] = view[next][0];
+
+			s[0] = (float)gGhostTexture.coords.u0;
+			t[0] = (float)gGhostTexture.coords.v0;
+			s[1] = (float)gGhostTexture.coords.u1;
+			t[1] = (float)gGhostTexture.coords.v1;
+			s[2] = (float)gGhostTexture.coords.u3;
+			t[2] = (float)gGhostTexture.coords.v3;
+			s[3] = (float)gGhostTexture.coords.u2;
+			t[3] = (float)gGhostTexture.coords.v2;
+
+			// NOTE: green and blue are swapped in the original
+			for ( i = 0; i < 2; i++ )
+			{
+				rgb[i * 3 + 0] = (float)gt0->r * PSX_COLOUR_SCALE;
+				rgb[i * 3 + 1] = (float)gt0->b * PSX_COLOUR_SCALE;
+				rgb[i * 3 + 2] = (float)gt0->g * PSX_COLOUR_SCALE;
+				rgb[i * 3 + 6] = (float)gt1->r * PSX_COLOUR_SCALE;
+				rgb[i * 3 + 7] = (float)gt1->b * PSX_COLOUR_SCALE;
+				rgb[i * 3 + 8] = (float)gt1->g * PSX_COLOUR_SCALE;
+			}
+
+			PcViewPoly(4, p, s, t, rgb);
+		}
+
+		n--;
+
+		if ( n == gCurrentGhostTrail - 1 )
+			break;
+
+		if ( n < 0 )
+		{
+			if ( wrapped != 0 || gGhostWrap == 0 )
+				break;
+
+			n += GHOST_TRAIL_LENGTH;
+			wrapped = 1;
+		}
+	}
+#if 0 // the PSX code
 	GHOST_TRAIL_PSX *gt, *gt0, *gt1;
 	POLY_GT4 *poly;
 	SVECTOR left, right;

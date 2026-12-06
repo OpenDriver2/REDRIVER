@@ -124,7 +124,8 @@ int CurrentGameMode = 5;	/* 0x96F80 */
 // The overhead map arrow from the player to a target: a triangle, or a quad cut at the map
 // edge when the target is off the map.
 // NOTE: [A] psx-pc: the POLY_G3 / POLY_G4 is a D2_AddPoly, the DR_TPAGE a D2_AddDrawMode, at OT index 0
-// (Glide, game/draw2d.c).
+// (Glide, game/draw2d.c); drawn between the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF),
+// as the map.
 // The result (the primitive pointer, unused by the callers) is NULL.
 char *DrawOverheadTarget(IVECTOR *target)
 {
@@ -135,6 +136,8 @@ char *DrawOverheadTarget(IVECTOR *target)
 	int dist, scaled;
 	D2_VERT v[4];
 	int i;
+	float pf[4][2];		/* [A] pts between the whole pixels */
+	float xy[8];
 
 	// the base half-width: a quarter of the target offset turned by 90 degrees
 	pts[2].vx = target->vx - car_data[0].location.vx;
@@ -169,6 +172,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 
 	if ((unsigned int)dist <= TARGET_ARROW_LENGTH * (unsigned int)map->scale)
 	{
+		WorldToOverheadMapPositionsF(pts, pf[0], 3, 1, 0);	/* [A] */
 		WorldToOverheadMapPositions(pts, pts, 3, 1, 0);
 
 		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
@@ -179,7 +183,11 @@ char *DrawOverheadTarget(IVECTOR *target)
 		v[1].r = v[1].g = v[1].b = colour;
 		v[2].r = v[2].g = v[2].b = 0;
 
-		D2_AddPoly(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+		xy[0] = pf[0][0]; xy[1] = pf[0][1];
+		xy[2] = pf[2][0]; xy[3] = pf[2][1];
+		xy[4] = pf[1][0]; xy[5] = pf[1][1];
+
+		D2_AddPolyF(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v, xy);
 	}
 	else
 	{
@@ -192,6 +200,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 		pts[2].vx = pts[0].vx + TARGET_ARROW_LENGTH * (pts[2].vx - pts[0].vx) / dist;
 		pts[2].vz = pts[0].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[0].vz) / dist;
 
+		WorldToOverheadMapPositionsF(pts, pf[0], 4, 1, 0);	/* [A] */
 		WorldToOverheadMapPositions(pts, pts, 4, 1, 0);
 
 		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
@@ -204,7 +213,12 @@ char *DrawOverheadTarget(IVECTOR *target)
 		v[2].r = v[2].g = v[2].b = 0;
 		v[3].r = v[3].g = v[3].b = colour;
 
-		D2_AddPoly(0, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+		xy[0] = pf[0][0]; xy[1] = pf[0][1];
+		xy[2] = pf[2][0]; xy[3] = pf[2][1];
+		xy[4] = pf[1][0]; xy[5] = pf[1][1];
+		xy[6] = pf[3][0]; xy[7] = pf[3][1];
+
+		D2_AddPolyF(0, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v, xy);
 	}
 
 	// subtractive semi-transparency for the arrow (drawn before it)

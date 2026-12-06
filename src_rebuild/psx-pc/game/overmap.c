@@ -125,13 +125,14 @@ static void MapRotTrans(IMATRIX *m, SVECTOR *v, IVECTOR *out)
 }
 
 // [A]
-// MapRotTrans without the truncation to whole pixels: the x, y of the result between them.
-static void MapRotTransF(IMATRIX *m, SVECTOR *v, float *out)
+// MapRotTrans of the point x, y (z 0) without the truncation to whole pixels: the x, y of the result
+// between them.
+static void MapRotTransF(IMATRIX *m, float x, float y, float *out)
 {
 	int i;
 
 	for (i = 0; i < 2; i++)
-		out[i] = (float)m->t[i] + (float)((long long)m->m[i][0] * v->vx + (long long)m->m[i][1] * v->vy + (long long)m->m[i][2] * v->vz) / 4096.0f;
+		out[i] = (float)m->t[i] + ((float)m->m[i][0] * x + (float)m->m[i][1] * y) / 4096.0f;
 }
 
 // [A]
@@ -245,6 +246,52 @@ void MakeFullscreenMapImage(void)
 
 	for (slot = 0; slot < PSX_IMAGE_COUNT; slot++)
 		PsxImageChanged(slot);
+}
+
+// [A]
+// WorldToOverheadMapPositions between the whole pixels: xy gets the x, z of each map position (two
+// floats a position), the world offsets divided by the scale without truncation, by the same
+// matrix. The map marks drawn with them move and turn smoothly with the map (DrawOverheadMap).
+void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count, char inputRelative, int outputRelative)
+{
+	float scale;
+	float m00, m02, m20, m22;
+	float tx, tz;
+	float vx, vz;
+	int cs, sn;
+
+	cs = RCOS(car_data[PlayerCar].direction);
+	sn = RSIN(car_data[PlayerCar].direction);
+
+	m00 = (float)((cs << 9) / 320);
+	m02 = (float)((sn << 9) / 320);
+	m20 = (float)-sn;
+	m22 = (float)cs;
+
+	tx = outputRelative ? 0.0f : 448.0f;
+	tz = outputRelative ? 0.0f : 190.0f;
+
+	scale = (float)overlaidmaps[GameLevel].scale;
+
+	while (count-- != 0)
+	{
+		if (inputRelative)
+		{
+			vx = (float)pGlobalPosition->vx / scale;
+			vz = (float)-pGlobalPosition->vz / scale;
+		}
+		else
+		{
+			vx = (float)(pGlobalPosition->vx - car_data[0].location.vx) / scale;
+			vz = (float)(car_data[0].location.vz - pGlobalPosition->vz) / scale;
+		}
+
+		xy[0] = tx + (m00 * vx + m02 * vz) / 4096.0f;
+		xy[1] = tz + (m20 * vx + m22 * vz) / 4096.0f;
+
+		xy += 2;
+		pGlobalPosition++;
+	}
 }
 
 // [0x539C8] [D] [A]
@@ -418,6 +465,8 @@ void InitOverheadMap(void)
 // NOTE: [A] psx-pc: the map polygons are drawn at the mesh positions between the whole PSX pixels
 // (MapRotTransF, D2_AddPolyF), so the map turns smoothly as the PC one (its overhead map is a quad
 // rotated in floats); the PSX snaps each corner to a whole pixel and the map wobbles as it turns.
+// The mesh is moved by the part of a map texel the player is past x_map, y_map, so the map scrolls
+// smoothly too and keeps with the marks (WorldToOverheadMapPositionsF).
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -438,10 +487,15 @@ void DrawOverheadMap(void)
 	D2_VERT v[4];
 	float MapMeshF[5][5][2];	/* [A] MapMeshO between the whole pixels */
 	float xy[8];
+	float frac_x, frac_y;		/* [A] the player past x_map, y_map, in map texels */
 
 	translate = map_translate;
 
 	SetMapPos();
+
+	/* [A] as SetMapPos, without the truncation */
+	frac_x = overlaidmaps[GameLevel].x_offset + (float)car_data[PlayerCar].location.vz / overlaidmaps[GameLevel].scale - x_map;
+	frac_y = overlaidmaps[GameLevel].y_offset + (float)car_data[PlayerCar].location.vx / overlaidmaps[GameLevel].scale - y_map;
 
 	x_mod = x_map & 0x1F;
 	y_mod = y_map & 0x1F;
@@ -643,7 +697,7 @@ void DrawOverheadMap(void)
 		for (j = 0; j <= MeshHeight; j++)
 		{
 			MapRotTrans(&matrix, &MapMesh[i][j], &MapMeshO[i][j]);
-			MapRotTransF(&matrix, &MapMesh[i][j], MapMeshF[i][j]);
+			MapRotTransF(&matrix, MapMesh[i][j].vx - frac_x, MapMesh[i][j].vy - frac_y, MapMeshF[i][j]);
 		}
 	}
 
@@ -1047,7 +1101,8 @@ void DrawCopIndicators(void)
 
 // [0x55A20] [D] [A]
 // NOTE: [A] psx-pc: the POLY_G3s are D2_AddPoly, the DR_TPAGE a D2_AddDrawMode, at OT index 0 (Glide,
-// game/draw2d.c).
+// game/draw2d.c); drawn between the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF), as the
+// map.
 void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direction)
 {
 	int angle;
@@ -1060,6 +1115,9 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 	IVECTOR *pNextVertex;
 	IVECTOR vertex[9];
 	D2_VERT v[3];
+	float vf[9][2];		/* [A] */
+	float xy[6];
+	int i;
 
 	frontViewAngle = pCopSightData->frontViewAngle;
 	frontViewDistance = pCopSightData->frontViewDistance;
@@ -1087,6 +1145,7 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 		angle += 512;
 	} while (angle < 4096);
 
+	WorldToOverheadMapPositionsF(vertex, vf[0], 9, 0, 0);	/* [A] before the integer result replaces vertex */
 	WorldToOverheadMapPositions(vertex, vertex, 9, 0, 0);
 
 	for (pVertex = vertex + 1; pVertex < &vertex[9]; pVertex++)
@@ -1099,7 +1158,15 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 		MapVert(&v[0], vertex[0].vx, vertex[0].vz, 96, 96, 96, 0, 0);
 		MapVert(&v[1], pVertex->vx, pVertex->vz, 0, 0, 0, 0, 0);
 		MapVert(&v[2], pNextVertex->vx, pNextVertex->vz, 0, 0, 0, 0, 0);
-		D2_AddPoly(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
+
+		i = (int)(pVertex - vertex);
+		xy[0] = vf[0][0];
+		xy[1] = vf[0][1];
+		xy[2] = vf[i][0];
+		xy[3] = vf[i][1];
+		xy[4] = vf[pNextVertex - vertex][0];
+		xy[5] = vf[pNextVertex - vertex][1];
+		D2_AddPolyF(0, 3, D2_GOURAUD | D2_SEMITRANS, 0, 0, v, xy);
 	}
 
 	D2_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
@@ -1350,12 +1417,15 @@ void load_civ_palettes(RECT16 *clutRect)
 {
 }
 
-// [0x5717C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at OT index 0 (Glide, game/draw2d.c).
-void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags)
+// [A]
+// DrawBlip, the blips at the positions pf (x, z a position, between the whole pixels) when not NULL.
+static void DrawBlipAt(IVECTOR *position, const float *pf, int count, char *colour, unsigned char size, char flash, short tpageFlags)
 {
 	int xsize, ysize;
 	D2_VERT v[4];
+	float x, z;
+	float xy[8];
+	int i;
 
 	while (count-- != 0)
 	{
@@ -1369,13 +1439,40 @@ void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, ch
 			xsize = (ysize << 9) / 320;
 
 			MapBlipQuad(v, position->vx - xsize, position->vz - ysize, position->vx + xsize, position->vz + ysize, colour);
-			D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
+
+			if (pf)
+			{
+				x = pf[0];
+				z = pf[1];
+
+				for (i = 0; i < 4; i++)
+				{
+					xy[i * 2] = (i & 1) ? x + xsize : x - xsize;
+					xy[i * 2 + 1] = (i & 2) ? z + ysize : z - ysize;
+				}
+
+				D2_AddPolyF(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v, xy);
+			}
+			else
+			{
+				D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
+			}
 		}
 
 		position++;
+
+		if (pf)
+			pf += 2;
 	}
 
 	D2_End();
+}
+
+// [0x5717C] [D] [A]
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at OT index 0 (Glide, game/draw2d.c).
+void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags)
+{
+	DrawBlipAt(position, NULL, count, colour, size, flash, tpageFlags);
 #if 0 // the PSX code
 	int xsize, ysize;
 	POLY_FT4 *poly;
@@ -1430,14 +1527,18 @@ void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, ch
 #endif
 }
 
-// [0x573AC] [D]
+// [0x573AC] [D] [A]
+// NOTE: [A] psx-pc: the blips are drawn between the whole pixels (WorldToOverheadMapPositionsF), as
+// the map.
 void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char size, char flash, unsigned short tpageFlags)
 {
 	// NOTE: the original allocates count VECTORs on the stack; the callers pass at most 6.
 	IVECTOR pOverheadMapPosition[6];
+	float pf[6][2];
 
 	WorldToOverheadMapPositions(positions, pOverheadMapPosition, count, 0, 0);
-	DrawBlip(pOverheadMapPosition, count, colour, size, flash, tpageFlags);
+	WorldToOverheadMapPositionsF(positions, pf[0], count, 0, 0);
+	DrawBlipAt(pOverheadMapPosition, pf[0], count, colour, size, flash, tpageFlags);
 }
 
 // [0x5813C] [D] [A]

@@ -61,6 +61,7 @@ BOOL DrawBigCompass(IVECTOR *root);                                             
 int Long2DDistance(IVECTOR *pPoint1, IVECTOR *pPoint2);                           /* 0x67EE0 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 void MakeFullscreenMapImage(void);	/* [A] psx-pc: the full screen map in the image slots of tset.c (DrawFullscreenMap) */
+void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count, char inputRelative, int outputRelative);	/* [A] psx-pc: between the whole pixels */
 /* ---- end of hand-written ---- */
 
 #endif

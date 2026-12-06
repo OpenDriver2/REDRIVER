@@ -174,15 +174,16 @@ static void MirrorLamps(MATRIX *main_cam, VECTOR4 *main_pos)
 // moves the timer then): on, the player drives (not in the replays, the attract mode, the
 // credits, the map, the fast forward; the PC left it out in the interview (states 2, 3), the cut
 // scenes, the director and the fly-by, which the PSX has as these), a display. As the PC: not while
-// the game ends (exit_flag: the fade out, FadingScreen), the bomb goes off (TriggerBomb) or the
-// interview is over (giInterviewState INTERVIEW_PASSED / INTERVIEW_OVER).
+// the game ends (exit_flag: the fade out, FadingScreen) or the bomb goes off (TriggerBomb). Not in the
+// interview (the car park, gDoInterview) and the training laps (the desert, gDoTraining): their HUD
+// (the joypad, the stopwatch, the task list) takes the top of the screen.
 int RearViewMirrorShown(void)
 {
 	if (!gDoRearViewMirror || NoPlayerControl != 0 || AttractMode != 0 || gDoCredits != 0 || gShowMap != 0 || FastForward != 0 ||
 		FadingScreen != 0 || TriggerBomb != 0)
 		return 0;
 
-	if (gDoInterview != 0 && (giInterviewState == INTERVIEW_PASSED || giInterviewState == INTERVIEW_OVER))
+	if (gDoInterview != 0 || gDoTraining != 0)
 		return 0;
 
 	return CurrentGameMode == 5 && gl_IsActive() != 0;

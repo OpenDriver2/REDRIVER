@@ -73,6 +73,51 @@ static void OverlayVert(D2_VERT *v, int x, int y, int r, int g, int b)
 	v->pad = 0;
 }
 
+// [A]
+// DrawN at the position pf (x, z between the whole pixels) when not NULL.
+static int DrawNAt(IVECTOR *position, const float *pf, int drawImmediate)
+{
+	int *offsets;
+	int x;
+	int z;
+	int i;
+	int grey;
+	D2_VERT v[2];
+	float xy[4];
+
+	offsets = drawNOffsets;
+	x = drawNBaseU + position->vx;
+	z = drawNBaseV + position->vz;
+	if ( pf )
+	{
+		xy[0] = drawNBaseU + pf[0] + 0.5f;
+		xy[1] = drawNBaseV + pf[1] + 0.5f;
+	}
+	for ( i = 0; i < 3; ++i )
+	{
+		grey = gNight == 0 ? 96 : 75;
+		OverlayVert(&v[0], x, z, grey, grey, grey);
+		x = offsets[0] + position->vx;
+		z = offsets[1] + position->vz;
+		OverlayVert(&v[1], x, z, grey, grey, grey);
+		if ( pf )
+		{
+			xy[2] = offsets[0] + pf[0] + 0.5f;
+			xy[3] = offsets[1] + pf[1] + 0.5f;
+			D2_AddLineF(drawImmediate != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, &v[0], &v[1], xy);
+			xy[0] = xy[2];
+			xy[1] = xy[3];
+		}
+		else
+		{
+			D2_AddLine(drawImmediate != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, &v[0], &v[1]);
+		}
+		offsets += 2;
+	}
+	D2_End();
+	return i < 3;
+}
+
 // [0x53C88] [D] [A]
 // NOTE: [A] psx-pc: each LINE_F2 is a D2_AddLine (Glide, game/draw2d.c) at OT index 0, or
 // D2_DRAWPRIM with drawImmediate (DrawPrim).
@@ -144,7 +189,8 @@ int DrawN(IVECTOR *position, int drawImmediate)
 
 // [0x53E54] [D] [A]
 // NOTE: [A] psx-pc: the LINE_G2s are D2_AddLine, the DR_TPAGE a D2_AddDrawMode, at OT index 0
-// (Glide, game/draw2d.c).
+// (Glide, game/draw2d.c). Drawn between the whole pixels (WorldToOverheadMapPositionsF, D2_AddLineF,
+// DrawNAt), as the map (overmap.c DrawOverheadMap).
 void DrawCompass(void)
 {
 	int *offset;
@@ -154,6 +200,8 @@ void DrawCompass(void)
 	IVECTOR v[5];
 	int i;
 	D2_VERT line[2];
+	float vf[5][2];		/* [A] v between the whole pixels */
+	float xy[4];
 
 	offset = &compassOffsets[2 * GameLevel];
 	scale = overlaidmaps[GameLevel].scale;
@@ -167,19 +215,30 @@ void DrawCompass(void)
 	v[3].vz = (171 * (-v[1].vz - v[1].vx)) >> 10;
 	v[4].vx = v[3].vz;
 	v[4].vz = -v[3].vx;
+	WorldToOverheadMapPositionsF(&v[0], vf[0], 3, 1, 0);	/* [A] */
+	WorldToOverheadMapPositionsF(&v[3], vf[3], 2, 1, 1);
 	WorldToOverheadMapPositions(&v[0], &v[0], 3, 1, 0);
 	WorldToOverheadMapPositions(&v[3], &v[3], 2, 1, 1);
 	v[3].vx += v[1].vx;
 	v[4].vx += v[1].vx;
 	v[3].vz += v[1].vz;
 	v[4].vz += v[1].vz;
+	for ( i = 3; i < 5; ++i )
+	{
+		vf[i][0] += vf[1][0];
+		vf[i][1] += vf[1][1];
+	}
 	for ( i = 0; i < 3; ++i )
 	{
 		OverlayVert(&line[0], v[1].vx, v[1].vz, 96, 96, 96);
 		OverlayVert(&line[1], v[2 + i].vx, v[2 + i].vz, 0, 0, 0);
-		D2_AddLine(0, D2_SEMITRANS | D2_GOURAUD, &line[0], &line[1]);
+		xy[0] = vf[1][0] + 0.5f;
+		xy[1] = vf[1][1] + 0.5f;
+		xy[2] = vf[2 + i][0] + 0.5f;
+		xy[3] = vf[2 + i][1] + 0.5f;
+		D2_AddLineF(0, D2_SEMITRANS | D2_GOURAUD, &line[0], &line[1], xy);
 	}
-	DrawN(&v[0], 0);
+	DrawNAt(&v[0], vf[0], 0);
 	D2_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
 	D2_End();
 #if 0 // the PSX code
@@ -363,14 +422,26 @@ void FlashOverheadMap(int r, int g, int b)
 }
 
 // [0x55530] [D] [A]
-// NOTE: [A] psx-pc: the TILE_1 is a D2_AddTile at OT index 0 (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the TILE_1 is drawn as an opaque flat square of a pixel at OT index 0 (Glide,
+// game/draw2d.c) between the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF), as the map.
 void DrawMapDot(IVECTOR *pos, unsigned int colour)
 {
 	IVECTOR mapPos;
+	D2_VERT v[4];
+	float pf[2];
+	float xy[8];
+	int i;
 
 	WorldToOverheadMapPositions(pos, &mapPos, 1, 0, 0);
+	WorldToOverheadMapPositionsF(pos, pf, 1, 0, 0);	/* [A] */
 	/* the colour word, then the code 0x68 (TILE_1, opaque) over its top byte */
-	D2_AddTile(0, 0, mapPos.vx, mapPos.vz, 1, 1, colour & 0xFFFFFF);
+	for ( i = 0; i < 4; i++ )
+	{
+		OverlayVert(&v[i], mapPos.vx + (i & 1), mapPos.vz + ((i & 2) >> 1), colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
+		xy[i * 2] = pf[0] + (i & 1);
+		xy[i * 2 + 1] = pf[1] + ((i & 2) >> 1);
+	}
+	D2_AddPolyF(0, 4, 0, 0, 0, v, xy);
 	D2_End();
 #if 0 // the PSX code
 	TILE_1 *prim;

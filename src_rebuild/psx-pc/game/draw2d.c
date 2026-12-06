@@ -220,6 +220,17 @@ void D2_AddLine(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1)
 }
 
 // [A]
+void D2_AddLineF(int ot, int flags, const D2_VERT *v0, const D2_VERT *v1, const float *xy)
+{
+	D2_CMD *cmd;
+
+	D2_AddLine(ot, flags, v0, v1);
+
+	cmd = &d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS];
+	D2_SetPositions(cmd, 2, xy);
+}
+
+// [A]
 void D2_AddTile(int ot, int flags, int x, int y, int w, int h, unsigned int rgb)
 {
 	D2_CMD *cmd;
