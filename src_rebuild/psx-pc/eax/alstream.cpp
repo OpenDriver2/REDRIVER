@@ -227,14 +227,229 @@ int COggStream::Read(void *out, int frames)
 	return stb_vorbis_get_samples_short_interleaved(m_vorbis, channels, (short *)out, frames * channels);
 }
 
-// The format goes by the extension. Returns NULL for anything that can't be played.
-static IAudioStream *OpenAudioStream(const char *filename)
+// One channel of a PSX XA file (RIFF CDXA, raw 2352 byte sectors), what the CD drive of the PSX plays
+// with its filter on that channel (sound/xaplay.c PlayXA): the ADPCM sectors of the channel from the
+// start of the file up to its end marker, a data sector with the id 352 and the channel in its first
+// word (sound/xaplay.c cbready), or the end of the file.
+class CXAStream : public IAudioStream
+{
+public:
+	CXAStream() : m_file(NULL), m_channel(0), m_pos(0), m_count(0), m_ended(false) {}
+	~CXAStream();
+
+	bool Open(const char *filename, int channel);
+	int Read(void *out, int frames);
+
+private:
+	enum
+	{
+		SECTOR_SIZE = 2352,
+		GROUPS = 18,			// sound groups of 128 bytes in a sector
+		SECTOR_SAMPLES = GROUPS * 8 * 28,
+		END_MARKER_ID = 352,
+	};
+
+	bool NextSector();
+	void Decode(const unsigned char *data);
+
+	FILE *m_file;
+	int m_channel;
+	int m_coding;				// of the first sector, the format of the stream
+	short m_pcm[SECTOR_SAMPLES];
+	int m_pos;					// frames of m_pcm read
+	int m_count;				// frames in m_pcm
+	int m_old[2];				// the last two samples of the left and right, for the filters
+	int m_older[2];
+	bool m_ended;
+	unsigned char m_sector[SECTOR_SIZE];
+};
+
+CXAStream::~CXAStream()
+{
+	if (m_file)
+		fclose(m_file);
+}
+
+bool CXAStream::Open(const char *filename, int channel)
+{
+	unsigned char header[44];
+
+	m_file = fopen(filename, "rb");
+
+	if (m_file == NULL)
+		return false;
+
+	if (fread(header, sizeof(header), 1, m_file) != 1 || memcmp(header, "RIFF", 4) != 0 || memcmp(header + 8, "CDXA", 4) != 0)
+		return false;
+
+	m_channel = channel;
+	m_old[0] = m_old[1] = m_older[0] = m_older[1] = 0;
+	m_coding = -1;
+
+	// the format goes by the first sector of the channel
+	if (!NextSector())
+		return false;
+
+	channels = (m_coding & 1) ? 2 : 1;
+	rate = (m_coding & 4) ? 18900 : 37800;
+	bits = 16;
+
+	return true;
+}
+
+// The next ADPCM sector of the channel into m_pcm; false at its end
+bool CXAStream::NextSector()
+{
+	const unsigned char *sub;
+	const unsigned char *data;
+	int id;
+	int markerChannel;
+
+	while (!m_ended)
+	{
+		if (fread(m_sector, SECTOR_SIZE, 1, m_file) != 1)
+			break;
+
+		sub = m_sector + 16;		// file, channel, submode, coding
+		data = m_sector + 24;
+
+		if ((sub[2] & 4) == 0)
+		{
+			// a data sector: the end marker of a channel
+			id = data[0] | (data[1] << 8);
+			markerChannel = ((data[2] | (data[3] << 8)) & 0x7C00) >> 10;
+
+			if (id == END_MARKER_ID && markerChannel == m_channel)
+				break;
+
+			continue;
+		}
+
+		if (sub[1] != m_channel)
+			continue;
+
+		// only the 4 bit samples of the game's files
+		if ((sub[3] & 0x30) != 0 || (m_coding != -1 && sub[3] != m_coding))
+			break;
+
+		m_coding = sub[3];
+		Decode(data);
+		return true;
+	}
+
+	m_ended = true;
+	return false;
+}
+
+// The 18 sound groups of a sector: 8 units of 28 samples each, the even ones left, the odd ones
+// right in stereo
+void CXAStream::Decode(const unsigned char *data)
+{
+	static const int k0[4] = { 0, 60, 115, 98 };
+	static const int k1[4] = { 0, 0, -52, -55 };
+	const unsigned char *group;
+	int stereo;
+	int g, unit, j;
+	int param, range, filter;
+	int side, t, s;
+	short *out;
+	int step;
+
+	stereo = m_coding & 1;
+	step = stereo ? 2 : 1;
+
+	for (g = 0; g < GROUPS; g++)
+	{
+		group = data + g * 128;
+
+		for (unit = 0; unit < 8; unit++)
+		{
+			param = group[4 + unit];
+			range = param & 15;
+			filter = (param >> 4) & 3;
+
+			if (range > 12)
+				range = 9;
+
+			side = stereo ? (unit & 1) : 0;
+
+			if (stereo)
+				out = m_pcm + g * 224 + (unit >> 1) * 56 + side;
+			else
+				out = m_pcm + g * 224 + unit * 28;
+
+			for (j = 0; j < 28; j++)
+			{
+				t = (group[16 + (unit >> 1) + j * 4] >> ((unit & 1) * 4)) & 15;
+
+				if (t >= 8)
+					t -= 16;
+
+				s = ((t << 12) >> range) + ((m_old[side] * k0[filter] + m_older[side] * k1[filter] + 32) >> 6);
+
+				if (s > 32767)
+					s = 32767;
+				else if (s < -32768)
+					s = -32768;
+
+				m_older[side] = m_old[side];
+				m_old[side] = s;
+
+				out[j * step] = (short)s;
+			}
+		}
+	}
+
+	m_count = SECTOR_SAMPLES / step;
+	m_pos = 0;
+}
+
+int CXAStream::Read(void *out, int frames)
+{
+	short *dst;
+	int done;
+	int n;
+
+	dst = (short *)out;
+	done = 0;
+
+	while (done < frames)
+	{
+		if (m_pos == m_count && !NextSector())
+			break;
+
+		n = m_count - m_pos;
+
+		if (n > frames - done)
+			n = frames - done;
+
+		memcpy(dst + done * channels, m_pcm + m_pos * channels, n * channels * sizeof(short));
+
+		m_pos += n;
+		done += n;
+	}
+
+	return done;
+}
+
+// The format goes by the extension, an XA channel by channel (-1 for none). Returns NULL for anything
+// that can't be played.
+static IAudioStream *OpenAudioStream(const char *filename, int channel)
 {
 	const char *ext;
 
 	ext = strrchr(filename, '.');
 
-	if (ext && SDL_strcasecmp(ext, ".ogg") == 0)
+	if (channel >= 0)
+	{
+		CXAStream *xa = new CXAStream();
+
+		if (xa->Open(filename, channel))
+			return xa;
+
+		delete xa;
+	}
+	else if (ext && SDL_strcasecmp(ext, ".ogg") == 0)
 	{
 		COggStream *ogg = new COggStream();
 
@@ -267,7 +482,7 @@ public:
 	bool Init();
 	void Shutdown();
 
-	void Play(const char *filename, MusicStreamTicker ticker);
+	void Play(const char *filename, MusicStreamTicker ticker, int channel);
 	void Stop();
 	void Pause();
 	bool Resume();
@@ -292,7 +507,7 @@ private:
 	void AttachContext(ALCcontext *context);
 	void DetachContext();
 	void Update();
-	void OpenStream(const char *filename);
+	void OpenStream(const char *filename, int channel);
 	void CloseStream();
 	void StopTicker();
 	void FillBuffers();
@@ -306,6 +521,7 @@ private:
 	// written by the game thread, under m_mutex
 	char m_filename[MAX_FILENAME];
 	MusicStreamTicker m_ticker;		// instead of the file when not NULL
+	int m_channel;			// of an XA file, -1 for another file
 	int m_serial;			// one up for every Play, so the same track can start again
 	EState m_state;
 	float m_volume;
@@ -334,10 +550,11 @@ private:
 };
 
 static CStreamPlayer *player;
+static CStreamPlayer *xa_player;		// the XA files of the PSX (sound/xaplay.c), at the same time as the music
 static ALCcontext *sound_context;		// the last one given to MusicStream_SetContext
 
 CStreamPlayer::CStreamPlayer()
-	: m_thread(NULL), m_mutex(NULL), m_contextDone(NULL), m_ticker(NULL), m_serial(0),
+	: m_thread(NULL), m_mutex(NULL), m_contextDone(NULL), m_ticker(NULL), m_channel(-1), m_serial(0),
 	m_state(STATE_STOPPED), m_volume(1.0f), m_exit(false), m_wantContext(NULL), m_contextSerial(0),
 	m_ended(false), m_failed(false), m_contextDoneSerial(0), m_context(NULL), m_stream(NULL),
 	m_running(NULL), m_source(0), m_numFree(0), m_openSerial(0), m_gain(-1.0f), m_paused(false),
@@ -387,12 +604,13 @@ void CStreamPlayer::Shutdown()
 	m_mutex = NULL;
 }
 
-void CStreamPlayer::Play(const char *filename, MusicStreamTicker ticker)
+void CStreamPlayer::Play(const char *filename, MusicStreamTicker ticker, int channel)
 {
 	SDL_LockMutex(m_mutex);
 
 	SDL_strlcpy(m_filename, filename, sizeof(m_filename));
 	m_ticker = ticker;
+	m_channel = channel;
 	m_serial++;
 	m_state = STATE_PLAYING;
 	m_ended = false;
@@ -589,6 +807,7 @@ void CStreamPlayer::Update()
 	EState state;
 	float volume;
 	int serial;
+	int channel;
 
 	SDL_LockMutex(m_mutex);
 
@@ -596,6 +815,7 @@ void CStreamPlayer::Update()
 	volume = m_volume;
 	serial = m_serial;
 	ticker = m_ticker;
+	channel = m_channel;
 
 	if (serial != m_openSerial)
 		memcpy(filename, m_filename, sizeof(filename));
@@ -619,7 +839,7 @@ void CStreamPlayer::Update()
 			if (ticker)
 				m_running = ticker;
 			else
-				OpenStream(filename);
+				OpenStream(filename, channel);
 		}
 	}
 
@@ -657,11 +877,11 @@ void CStreamPlayer::Update()
 	FillBuffers();
 }
 
-void CStreamPlayer::OpenStream(const char *filename)
+void CStreamPlayer::OpenStream(const char *filename, int channel)
 {
 	int i;
 
-	m_stream = OpenAudioStream(filename);
+	m_stream = OpenAudioStream(filename, channel);
 
 	if (m_stream == NULL)
 	{
@@ -781,17 +1001,35 @@ extern "C" int InitMusicStream(void)
 {
 	player = new CStreamPlayer();
 
-	if (player->Init())
-		return 1;
+	if (!player->Init())
+	{
+		delete player;
+		player = NULL;
 
-	delete player;
-	player = NULL;
+		return 0;
+	}
 
-	return 0;
+	xa_player = new CStreamPlayer();
+
+	if (!xa_player->Init())
+	{
+		delete xa_player;
+		xa_player = NULL;
+	}
+
+	return 1;
 }
 
 extern "C" void ShutdownMusicStream(void)
 {
+	if (xa_player)
+	{
+		xa_player->Shutdown();
+
+		delete xa_player;
+		xa_player = NULL;
+	}
+
 	if (player)
 	{
 		player->Shutdown();
@@ -804,13 +1042,13 @@ extern "C" void ShutdownMusicStream(void)
 extern "C" void MusicStream_Play(const char *filename)
 {
 	if (player)
-		player->Play(filename, NULL);
+		player->Play(filename, NULL, -1);
 }
 
 extern "C" void MusicStream_PlayTicker(MusicStreamTicker ticker)
 {
 	if (player)
-		player->Play("", ticker);
+		player->Play("", ticker, -1);
 }
 
 extern "C" void MusicStream_Stop(void)
@@ -842,6 +1080,9 @@ extern "C" void MusicStream_SetContext(ALCcontext *context)
 
 	if (player)
 		player->SetContext(context);
+
+	if (xa_player)
+		xa_player->SetContext(context);
 }
 
 extern "C" int MusicStream_IsActive(void)
@@ -852,4 +1093,27 @@ extern "C" int MusicStream_IsActive(void)
 extern "C" int MusicStream_TakeFailure(void)
 {
 	return player && player->TakeFailure();
+}
+
+extern "C" void XAStream_Play(const char *filename, int channel)
+{
+	if (xa_player)
+		xa_player->Play(filename, NULL, channel);
+}
+
+extern "C" void XAStream_Stop(void)
+{
+	if (xa_player)
+		xa_player->Stop();
+}
+
+extern "C" void XAStream_SetVolume(float volume)
+{
+	if (xa_player)
+		xa_player->SetVolume(volume);
+}
+
+extern "C" int XAStream_IsActive(void)
+{
+	return xa_player && xa_player->IsActive();
 }

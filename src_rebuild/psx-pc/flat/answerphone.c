@@ -294,11 +294,60 @@ void SetOptionsMotelAnswerphone(void)
 	answerphone_textitems[0].text = label;
 }
 
-// [0x1CACE0] [D]
+// [0x1CACE0] [D] [A]
+// NOTE: [A] psx-pc: the frames of the wait for the message end with MotelEndFrame (DrawSync,
+// SwapDrawBuffers); the PSX code is kept below.
 void PlayCurrentMessage(int type)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	int selected_icon;
+	ANSWERPHONE_MESSAGE *message;
+	int xa_file;
+	int xa_channel;
+	int play_type;
+
+	selected_icon = answerphone_highlighted_icon;
+	if ( type == 4 )
+	{
+		play_type = 4;
+		xa_channel = answerphone_messages[answerphone_current_message].xa_channel;
+		xa_file = 0;
+		PlayXA(play_type, xa_file, xa_channel);
+		--answerphone_unplayed_messages;
+		goto wait_for_xa;
+	}
+	if ( type >= 5 )
+	{
+		if ( type != 8 )
+			return;
+		message = &answerphone_messages[answerphone_current_message];
+		xa_file = message->xa_file;
+		xa_channel = message->xa_channel;
+		play_type = 8;
+		PlayXA(play_type, xa_file, xa_channel);
+		--answerphone_unplayed_messages;
+		goto wait_for_xa;
+	}
+	if ( type != 1 )
+		return;
+	PlayXA(1, answerphone_unplayed_messages - 1, 0);
+wait_for_xa:
+	answerphone_highlighted_icon = -1;
+	while ( XAPrepared() != 0 )
+	{
+		ReadInput();
+		if ( paddp != 0 )
+			StopXA();
+		StartOfMotelFrame();
+		if ( motel_camera_moving == 0 )
+		{
+			DrawMotelMenu(answerphone_textitems);
+			DrawMotelAnswerphone();
+			++answerphone_wait_frames;
+		}
+		MotelEndFrame();
+	}
+	answerphone_highlighted_icon = selected_icon;
+#if 0 // the PSX code
 	int selected_icon;
 	ANSWERPHONE_MESSAGE *message;
 	int xa_file;

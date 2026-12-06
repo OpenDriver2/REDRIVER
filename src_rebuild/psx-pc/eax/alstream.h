@@ -40,6 +40,13 @@ void MusicStream_SetContext(ALCcontext *context);
 int MusicStream_IsActive(void);				// 0: stopped, or the track has played to its end
 int MusicStream_TakeFailure(void);			// 1 once when the last file could not be read
 
+// The XA stream, a player of its own beside the music (sound/xaplay.c): one channel of a PSX XA file
+// (RIFF CDXA) up to its end marker. Requests as the music's.
+void XAStream_Play(const char *filename, int channel);
+void XAStream_Stop(void);
+void XAStream_SetVolume(float volume);		// 0 - 1, linear
+int XAStream_IsActive(void);				// 0: stopped, or the channel has played to its end
+
 #ifdef __cplusplus
 }
 #endif

@@ -147,7 +147,7 @@ static const char *fragment_shader =
 	"		float c = 1.0 - colour.a;\n"
 	"		if (c <= 0.0)\n"
 	"			discard;\n"
-	"		colour.a = c * (v_colour.a > 0.0 ? v_colour.a : 1.0);\n"
+	"		colour.a = u_coverage == 2 ? c * 0.5 : c;\n"
 	"	}\n"
 	"	else if (colour.a * 255.0 >= u_alpha_ref)\n"
 	"		discard;\n"
@@ -1431,6 +1431,10 @@ static void FX_CALL gl_AlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlend
 
 	FlushBatchedPrims();
 
+	// [A] psx-pc: the full coverage alpha, half for B/2 + F/2 below (gl_SetCoverage)
+	if (gl_coverage)
+		glUniform1i(gl_uniform_coverage, 1);
+
 	if (gl_alphacompare_changed)
 	{
 		gl_alpha_less = gl_alphacompare_less;
@@ -1481,8 +1485,13 @@ static void FX_CALL gl_AlphaBlendFunction(GrAlphaBlendFnc_t rgb_sf, GrAlphaBlend
 
 		// [A] psx-pc: with the coverage alpha (gl_SetCoverage: half the coverage, the colour taken
 		// by it already) B * (1 - c / 2) + F / 2
+		// NOTE: [A] psx-pc: the half comes from the shader (u_coverage 2), the vertex alpha is always 0
+		// here (FillVertex, as MAKE_VERTEX), so it blended B * (1 - c) + F / 2, opaque and darker.
 		if (gl_coverage)
+		{
+			glUniform1i(gl_uniform_coverage, 2);
 			SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		}
 		else
 			SetBlend(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
 	}
@@ -1661,7 +1670,7 @@ void gl_SetFarFade(float far_dist)
 // filtered texel alpha (the alpha bit marks the texels not drawn, tset.c), in place of the alpha
 // test at half; only the texels not drawn at all are cut. Their colour is black, so the filtered
 // colour is already taken by the coverage: opaque blends ONE / ONE_MINUS_SRC_ALPHA, half
-// (ABR 0) CONSTANT_ALPHA / ONE_MINUS_SRC_ALPHA with half the coverage (the vertex alpha 128),
+// (ABR 0) CONSTANT_ALPHA / ONE_MINUS_SRC_ALPHA with half the coverage (u_coverage 2),
 // additive and subtractive stay as they are (black adds and takes nothing). Set it before the
 // blend (grAlphaBlendFunction), which it changes.
 void gl_SetCoverage(int on)
