@@ -6,6 +6,12 @@
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
+/* [A] psx-pc: HUD pixels a map unit of the compass and the "N" (the PC COMPASS_SCALE of game6.4g) */
+#define COMPASS_SCALE		2.0f
+/* [A] psx-pc: the PC cop indicator (CopIndicator), in HUD pixels */
+#define COP_INDICATOR_HALF	22.5f
+#define COP_INDICATOR_H		45.0f
+
 /* Data in address order. */
 /* 0x8B180 */
 COLOUR_BAND felonyColour[3] =
@@ -74,48 +80,34 @@ static void OverlayVert(D2_VERT *v, int x, int y, int r, int g, int b)
 }
 
 // [A]
-// DrawN at the position pf (x, z between the whole pixels) when not NULL.
-static int DrawNAt(IVECTOR *position, const float *pf, int drawImmediate)
+// DrawN of the overhead map at the HUD position x, z, COMPASS_SCALE large.
+static void DrawHudN(float x, float z)
 {
-	int *offsets;
-	int x;
-	int z;
 	int i;
 	int grey;
 	D2_VERT v[2];
 	float xy[4];
 
-	offsets = drawNOffsets;
-	x = drawNBaseU + position->vx;
-	z = drawNBaseV + position->vz;
-	if ( pf )
+	grey = gNight == 0 ? 96 : 75;
+
+	for (i = 0; i < 2; i++)
+		OverlayVert(&v[i], 0, 0, grey, grey, grey);
+
+	xy[0] = drawNBaseU * COMPASS_SCALE + x;
+	xy[1] = drawNBaseV * COMPASS_SCALE + z;
+
+	for (i = 0; i < 3; i++)
 	{
-		xy[0] = drawNBaseU + pf[0] + 0.5f;
-		xy[1] = drawNBaseV + pf[1] + 0.5f;
+		xy[2] = drawNOffsets[i * 2] * COMPASS_SCALE + x;
+		xy[3] = drawNOffsets[i * 2 + 1] * COMPASS_SCALE + z;
+
+		D2_AddLineF(0, D2_SEMITRANS, &v[0], &v[1], xy);
+
+		xy[0] = xy[2];
+		xy[1] = xy[3];
 	}
-	for ( i = 0; i < 3; ++i )
-	{
-		grey = gNight == 0 ? 96 : 75;
-		OverlayVert(&v[0], x, z, grey, grey, grey);
-		x = offsets[0] + position->vx;
-		z = offsets[1] + position->vz;
-		OverlayVert(&v[1], x, z, grey, grey, grey);
-		if ( pf )
-		{
-			xy[2] = offsets[0] + pf[0] + 0.5f;
-			xy[3] = offsets[1] + pf[1] + 0.5f;
-			D2_AddLineF(drawImmediate != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, &v[0], &v[1], xy);
-			xy[0] = xy[2];
-			xy[1] = xy[3];
-		}
-		else
-		{
-			D2_AddLine(drawImmediate != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, &v[0], &v[1]);
-		}
-		offsets += 2;
-	}
+
 	D2_End();
-	return i < 3;
 }
 
 // [0x53C88] [D] [A]
@@ -189,8 +181,8 @@ int DrawN(IVECTOR *position, int drawImmediate)
 
 // [0x53E54] [D] [A]
 // NOTE: [A] psx-pc: the LINE_G2s are D2_AddLine, the DR_TPAGE a D2_AddDrawMode, at OT index 0
-// (Glide, game/draw2d.c). Drawn between the whole pixels (WorldToOverheadMapPositionsF, D2_AddLineF,
-// DrawNAt), as the map (overmap.c DrawOverheadMap).
+// (Glide, game/draw2d.c). Drawn on the HUD space between the whole pixels (WorldToOverheadMapPositionsF,
+// D2_AddLineF, DrawHudN), as the map (overmap.c DrawOverheadMap), in the size of the PC one.
 void DrawCompass(void)
 {
 	int *offset;
@@ -200,7 +192,7 @@ void DrawCompass(void)
 	IVECTOR v[5];
 	int i;
 	D2_VERT line[2];
-	float vf[5][2];		/* [A] v between the whole pixels */
+	float vf[5][2];		/* [A] v on the HUD space, from the centre of the map */
 	float xy[4];
 
 	offset = &compassOffsets[2 * GameLevel];
@@ -215,30 +207,29 @@ void DrawCompass(void)
 	v[3].vz = (171 * (-v[1].vz - v[1].vx)) >> 10;
 	v[4].vx = v[3].vz;
 	v[4].vz = -v[3].vx;
-	WorldToOverheadMapPositionsF(&v[0], vf[0], 3, 1, 0);	/* [A] */
-	WorldToOverheadMapPositionsF(&v[3], vf[3], 2, 1, 1);
-	WorldToOverheadMapPositions(&v[0], &v[0], 3, 1, 0);
-	WorldToOverheadMapPositions(&v[3], &v[3], 2, 1, 1);
-	v[3].vx += v[1].vx;
-	v[4].vx += v[1].vx;
-	v[3].vz += v[1].vz;
-	v[4].vz += v[1].vz;
+	WorldToOverheadMapPositionsF(v, vf[0], 5, 1, 1);	/* [A] */
+	for ( i = 0; i < 5; ++i )
+	{
+		/* a map unit is COMPASS_SCALE here, not the scale of the map */
+		vf[i][0] *= COMPASS_SCALE / (scale * HUD_MAP_SCALE);
+		vf[i][1] *= COMPASS_SCALE / (scale * HUD_MAP_SCALE);
+	}
 	for ( i = 3; i < 5; ++i )
 	{
 		vf[i][0] += vf[1][0];
 		vf[i][1] += vf[1][1];
 	}
+	OverlayVert(&line[0], 0, 0, 96, 96, 96);
+	OverlayVert(&line[1], 0, 0, 0, 0, 0);
 	for ( i = 0; i < 3; ++i )
 	{
-		OverlayVert(&line[0], v[1].vx, v[1].vz, 96, 96, 96);
-		OverlayVert(&line[1], v[2 + i].vx, v[2 + i].vz, 0, 0, 0);
-		xy[0] = vf[1][0] + 0.5f;
-		xy[1] = vf[1][1] + 0.5f;
-		xy[2] = vf[2 + i][0] + 0.5f;
-		xy[3] = vf[2 + i][1] + 0.5f;
+		xy[0] = HUD_MAP_X + vf[1][0];
+		xy[1] = HUD_MAP_Y + vf[1][1];
+		xy[2] = HUD_MAP_X + vf[2 + i][0];
+		xy[3] = HUD_MAP_Y + vf[2 + i][1];
 		D2_AddLineF(0, D2_SEMITRANS | D2_GOURAUD, &line[0], &line[1], xy);
 	}
-	DrawNAt(&v[0], vf[0], 0);
+	DrawHudN(HUD_MAP_X + vf[0][0], HUD_MAP_Y + vf[0][1]);
 	D2_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
 	D2_End();
 #if 0 // the PSX code
@@ -294,25 +285,24 @@ void DrawCompass(void)
 }
 
 // [0x542CC] [D] [A]
-// NOTE: [A] psx-pc: the bars at the PC's places (HUD_BAR_LEFT_X / HUD_BAR_RIGHT_X, overlay.h) in
-// place of x 16 / 332
+// NOTE: [A] psx-pc: the bars at the PC's places on its 640 x 480 HUD (HUD_BAR_*, overlay.h)
 void InitOverlays(void)
 {
 	if ( gInMotel != 1 && GameLevel != 2 )
 	{
 		InitPercentageBar(&FreakBar, 0, freakColour, "Freak");
 		FreakBar.xpos = HUD_BAR_RIGHT_X;
-		FreakBar.ypos = 24;
+		FreakBar.ypos = HUD_BAR_LINE1_Y;
 		FreakBar.flags = 1;
 		mission_target_set = 0;
 		InitOverheadMap();
 		InitPercentageBar(&FelonyBar, 4096, felonyColour, "Felony");
 		FelonyBar.xpos = HUD_BAR_LEFT_X;
-		FelonyBar.ypos = 46;
+		FelonyBar.ypos = HUD_BAR_LINE2_Y;
 		FelonyBar.active = 1;
 		InitPercentageBar(&DamageBar, gChaseModeHitsRequired, damageColour, "Damage");
 		DamageBar.xpos = HUD_BAR_RIGHT_X;
-		DamageBar.ypos = 24;
+		DamageBar.ypos = HUD_BAR_LINE1_Y;
 		DamageBar.flags = 1;
 	}
 }
@@ -381,10 +371,10 @@ void DisplayOverlays(void)
 
 // [0x54618] [D] [A]
 // NOTE: [A] psx-pc: the TILE is a D2_AddTile, the off-screen POLY_FT3 a D2_AddDrawMode, at OT index 0
-// (Glide, game/draw2d.c).
+// (Glide, game/draw2d.c); the PC map box (HUD_MAP_*, overmap.h) on the HUD space.
 void FlashOverheadMap(int r, int g, int b)
 {
-	D2_AddTile(0, D2_SEMITRANS, 400, 160, 96, 60, D2_RGB(r, g, b));
+	D2_AddTile(0, D2_SEMITRANS, HUD_MAP_X - HUD_MAP_HALF, HUD_MAP_Y - HUD_MAP_HALF, HUD_MAP_HALF * 2, HUD_MAP_HALF * 2, D2_RGB(r, g, b));
 
 	/* an off-screen POLY_FT3 that only resets the texture page (0x20) */
 	D2_AddDrawMode(0, 0x20);
@@ -422,24 +412,23 @@ void FlashOverheadMap(int r, int g, int b)
 }
 
 // [0x55530] [D] [A]
-// NOTE: [A] psx-pc: the TILE_1 is drawn as an opaque flat square of a pixel at OT index 0 (Glide,
-// game/draw2d.c) between the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF), as the map.
+// NOTE: [A] psx-pc: the TILE_1 is drawn as an opaque flat square at OT index 0 (Glide, game/draw2d.c),
+// 2 HUD pixels large as the PC cop dots, between the whole pixels (WorldToOverheadMapPositionsF,
+// D2_AddPolyF), as the map.
 void DrawMapDot(IVECTOR *pos, unsigned int colour)
 {
-	IVECTOR mapPos;
 	D2_VERT v[4];
 	float pf[2];
 	float xy[8];
 	int i;
 
-	WorldToOverheadMapPositions(pos, &mapPos, 1, 0, 0);
 	WorldToOverheadMapPositionsF(pos, pf, 1, 0, 0);	/* [A] */
 	/* the colour word, then the code 0x68 (TILE_1, opaque) over its top byte */
 	for ( i = 0; i < 4; i++ )
 	{
-		OverlayVert(&v[i], mapPos.vx + (i & 1), mapPos.vz + ((i & 2) >> 1), colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
-		xy[i * 2] = pf[0] + (i & 1);
-		xy[i * 2 + 1] = pf[1] + ((i & 2) >> 1);
+		OverlayVert(&v[i], 0, 0, colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
+		xy[i * 2] = pf[0] + ((i & 1) ? 1.0f : -1.0f);
+		xy[i * 2 + 1] = pf[1] + ((i & 2) ? 1.0f : -1.0f);
 	}
 	D2_AddPolyF(0, 4, 0, 0, 0, v, xy);
 	D2_End();
@@ -464,10 +453,14 @@ void DrawMapDot(IVECTOR *pos, unsigned int colour)
 // [0x555F4] [D] [A]
 // NOTE: [A] psx-pc: the POLY_F3s are D2_AddPoly, the DR_TPAGEs D2_AddDrawMode, at OT index 1 (Glide,
 // game/draw2d.c). The result (the primitive pointer, unused by the caller) is NULL.
+// NOTE: [A] psx-pc: the triangle of the PC on the HUD space (D2_SetHud); xpos (0 .. 512) is over the
+// whole width of the view, as on the PC
 char *CopIndicator(short xpos, int strength)
 {
 	int small;
 	D2_VERT v[3];
+	float x;
+	float xy[6];
 
 	/* two semi-transparent triangles, each added before its draw-mode packet; addPrim
 	   prepends, so each packet is drawn first: the first triangle in semi-transparency
@@ -476,16 +469,28 @@ char *CopIndicator(short xpos, int strength)
 		strength = 255;
 	small = (strength * (strength + 256)) >> 9;
 
-	OverlayVert(&v[0], xpos - 20, 240, strength, strength / 4, strength / 4);
-	OverlayVert(&v[1], xpos, 210, 0, 0, 0);
-	OverlayVert(&v[2], xpos + 20, 240, 0, 0, 0);
-	D2_AddPoly(1, 3, D2_SEMITRANS, 0, 0, v);
+	x = 320.0f + (xpos - 256) * D2_HudViewWidth() / 512.0f;
+	xy[0] = x - COP_INDICATOR_HALF;
+	xy[1] = 480.0f;
+	xy[2] = x;
+	xy[3] = 480.0f - COP_INDICATOR_H;
+	xy[4] = x + COP_INDICATOR_HALF;
+	xy[5] = 480.0f;
+
+	D2_SetHud(D2_HUD_CENTRE);
+
+	OverlayVert(&v[0], 0, 0, strength, strength / 4, strength / 4);
+	OverlayVert(&v[1], 0, 0, 0, 0, 0);
+	OverlayVert(&v[2], 0, 0, 0, 0, 0);
+	D2_AddPolyF(1, 3, D2_SEMITRANS, 0, 0, v, xy);
 	D2_AddDrawMode(1, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
 
-	OverlayVert(&v[0], xpos - 20, 240, small, small, small);
-	D2_AddPoly(1, 3, D2_SEMITRANS, 0, 0, v);
+	OverlayVert(&v[0], 0, 0, small, small, small);
+	D2_AddPolyF(1, 3, D2_SEMITRANS, 0, 0, v, xy);
 	D2_AddDrawMode(1, 0x40);	/* setDrawTPage(tpage, 1, 1, 0x40) */
 	D2_End();
+
+	D2_SetHud(D2_HUD_OFF);
 	return NULL;
 #if 0 // the PSX code
 	OTTYPE *ot;
@@ -537,14 +542,14 @@ char *CopIndicator(short xpos, int strength)
 }
 
 // [0x56B5C] [D] [A]
-// NOTE: [A] psx-pc: the PC bar width (HUD_BAR_WIDTH, overlay.h) in place of 164
+// NOTE: [A] psx-pc: the PC bar size (HUD_BAR_WIDTH x HUD_BAR_HEIGHT, overlay.h) in place of 164 x 10
 void InitPercentageBar(PERCENTAGE_BAR *bar, short size, COLOUR_BAND *pColourBand, char *tag)
 {
 	ClearMem(bar, sizeof(PERCENTAGE_BAR));
 	bar->xpos = 150;
 	bar->ypos = 10;
 	bar->width = HUD_BAR_WIDTH;
-	bar->height = 10;
+	bar->height = HUD_BAR_HEIGHT;
 	bar->position = 0;
 	bar->max = size;
 	bar->pColourBand = pColourBand;
@@ -553,99 +558,80 @@ void InitPercentageBar(PERCENTAGE_BAR *bar, short size, COLOUR_BAND *pColourBand
 }
 
 // [0x56BDC] [D] [A]
-// NOTE: [A] psx-pc: the POLY_G4s are D2_AddPoly, the LINE_F4 / LINE_F2 D2_AddLine, the DR_TPAGE a
-// D2_AddDrawMode, all at OT index 1 (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_G4s are D2_AddPoly, the LINE_F4 / LINE_F2 a D2_AddFrame, the DR_TPAGE a
+// D2_AddDrawMode, all at OT index 1 (Glide, game/draw2d.c), on the HUD space (D2_SetHud). The text is
+// over the left end of the bar as on the PC (DrawPercentageBar there), a right bar's too
 void DrawPercentageBar(PERCENTAGE_BAR *bar)
 {
 	int maxValue;
-	int x0, x1;
-	short ypos, height;
-	int y1;
+	float x0, x1;
+	int xpos, ypos, width, height;
 	CVECTOR colour;
-	char *text;
-	int textX, textY;
-	int barX, barRight;
-	int fill;
+	float fill;
 	COLOUR_BAND *band;
 	D2_VERT v[4];
+	float xy[8];
 
 	if ( bar->active == 0 )
 		return;
 	if ( bar->max < bar->position )
 		bar->position = bar->max;
-	maxValue = bar->max;
-	if ( maxValue != 0 )
-	{
-		fill = bar->width * bar->position;
-		if ( (bar->flags & 1) != 0 )
-		{
-			x1 = bar->xpos + bar->width;
-			x0 = x1 - fill / maxValue;
-		}
-		else
-		{
-			x0 = bar->xpos;
-			x1 = x0 + fill / maxValue;
-		}
-	}
-	else
-	{
-		x0 = x1 = bar->xpos;
-	}
+
+	xpos = bar->xpos;
 	ypos = bar->ypos;
+	width = bar->width;
 	height = bar->height;
-	y1 = ypos + height;
+	maxValue = bar->max;
+
+	fill = maxValue != 0 ? (float)width * bar->position / maxValue : 0.0f;
+	x0 = (float)xpos;
+
+	if ( maxValue != 0 && (bar->flags & 1) != 0 )
+		x0 = xpos + width - fill;
+
+	x1 = x0 + fill;
+
 	band = (COLOUR_BAND *)bar->pColourBand;
 	/* NOTE: [A] the PSX divides by maxValue also when it is 0 (a MIPS div by zero, no trap
 	   without the break check); the PC takes 0 there instead of crashing */
 	SetColourByValue(band, maxValue != 0 ? (bar->position << 12) / maxValue : 0, &colour);
 
+	D2_SetHud((bar->flags & 1) != 0 ? D2_HUD_RIGHT : D2_HUD_LEFT);
+
 	/* the bar: full colour at the top, a quarter of it at the bottom */
-	OverlayVert(&v[0], x0, ypos, colour.r, colour.g, colour.b);
-	OverlayVert(&v[1], x1, ypos, colour.r, colour.g, colour.b);
+	OverlayVert(&v[0], 0, 0, colour.r, colour.g, colour.b);
+	OverlayVert(&v[1], 0, 0, colour.r, colour.g, colour.b);
 	colour.r >>= 2;
 	colour.g >>= 2;
 	colour.b >>= 2;
-	OverlayVert(&v[2], x0, y1, colour.r, colour.g, colour.b);
-	OverlayVert(&v[3], x1, y1, colour.r, colour.g, colour.b);
-	D2_AddPoly(1, 4, D2_GOURAUD, 0, 0, v);
+	OverlayVert(&v[2], 0, 0, colour.r, colour.g, colour.b);
+	OverlayVert(&v[3], 0, 0, colour.r, colour.g, colour.b);
+	xy[0] = xy[4] = x0;
+	xy[2] = xy[6] = x1;
+	xy[1] = xy[3] = (float)ypos;
+	xy[5] = xy[7] = (float)(ypos + height);
+	D2_AddPolyF(1, 4, D2_GOURAUD, 0, 0, v, xy);
 
 	/* the semi-transparent background over the whole width */
-	barX = bar->xpos;
-	barRight = barX + bar->width;
-	OverlayVert(&v[0], barX, ypos, 0, 0, 0);
-	OverlayVert(&v[1], barRight, ypos, 0, 0, 0);
-	OverlayVert(&v[2], barX, y1, 100, 100, 100);
-	OverlayVert(&v[3], barRight, y1, 100, 100, 100);
+	OverlayVert(&v[0], xpos, ypos, 0, 0, 0);
+	OverlayVert(&v[1], xpos + width, ypos, 0, 0, 0);
+	OverlayVert(&v[2], xpos, ypos + height, 100, 100, 100);
+	OverlayVert(&v[3], xpos + width, ypos + height, 100, 100, 100);
 	D2_AddPoly(1, 4, D2_GOURAUD | D2_SEMITRANS, 0, 0, v);
 
-	/* the frame: a LINE_F4 round the top, right and bottom, a LINE_F2 on the left; the segments
-	   of the LINE_F4 are added last first, so they are drawn in its order */
-	--barX;
-	--ypos;
-	OverlayVert(&v[0], barX, ypos, 80, 80, 80);
-	OverlayVert(&v[1], barRight, ypos, 80, 80, 80);
-	OverlayVert(&v[2], barRight, y1, 80, 80, 80);
-	OverlayVert(&v[3], barX, y1, 80, 80, 80);
-	D2_AddLine(1, 0, &v[2], &v[3]);
-	D2_AddLine(1, 0, &v[1], &v[2]);
-	D2_AddLine(1, 0, &v[0], &v[1]);
-	OverlayVert(&v[1], barX, y1, 80, 80, 80);
-	D2_AddLine(1, 0, &v[0], &v[1]);
+	/* the frame: the LINE_F4 and the LINE_F2 */
+	D2_AddFrame(1, xpos, ypos, width, height, D2_RGB(80, 80, 80));
 
 	D2_AddDrawMode(1, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
 	D2_End();
-	text = bar->tag;
-	if ( text != 0 )
+
+	if ( bar->tag != 0 )
 	{
-		textX = bar->xpos;
-		textY = bar->ypos - 11;
 		SetTextColour(255, 255, 64);
-		if ( (bar->flags & 1) != 0 )
-			PrintStringRightAligned(text, textX + bar->width - 8, textY);
-		else
-			PrintString(text, textX + 8, textY);
+		PrintString(bar->tag, xpos, ypos - height);
 	}
+
+	D2_SetHud(D2_HUD_OFF);
 #if 0 // the PSX code
 	int maxValue;
 	int x0, x1;

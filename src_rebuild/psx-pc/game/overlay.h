@@ -24,12 +24,14 @@ void DrawPercentageBar(PERCENTAGE_BAR *bar);                                    
 void DrawFullscreenMap(void);                                                   /* 0x57AE4 */
 void SetColourByValue(COLOUR_BAND *pColourBand, int value, CVECTOR *pOut);      /* 0x6ADFC */
 /* ---- hand-written, kept by gen_headers.py ---- */
-/* [A] psx-pc: the percentage bars where the PC has them (InitPercentageBar: 16 from the left or
-   right edge of its 640 wide screen, 165 wide), on the PSX 512 wide screen; the PSX: 16 and 332,
-   164 wide, which the rear view mirror covers */
-#define HUD_BAR_LEFT_X		13
-#define HUD_BAR_RIGHT_X		367		/* the right edge at 499 */
-#define HUD_BAR_WIDTH		132
+/* [A] psx-pc: the percentage bars where the PC has them, on its 640 x 480 HUD (D2_SetHud; the PC
+   InitPercentageBar): 16 from the left or the right edge, on the first or the second line */
+#define HUD_BAR_LEFT_X		16
+#define HUD_BAR_RIGHT_X		(624 - HUD_BAR_WIDTH)
+#define HUD_BAR_LINE1_Y		30
+#define HUD_BAR_LINE2_Y		75
+#define HUD_BAR_WIDTH		165
+#define HUD_BAR_HEIGHT		18
 /* ---- end of hand-written ---- */
 
 #endif

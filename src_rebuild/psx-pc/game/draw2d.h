@@ -9,6 +9,7 @@
  * The primitives are drawn by the PC Glide device with the PSX textures (SetPsxTexture, tset.h), the
  * PSX layout scaled to the PC viewport (the clip window of ResetViewport, the 3D view), on top of the
  * 3D: no depth test, no depth written, oow 1 as the PC 2D (overlay.c DrawMapTPage).
+ * The HUD and its text are placed on the 640 x 480 of the PC HUD instead (D2_SetHud).
  *
  * Order: the PSX order of the 2D primitives is the PC draw order. The commands are kept in groups,
  * one per run of calls at the same OT index (D2_End closes one); at the end of the frame, after its
@@ -74,6 +75,31 @@ extern void D2_AddCallback(int ot, void (*func)(void *data), void *data);
 // part of the screen drawn in another scale), until D2_ResetTransform
 extern void D2_SetTransform(float sx, float sy, float ox, float oy);
 extern void D2_ResetTransform(void);
+// [A] the sprites and polygons added from now on are glyphs of a text line with its middle at y of the
+// PSX screen: they are drawn lower, towards the middle, when their texels would be higher than aspect
+// times their width on the window; until D2_ResetTextLine
+extern void D2_SetTextLine(float y, float aspect);
+extern void D2_ResetTextLine(void);
+// [A] the sides of the HUD space (D2_SetHud): where the item goes on a window wider than 4:3
+#define D2_HUD_OFF			0		// not the HUD space: the PSX screen
+#define D2_HUD_LEFT			1
+#define D2_HUD_CENTRE		2
+#define D2_HUD_RIGHT		3
+
+// [A] the positions added from now on are those of the PC HUD, 640 x 480 (game6.4g GetScaledXCoord /
+// GetScaledYCoord): in proportion on a window wider than 4:3, the item at side of it (the PC
+// wide_hud_edges); a line is 2 of these pixels wide. D2_HUD_OFF: the PSX screen again. The order, the
+// colours and the semi-transparency are the PSX ones in both
+extern void D2_SetHud(int side);
+extern int D2_GetHud(void);
+// [A] the side of an item at x of 640, as the PC WideHudShift
+extern int D2_HudSide(int x);
+// [A] the width of the view in HUD pixels: 640, more on a window wider than 4:3
+extern float D2_HudViewWidth(void);
+// [A] a frame around the rectangle x, y, w, h, outside of it, as wide as a line
+extern void D2_AddFrame(int ot, int x, int y, int w, int h, unsigned int rgb);
+// [A] a sprite of the tw x th texels from u, v drawn x, y, w, h large
+extern void D2_AddSpriteF(int ot, int flags, float x, float y, float w, float h, int u, int v, int tw, int th, unsigned short clut, unsigned int rgb);
 // the primitives added from now on are point sampled (1) or filtered as the 3D (0)
 extern void D2_SetPointSampled(int point);
 // the run of calls ends: the next call starts a new group

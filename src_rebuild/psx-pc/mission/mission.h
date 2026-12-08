@@ -41,6 +41,9 @@ void DrawMission(MISSION_PSX *mission);                                         
 #define MISSION_TIME_SECOND		0x4000		/* mission times are 18.14 fixed point seconds */
 
 /* MISSION_TEXT_PSX.type */
+/* [A] psx-pc: the values of the HUD texts after the x of their text, the PC has them in a column */
+#define HUD_VALUE_COLUMN		70
+
 #define MISSION_TEXT_LEFT		0		/* text at x, y */
 #define MISSION_TEXT_RIGHT		1		/* text right aligned at x */
 #define MISSION_TEXT_CENTRED	2		/* text centred on the screen at y */

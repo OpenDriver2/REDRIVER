@@ -138,8 +138,8 @@ void DrawTransparentObjects(void);					/* [A] psx-pc: the PC map.c 0x4f1484 */
 void DrawMirrorMap(int view_angle);					/* [A] psx-pc: the world of the rear view mirror (game/mirror.c) */
 void DrawRearViewMirror(void);						/* [A] psx-pc: game/mirror.c, the PC mirror.c 0x4f4480 */
 int RearViewMirrorShown(void);						/* [A] psx-pc: game/mirror.c, the mirror is drawn this frame */
-#define MIRROR_TIMER_X	16		/* [A] psx-pc: the timer with the mirror (mission.c DrawMission); NOTE: guess */
-#define MIRROR_TIMER_Y	201
+#define MIRROR_TIMER_X	10		/* [A] psx-pc: the timer with the mirror (mission.c DrawMission), the PC DisplayTimer */
+#define MIRROR_TIMER_Y	424
 int DrawMirrorModel(MODEL *model, IMATRIX *matrix, const IVECTOR *world, int far);	/* [A] psx-pc: a model of the rear view mirror */
 extern void (*PolygonDrawFunction[56])(void);						/* 0x89FFC */
 extern void (*modelPolyDrawFuncs[8])(void);							/* 0x8A1BC */

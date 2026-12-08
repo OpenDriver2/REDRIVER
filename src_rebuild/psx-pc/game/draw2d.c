@@ -35,6 +35,11 @@
 #define D2_CMD_DRAWMODE		4
 #define D2_CMD_DRAWAREA		5
 #define D2_CMD_CALLBACK		6
+#define D2_CMD_FRAME		7
+
+#define D2_HUD_W			640		// the PC HUD (D2_SetHud)
+#define D2_HUD_H			480
+#define D2_HUD_LINE_WIDTH	2.0f	// of its lines (game6.4g HUD_LINE_WIDTH)
 
 // the transparencies of the PC polygon drawing (polydraw.c SetTransparency, PsxTransparency)
 #define D2_TRANS_OPAQUE		0
@@ -54,7 +59,10 @@ typedef struct D2_CMD
 	D2_VERT v[4];				// a tile / sprite: v[0] x, y, u, v, colour; v[1] x, y = w, h
 	signed char image;			// a polygon textured from an image slot (GetPsxImage), -1 a page
 	unsigned char subpixel;		// a polygon at the positions xy, not those of v
-	float xy[8];
+	unsigned char hud;			// D2_HUD_*: on the PC HUD space
+	float xy[8];				// a sprite (subpixel): x, y, w, h
+	float text_y;				// D2_SetTextLine
+	float text_aspect;			// 0: not a glyph
 	void (*func)(void *data);
 	void *data;
 } D2_CMD;
@@ -75,12 +83,16 @@ static int d2_open;							// a group takes the calls
 static unsigned int d2_open_group;			// its serial
 static unsigned int d2_frame_first;		// the first group of the frame not drawn yet (D2_DrawFrame)
 static int d2_point;						// D2_SetPointSampled
+static int d2_hud;							// D2_SetHud
 static int d2_transform;					// D2_SetTransform: the positions added are scaled and moved
 static float d2_tsx, d2_tsy, d2_tox, d2_toy;
+static float d2_text_y;						// D2_SetTextLine
+static float d2_text_aspect;				// 0: no text
 
 // the GPU state as the drawing goes (kept from one group to the next, as the GPU keeps it)
 static unsigned short d2_tpage;
 static short d2_area[4] = { 0, 0, D2_SCREEN_W, D2_SCREEN_H };
+static int d2_area_hud;						// the space of d2_area
 
 // the PSX screen of the 2D (D2_SetScreenSize): the game's, or the frontend's 320 x 480
 static int d2_screen_w = D2_SCREEN_W;
@@ -88,7 +100,8 @@ static int d2_screen_h = D2_SCREEN_H;
 static int d2_whole_window;				// over the whole window, not the viewport of the 3D
 static int d2_filter;						// the filter set, -1 none yet in this group
 
-// the PSX screen on the PC one
+// the PSX screen, or the HUD space, on the PC one (D2_SetSpace)
+static int d2_space;
 static float d2_x0;
 static float d2_y0;
 static float d2_sx;
@@ -129,7 +142,10 @@ static D2_CMD *D2_NewCommand(int ot, int type)
 	memset(cmd, 0, sizeof(D2_CMD));
 	cmd->type = (unsigned char)type;
 	cmd->point = (unsigned char)d2_point;
+	cmd->hud = (unsigned char)d2_hud;
 	cmd->image = -1;
+	cmd->text_y = d2_text_y;
+	cmd->text_aspect = d2_text_aspect;
 
 	return cmd;
 }
@@ -266,6 +282,29 @@ void D2_AddSprite(int ot, int flags, int x, int y, int w, int h, int u, int v, u
 }
 
 // [A]
+void D2_AddSpriteF(int ot, int flags, float x, float y, float w, float h, int u, int v, int tw, int th, unsigned short clut, unsigned int rgb)
+{
+	D2_CMD *cmd;
+
+	D2_AddSprite(ot, flags, 0, 0, tw, th, u, v, clut, rgb);
+
+	cmd = &d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS];
+	cmd->subpixel = 1;
+	cmd->xy[0] = x;
+	cmd->xy[1] = y;
+	cmd->xy[2] = w;
+	cmd->xy[3] = h;
+}
+
+// [A]
+void D2_AddFrame(int ot, int x, int y, int w, int h, unsigned int rgb)
+{
+	D2_AddTile(ot, 0, x, y, w, h, rgb);
+
+	d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS].type = D2_CMD_FRAME;
+}
+
+// [A]
 void D2_AddDrawMode(int ot, unsigned short tpage)
 {
 	D2_CMD *cmd;
@@ -313,6 +352,46 @@ void D2_ResetTransform(void)
 }
 
 // [A]
+void D2_SetTextLine(float y, float aspect)
+{
+	d2_text_y = y;
+	d2_text_aspect = aspect;
+}
+
+// [A]
+void D2_ResetTextLine(void)
+{
+	d2_text_aspect = 0.0f;
+}
+
+// [A]
+void D2_SetHud(int side)
+{
+	d2_hud = side;
+}
+
+// [A]
+int D2_GetHud(void)
+{
+	return d2_hud;
+}
+
+// [A]
+int D2_HudSide(int x)
+{
+	if (x < 213)
+		return D2_HUD_LEFT;
+
+	return x > 426 ? D2_HUD_RIGHT : D2_HUD_CENTRE;
+}
+
+// [A]
+float D2_HudViewWidth(void)
+{
+	return D2_HUD_W * wide_aspect;
+}
+
+// [A]
 void D2_SetPointSampled(int point)
 {
 	d2_point = point != 0;
@@ -343,6 +422,7 @@ void D2_SetScreenSize(int w, int h, int window)
 	d2_area[1] = 0;
 	d2_area[2] = (short)w;
 	d2_area[3] = (short)h;
+	d2_area_hud = D2_HUD_OFF;
 }
 
 //------------------------------------------------------------------------------------------
@@ -353,9 +433,11 @@ void D2_SetScreenSize(int w, int h, int window)
 // clip window ResetViewport sets, screen_scale), as the PC 2D follows the viewport; the whole window
 // when there is none yet.
 // NOTE: [A] psx-pc: stretched as the PSX picture is on a 4:3 TV; a screen wider than 4:3 stretches
-// it too (the PC keeps its HUD in proportion there; the PSX layout has no place for it)
+// it too; the HUD space (D2_SetHud) stays in proportion there
 static void D2_SetScreen(void)
 {
+	d2_space = D2_HUD_OFF;
+
 	if (!d2_whole_window && clipxmax > clipxmin && clipymax > clipymin)
 	{
 		d2_x0 = clipxmin;
@@ -373,6 +455,50 @@ static void D2_SetScreen(void)
 }
 
 // [A]
+// The space the next positions are on: the PSX screen, or the PC HUD at a side of the view.
+static void D2_SetSpace(int hud)
+{
+	float w, h;
+
+	if (hud == d2_space)
+		return;
+
+	D2_SetScreen();
+
+	if (hud == D2_HUD_OFF)
+		return;
+
+	d2_space = hud;
+
+	w = d2_sx * d2_screen_w;
+	h = d2_sy * d2_screen_h;
+
+	d2_sx = w / D2_HudViewWidth();
+	d2_sy = h / D2_HUD_H;
+
+	if (hud == D2_HUD_CENTRE)
+		d2_x0 += (w - D2_HUD_W * d2_sx) * 0.5f;
+	else if (hud == D2_HUD_RIGHT)
+		d2_x0 += w - D2_HUD_W * d2_sx;
+}
+
+// [A]
+// The width of a line in whole pixels of the window: a PSX pixel, or D2_HUD_LINE_WIDTH of the HUD.
+static float D2_LineWidth(void)
+{
+	float width;
+
+	width = d2_sx < d2_sy ? d2_sx : d2_sy;
+
+	if (d2_space != D2_HUD_OFF)
+		width *= D2_HUD_LINE_WIDTH;
+
+	width = (float)floor(width + 0.5f);
+
+	return width < 1.0f ? 1.0f : width;
+}
+
+// [A]
 // The clip window of the viewport, as ResetViewport sets it.
 static void D2_ViewportClip(void)
 {
@@ -387,6 +513,8 @@ static void D2_ViewportClip(void)
 static void D2_AreaClip(void)
 {
 	int x0, y0, x1, y1;
+
+	D2_SetSpace(d2_area_hud);
 
 	x0 = (int)floor(d2_x0 + d2_area[0] * d2_sx + 0.5f);
 	y0 = (int)floor(d2_y0 + d2_area[1] * d2_sy + 0.5f);
@@ -603,6 +731,24 @@ static void D2_ImageTexCoords(const D2_VERT *v, int n, int filtered, float *u, f
 }
 
 // [A]
+// y of a vertex of cmd; a glyph is drawn lower (D2_SetTextLine). Never higher: the texels of the
+// 320 x 480 screens are wide ones.
+static float D2_TextY(D2_CMD *cmd, float y)
+{
+	float scale;
+
+	if (cmd->text_aspect == 0.0f)
+		return y;
+
+	scale = cmd->text_aspect * d2_sx / d2_sy;
+
+	if (scale >= 1.0f)
+		return y;
+
+	return cmd->text_y + (y - cmd->text_y) * scale;
+}
+
+// [A]
 // A polygon in the transparency trans with the part of its texture (PSX_TEX_*).
 static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int part)
 {
@@ -620,7 +766,7 @@ static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int
 
 	for (i = 0; i < cmd->count; i++)
 	{
-		D2_MakeVertex(&gv[i], cmd->subpixel ? cmd->xy[i * 2] : (float)cmd->v[i].x, cmd->subpixel ? cmd->xy[i * 2 + 1] : (float)cmd->v[i].y, (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
+		D2_MakeVertex(&gv[i], cmd->subpixel ? cmd->xy[i * 2] : (float)cmd->v[i].x, D2_TextY(cmd, cmd->subpixel ? cmd->xy[i * 2 + 1] : (float)cmd->v[i].y), (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
 			textured, cmd->flags & D2_SHADETEX, trans, textured ? u[i] : 0.0f, textured ? t[i] : 0.0f);
 	}
 
@@ -669,7 +815,8 @@ static void D2_DrawPoly(D2_CMD *cmd)
 static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 {
 	GrVertex gv[4];
-	D2_VERT corner[4];
+	float x, y;
+	float dw, dh;
 	float u[4];
 	float t[4];
 	int w, h;
@@ -680,13 +827,10 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 
 	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part, -1);
 
-	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
-	for (i = 0; i < 4; i++)
-	{
-		corner[i] = cmd->v[0];
-		corner[i].x = (short)(cmd->v[0].x + ((i & 1) ? w : 0));
-		corner[i].y = (short)(cmd->v[0].y + ((i & 2) ? h : 0));
-	}
+	x = cmd->subpixel ? cmd->xy[0] : (float)cmd->v[0].x;
+	y = cmd->subpixel ? cmd->xy[1] : (float)cmd->v[0].y;
+	dw = cmd->subpixel ? cmd->xy[2] : (float)w;
+	dh = cmd->subpixel ? cmd->xy[3] : (float)h;
 
 	// the texels u .. u + w - 1, v .. v + h - 1 (u + w may be 256, past the byte); filtered half a
 	// texel in from the edges (the texel centres of the first and the last at the corners, as
@@ -697,9 +841,10 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 		t[i] = (i & 2) ? cmd->v[0].v + h - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].v + (d2_filter == 1 ? 0.5f : 0.0f);
 	}
 
+	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 	for (i = 0; i < 4; i++)
 	{
-		D2_MakeVertex(&gv[i], (float)corner[i].x, (float)corner[i].y, &cmd->v[0], sprite, cmd->flags & D2_SHADETEX, trans,
+		D2_MakeVertex(&gv[i], (i & 1) ? x + dw : x, D2_TextY(cmd, (i & 2) ? y + dh : y), &cmd->v[0], sprite, cmd->flags & D2_SHADETEX, trans,
 			sprite ? u[i] : 0.0f, sprite ? t[i] : 0.0f);
 	}
 
@@ -731,7 +876,7 @@ static void D2_DrawRect(D2_CMD *cmd, int sprite)
 }
 
 // [A]
-// A line: a quad one PSX pixel wide on the PC screen, through the centres of the end pixels and
+// A line: a quad one PSX pixel (the HUD: D2_HUD_LINE_WIDTH) wide on the PC screen, through the centres of the end pixels and
 // half a width past them (the PSX draws both end pixels), as the PC HUD draws its lines of a width
 // (grDrawLine is one pixel, and not in the order of the batched polygons).
 static void D2_DrawLine(D2_CMD *cmd)
@@ -749,10 +894,7 @@ static void D2_DrawLine(D2_CMD *cmd)
 	D2_MakeVertex(&a, cmd->subpixel ? cmd->xy[0] : cmd->v[0].x + 0.5f, cmd->subpixel ? cmd->xy[1] : cmd->v[0].y + 0.5f, &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
 	D2_MakeVertex(&b, cmd->subpixel ? cmd->xy[2] : cmd->v[1].x + 0.5f, cmd->subpixel ? cmd->xy[3] : cmd->v[1].y + 0.5f, (cmd->flags & D2_GOURAUD) ? &cmd->v[1] : &cmd->v[0], 0, 0, trans, 0.0f, 0.0f);
 
-	width = (float)floor((d2_sx < d2_sy ? d2_sx : d2_sy) + 0.5f);
-
-	if (width < 1.0f)
-		width = 1.0f;
+	width = D2_LineWidth();
 
 	dx = b.x - a.x;
 	dy = b.y - a.y;
@@ -788,8 +930,52 @@ static void D2_DrawLine(D2_CMD *cmd)
 }
 
 // [A]
+// A rectangle of one colour on whole pixels of the window.
+static void D2_DrawPixelRect(GrVertex *gv, float x0, float y0, float x1, float y1)
+{
+	gv[0].x = gv[2].x = x0;
+	gv[1].x = gv[3].x = x1;
+	gv[0].y = gv[1].y = y0;
+	gv[2].y = gv[3].y = y1;
+
+	grDrawTriangle(&gv[0], &gv[1], &gv[2]);
+	grDrawTriangle(&gv[1], &gv[3], &gv[2]);
+}
+
+// [A]
+// D2_AddFrame: the four sides outside the rectangle, all as wide as a line, as the PC bars and map
+// have them (game6.4g DrawPercentageBar, DisplayOverheadMap).
+static void D2_DrawFrameRect(D2_CMD *cmd)
+{
+	GrVertex gv[4];
+	float x0, y0, x1, y1;
+	float width;
+	int i;
+
+	D2_SetState(0, D2_TRANS_OPAQUE, d2_tpage, 0, cmd->point, PSX_TEX_ALL, -1);
+
+	for (i = 0; i < 4; i++)
+		D2_MakeVertex(&gv[i], 0.0f, 0.0f, &cmd->v[0], 0, 0, D2_TRANS_OPAQUE, 0.0f, 0.0f);
+
+	width = D2_LineWidth();
+
+	// rounded as the clip window of a draw area (D2_AreaClip)
+	x0 = (float)floor(d2_x0 + cmd->v[0].x * d2_sx + 0.5f);
+	y0 = (float)floor(d2_y0 + cmd->v[0].y * d2_sy + 0.5f);
+	x1 = (float)floor(d2_x0 + (cmd->v[0].x + cmd->v[1].x) * d2_sx + 0.5f);
+	y1 = (float)floor(d2_y0 + (cmd->v[0].y + cmd->v[1].y) * d2_sy + 0.5f);
+
+	D2_DrawPixelRect(gv, x0 - width, y0 - width, x1 + width, y0);
+	D2_DrawPixelRect(gv, x0 - width, y1, x1 + width, y1 + width);
+	D2_DrawPixelRect(gv, x0 - width, y0, x0, y1);
+	D2_DrawPixelRect(gv, x1, y0, x1 + width, y1);
+}
+
+// [A]
 static void D2_DrawCommand(D2_CMD *cmd)
 {
+	D2_SetSpace(cmd->hud);
+
 	switch (cmd->type)
 	{
 		case D2_CMD_POLY:
@@ -812,7 +998,11 @@ static void D2_DrawCommand(D2_CMD *cmd)
 			d2_area[1] = cmd->v[0].y;
 			d2_area[2] = cmd->v[1].x;
 			d2_area[3] = cmd->v[1].y;
+			d2_area_hud = cmd->hud;
 			D2_AreaClip();
+			break;
+		case D2_CMD_FRAME:
+			D2_DrawFrameRect(cmd);
 			break;
 		case D2_CMD_CALLBACK:
 			if (cmd->func)
@@ -862,7 +1052,7 @@ static void D2_Replay(unsigned int serial)
 	grDepthBufferFunction(GR_CMP_ALWAYS);
 	d2_filter = -1;
 
-	if (d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != d2_screen_w || d2_area[3] != d2_screen_h)
+	if (d2_area_hud != D2_HUD_OFF || d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != d2_screen_w || d2_area[3] != d2_screen_h)
 		D2_AreaClip();
 	else
 		D2_ViewportClip();

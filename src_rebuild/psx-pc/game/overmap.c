@@ -250,44 +250,36 @@ void MakeFullscreenMapImage(void)
 
 // [A]
 // WorldToOverheadMapPositions between the whole pixels: xy gets the x, z of each map position (two
-// floats a position), the world offsets divided by the scale without truncation, by the same
-// matrix. The map marks drawn with them move and turn smoothly with the map (DrawOverheadMap).
+// floats a position) on the HUD space (D2_SetHud), in the place and the scale of the PC map
+// (HUD_MAP_*), or from its centre with outputRelative. The map marks drawn with them move and turn
+// smoothly with the map (DrawOverheadMap).
 void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count, char inputRelative, int outputRelative)
 {
-	float scale;
-	float m00, m02, m20, m22;
+	float cs, sn;
 	float tx, tz;
 	float vx, vz;
-	int cs, sn;
 
-	cs = RCOS(car_data[PlayerCar].direction);
-	sn = RSIN(car_data[PlayerCar].direction);
+	cs = RCOS(car_data[PlayerCar].direction) / 4096.0f * HUD_MAP_SCALE;
+	sn = RSIN(car_data[PlayerCar].direction) / 4096.0f * HUD_MAP_SCALE;
 
-	m00 = (float)((cs << 9) / 320);
-	m02 = (float)((sn << 9) / 320);
-	m20 = (float)-sn;
-	m22 = (float)cs;
-
-	tx = outputRelative ? 0.0f : 448.0f;
-	tz = outputRelative ? 0.0f : 190.0f;
-
-	scale = (float)overlaidmaps[GameLevel].scale;
+	tx = outputRelative ? 0.0f : (float)HUD_MAP_X;
+	tz = outputRelative ? 0.0f : (float)HUD_MAP_Y;
 
 	while (count-- != 0)
 	{
 		if (inputRelative)
 		{
-			vx = (float)pGlobalPosition->vx / scale;
-			vz = (float)-pGlobalPosition->vz / scale;
+			vx = (float)pGlobalPosition->vx;
+			vz = (float)-pGlobalPosition->vz;
 		}
 		else
 		{
-			vx = (float)(pGlobalPosition->vx - car_data[0].location.vx) / scale;
-			vz = (float)(car_data[0].location.vz - pGlobalPosition->vz) / scale;
+			vx = (float)(pGlobalPosition->vx - car_data[0].location.vx);
+			vz = (float)(car_data[0].location.vz - pGlobalPosition->vz);
 		}
 
-		xy[0] = tx + (m00 * vx + m02 * vz) / 4096.0f;
-		xy[1] = tz + (m20 * vx + m22 * vz) / 4096.0f;
+		xy[0] = tx + cs * vx + sn * vz;
+		xy[1] = tz + cs * vz - sn * vx;
 
 		xy += 2;
 		pGlobalPosition++;
@@ -295,59 +287,21 @@ void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count
 }
 
 // [0x539C8] [D] [A]
-// NOTE: [A] psx-pc: gte_SetRotMatrix / gte_SetTransMatrix and RotTrans are MapRotTrans on the
-// matrix, the same integer result without loading the step's GTE.
+// NOTE: [A] psx-pc: the positions of WorldToOverheadMapPositionsF in whole HUD pixels, not those of
+// the PSX screen; the drawing uses that one
 void WorldToOverheadMapPositions(IVECTOR *pGlobalPosition, IVECTOR *pOverheadMapPosition,
 	int count, char inputRelative, int outputRelative)
 {
-	int scale, cs, sn;
-	IMATRIX tempMatrix;
-	SVECTOR tempVector;
-
-	cs = RCOS(car_data[PlayerCar].direction);
-	sn = RSIN(car_data[PlayerCar].direction);
-
-	tempMatrix.m[0][0] = (cs << 9) / 320;
-	tempMatrix.m[0][1] = 0;
-	tempMatrix.m[0][2] = (sn << 9) / 320;
-	tempMatrix.m[1][0] = 0;
-	tempMatrix.m[1][1] = ONE;
-	tempMatrix.m[1][2] = 0;
-	tempMatrix.m[2][0] = -sn;
-	tempMatrix.m[2][1] = 0;
-	tempMatrix.m[2][2] = cs;
-	tempMatrix.t[1] = 0;
-
-	if (outputRelative)
-	{
-		tempMatrix.t[0] = 0;
-		tempMatrix.t[2] = 0;
-	}
-	else
-	{
-		tempMatrix.t[0] = 448;
-		tempMatrix.t[2] = 190;
-	}
-
-	scale = overlaidmaps[GameLevel].scale;
+	float xy[2];
 
 	while (count-- != 0)
 	{
-		tempVector.vy = 0;
+		WorldToOverheadMapPositionsF(pGlobalPosition++, xy, 1, inputRelative, outputRelative);
 
-		if (inputRelative)
-		{
-			tempVector.vx = pGlobalPosition->vx / scale;
-			tempVector.vz = -pGlobalPosition->vz / scale;
-		}
-		else
-		{
-			tempVector.vx = (pGlobalPosition->vx - car_data[0].location.vx) / scale;
-			tempVector.vz = (car_data[0].location.vz - pGlobalPosition->vz) / scale;
-		}
-
-		MapRotTrans(&tempMatrix, &tempVector, pOverheadMapPosition++);
-		pGlobalPosition++;
+		pOverheadMapPosition->vx = (int)xy[0];
+		pOverheadMapPosition->vy = 0;
+		pOverheadMapPosition->vz = (int)xy[1];
+		pOverheadMapPosition++;
 	}
 #if 0 // the PSX code
 	int scale, cs, sn;
@@ -467,6 +421,8 @@ void InitOverheadMap(void)
 // rotated in floats); the PSX snaps each corner to a whole pixel and the map wobbles as it turns.
 // The mesh is moved by the part of a map texel the player is past x_map, y_map, so the map scrolls
 // smoothly too and keeps with the marks (WorldToOverheadMapPositionsF).
+// NOTE: [A] psx-pc: the map is in the place, the size and the scale of the PC one, on its 640 x 480 HUD
+// (D2_SetHud, HUD_MAP_*): 128 x 128 pixels around 540, 380, 48 x 48 map texels (64 x 60 on the PSX).
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -478,18 +434,15 @@ void DrawOverheadMap(void)
 	u_int colour;
 	COP *cop;
 	CIV_STATE *civ;
-	IVECTOR translate;
 	SVECTOR MapMesh[5][5];
-	IVECTOR MapMeshO[5][5];
 	MAPTEX MapTex[4];
 	IMATRIX matrix;
 	int angle;
 	D2_VERT v[4];
-	float MapMeshF[5][5][2];	/* [A] MapMeshO between the whole pixels */
+	float MapMeshF[5][5][2];	/* [A] MapMesh on the HUD space */
+	float texel;				/* [A] HUD pixels a map texel */
 	float xy[8];
 	float frac_x, frac_y;		/* [A] the player past x_map, y_map, in map texels */
-
-	translate = map_translate;
 
 	SetMapPos();
 
@@ -501,6 +454,7 @@ void DrawOverheadMap(void)
 	y_mod = y_map & 0x1F;
 
 	D2_SetPointSampled(1);	/* [A] psx-pc: as the PC overhead map */
+	D2_SetHud(D2_HUD_RIGHT);
 
 	draw_box();
 
@@ -528,8 +482,10 @@ void DrawOverheadMap(void)
 	}
 
 	/* DR_AREA: the whole screen (0, 0 or 256 of the VRAM buffer, 512 x 240) */
+	D2_SetHud(D2_HUD_OFF);
 	D2_AddDrawArea(0, 0, 0, 512, 240);
 	D2_End();
+	D2_SetHud(D2_HUD_RIGHT);
 
 	map_dot_flash = (map_dot_flash + 1) & 0xFF;
 
@@ -683,21 +639,20 @@ void DrawOverheadMap(void)
 	matrix.m[2][1] = 0;
 	matrix.m[2][2] = 4096;
 
-	matrix.m[0][0] = (matrix.m[0][0] * 3) >> 1;
-	matrix.m[0][1] = (matrix.m[0][1] * 3) >> 1;
-	matrix.m[0][2] = (matrix.m[0][2] * 3) >> 1;
+	/* [A] no * 3 >> 1 of the x row (the HUD pixels are square), no translation (HUD_MAP_X / Y below) */
+	matrix.t[0] = 0;
+	matrix.t[1] = 0;
+	matrix.t[2] = 0;
 
-	/* gte_SetRotMatrix(&matrix), gte_ldtr(translate) */
-	matrix.t[0] = translate.vx;
-	matrix.t[1] = translate.vy;
-	matrix.t[2] = translate.vz;
+	texel = overlaidmaps[GameLevel].scale * HUD_MAP_SCALE;
 
 	for (i = 0; i <= MeshWidth; i++)
 	{
 		for (j = 0; j <= MeshHeight; j++)
 		{
-			MapRotTrans(&matrix, &MapMesh[i][j], &MapMeshO[i][j]);
 			MapRotTransF(&matrix, MapMesh[i][j].vx - frac_x, MapMesh[i][j].vy - frac_y, MapMeshF[i][j]);
+			MapMeshF[i][j][0] = HUD_MAP_X + MapMeshF[i][j][0] * texel;
+			MapMeshF[i][j][1] = HUD_MAP_Y + MapMeshF[i][j][1] * texel;
 		}
 	}
 
@@ -719,13 +674,13 @@ void DrawOverheadMap(void)
 
 			intens = gNight ? 50 : 100;
 
-			MapVert(&v[0], MapMeshO[j][i].vx, MapMeshO[j][i].vy, intens, intens, intens,
+			MapVert(&v[0], 0, 0, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4, MapTex[i].v + MapSegmentPos[tile].y);
-			MapVert(&v[1], MapMeshO[j + 1][i].vx, MapMeshO[j + 1][i].vy, intens, intens, intens,
+			MapVert(&v[1], 0, 0, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y);
-			MapVert(&v[2], MapMeshO[j][i + 1].vx, MapMeshO[j][i + 1].vy, intens, intens, intens,
+			MapVert(&v[2], 0, 0, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4, MapTex[i].v + MapSegmentPos[tile].y + th);
-			MapVert(&v[3], MapMeshO[j + 1][i + 1].vx, MapMeshO[j + 1][i + 1].vy, intens, intens, intens,
+			MapVert(&v[3], 0, 0, intens, intens, intens,
 				MapTex[j].u + MapSegmentPos[tile].x * 4 + tw, MapTex[i].v + MapSegmentPos[tile].y + th);
 
 			xy[0] = MapMeshF[j][i][0];
@@ -741,14 +696,16 @@ void DrawOverheadMap(void)
 		}
 	}
 
-	D2_AddTile(0, D2_SEMITRANS, 400, 160, 96, 60, D2_RGB(60, 60, 60));	/* the POLY_F4 400,160 .. 496,220 */
+	/* the POLY_F4 over the map box */
+	D2_AddTile(0, D2_SEMITRANS, HUD_MAP_X - HUD_MAP_HALF, HUD_MAP_Y - HUD_MAP_HALF, HUD_MAP_HALF * 2, HUD_MAP_HALF * 2, D2_RGB(60, 60, 60));
 
 	D2_AddDrawMode(0, 0);	/* the off-screen POLY_FT3, tpage 0 */
 
-	/* DR_AREA: the map box (400, 160 or 416 of the VRAM buffer, 96 x 60) */
-	D2_AddDrawArea(0, 400, 160, 96, 60);
+	/* DR_AREA: the map box (the PSX: 400, 160 or 416 of the VRAM buffer, 96 x 60) */
+	D2_AddDrawArea(0, HUD_MAP_X - HUD_MAP_HALF, HUD_MAP_Y - HUD_MAP_HALF, HUD_MAP_HALF * 2, HUD_MAP_HALF * 2);
 	D2_End();
 
+	D2_SetHud(D2_HUD_OFF);
 	D2_SetPointSampled(0);
 #if 0 // the PSX code
 	int i, j;
@@ -1145,8 +1102,7 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 		angle += 512;
 	} while (angle < 4096);
 
-	WorldToOverheadMapPositionsF(vertex, vf[0], 9, 0, 0);	/* [A] before the integer result replaces vertex */
-	WorldToOverheadMapPositions(vertex, vertex, 9, 0, 0);
+	WorldToOverheadMapPositionsF(vertex, vf[0], 9, 0, 0);	/* [A] */
 
 	for (pVertex = vertex + 1; pVertex < &vertex[9]; pVertex++)
 	{
@@ -1155,9 +1111,9 @@ void DrawSightCone(COP_SIGHT_DATA *pCopSightData, IVECTOR *pPosition, int direct
 		if (pNextVertex > &vertex[8])
 			pNextVertex = vertex + 1;
 
-		MapVert(&v[0], vertex[0].vx, vertex[0].vz, 96, 96, 96, 0, 0);
-		MapVert(&v[1], pVertex->vx, pVertex->vz, 0, 0, 0, 0, 0);
-		MapVert(&v[2], pNextVertex->vx, pNextVertex->vz, 0, 0, 0, 0, 0);
+		MapVert(&v[0], 0, 0, 96, 96, 96, 0, 0);
+		MapVert(&v[1], 0, 0, 0, 0, 0, 0, 0);
+		MapVert(&v[2], 0, 0, 0, 0, 0, 0, 0);
 
 		i = (int)(pVertex - vertex);
 		xy[0] = vf[0][0];
@@ -1323,23 +1279,11 @@ void SetMapPos(void)
 }
 
 // [0x564A4] [D] [A]
-// NOTE: [A] psx-pc: the LINE_F4 and LINE_F2 are D2_AddLine at OT index 1 (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the LINE_F4 and LINE_F2 are a D2_AddFrame at OT index 1 (Glide, game/draw2d.c),
+// around the map on the HUD space.
 void draw_box(void)
 {
-	D2_VERT v[4];
-
-	MapVert(&v[0], 399, 159, 0, 0, 128, 0, 0);
-	MapVert(&v[1], 496, 159, 0, 0, 128, 0, 0);
-	MapVert(&v[2], 496, 220, 0, 0, 128, 0, 0);
-	MapVert(&v[3], 399, 220, 0, 0, 128, 0, 0);
-
-	/* the LINE_F4, its segments added last first so they are drawn in its order */
-	D2_AddLine(1, 0, &v[2], &v[3]);
-	D2_AddLine(1, 0, &v[1], &v[2]);
-	D2_AddLine(1, 0, &v[0], &v[1]);
-
-	/* the LINE_F2 399,159 .. 399,220 */
-	D2_AddLine(1, 0, &v[0], &v[3]);
+	D2_AddFrame(1, HUD_MAP_X - HUD_MAP_HALF, HUD_MAP_Y - HUD_MAP_HALF, HUD_MAP_HALF * 2, HUD_MAP_HALF * 2, D2_RGB(0, 0, 128));
 	D2_End();
 #if 0 // the PSX code
 	LINE_F4 *linef4;
@@ -1418,61 +1362,53 @@ void load_civ_palettes(RECT16 *clutRect)
 }
 
 // [A]
-// DrawBlip, the blips at the positions pf (x, z a position, between the whole pixels) when not NULL.
-static void DrawBlipAt(IVECTOR *position, const float *pf, int count, char *colour, unsigned char size, char flash, short tpageFlags)
+// DrawBlip at the HUD positions pf (x, z a position).
+static void DrawBlipF(const float *pf, int count, char *colour, unsigned char size, char flash, short tpageFlags)
 {
-	int xsize, ysize;
 	D2_VERT v[4];
-	float x, z;
+	float half;
 	float xy[8];
 	int i;
 
-	while (count-- != 0)
+	/* a PSX line is 2 HUD ones; the PC dots have about this size too */
+	half = size * 2.0f;
+
+	if (flash)
+		half = half * OverlayFlashValue / 8.0f;
+
+	MapBlipQuad(v, 0, 0, 0, 0, colour);
+
+	for (; count-- != 0; pf += 2)
 	{
-		if ((u_int)(position->vx - 388) < 121 && position->vz >= 152 && position->vz < 229)
+		if (pf[0] < HUD_MAP_X - HUD_MAP_HALF - half || pf[0] > HUD_MAP_X + HUD_MAP_HALF + half ||
+			pf[1] < HUD_MAP_Y - HUD_MAP_HALF - half || pf[1] > HUD_MAP_Y + HUD_MAP_HALF + half)
+			continue;
+
+		for (i = 0; i < 4; i++)
 		{
-			if (flash)
-				ysize = (OverlayFlashValue * size) >> 3;
-			else
-				ysize = size;
-
-			xsize = (ysize << 9) / 320;
-
-			MapBlipQuad(v, position->vx - xsize, position->vz - ysize, position->vx + xsize, position->vz + ysize, colour);
-
-			if (pf)
-			{
-				x = pf[0];
-				z = pf[1];
-
-				for (i = 0; i < 4; i++)
-				{
-					xy[i * 2] = (i & 1) ? x + xsize : x - xsize;
-					xy[i * 2 + 1] = (i & 2) ? z + ysize : z - ysize;
-				}
-
-				D2_AddPolyF(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v, xy);
-			}
-			else
-			{
-				D2_AddPoly(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v);
-			}
+			xy[i * 2] = (i & 1) ? pf[0] + half : pf[0] - half;
+			xy[i * 2 + 1] = (i & 2) ? pf[1] + half : pf[1] - half;
 		}
 
-		position++;
-
-		if (pf)
-			pf += 2;
+		D2_AddPolyF(0, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | tpageFlags, light_texture.clutid, v, xy);
 	}
 
 	D2_End();
 }
 
 // [0x5717C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at OT index 0 (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPolyF at OT index 0 (Glide, game/draw2d.c), the positions
+// and the size are on the HUD space.
 void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags)
 {
-	DrawBlipAt(position, NULL, count, colour, size, flash, tpageFlags);
+	float pf[2];
+
+	for (; count-- != 0; position++)
+	{
+		pf[0] = (float)position->vx;
+		pf[1] = (float)position->vz;
+		DrawBlipF(pf, 1, colour, size, flash, tpageFlags);
+	}
 #if 0 // the PSX code
 	int xsize, ysize;
 	POLY_FT4 *poly;
@@ -1533,12 +1469,10 @@ void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, ch
 void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char size, char flash, unsigned short tpageFlags)
 {
 	// NOTE: the original allocates count VECTORs on the stack; the callers pass at most 6.
-	IVECTOR pOverheadMapPosition[6];
 	float pf[6][2];
 
-	WorldToOverheadMapPositions(positions, pOverheadMapPosition, count, 0, 0);
 	WorldToOverheadMapPositionsF(positions, pf[0], count, 0, 0);
-	DrawBlipAt(pOverheadMapPosition, pf[0], count, colour, size, flash, tpageFlags);
+	DrawBlipF(pf[0], count, colour, size, flash, tpageFlags);
 }
 
 // [0x5813C] [D] [A]

@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "game/draw2d.h"	/* [A] psx-pc: the PC HUD space of the texts */
 
 #ifndef NULL
 #define NULL 0
@@ -1725,13 +1726,16 @@ int FormatTimeString(char *buffer, int time, char hundredths)
 // the x after the text for MISSION_TEXT_LEFT and MISSION_TEXT_TIME.
 // NOTE: [A] the right aligned and centred items return 0; the original returns whatever the
 // void print call left in v0 (no caller uses it there).
+// NOTE: [A] psx-pc: on the PC HUD space (D2_SetHud, 640 x 480) at the side of x, the value in the
+// column of the PC (HUD_VALUE_COLUMN)
 int DrawMissionTextItem(MISSION_TEXT_PSX *text)
 {
 	char string[16];
 	char buffer[128];
 	int value;
 	int y;
-	short textX;
+
+	D2_SetHud(D2_HudSide(text->x));		/* [A] */
 
 	switch (text->type)
 	{
@@ -1746,9 +1750,9 @@ int DrawMissionTextItem(MISSION_TEXT_PSX *text)
 		case MISSION_TEXT_TIME:
 			y = text->y;
 			value = *text->value;
-			textX = PrintString(text->text, text->x, y);
+			PrintString(text->text, text->x, y);
 			FormatTimeString(string, value, 1);
-			return PrintString(string, textX, y);
+			return PrintString(string, text->x + HUD_VALUE_COLUMN, y);
 		case MISSION_TEXT_FORMAT:
 			sprintf(buffer, text->text, *text->value);
 			PrintString(buffer, text->x, text->y);
@@ -1758,8 +1762,9 @@ int DrawMissionTextItem(MISSION_TEXT_PSX *text)
 	return 0;
 }
 
-// [0x6B450] [D]
+// [0x6B450] [D] [A]
 // NOTE: name guessed. Prints count mission HUD text items; returns the last item's result.
+// NOTE: [A] psx-pc: leaves the HUD space at the right side (the counts of DrawMission follow)
 int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count)
 {
 	int result;
@@ -1768,6 +1773,8 @@ int DrawMissionTexts(MISSION_TEXT_PSX *texts, int count)
 
 	while (count-- != 0)
 		result = DrawMissionTextItem(texts++);
+
+	D2_SetHud(D2_HUD_RIGHT);
 
 	return result;
 }

@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
+#include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud in DisplayPlayerPosition */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
@@ -543,7 +544,9 @@ static void DisplayPlayerPosition(void)
 
 	sprintf(string, "X: %d, Y: %d, Z: %d", car_data[0].where.t[0], car_data[0].where.t[1], car_data[0].where.t[2]);
 	SetTextColour(128, 128, 128);
-	PrintString(string, 20, 210);
+	D2_SetHud(D2_HUD_LEFT);
+	PrintString(string, 16, 455);
+	D2_SetHud(D2_HUD_OFF);
 }
 
 // [0x25748] [D] [A]

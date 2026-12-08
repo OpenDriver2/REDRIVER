@@ -51,6 +51,7 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags);/* 0x5D4C0 */
 int GetCharWidth(int glyphIndex);                                               /* 0x5D86C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+int DigitWidth(char *string);	/* [A] psx-pc: of PrintDigit, in HUD pixels */
 /* ---- end of hand-written ---- */
 
 #endif

@@ -21,6 +21,29 @@
 #define NAME_ENTRY_CHARS	124
 #define NAME_ENTRY_STEP		16
 
+/* [A] psx-pc: the height of a texel of the text to its width, as on the PC (D2_SetTextLine). The PSX
+   texels are 1.6 times higher than wide on a 4:3 screen. The PC font is the same one of the same width;
+   its capitals are 14.3 of 480 lines high, here they were 22. */
+#define FONT_ASPECT			1.04f
+#define FONT_MIDDLE			5.5f	/* of the 11 lines of a capital */
+
+/* [A] psx-pc: the text on the HUD space (D2_SetHud, 640 x 480): the sizes of a texel which give the
+   PSX glyphs the size of the PC ones, and where the PC glyphs start in their cell, measured in the
+   PC FONT and BIG textures and in FONT2.FNT and DIGIT. So a PC position puts the text where the PC
+   has it */
+#define HUD_SCREEN_W		640
+#define HUD_FONT_W			1.37f	/* the letters without their shadow: 'A' 17 wide on the PC, 12 here */
+#define HUD_FONT_H			1.4f	/* a capital: 16 lines on the PC, 11 here */
+#define HUD_FONT_STEP		1.18f	/* the PC letters are closer together: "Continue" 97, 82 here */
+#define HUD_FONT_TOP		3.0f
+/* the big digits are narrower and smaller than the PC ones (36 x 37 for a '0', here 29 x 34): the
+   width of the PSX screen, 1.17 times as high, the steps of the PSX */
+#define HUD_DIGIT_W			1.25f
+#define HUD_DIGIT_H			1.46f
+#define HUD_DIGIT_TOP		3.0f
+#define DIGIT_STEP			26
+#define COLON_STEP			14
+
 /* Data owned by this file: the IDB types and initial values, in address order. */
 /* 0x8B6EC: u offset and width of the digits 0-9, '/' and ':' in the digit texture */
 FONT_DIGIT fontDigit[12] =
@@ -116,7 +139,18 @@ void SetTextColour(unsigned char red, unsigned char green, unsigned char blue)
 	gFontColour.b = blue;
 }
 
-// [0x5C7EC] [D]
+// [A]
+// width of the PSX text on the space it is drawn on (D2_SetHud).
+static int TextWidth(int width)
+{
+	if (D2_GetHud() == D2_HUD_OFF)
+		return width;
+
+	return (int)(width * HUD_FONT_STEP + 0.5f);
+}
+
+// [0x5C7EC] [D] [A]
+// NOTE: [A] psx-pc: in HUD pixels with D2_SetHud, as the two functions below
 int StringWidth(unsigned char *string)
 {
 	int width;
@@ -132,10 +166,10 @@ int StringWidth(unsigned char *string)
 			width += fontinfo[AsciiTable[chr]].width;
 	}
 
-	return width;
+	return TextWidth(width);
 }
 
-// [0x5C864] [D]
+// [0x5C864] [D] [A]
 // StringWidth inlined
 void PrintStringRightAligned(char *pString, int x, int y)
 {
@@ -154,11 +188,12 @@ void PrintStringRightAligned(char *pString, int x, int y)
 			width += fontinfo[AsciiTable[chr]].width;
 	}
 
-	PrintString(pString, x - width, y);
+	PrintString(pString, x - TextWidth(width), y);
 }
 
-// [0x5C8F4] [D]
+// [0x5C8F4] [D] [A]
 // StringWidth inlined; centred on the 512 pixels wide screen
+// NOTE: [A] psx-pc: on the 640 of the HUD with D2_SetHud
 void PrintStringCentred(char *pString, short y)
 {
 	unsigned char *next;
@@ -176,7 +211,7 @@ void PrintStringCentred(char *pString, short y)
 			width += fontinfo[AsciiTable[chr]].width;
 	}
 
-	PrintString(pString, (512 - width) >> 1, y);
+	PrintString(pString, ((D2_GetHud() != D2_HUD_OFF ? HUD_SCREEN_W : 512) - TextWidth(width)) >> 1, y);
 }
 
 // [0x5C99C] [D] [A]
@@ -322,20 +357,59 @@ int SetCLUT16Flags(unsigned short clutId, unsigned short mask, unsigned char tra
 // NOTE: [A] psx-pc: drawn through Glide (game/draw2d.c): each SPRT is a D2_AddSprite at OT index 0
 // (DrawPrim with gShowMap: D2_DRAWPRIM), the off-screen POLY_FT3 that sets the font tpage a
 // D2_AddDrawMode. The current == 0 test (no draw buffers yet) is left out: the PC drawing has no DB.
+// NOTE: [A] psx-pc: the glyphs are as high as the PC ones (FONT_ASPECT), in the middle of their line;
+// so in PrintStringFeature and DrawNameEntryChars. With D2_SetHud x, y and the result are those of the
+// PC HUD (640 x 480), the glyphs as large as the PC ones.
 int PrintString(char *string, int x, int y)
 {
 	unsigned int index;
 	unsigned int chr;
 	int width;
+	int total;
 	int showMap = gShowMap;
+	char *next;
+	float scaleX, scaleY;
+	float step;
+	float top;
 
-	width = x;
-
-	while ( (chr = (unsigned char)*string++) != 0 )
+	if ( D2_GetHud() != D2_HUD_OFF )
 	{
+		scaleX = HUD_FONT_W;
+		scaleY = HUD_FONT_H;
+		step = HUD_FONT_STEP;
+		top = y + HUD_FONT_TOP;
+	}
+	else
+	{
+		scaleX = 1.0f;
+		scaleY = 1.0f;
+		step = 1.0f;
+		top = (float)y;
+		D2_SetTextLine(y + FONT_MIDDLE, FONT_ASPECT);
+	}
+
+	width = 0;
+
+	for ( next = string; (chr = (unsigned char)*next) != 0; next++ )
+	{
+		index = AsciiTable[chr];
+		if ( index == 255 )
+			index = AsciiTable[63];
+
+		width += chr == 32 ? 6 : fontinfo[index].width;
+	}
+
+	total = width;
+
+	/* [A] from the last glyph: the command added last is drawn first, so each glyph is drawn over the
+	   shadow of the one before it, which it overlaps on the HUD space */
+	while ( next != string )
+	{
+		chr = (unsigned char)*--next;
+
 		if ( chr == 32 )
 		{
-			width += 6;
+			width -= 6;
 			continue;
 		}
 
@@ -343,19 +417,20 @@ int PrintString(char *string, int x, int y)
 		if ( index == 255 )
 			index = AsciiTable[63];
 
-		D2_AddSprite(showMap != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, width, fontinfo[index].offy + y,	/* DrawPrim / addPrim */
-			fontinfo[index].width, fontinfo[index].height,
-			fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontclutid,
-			D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+		width -= fontinfo[index].width;
 
-		width += fontinfo[index].width;
+		D2_AddSpriteF(showMap != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, x + width * step, top + fontinfo[index].offy * scaleY,	/* DrawPrim / addPrim */
+			fontinfo[index].width * scaleX, fontinfo[index].height * scaleY,
+			fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontinfo[index].width, fontinfo[index].height, fontclutid,
+			D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
 	}
 
 	/* Invisible polygon that terminates the glyph list in the OT: it sets the font tpage. */
 	D2_AddDrawMode(0, fonttpage);
 	D2_End();
+	D2_ResetTextLine();
 
-	return width;
+	return x + TextWidth(total);
 #if 0 // the PSX code
 	SPRT *font;
 	POLY_FT3 *null;
@@ -432,7 +507,8 @@ int PrintString(char *string, int x, int y)
 // [0x5CF10] [D] [A]
 // The digits 0-9, '/' and ':' of the digit texture: 0-5 in the upper row, the rest below.
 // NOTE: [A] psx-pc: each SPRT is a D2_AddSprite at OT index 0, the null POLY_FT3 a D2_AddDrawMode
-// (Glide, game/draw2d.c).
+// (Glide, game/draw2d.c). x, y and the result are those of the PC HUD (D2_SetHud, 640 x 480), the
+// digits HUD_DIGIT_W x HUD_DIGIT_H a texel.
 int PrintDigit(short x, short y, char *string)
 {
 	unsigned char *next;
@@ -443,6 +519,9 @@ int PrintDigit(short x, short y, char *string)
 	int vOffset;
 	int height;
 	FONT_DIGIT *pDigit;
+	int pen;		/* [A] in texels from x */
+
+	pen = 0;
 
 	while ( (chr = *string++) != 0 )
 	{
@@ -455,7 +534,7 @@ int PrintDigit(short x, short y, char *string)
 
 		pDigit = &fontDigit[digit];
 		width = pDigit->width;
-		cellWidth = (chr == ':') ? 14 : 26;
+		cellWidth = (chr == ':') ? COLON_STEP : DIGIT_STEP;
 
 		if ( (unsigned char)digit >= 6 )
 		{
@@ -468,18 +547,19 @@ int PrintDigit(short x, short y, char *string)
 			height = 28;
 		}
 
-		D2_AddSprite(0, D2_SEMITRANS, (short)(x + ((cellWidth - width) >> 1)), y, width, height,
+		D2_AddSpriteF(0, D2_SEMITRANS, x + (pen + ((cellWidth - width) >> 1)) * HUD_DIGIT_W, y + HUD_DIGIT_TOP,
+			width * HUD_DIGIT_W, height * HUD_DIGIT_H,
 			(unsigned char)(digit_texture.coords.u0 + pDigit->xOffset),
-			(unsigned char)(digit_texture.coords.v0 + vOffset),
+			(unsigned char)(digit_texture.coords.v0 + vOffset), width, height,
 			digit_texture.clutid, D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
-		x += cellWidth;
+		pen += cellWidth;
 	}
 
 	/* null polygon setting the digit tpage for the sprites above */
 	D2_AddDrawMode(0, digit_texture.tpageid);
 	D2_End();
 
-	return x;
+	return x + (int)(pen * HUD_DIGIT_W + 0.5f);
 #if 0 // the PSX code
 	unsigned char *next;
 	int chr;
@@ -553,6 +633,20 @@ int PrintDigit(short x, short y, char *string)
 #endif
 }
 
+// [A]
+// The width of string drawn by PrintDigit.
+int DigitWidth(char *string)
+{
+	int width;
+
+	width = 0;
+
+	while (*string)
+		width += (*string++ == ':') ? COLON_STEP : DIGIT_STEP;
+
+	return (int)(width * HUD_DIGIT_W + 0.5f);
+}
+
 // [0x5D164] [D] [A]
 // A scaled string (w and h are 12-bit fixed point scales) as POLY_FT4s at gFontOTIndex; '\n'
 // starts a new line. Unknown characters are skipped.
@@ -589,6 +683,7 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 			top = ((fontInfo->offy * h) >> 12) + penY;
 			bottom = top + ((fontInfo->height * h) >> 12);
 			right = penX + ((fontInfo->width * w) >> 12);
+			D2_SetTextLine(penY + FONT_MIDDLE * h / 4096.0f, FONT_ASPECT * w / h);
 			FontGlyphQuad(v, penX, top, right, bottom, fontInfo, gFontColour.r, gFontColour.g, gFontColour.b);
 			D2_AddPoly(gFontOTIndex, 4, D2_TEXTURED | (transparent ? D2_SEMITRANS : 0), fonttpage, fontclutid, v);
 
@@ -597,6 +692,7 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 	}
 
 	D2_End();
+	D2_ResetTextLine();
 	return penX;
 #if 0 // the PSX code
 	unsigned char *next;
@@ -693,6 +789,7 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 		/* NOTE: the original indexes fontinfo with the signed AsciiTable entry */
 		fontInfo = &fontinfo[(char)AsciiTable[i]];
 
+		D2_SetTextLine(y + FONT_MIDDLE, FONT_ASPECT);
 		top = fontInfo->offy + y;
 		bottom = top + fontInfo->height;
 		right = x + fontInfo->width;
@@ -714,6 +811,7 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 
 	D2_AddDrawMode(6, fonttpage);
 	D2_End();
+	D2_ResetTextLine();
 #if 0 // the PSX code
 	int x;
 	int i;

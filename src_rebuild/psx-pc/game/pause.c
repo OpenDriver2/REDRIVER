@@ -10,6 +10,7 @@
 
 #include "../dr_types.h"
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
+#include "game/draw2d.h"	/* [A] psx-pc: D2_SetHud */
 
 #define PT(x, y, just, text, r, g, b, a) { (x), (y), (just), { 0, 0, 0 }, (text), (r), (g), (b), (a) }
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
@@ -23,7 +24,16 @@
 #define PAUSE_RETURN_QUIT		2
 #define PAUSE_RETURN_REPLAY		3
 #define PAUSE_SHOWMAP_RESULT	9			/* HandlePauseMenu: the row selected when the map is closed */
-#define PAUSE_MESSAGE_Y			120			/* the controller messages */
+/* [A] psx-pc: the menus are on the 640 x 480 of the PC HUD (D2_SetHud), with the title and the rows
+   where the PC menus have them (game6.4g pause.c) */
+#define PAUSE_MESSAGE_Y			240			/* the controller messages */
+#define PAUSE_TITLE_Y			120
+#define PAUSE_ROW_Y(row)		(170 + 30 * (row))
+#define PAUSE_VALUE_X			410			/* the volumes, right of their centred rows; NOTE: guess, the PC has a sound menu */
+#define PAUSE_SURE_TITLE_Y		150			/* Are You Sure? */
+#define PAUSE_SURE_Y			200
+#define PAUSE_YES_X				272			/* ends at 310, where the PC right aligns it */
+#define PAUSE_NO_X				330
 #define PAUSE_STRING_SHOW_MAP	2			/* pauseStrings[]: the only entry read */
 
 #define REPLAY_BUFFER_SIZE		0x3E00		/* SaveReplay: the replay buffer passed to the memory card */
@@ -52,17 +62,17 @@ char *pauseStrings[13] =
 };
 PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
 {
-	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
-	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 113, 1, "Restart", 255, 255, 255, 255),
-	PT(0, 128, 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(334, 128, 0, 0, 255, 255, 255, 255),
-	PT(0, 143, 1, "Music Volume", 255, 255, 255, 255),
-	PT(334, 143, 0, 0, 255, 255, 255, 255),
-	PT(190, 158, 1, "Film Director", 255, 255, 255, 255),
-	PT(190, 173, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 188, 1, "Show Map", 255, 255, 255, 255),
-	PT(0, 203, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(5), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(6), 1, "Show Map", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(7), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
@@ -81,14 +91,14 @@ PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
 };
 PAUSE_TEXT pausetraining_text[9] =		/* 0x8C524 */
 {
-	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
-	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 113, 1, "Restart", 255, 255, 255, 255),
-	PT(0, 128, 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(324, 128, 0, 0, 255, 255, 255, 255),
-	PT(0, 143, 1, "Music Volume", 255, 255, 255, 255),
-	PT(324, 143, 0, 0, 255, 255, 255, 255),
-	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
@@ -104,16 +114,16 @@ PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
 };
 PAUSE_TEXT pausenomap_text[11] =			/* 0x8C634 */
 {
-	PT(240, 83, 1, "PAUSE", 255, 255, 64, 255),
-	PT(0, 98, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 113, 1, "Restart", 255, 255, 255, 255),
-	PT(0, 128, 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(324, 128, 0, 0, 255, 255, 255, 255),
-	PT(0, 143, 1, "Music Volume", 255, 255, 255, 255),
-	PT(324, 143, 0, 0, 255, 255, 255, 255),
-	PT(190, 158, 1, "Film Director", 255, 255, 255, 255),
-	PT(190, 173, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 188, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
+	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(5), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(6), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM pausenomap_items[10] =			/* 0x8C6E4 */
@@ -131,12 +141,12 @@ PAUSE_ITEM pausenomap_items[10] =			/* 0x8C6E4 */
 };
 PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
 {
-	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Replay", 255, 255, 255, 255),
-	PT(0, 158, 1, "Play Again", 255, 255, 255, 255),
-	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Game Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Play Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
@@ -150,12 +160,12 @@ PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
 };
 PAUSE_TEXT gameoverscore_text[7] =		/* 0x8C854 */
 {
-	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Replay", 255, 255, 255, 255),
-	PT(0, 158, 1, "Play Again", 255, 255, 255, 255),
-	PT(0, 173, 1, "Enter Score", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Game Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Play Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Enter Score", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
@@ -169,9 +179,9 @@ PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
 };
 PAUSE_TEXT practiceover_text[4] =		/* 0x8C924 */
 {
-	PT(240, 98, 1, "Game Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Play Again", 255, 255, 255, 255),
-	PT(0, 128, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Game Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Play Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM practiceover_items[3] =		/* 0x8C964 */
@@ -182,13 +192,13 @@ PAUSE_ITEM practiceover_items[3] =		/* 0x8C964 */
 };
 PAUSE_TEXT missionover_text[8] =			/* 0x8C994 */
 {
-	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Replay", 255, 255, 255, 255),
-	PT(0, 158, 1, "Save Game", 255, 255, 255, 255),
-	PT(0, 173, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 188, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Save Game", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(5), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionover_items[7] =		/* 0x8CA14 */
@@ -203,12 +213,12 @@ PAUSE_ITEM missionover_items[7] =		/* 0x8CA14 */
 };
 PAUSE_TEXT missionover_nogame_text[7] =	/* 0x8CA84 */
 {
-	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Replay", 255, 255, 255, 255),
-	PT(0, 158, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionover_nogame_items[6] =	/* 0x8CAF4 */
@@ -222,11 +232,11 @@ PAUSE_ITEM missionover_nogame_items[6] =	/* 0x8CAF4 */
 };
 PAUSE_TEXT missionover_nosave_text[6] =	/* 0x8CB54 */
 {
-	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionover_nosave_items[5] =	/* 0x8CBB4 */
@@ -239,12 +249,12 @@ PAUSE_ITEM missionover_nosave_items[5] =	/* 0x8CBB4 */
 };
 PAUSE_TEXT missionover_noreplay_text[7] =	/* 0x8CC04 */
 {
-	PT(240, 98, 1, "Mission Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Game", 255, 255, 255, 255),
-	PT(0, 158, 1, "Continue", 255, 255, 255, 255),
-	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Game", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Continue", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionover_noreplay_items[6] =/* 0x8CC74 */
@@ -258,12 +268,12 @@ PAUSE_ITEM missionover_noreplay_items[6] =/* 0x8CC74 */
 };
 PAUSE_TEXT missionfailed_text[7] =		/* 0x8CCD4 */
 {
-	PT(240, 98, 1, "Mission Failed", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Save Replay", 255, 255, 255, 255),
-	PT(0, 158, 1, "Try Again", 255, 255, 255, 255),
-	PT(0, 173, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Failed", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Try Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionfailed_items[6] =		/* 0x8CD44 */
@@ -277,11 +287,11 @@ PAUSE_ITEM missionfailed_items[6] =		/* 0x8CD44 */
 };
 PAUSE_TEXT missionfailed_noreplay_text[6] =/* 0x8CDA4 */
 {
-	PT(240, 98, 1, "Mission Failed", 255, 255, 64, 255),
-	PT(0, 113, 1, "Film Director", 255, 255, 255, 255),
-	PT(0, 128, 1, "Quick Replay", 255, 255, 255, 255),
-	PT(0, 143, 1, "Try Again", 255, 255, 255, 255),
-	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Mission Failed", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Try Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM missionfailed_noreplay_items[5] =/* 0x8CE04 */
@@ -294,10 +304,10 @@ PAUSE_ITEM missionfailed_noreplay_items[5] =/* 0x8CE04 */
 };
 PAUSE_TEXT demoover_text[5] =			/* 0x8CE54 */
 {
-	PT(240, 98, 1, "Demo Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
-	PT(0, 128, 1, "Try it", 255, 255, 255, 255),
-	PT(0, 143, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Demo Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "See it again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Try it", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM demoover_items[4] =			/* 0x8CEA4 */
@@ -309,11 +319,11 @@ PAUSE_ITEM demoover_items[4] =			/* 0x8CEA4 */
 };
 PAUSE_TEXT trainingover_text[6] =		/* 0x8CEE4 */
 {
-	PT(240, 98, 1, "Training Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
-	PT(0, 128, 1, "Retry", 255, 255, 255, 255),
-	PT(0, 143, 1, "Next", 255, 255, 255, 255),
-	PT(0, 158, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Training Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "See it again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Retry", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Next", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM trainingover_items[5] =		/* 0x8CF44 */
@@ -326,10 +336,10 @@ PAUSE_ITEM trainingover_items[5] =		/* 0x8CF44 */
 };
 PAUSE_TEXT garagetrainingover_text[5] =	/* 0x8CF94 */
 {
-	PT(240, 98, 1, "Garage Training Over", 255, 255, 64, 255),
-	PT(0, 113, 1, "See it again", 255, 255, 255, 255),
-	PT(0, 128, 1, "Retry", 255, 255, 255, 255),
-	PT(0, 143, 1, "Exit", 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Garage Training Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "See it again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Retry", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM garagetrainingover_items[4] =	/* 0x8CFE4 */
@@ -341,9 +351,9 @@ PAUSE_ITEM garagetrainingover_items[4] =	/* 0x8CFE4 */
 };
 PAUSE_TEXT areyousure_text[4] =			/* 0x8D024 */
 {
-	PT(240, 98, 1, "Are You Sure?", 255, 255, 64, 255),
-	PT(220, 113, 0, "Yes", 255, 255, 255, 255),
-	PT(260, 113, 0, "No", 255, 255, 255, 255),
+	PT(320, PAUSE_SURE_TITLE_Y, 1, "Are You Sure?", 255, 255, 64, 255),
+	PT(PAUSE_YES_X, PAUSE_SURE_Y, 0, "Yes", 255, 255, 255, 255),
+	PT(PAUSE_NO_X, PAUSE_SURE_Y, 0, "No", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM areyousure_items[3] =			/* 0x8D064 */
@@ -415,7 +425,6 @@ static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 // Only in the debug build (or with DEBUG_OPTIONS), as in REDRIVER2.
 #if defined(_DEBUG) || defined(DEBUG_OPTIONS)
 
-#define DEBUG_ROW_Y_STEP	15
 #define DEBUG_ITEMS			7		// the title and 6 rows
 
 static int debugoptions_func(void);
@@ -437,13 +446,13 @@ static PAUSE_ITEM pausedebug_items[12];
 
 static PAUSE_TEXT debug_text[DEBUG_ITEMS + 1] =
 {
-	PT(240, 83, 1, "Debug Options", 255, 255, 64, 255),
-	PT(0, 98, 1, "Complete Mission", 255, 255, 255, 255),
-	PT(0, 113, 1, "Fail Mission", 255, 255, 255, 255),
-	PT(0, 128, 1, DebugInvincibleText, 255, 255, 255, 255),
-	PT(0, 143, 1, DebugImmuneText, 255, 255, 255, 255),
-	PT(0, 158, 1, DebugGhostText, 255, 255, 255, 255),
-	PT(0, 173, 1, DebugPositionText, 255, 255, 255, 255),
+	PT(320, PAUSE_TITLE_Y, 1, "Debug Options", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Complete Mission", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Fail Mission", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, DebugInvincibleText, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, DebugImmuneText, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, DebugGhostText, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(5), 1, DebugPositionText, 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 
@@ -477,7 +486,7 @@ static void PauseAddDebugOptions(void)
 
 	/* Exit one row down */
 	pausedebug_text[11] = pause_text[10];
-	pausedebug_text[11].y = pause_text[10].y + DEBUG_ROW_Y_STEP;
+	pausedebug_text[11].y = pause_text[10].y + PAUSE_ROW_Y(1) - PAUSE_ROW_Y(0);
 	pausedebug_text[12] = pause_text[11];
 
 	pausedebug_items[11] = pause_items[10];
@@ -1055,6 +1064,7 @@ void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection)
 // [0x6C964] [D] [A]
 // NOTE: [A] psx-pc: the game's pause menu gets the Debug Options row (PauseAddDebugOptions,
 // debug build).
+// NOTE: [A] psx-pc: the menu is on the 640 x 480 of the PC HUD (D2_SetHud, PAUSE_ROW_Y).
 int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 {
 	char skipframe;
@@ -1187,14 +1197,14 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			{
 				pause_items[8].d = 9;
 				pause_items[10].u = 9;
-				pause_text[10].y = 203;
+				pause_text[10].y = PAUSE_ROW_Y(7);
 				pause_text[9].text = pauseStrings[PAUSE_STRING_SHOW_MAP];
 			}
 			else
 			{
 				pause_items[8].d = 10;
 				pause_items[10].u = 8;
-				pause_text[10].y = 188;
+				pause_text[10].y = PAUSE_ROW_Y(6);
 				pause_text[9].text = EmptyText;
 			}
 			ActiveMenu = pause_items;
@@ -1233,6 +1243,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			skipframe = 0;
 			continue;
 		}
+		D2_SetHud(D2_HUD_CENTRE);	/* [A] */
 		if ( pad_connected != 0 )
 		{
 			if ( pad_connected != -1 )
@@ -1264,6 +1275,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			SetTextColour(255, 255, 255);
 			PrintStringCentred("No Controller Connected", PAUSE_MESSAGE_Y);
 		}
+		D2_SetHud(D2_HUD_OFF);
 		if ( ActiveMenuItem != -1 )
 		{
 			ActiveMenuText[ActiveMenuItem].r = 255;

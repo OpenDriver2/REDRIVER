@@ -61,7 +61,14 @@ BOOL DrawBigCompass(IVECTOR *root);                                             
 int Long2DDistance(IVECTOR *pPoint1, IVECTOR *pPoint2);                           /* 0x67EE0 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 void MakeFullscreenMapImage(void);	/* [A] psx-pc: the full screen map in the image slots of tset.c (DrawFullscreenMap) */
-void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count, char inputRelative, int outputRelative);	/* [A] psx-pc: between the whole pixels */
+void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count, char inputRelative, int outputRelative);	/* [A] psx-pc: on the HUD space, between the whole pixels */
+/* [A] psx-pc: the overhead map where the PC has it, on its 640 x 480 HUD (D2_SetHud; the PC
+   DisplayOverlays, DisplayOverheadMap): the centre, half the size, HUD pixels a world unit */
+#define HUD_MAP_X		540
+#define HUD_MAP_Y		380
+#define HUD_MAP_HALF	64
+#define HUD_MAP_UNIT	1500		/* a map unit of the PC: a pixel of its map */
+#define HUD_MAP_SCALE	(0.0022216798f * 640.0f / HUD_MAP_UNIT)
 /* ---- end of hand-written ---- */
 
 #endif

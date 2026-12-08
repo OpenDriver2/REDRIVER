@@ -19,6 +19,7 @@
 #define HUD_TEXT_G				255
 #define HUD_TEXT_B				64
 #define HUD_VALUE_GREY			128
+#define HUD_TOTAL_Y				20		/* [A] psx-pc: the "/total" ends on the line of the count (the PC: 25, larger digits) */
 
 /* the world arrow bobs up by this much every 16 frames */
 #define TARGET_BOB_STEP			64
@@ -89,24 +90,26 @@ TARGET_ARROW_MODEL targetArrowModel[4] =
 	{ (SVECTOR *)&targetArrowVerts, (char *)&windowTargetArrowTris, 10 },
 	{ (SVECTOR *)&targetArrowVerts, "#$%#%&*#&*&')*')'(", 6 },
 };
-MISSION_TEXT_PSX CheckpointTexts[2] = { { 369, 13, "Checkpoint" }, { 369, 52, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 */
+/* NOTE: [A] psx-pc: the positions of the three tables are those of the PC (DrawGameSpecificOverlays)
+   on its 640 x 480 HUD; the Checkpoint ones are centred at x (DrawCheckpointTexts) */
+MISSION_TEXT_PSX CheckpointTexts[2] = { { 550, 10, "Checkpoint" }, { 550, 80, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 */
 /* 0x8C248 */
 MISSION_TEXT_PSX TrailblazerTexts[4] =
 {
-	{ 369, 13, "Flags" },
-	{ 369, 52, "best" },
-	{ 369, 80, "time: ", 3, (int *)((char *)&mission + 232) },
-	{ 369, 66, "flags: ", 0, (int *)((char *)&mission + 244) },
+	{ 470, 10, "Flags" },
+	{ 470, 80, "best" },
+	{ 470, 130, "time: ", 3, (int *)((char *)&mission + 232) },
+	{ 470, 105, "flags: ", 0, (int *)((char *)&mission + 244) },
 };
 /* 0x8C288 */
 MISSION_TEXT_PSX DirtTrackTexts[6] =
 {
-	{ 369, 13, "Lap" },
-	{ 369, 52, "last: ", 3, (int *)((char *)&mission + 220) },
-	{ 369, 66, "best: ", 3, (int *)((char *)&mission + 236) },
-	{ 24, 38, "Records" },
-	{ 24, 52, "lap: ", 3, (int *)((char *)&mission + 240) },
-	{ 24, 66, "race: ", 3, (int *)((char *)&mission + 232) },
+	{ 470, 10, "Lap" },
+	{ 470, 80, "last: ", 3, (int *)((char *)&mission + 220) },
+	{ 470, 105, "best: ", 3, (int *)((char *)&mission + 236) },
+	{ 16, 55, "Records" },
+	{ 16, 80, "lap: ", 3, (int *)((char *)&mission + 240) },
+	{ 16, 105, "race: ", 3, (int *)((char *)&mission + 232) },
 };
 /* 0x8C2E8 */
 COLOUR_BAND flagsColour[5] =
@@ -125,7 +128,7 @@ int CurrentGameMode = 5;	/* 0x96F80 */
 // edge when the target is off the map.
 // NOTE: [A] psx-pc: the POLY_G3 / POLY_G4 is a D2_AddPoly, the DR_TPAGE a D2_AddDrawMode, at OT index 0
 // (Glide, game/draw2d.c); drawn between the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF),
-// as the map.
+// as the map. The base is as wide as the PC one, overheadMapScale map units of the PC (HUD_MAP_UNIT).
 // The result (the primitive pointer, unused by the callers) is NULL.
 char *DrawOverheadTarget(IVECTOR *target)
 {
@@ -136,7 +139,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 	int dist, scaled;
 	D2_VERT v[4];
 	int i;
-	float pf[4][2];		/* [A] pts between the whole pixels */
+	float pf[4][2];		/* [A] pts on the HUD space */
 	float xy[8];
 
 	// the base half-width: a quarter of the target offset turned by 90 degrees
@@ -148,7 +151,7 @@ char *DrawOverheadTarget(IVECTOR *target)
 
 	map = &overlaidmaps[GameLevel];
 
-	scaled = Long2DDistance(&dummy, &pts[0]) / map->scale;
+	scaled = Long2DDistance(&dummy, &pts[0]) / HUD_MAP_UNIT;	/* [A] not map->scale */
 
 	if (scaled > overheadMapScale)
 	{
@@ -165,6 +168,8 @@ char *DrawOverheadTarget(IVECTOR *target)
 
 	for (i = 0; i < 4; i++)
 	{
+		v[i].x = 0;
+		v[i].y = 0;
 		v[i].u = 0;
 		v[i].v = 0;
 		v[i].pad = 0;
@@ -173,11 +178,6 @@ char *DrawOverheadTarget(IVECTOR *target)
 	if ((unsigned int)dist <= TARGET_ARROW_LENGTH * (unsigned int)map->scale)
 	{
 		WorldToOverheadMapPositionsF(pts, pf[0], 3, 1, 0);	/* [A] */
-		WorldToOverheadMapPositions(pts, pts, 3, 1, 0);
-
-		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
-		v[1].x = pts[2].vx; v[1].y = pts[2].vz;
-		v[2].x = pts[1].vx; v[2].y = pts[1].vz;
 
 		v[0].r = v[0].g = v[0].b = 0;
 		v[1].r = v[1].g = v[1].b = colour;
@@ -201,12 +201,6 @@ char *DrawOverheadTarget(IVECTOR *target)
 		pts[2].vz = pts[0].vz + TARGET_ARROW_LENGTH * (pts[2].vz - pts[0].vz) / dist;
 
 		WorldToOverheadMapPositionsF(pts, pf[0], 4, 1, 0);	/* [A] */
-		WorldToOverheadMapPositions(pts, pts, 4, 1, 0);
-
-		v[0].x = pts[0].vx; v[0].y = pts[0].vz;
-		v[1].x = pts[2].vx; v[1].y = pts[2].vz;
-		v[2].x = pts[1].vx; v[2].y = pts[1].vz;
-		v[3].x = pts[3].vx; v[3].y = pts[3].vz;
 
 		v[0].r = v[0].g = v[0].b = 0;
 		v[1].r = v[1].g = v[1].b = colour;
@@ -438,17 +432,54 @@ static void SetFlagsColour(COLOUR_BAND *band, int value)
 	gFontColour.b = ((4096 - t) * prev->colour.b + t * band->colour.b) >> 12;
 }
 
-// [0x6AF48] [D]
+// [A]
+// NOTE: added - the "count/total" HUD value, count right aligned at x in the colour set (Trailblazer,
+// Checkpoint and Dirt Track); inline in DrawTimer and twice in DrawMission. x, y are those of the PC.
+static int DrawCountOfTotal(int count, int total, int x, int y)
+{
+	char buffer[16];
+
+	sprintf(buffer, "%d", count);
+	PrintDigit(x - DigitWidth(buffer), y, buffer);
+
+	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+
+	if (total == MISSION_NO_LIMIT)
+		sprintf(buffer, "/~");
+	else
+		sprintf(buffer, "/%d", total);
+
+	return PrintString(buffer, x, y + HUD_TOTAL_Y);
+}
+
+// [A]
+// CheckpointTexts, centred at their x as on the PC.
+static void DrawCheckpointTexts(void)
+{
+	MISSION_TEXT_PSX *text;
+	char time[16];
+	char string[32];
+
+	text = &CheckpointTexts[0];
+	PrintString(text->text, text->x - StringWidth((unsigned char *)text->text) / 2, text->y);
+
+	text = &CheckpointTexts[1];
+	FormatTimeString(time, *text->value, 1);
+	sprintf(string, "%s%s", text->text, time);
+	PrintString(string, text->x - StringWidth((unsigned char *)string) / 2, text->y);
+}
+
+// [0x6AF48] [D] [A]
 // The Trailblazer HUD: the flag count and the total, coloured by flagsColour. counts is
 // &mission->count (counts[1] is mission->total, counts[9] mission->record_count).
+// NOTE: [A] psx-pc: on the HUD space (D2_SetHud): the count ends at x, the record is in the column of
+// the PC values (HUD_VALUE_COLUMN)
 int DrawTimer(int *counts, short x, short y)
 {
 	COLOUR_BAND *band;
-	char buffer[8], string[8];
-	short textX;
-	int len;
+	char buffer[16];
 
-	textX = DrawMissionTexts(TrailblazerTexts, 4);
+	DrawMissionTexts(TrailblazerTexts, 4);
 
 	// the record
 	// NOTE: when counts[9] is in the first band, the original reads flagsColour[-1] as the band
@@ -459,7 +490,7 @@ int DrawTimer(int *counts, short x, short y)
 	SetFlagsColour(band, counts[9]);
 
 	sprintf(buffer, "%d", counts[9]);
-	PrintString(buffer, textX, TrailblazerTexts[3].y);
+	PrintString(buffer, TrailblazerTexts[3].x + HUD_VALUE_COLUMN, TrailblazerTexts[3].y);
 
 	// the count
 	for (band = flagsColour; band->value < counts[0]; band++)
@@ -467,40 +498,7 @@ int DrawTimer(int *counts, short x, short y)
 
 	SetFlagsColour(band, counts[0]);
 
-	len = sprintf(string, "%d", counts[0]) & 0xFF;
-	textX = PrintDigit(x + 25 + 26 * (2 - len), y, string);
-
-	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
-
-	if (counts[1] == MISSION_NO_LIMIT)
-		sprintf(string, "/~");
-	else
-		sprintf(string, "/%d", counts[1]);
-
-	return PrintString(string, textX, y + 13);
-}
-
-// [A]
-// NOTE: added - the "count/total" HUD value right aligned at 407 (Checkpoint and Dirt Track); inline twice
-// in DrawMission.
-static void DrawCountOfTotal(char *buffer, int count, int total)
-{
-	short textX;
-	int len;
-
-	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
-
-	len = sprintf(buffer, "%d", count) & 0xFF;
-	textX = PrintDigit(26 * (1 - len) + 407, 24, buffer);
-
-	SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
-
-	if (total == MISSION_NO_LIMIT)
-		sprintf(buffer, "/~");
-	else
-		sprintf(buffer, "/%d", total);
-
-	PrintString(buffer, textX, 37);
+	return DrawCountOfTotal(counts[0], counts[1], x, y);
 }
 
 // [0x6B4AC] [D] [A]
@@ -508,10 +506,13 @@ static void DrawCountOfTotal(char *buffer, int count, int total)
 // stack ("+255 sec" and the MM:SS:hh time take 9 bytes).
 // NOTE: [A] psx-pc: with the rear view mirror on the screen (game/mirror.c) the timer goes to the
 // bottom left (MIRROR_TIMER_X / Y), as the PC DisplayTimer moves it there from the top middle
+// NOTE: [A] psx-pc: all of it at the PC's places on its 640 x 480 HUD (D2_SetHud): the texts of the
+// driving games (DrawGameSpecificOverlays), the timer (DisplayTimer), the bonus (DisplayTimeBonus) and
+// the messages (DrawMissionText). NOTE: guess: status_text, which the PC does not have
 void DrawMission(MISSION_PSX *pMission)
 {
 	DMSVariable *var;
-	char buffer[16], string[16];
+	char buffer[16];
 	char *message;
 	int message_var;
 	int timer;
@@ -520,34 +521,42 @@ void DrawMission(MISSION_PSX *pMission)
 	message_var = -1;
 
 	SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
+	D2_SetHud(D2_HUD_RIGHT);
 
 	switch (GameType)
 	{
 		case GT_TRAILBLAZER:
-			DrawTimer(&pMission->count, 369, 24);
+			DrawTimer(&pMission->count, 570, 25);
 			break;
 		case GT_CHECKPOINT:
-			DrawMissionTexts(CheckpointTexts, 2);
-			DrawCountOfTotal(buffer, pMission->count, pMission->total);
+			DrawCheckpointTexts();
+			SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+			DrawCountOfTotal(pMission->count, pMission->total, 550, 30);
 			break;
 		case GT_DIRTTRACK:
 			DrawMissionTexts(DirtTrackTexts, 6);
-			DrawCountOfTotal(string, pMission->lap_count, pMission->num_laps);
+			SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+			DrawCountOfTotal(pMission->lap_count, pMission->num_laps, 550, 30);
 			break;
 		case GT_SURVIVAL:
-			textX = PrintString("Best: ", 369, 13);
+			textX = PrintString("Best: ", 470, 10);
 			FormatTimeString(buffer, pMission->record_time, 1);
-			PrintString(buffer, textX, 13);
+			PrintString(buffer, textX, 10);
 			break;
 	}
 
 	if (pMission->status_text != NULL)
-		PrintString(pMission->status_text, 16, 200);
+	{
+		D2_SetHud(D2_HUD_LEFT);
+		PrintString(pMission->status_text, 16, 400);
+	}
+
+	D2_SetHud(D2_HUD_CENTRE);
 
 	if (pMission->bonus_timer != 0)
 	{
 		sprintf(buffer, "+%d sec", pMission->bonus_seconds);
-		PrintStringCentred(buffer, 50);
+		PrintStringCentred(buffer, 80);
 	}
 
 	// NOTE: from here the original reads the global mission for some fields (as here); the
@@ -560,17 +569,19 @@ void DrawMission(MISSION_PSX *pMission)
 
 		if (RearViewMirrorShown())
 		{
+			D2_SetHud(D2_HUD_LEFT);
 			textX = PrintDigit(MIRROR_TIMER_X, MIRROR_TIMER_Y, buffer);
 
 			sprintf(buffer, ":%02d", timer);
-			PrintString(buffer, textX, MIRROR_TIMER_Y + 13);
+			PrintString(buffer, textX, MIRROR_TIMER_Y + 2);
+			D2_SetHud(D2_HUD_CENTRE);
 		}
 		else
 		{
-			textX = PrintDigit(187, 24, buffer);
+			textX = PrintDigit(320 - DigitWidth(buffer) / 2, 2, buffer);
 
 			sprintf(buffer, ":%02d", timer);
-			PrintString(buffer, textX, 37);
+			PrintString(buffer, textX, 4);
 		}
 
 		SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
@@ -615,6 +626,7 @@ void DrawMission(MISSION_PSX *pMission)
 			CurrentGameMode = 3;
 
 		mission.message = NULL;
+		D2_SetHud(D2_HUD_OFF);
 		return;
 	}
 
@@ -628,10 +640,12 @@ void DrawMission(MISSION_PSX *pMission)
 			message = var->default_str;
 
 		if (message != NULL && pauseflag == 0)
-			PrintStringCentred(message, 84);
+			PrintStringCentred(message, 240);
 	}
 	else if (mission.message != NULL && pauseflag != 1)
 	{
-		PrintStringCentred(mission.message, 84);
+		PrintStringCentred(mission.message, 240);
 	}
+
+	D2_SetHud(D2_HUD_OFF);
 }
