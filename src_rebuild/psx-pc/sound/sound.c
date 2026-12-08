@@ -54,7 +54,7 @@ int vblcounter;	/* 0x97540 */
 
 // [A]
 // psx-pc: the PC sound once: the music stream with the XM ticker, the OpenAL device (the default
-// one, no EAX: the PSX reverb of the effects is not kept).
+// one, with the reverb for SetReverbState).
 static void InitHostSound(void)
 {
 	static int done;
@@ -71,7 +71,7 @@ static void InitHostSound(void)
 
 	InitSoundDevices();
 
-	if (!InitSoundSystem(0, 0, 0))
+	if (!InitSoundSystem(0, 0, 1))
 		printWarning("InitHostSound: no sound device\n");
 
 	MusicStream_PlayTicker(PSXMusic_Tick);
@@ -221,11 +221,25 @@ void ResetSound(void)
 #endif
 }
 
+// [A]
+// psx-pc: the reverb of the effects (SOUND_ENVIRONMENT_*, eax/pcsound.h), set only when it changes.
+void SetReverbEnvironment(int environment)
+{
+	static int last_environment = SOUND_ENVIRONMENT_NONE;
+
+	if (environment == last_environment)
+		return;
+
+	last_environment = environment;
+	SetSoundSystemEnvironment(environment);
+}
+
 /* [0x4D5F8] [D] [A] */
-// NOTE: [A] psx-pc: left out, the effects play dry (InitHostSound: no EAX); the music has the
-// reverb of eax/psxmusic.c.
+// NOTE: [A] psx-pc: the reverb of the PC sound engine, the SPU one (AllocateReverb) is not kept; the
+// speech (voice 9) has it too, as on the PC. The music has the reverb of eax/psxmusic.c.
 void SetReverbState(int on)
 {
+	SetReverbEnvironment(on ? SOUND_ENVIRONMENT_GARAGE : SOUND_ENVIRONMENT_NONE);
 #if 0 // the PSX code
 	int v;
 

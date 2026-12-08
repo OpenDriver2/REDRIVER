@@ -3,6 +3,7 @@
    Driver 1 PSX - level lumps, simulation step, frame render, startup and game variables.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "../dr_types.h"
@@ -392,6 +393,7 @@ int gStartReplay = 0;
 // [A] set by "-startpos <x> <z>" (host_main.c): the player start position, as REDRIVER2
 int gStartPosX = 0;
 int gStartPosZ = 0;
+int gDisplayPosition = 0;	/* [A] pause.c Debug Options */
 
 // [A] set by "-unlockall" (host_main.c): all cities and cheats open, as REDRIVER2 unlockAll
 int gUnlockAll = 0;
@@ -533,6 +535,17 @@ int driver_main(void)
 	return 0;
 }
 
+// [A]
+// NOTE: as REDRIVER2 (mdraw.c); x and z are those of -startpos.
+static void DisplayPlayerPosition(void)
+{
+	char string[48];
+
+	sprintf(string, "X: %d, Y: %d, Z: %d", car_data[0].where.t[0], car_data[0].where.t[1], car_data[0].where.t[2]);
+	SetTextColour(128, 128, 128);
+	PrintString(string, 20, 210);
+}
+
 // [0x25748] [D] [A]
 // NOTE: [A] psx-pc: the world is the PC's (DrawMap, game/draw.c) and its lists are drawn in the
 // PC frame order (glaunch.c Game_Draw): DrawWater after the cars, events and pedestrians are
@@ -649,6 +662,8 @@ void RenderGame(void)
 	{
 		DrawMission(&mission);
 	}
+	if (gDisplayPosition && !NoPlayerControl && !gShowMap)
+		DisplayPlayerPosition();	/* [A] psx-pc */
 	DrawAllTheCars();
 }
 

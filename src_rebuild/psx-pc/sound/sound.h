@@ -92,6 +92,7 @@ int CalculateVolume(int channel);                                               
 void AllocateReverb(int mode, int depth);                                       /* 0x4E840 */
 void VsyncProc(void);                                                           /* 0x4E8A8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void SetReverbEnvironment(int environment);	/* [A] psx-pc */
 /* ---- end of hand-written ---- */
 
 #endif

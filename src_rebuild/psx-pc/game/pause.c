@@ -416,7 +416,7 @@ static void SelectMenu(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 #if defined(_DEBUG) || defined(DEBUG_OPTIONS)
 
 #define DEBUG_ROW_Y_STEP	15
-#define DEBUG_ITEMS			6		// the title and 5 rows
+#define DEBUG_ITEMS			7		// the title and 6 rows
 
 static int debugoptions_func(void);
 static int debug_complete_func(void);
@@ -424,10 +424,12 @@ static int debug_fail_func(void);
 static int debug_invincible_func(void);
 static int debug_immune_func(void);
 static int debug_ghost_func(void);
+static int debug_position_func(void);
 
 static char DebugInvincibleText[32];
 static char DebugImmuneText[32];
 static char DebugGhostText[32];
+static char DebugPositionText[32];
 
 // the game's pause menu (pause_text / pause_items) with the Debug Options row above Exit
 static PAUSE_TEXT pausedebug_text[13];
@@ -441,17 +443,19 @@ static PAUSE_TEXT debug_text[DEBUG_ITEMS + 1] =
 	PT(0, 128, 1, DebugInvincibleText, 255, 255, 255, 255),
 	PT(0, 143, 1, DebugImmuneText, 255, 255, 255, 255),
 	PT(0, 158, 1, DebugGhostText, 255, 255, 255, 255),
+	PT(0, 173, 1, DebugPositionText, 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 
 static PAUSE_ITEM debug_items[DEBUG_ITEMS] =
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
-	PI(default_selfunc, default_unselfunc, debug_complete_func, 1, 1, 5, 2),
+	PI(default_selfunc, default_unselfunc, debug_complete_func, 1, 1, 6, 2),
 	PI(default_selfunc, default_unselfunc, debug_fail_func, 2, 2, 1, 3),
 	PI(default_selfunc, default_unselfunc, debug_invincible_func, 3, 3, 2, 4),
 	PI(default_selfunc, default_unselfunc, debug_immune_func, 4, 4, 3, 5),
-	PI(default_selfunc, default_unselfunc, debug_ghost_func, 5, 5, 4, 1),
+	PI(default_selfunc, default_unselfunc, debug_ghost_func, 5, 5, 4, 6),
+	PI(default_selfunc, default_unselfunc, debug_position_func, 6, 6, 5, 1),
 };
 
 // [A]
@@ -460,6 +464,7 @@ static void DebugOptionsText(void)
 	sprintf(DebugInvincibleText, "Invincibility %s", gInvincibleCar ? "On" : "Off");
 	sprintf(DebugImmuneText, "Immunity %s", gPlayerImmune ? "On" : "Off");
 	sprintf(DebugGhostText, "Player Ghost %s", playerghost ? "On" : "Off");
+	sprintf(DebugPositionText, "Display Position %s", gDisplayPosition ? "On" : "Off");
 }
 
 // [A]
@@ -580,6 +585,14 @@ static int debug_immune_func(void)
 static int debug_ghost_func(void)
 {
 	playerghost ^= 1;
+	DebugOptionsText();
+	return ActiveMenuItem;
+}
+
+// [A]
+static int debug_position_func(void)
+{
+	gDisplayPosition ^= 1;
 	DebugOptionsText();
 	return ActiveMenuItem;
 }

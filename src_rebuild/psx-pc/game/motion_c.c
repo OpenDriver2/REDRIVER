@@ -216,6 +216,8 @@ static void Ped_Corner(VECTOR4 *out, const VECTOR4 *e, float ox, float oy)
 // the previous pedestrian's values). The part lists are assumed not to do that.
 // NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view, DrawMirrorPedestrians) no round
 // shadow is added (the effects list of the frame is drawn already).
+// NOTE: [A] psx-pc: all the parts and the head model up to DETAIL_DISTANCE, as the PC; the PSX had
+// the head model up to a quarter of switch_detail_distance, a sprite from there.
 void DrawCiv(PEDESTRIAN *pPed, int index)
 {
 	int frame, numBones, numProjected, partIndex;
@@ -334,10 +336,10 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	while (part != NULL)
 	{
 		// far away the head, the upper arm and both thighs are left out
-		if (scratchpad.ped.depth[0] < switch_detail_distance ||
+		if (scratchpad.ped.depth[0] < DETAIL_DISTANCE ||
 			(partIndex != 0 && partIndex != 3 && partIndex != 8 && partIndex != 11))
 		{
-			if (part->model == NULL || (switch_detail_distance >> 2) < scratchpad.ped.depth[0])
+			if (part->model == NULL || DETAIL_DISTANCE < scratchpad.ped.depth[0])
 			{
 				TEXTURE_DETAILS *texture;
 				unsigned int clut, tpage, uv0, uv1, uv2, uv3;

@@ -1003,6 +1003,17 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 #endif
 }
 
+// [A]
+// NOTE: [A] psx-pc: the view depth from which a car is drawn with its low detail model: the PC's
+// (DETAIL_DISTANCE), where the PSX one is not farther (GameLevel 2).
+static int Car_DetailDistance(void)
+{
+	if (GameLevel == 2)
+		return switch_detail_distance * LOD_LEVEL2_SCALE;
+
+	return DETAIL_DISTANCE;
+}
+
 // [0x3A698] [D] [A]
 // NOTE: D1 takes the car id and the model slot (civilian_ai_data model; 0 for the player).
 // slot != 0 uses the HD damage dump and no lighting, slot 0 (the player model) places the
@@ -1013,6 +1024,9 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 // DrawCar draws it with DrawCarModel) in place of RenderModel; the writes RenderModel does to the
 // game globals are kept (gTempCarUVPtr steps once per polygon, transparent = 0). The game-state
 // writes (drawCarMat, the water, the lights) and MulMatrix0 are unchanged.
+// NOTE: [A] psx-pc: the low detail car from the PC distance (Car_DetailDistance). Between the PSX
+// distance and it the car is only drawn: the smoke, the fire (rand) and the water are the game's
+// and stay within the PSX distance.
 void DrawCar(int id, int slot)
 {
 	int modelSlot;
@@ -1020,6 +1034,7 @@ void DrawCar(int id, int slot)
 	int visibility;
 	int WheelSpeed;
 	int detailDistance;
+	int drawOnly;			/* [A] psx-pc: past the PSX detail distance */
 	int i;
 	CAR_DATA *cp;
 	CIV_STATE *ai;
@@ -1124,6 +1139,8 @@ void DrawCar(int id, int slot)
 			(&drawCarMat[id].m[0][0])[i] >>= 2;
 	}
 
+	drawOnly = 0;
+
 	if (id == 0)
 	{
 		PlayerCarFX(car_data, 0);
@@ -1133,7 +1150,9 @@ void DrawCar(int id, int slot)
 		// LOD switching
 		detailDistance = GameLevel == 2 ? switch_detail_distance * LOD_LEVEL2_SCALE : switch_detail_distance;
 
-		if (pos.vz > detailDistance || gForceLowDetailCars != 0)
+		drawOnly = pos.vz > detailDistance;
+
+		if (pos.vz > Car_DetailDistance() || gForceLowDetailCars != 0)
 		{
 			lowModel = gCarLowModelPtr[cosmeticsIndex];
 			gTempCarUVPtr = gTempLDCarUVDump[cosmeticsIndex];
@@ -1165,6 +1184,9 @@ void DrawCar(int id, int slot)
 		}
 	}
 
+	if (drawOnly)
+		goto model;
+
 	WheelSpeed = cp->speed << 13;
 
 	if (cp->totalDamage >= MaxPlayerDamage)
@@ -1192,6 +1214,7 @@ void DrawCar(int id, int slot)
 			AddExhaustSmoke(id, WheelSpeed, cp->damage[0] > ENGINE_HEAVY_DAMAGE || cp->damage[1] > ENGINE_HEAVY_DAMAGE);
 	}
 
+model:
 	if (modelSlot != 0)
 	{
 		// NOTE: the HD dump has rows for the civilian cars 1-24 only.
@@ -1200,7 +1223,11 @@ void DrawCar(int id, int slot)
 	}
 	else
 	{
-		if (ROADS_GetRouteData(cp->location.vx, cp->location.vz, &route))
+		if (drawOnly)
+		{
+			PlaceShadowForCar(id);
+		}
+		else if (ROADS_GetRouteData(cp->location.vx, cp->location.vz, &route))
 		{
 			if (GameLevel != 1 && (modelpointers[route.type]->shape_flags & SHAPE_FLAG_WATER) && cp->location.vy < WATER_DEPTH)
 			{
@@ -2485,7 +2512,6 @@ void InitCarCosmetics(void)
 static void DrawMirrorCar(int id, int slot, int palette)
 {
 	int cosmeticsIndex;
-	int detailDistance;
 	int FrontWheelIncrement, BackWheelIncrement;
 	int i;
 	CAR_DATA *cp;
@@ -2554,9 +2580,7 @@ static void DrawMirrorCar(int id, int slot, int palette)
 
 	Car_ViewPos(pos.vx, pos.vy, pos.vz, &view);
 
-	detailDistance = GameLevel == 2 ? switch_detail_distance * LOD_LEVEL2_SCALE : switch_detail_distance;
-
-	if (id != MISSION_CAR_ID && (view.vz > (float)detailDistance || gForceLowDetailCars != 0))
+	if (id != MISSION_CAR_ID && (view.vz > (float)Car_DetailDistance() || gForceLowDetailCars != 0))
 	{
 		lowModel = gCarLowModelPtr[cosmeticsIndex];
 		gTempCarUVPtr = gTempLDCarUVDump[cosmeticsIndex];

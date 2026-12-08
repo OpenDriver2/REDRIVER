@@ -4128,6 +4128,8 @@ static int lensflare_sun_pixels;
 // same screen bounds; lensflare_buffer is not read.
 // NOTE: guess: flare_col = the pixels of the test * 116 / 64: an uncovered sun counts as a grab
 // all white (the 116 shorts the count reads on the host).
+// NOTE: [A] psx-pc: no flare where the sun is not drawn (rain, GameLevel 3): the PSX had no white
+// pixels to count there, the sun test only tells that nothing is in front of it.
 void DrawLensFlare(void)
 {
 	static char last_attempt_failed;
@@ -4169,7 +4171,7 @@ void DrawLensFlare(void)
 	/* how much of the sun was visible: the sun test of last frame */
 	flare_col = 0;
 
-	if (last_attempt_failed == 0)
+	if (last_attempt_failed == 0 && gRainCount == 0 && GameLevel != 3)
 		flare_col = lensflare_sun_pixels * 116 / 64;
 
 	dx = pos.vx - FLARE_SCREEN_CX;

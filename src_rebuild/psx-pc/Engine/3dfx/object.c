@@ -633,7 +633,8 @@ static void DrawTileModes(MODEL *model, unsigned int modes, int first, int near_
 // NOTE: [A] psx-pc: a tile (tile.c DrawTILES): the LOD by the view depth z (building_near_dist,
 // building_far_dist, Low2LowerDetailTable / Low2HighDetailTable), then far: a flat model as one
 // quad or Tile1x1 (modes of word 0x24); near: PlotBuildingModel below 2000, else a flat model as
-// its 3x3 grid or TileNxN (modes of word 0x28, the subdivision words from 0x2C)
+// its 3x3 grid or TileNxN (modes of word 0x28, the subdivision words from 0x2C). The distances are
+// set so that the far ones are not used (glaunch.c TILE_DETAIL_DISTANCE)
 static void DrawTileModel(MODEL *model, float depth, int clip)
 {
 	unsigned int *words;

@@ -46,6 +46,7 @@
 #define MAX_AL_CHANNELS		20
 #define MAX_AL_BUFFERS		160		// [A] psx-pc: 80; MAX_SAMPLES of eax/pcsound.c
 #define MAX_AL_DEVICES		8
+#define NUM_REVERB_SLOTS	2		// [A] psx-pc
 
 #define SPEED_OF_SOUND		343.3f	// m/s, what DirectSound assumes
 
@@ -71,6 +72,7 @@ typedef struct AL_SOUND_CHANNEL
 {
 	ALuint source;
 	int sample;		// -1: nothing attached, what a NULL lpDSBuffer is in eax/directsound.c
+	float distance;	// [A] psx-pc: to the listener, 0 for a 2D sound (SetReverbSend)
 } AL_SOUND_CHANNEL;
 
 void InitOpenAL(void);
@@ -111,7 +113,14 @@ static ALCint al_output_mode;			// of al_device
 static AL_SOUND_CHANNEL SoundChannels[MAX_AL_CHANNELS];
 static AL_SOUND_BUFFER SoundBuffers[MAX_AL_BUFFERS];
 static ALuint reverb_effect;
-static ALuint reverb_slot;
+
+// [A] psx-pc: two slots: the sounds go to one, the other rings out with the environment before
+static ALuint reverb_slots[NUM_REVERB_SLOTS];
+static int reverb_environments[NUM_REVERB_SLOTS];	// in the slots
+static int reverb_current;				// the slot of the sounds
+static int reverb_on;					// 0: the sounds don't go there
+static ALuint reverb_filter;			// [A] psx-pc: of the sends, SetReverbSend
+static float listener_position[3];		// [A] psx-pc: in OpenAL coordinates
 
 // [A] psx-pc: the speaker mode of the PC options (0 stereo)
 int gAudioSpeakerMode;
@@ -142,6 +151,20 @@ static const float environment_params[7][3] = {
 	{ 0.417f, 0.4f, 0.666f },
 	{ 0.652f, 2.886f, 0.25f },
 };
+
+// [A] psx-pc: the late reverb gain, the reflections gain and the HF decay ratio of the environments
+// under a roof, in place of the values above and of the preset.
+// NOTE: set by ear, not from the PC: with its volumes the tunnel is too quiet and the garage can't be
+// heard over the engine. The tunnel has half the gains of the sewer pipe preset.
+static const float garage_params[3] = { 1.5f, 0.9375f, 0.8f };
+static const float tunnel_params[3] = { 1.6236f, 0.8194f, 0.25f };
+
+// [A] psx-pc: the reverb carries this much further than the sound: at a distance it is as loud as it
+// would be this many times nearer. A send can only take away, so the effect is this much louder and the
+// send of a near sound that much quieter (SetReverbSend). The gain of the presets is 0.3162, with this
+// it has to stay below 1.
+// NOTE: our own value, not from the PC
+#define REVERB_REACH	2.5f
 
 // [A]
 // Adds a device to SoundDevices, the name cut to 31 characters with "..." as in
@@ -223,41 +246,63 @@ static void CreateReverb(void)
 
 	alGenEffects(1, &reverb_effect);
 	alEffecti(reverb_effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB);
-	alGenAuxiliaryEffectSlots(1, &reverb_slot);
+	alGenAuxiliaryEffectSlots(NUM_REVERB_SLOTS, reverb_slots);
+
+	reverb_environments[0] = SOUND_ENVIRONMENT_NONE;
+	reverb_environments[1] = SOUND_ENVIRONMENT_NONE;
+	reverb_current = 0;
+	reverb_on = 0;
 
 	if (alGetError() == AL_NO_ERROR)
 		return;
 
 	LogQuick("OpenAL: no EFX reverb");
 
-	if (reverb_slot)
-		alDeleteAuxiliaryEffectSlots(1, &reverb_slot);
+	if (reverb_slots[0])
+		alDeleteAuxiliaryEffectSlots(NUM_REVERB_SLOTS, reverb_slots);
 
 	if (reverb_effect)
 		alDeleteEffects(1, &reverb_effect);
 
-	reverb_slot = 0;
+	reverb_slots[0] = 0;
+	reverb_slots[1] = 0;
 	reverb_effect = 0;
 }
 
 // [A]
 // All sounds, 2D ones too: the frontend's are 2D and EAX reverberates them. The send leaves out
 // MONO_CENTRE_GAIN, which makes up for panning that the reverb doesn't go through.
-static void SendToReverb(const ALuint *sources)
+// [A] psx-pc: the level of the send follows the distance to the listener (0 for a 2D sound), see
+// REVERB_REACH; nothing goes there with the reverb off.
+static void SetReverbSend(int channel)
 {
-	ALuint filter;
-	int i;
+	float reach;
 
-	alGenFilters(1, &filter);
-	alFilteri(filter, AL_FILTER_TYPE, AL_FILTER_LOWPASS);
-	alFilterf(filter, AL_LOWPASS_GAIN, 1.0f / MONO_CENTRE_GAIN);
-	alFilterf(filter, AL_LOWPASS_GAINHF, 1.0f);
+	if (reverb_slots[0] == 0)
+		return;
 
-	for (i = 0; i < MAX_AL_CHANNELS; i++)
-		alSource3i(sources[i], AL_AUXILIARY_SEND_FILTER, reverb_slot, 0, filter);
+	reach = SoundChannels[channel].distance / al_min_distance;
+
+	if (reach < 1.0f)
+		reach = 1.0f;
+	else if (reach > REVERB_REACH)
+		reach = REVERB_REACH;
+
+	if (!reverb_on)
+		reach = 0.0f;
 
 	// a source keeps a copy of the filter
-	alDeleteFilters(1, &filter);
+	alFilterf(reverb_filter, AL_LOWPASS_GAIN, reach / (REVERB_REACH * MONO_CENTRE_GAIN));
+	alSource3i(SoundChannels[channel].source, AL_AUXILIARY_SEND_FILTER, reverb_slots[reverb_current], 0, reverb_filter);
+}
+
+// [A]
+static void SendToReverb(void)
+{
+	int i;
+
+	for (i = 0; i < MAX_AL_CHANNELS; i++)
+		SetReverbSend(i);
 }
 
 // [A]
@@ -374,14 +419,22 @@ int InitOpenALSystem(int device)
 		SoundChannels[i].source = sources[i];
 		SoundChannels[i].sample = -1;
 
+		SoundChannels[i].distance = 0.0f;
+
 		alSourcef(sources[i], AL_MAX_GAIN, MONO_CENTRE_GAIN);
 	}
 
 	if (EnableEAX)
 		CreateReverb();
 
-	if (reverb_slot)
-		SendToReverb(sources);
+	if (reverb_slots[0])
+	{
+		alGenFilters(1, &reverb_filter);
+		alFilteri(reverb_filter, AL_FILTER_TYPE, AL_FILTER_LOWPASS);
+		alFilterf(reverb_filter, AL_LOWPASS_GAINHF, 1.0f);
+
+		SendToReverb();
+	}
 
 	InitOpenAL();
 
@@ -438,14 +491,19 @@ void OpenAL_CloseAudio(void)
 		}
 	}
 
-	if (reverb_slot)
-		alDeleteAuxiliaryEffectSlots(1, &reverb_slot);
+	if (reverb_slots[0])
+		alDeleteAuxiliaryEffectSlots(NUM_REVERB_SLOTS, reverb_slots);
 
 	if (reverb_effect)
 		alDeleteEffects(1, &reverb_effect);
 
-	reverb_slot = 0;
+	if (reverb_filter)
+		alDeleteFilters(1, &reverb_filter);
+
+	reverb_slots[0] = 0;
+	reverb_slots[1] = 0;
 	reverb_effect = 0;
+	reverb_filter = 0;
 }
 
 // [A]
@@ -512,38 +570,81 @@ void OpenAL_SetWorldStats(float distanceFactor, float minDistance, float maxDist
 
 	alSpeedOfSound(al_speed_of_sound);
 	alDopplerFactor(dopplerFactor);
+
+	// [A] psx-pc: the reverb loses level with the distance in metres; with a metre per unit (the default)
+	// it fades much faster than the sound itself
+	alListenerf(AL_METERS_PER_UNIT, distanceFactor);
 }
 
 // [A]
 // The preset with the three values EAX 1.0 sets on top of it, translated as OpenAL Soft translates
 // EAX 1.0: volume is the late reverb gain, damping the HF decay ratio.
+// [A] psx-pc: the garage and the tunnel are louder (garage_params, tunnel_params). A new environment
+// goes into the other slot and the old one rings out; so it does with SOUND_ENVIRONMENT_OUTSIDE, which
+// only stops the sends. SOUND_ENVIRONMENT_NONE cuts the reverb off.
 void OpenAL_SetEnvironment(int environment)
 {
 	const EFXEAXREVERBPROPERTIES *reverb;
 	const float *params;
+	const float *roof_params;
+	float late_gain;
+	float reflections_gain;
 	float damping;
+	int i;
 
 	if (reverb_effect == 0)
 		return;
+
+	reverb_on = environment >= 0;
+
+	if (environment == SOUND_ENVIRONMENT_NONE)
+	{
+		for (i = 0; i < NUM_REVERB_SLOTS; i++)
+		{
+			alAuxiliaryEffectSloti(reverb_slots[i], AL_EFFECTSLOT_EFFECT, AL_EFFECT_NULL);
+			reverb_environments[i] = SOUND_ENVIRONMENT_NONE;
+		}
+	}
+
+	if (reverb_on && reverb_environments[reverb_current] != environment)
+		reverb_current ^= 1;
+
+	SendToReverb();
+
+	// off, or back in the environment the slot still has
+	if (!reverb_on || reverb_environments[reverb_current] == environment)
+		return;
+
+	reverb_environments[reverb_current] = environment;
 
 	reverb = &environments[environment];
 	params = environment_params[environment];
 
 	// 0 in the underwater environment, below what EFX takes: the effect would keep the last value
 	damping = params[2] < AL_EAXREVERB_MIN_DECAY_HFRATIO ? AL_EAXREVERB_MIN_DECAY_HFRATIO : params[2];
+	late_gain = params[0];
+	reflections_gain = reverb->flReflectionsGain;
+
+	if (environment == SOUND_ENVIRONMENT_GARAGE || environment == SOUND_ENVIRONMENT_TUNNEL)
+	{
+		roof_params = environment == SOUND_ENVIRONMENT_GARAGE ? garage_params : tunnel_params;
+		late_gain = roof_params[0];
+		reflections_gain = roof_params[1];
+		damping = roof_params[2];
+	}
 
 	alEffectf(reverb_effect, AL_EAXREVERB_DENSITY, reverb->flDensity);
 	alEffectf(reverb_effect, AL_EAXREVERB_DIFFUSION, reverb->flDiffusion);
-	alEffectf(reverb_effect, AL_EAXREVERB_GAIN, reverb->flGain);
+	alEffectf(reverb_effect, AL_EAXREVERB_GAIN, reverb->flGain * REVERB_REACH);
 	alEffectf(reverb_effect, AL_EAXREVERB_GAINHF, reverb->flGainHF);
 	alEffectf(reverb_effect, AL_EAXREVERB_GAINLF, reverb->flGainLF);
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_TIME, params[1]);
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_HFRATIO, damping);
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_LFRATIO, reverb->flDecayLFRatio);
-	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_GAIN, reverb->flReflectionsGain);
+	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_GAIN, reflections_gain);
 	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_DELAY, reverb->flReflectionsDelay);
 	alEffectfv(reverb_effect, AL_EAXREVERB_REFLECTIONS_PAN, reverb->flReflectionsPan);
-	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_GAIN, params[0]);
+	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_GAIN, late_gain);
 	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_DELAY, reverb->flLateReverbDelay);
 	alEffectfv(reverb_effect, AL_EAXREVERB_LATE_REVERB_PAN, reverb->flLateReverbPan);
 	alEffectf(reverb_effect, AL_EAXREVERB_ECHO_TIME, reverb->flEchoTime);
@@ -557,7 +658,7 @@ void OpenAL_SetEnvironment(int environment)
 	alEffecti(reverb_effect, AL_EAXREVERB_DECAY_HFLIMIT, reverb->iDecayHFLimit);
 
 	// the slot takes a copy of the effect
-	alAuxiliaryEffectSloti(reverb_slot, AL_EFFECTSLOT_EFFECT, reverb_effect);
+	alAuxiliaryEffectSloti(reverb_slots[reverb_current], AL_EFFECTSLOT_EFFECT, reverb_effect);
 }
 
 // [A]
@@ -739,6 +840,8 @@ int OpenAL_DuplicateSample(int sample, int channel)
 	alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
 	alSourcef(source, AL_REFERENCE_DISTANCE, al_min_distance);
 	alSourcef(source, AL_MAX_DISTANCE, al_max_distance);
+	SoundChannels[channel].distance = 0.0f;
+	SetReverbSend(channel);
 
 	return 1;
 }
@@ -779,7 +882,11 @@ static void ScaleVelocity(float *x, float *y, float *z)
 // [A]
 void OpenAL_SetListenerPosition(float x, float y, float z)
 {
-	alListener3f(AL_POSITION, x, y, AL_Z(z));
+	listener_position[0] = x;
+	listener_position[1] = y;
+	listener_position[2] = AL_Z(z);
+
+	alListenerfv(AL_POSITION, listener_position);
 }
 
 // [A]
@@ -874,14 +981,23 @@ void OpenAL_SetChannelFrequency(int channel, int frequency)
 void OpenAL_SetChannelPosition(int channel, float x, float y, float z)
 {
 	ALint relative;
+	float dx, dy, dz;
 
 	if (SoundChannels[channel].sample == -1)
 		return;
 
 	alGetSourcei(SoundChannels[channel].source, AL_SOURCE_RELATIVE, &relative);
 
-	if (!relative)
-		alSource3f(SoundChannels[channel].source, AL_POSITION, x, y, AL_Z(z));
+	if (relative)
+		return;
+
+	alSource3f(SoundChannels[channel].source, AL_POSITION, x, y, AL_Z(z));
+
+	dx = x - listener_position[0];
+	dy = y - listener_position[1];
+	dz = AL_Z(z) - listener_position[2];
+	SoundChannels[channel].distance = sqrtf(dx * dx + dy * dy + dz * dz);
+	SetReverbSend(channel);
 }
 
 // [A]
@@ -920,6 +1036,8 @@ void OpenAL_SetChannelMode(int channel, int mode)
 		alSource3f(source, AL_VELOCITY, 0.0f, 0.0f, 0.0f);
 		alSourcef(source, AL_ROLLOFF_FACTOR, 0.0f);
 		alSourcef(source, AL_DOPPLER_FACTOR, 0.0f);
+		SoundChannels[channel].distance = 0.0f;
+		SetReverbSend(channel);
 	}
 	else
 	{

@@ -27,6 +27,11 @@ The PSX drawing code named below is in `src_rebuild/psx/` (psx-pc no longer has 
 | Sprites | `SHAPE_FLAG_SPRITE` | `game/draw.c` Asm_PlotSprite: camera-facing quads, `SPR_TPAGE` / `SPR_CLUT`; shadows by day (addSpriteShadow) |
 | Generic | cars, smashables, events, ... | `game/draw.c` PlotMDL_less_than_128 / RenderModel: the type byte `& 0x1F`, `PolySizes` (draw.c), the handlers DrawPOLY*_1/_2 (draw.c 0x89FFC table) |
 
+The detail distances are the PC's: the tiles have no low detail (`building_near_dist` /
+`building_far_dist`, set in `game/glaunch.c`), the low detail cars and pedestrians start at view
+depth 15000 (`DETAIL_DISTANCE`, `game/camera.h`; the PSX 10000). The smoke, fire and water of a car
+still end at the PSX distance: they use `rand` and change the game state.
+
 The textures of a polygon are a PSX texture page and CLUT (`texture_pages[]`, `texture_cluts[][]`,
 the tpage word: bits 0-4 the page area, 5-6 ABR, 7-8 the colour mode).
 

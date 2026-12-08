@@ -30,8 +30,18 @@ the PSX game code stay as they are. No SPU emulation.
   keeps their room. The XM calls take `PSXMusic_Lock`; with `Song_ID == -1` they are left out.
 - `GameLoop` calls `VsyncProc` twice after the frame wait. `SwapDrawBuffers` calls `UpdateSound`.
 - Check done: `-replay 1 -stepdump` (900 steps), two runs the same.
-- Not done: XA, the reverb of the effects (`SetReverbState`, `AllocateReverb` are left out; the
-  music has the EFX reverb of psxmusic.c), the frontend frames (no `UpdateSound` there yet).
+- The reverb of the effects (`SetReverbEnvironment`): `SoundTasks` turns it on under a roof as the PC
+  does (`GetCameraEnvironment`: a model above the camera or the road has `MODEL_FLAG_INDOORS`; the PSX
+  models do not have the cover boxes the PC looks for). A tunnel (sections longer than wide) has the
+  PC's environment 6 (sewer pipe), a garage 3 (parking lot); the PC has 6 in both, the PSX a
+  reverb in `GameLevel` 2 only. Both are louder than the PC's volumes make them (`garage_params`,
+  `tunnel_params` in `eax/alsound.c`, our own values), and
+  the reverb carries 2.5 times further than the sound (`REVERB_REACH`; the send of each source follows
+  its distance). `AL_METERS_PER_UNIT` has to be set, or OpenAL fades the reverb far too soon. At
+  the exit only the sends stop and the reverb rings out (`SOUND_ENVIRONMENT_OUTSIDE`); another
+  environment goes into a second effect slot, so the first one rings out too. Elsewhere the effects
+  are dry, as on the PSX (the PC has environment 1). The music keeps the EFX reverb of psxmusic.c.
+- Not done: XA, the SPU reverb modes (`AllocateReverb`), the frontend frames (no `UpdateSound` there yet).
 
 ## The step reads the sound state
 

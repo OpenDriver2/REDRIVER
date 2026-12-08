@@ -12,6 +12,9 @@
 
 #include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
 
+/* [A] psx-pc: the road and ground tiles in full detail at any distance, as the PC, which has no low
+   detail ones; the PSX building_near_dist was 7000, building_far_dist 9000 */
+#define TILE_DETAIL_DISTANCE	0x7FFFFFFF
 
 /* Data in address order. */
 /* 0x8671C */
@@ -347,6 +350,7 @@ static void FadeOutWithDrawGame(int *oldPause)
 // NOTE: [A] psx-pc: VsyncProc (the vertical blank callback of the PSX sound) twice a game frame,
 // after the frame wait, Fast Forward too: the channel times are the same in every run
 // (docs/psx_pc_sound.md).
+// NOTE: [A] psx-pc: no low detail tiles (TILE_DETAIL_DISTANCE).
 void GameLoop(void)
 {
 	int copCar;
@@ -451,8 +455,8 @@ void GameLoop(void)
 		}
 frameSetup:
 		lis_pos = camera_position;
-		building_near_dist = 7000;
-		building_far_dist = 9000;
+		building_near_dist = TILE_DETAIL_DISTANCE;
+		building_far_dist = TILE_DETAIL_DISTANCE;
 		FrAng = 500 - ((5 * (scr_z - 256)) >> 4);
 		if ( gTimeInWater == 0 || gSinkingTimer < 100 )
 		{

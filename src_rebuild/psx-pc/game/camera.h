@@ -83,6 +83,9 @@ void InitialiseFlyBy(int mission);                                              
 void InitFlyByBars(void);                                                       /* 0x6DEC0 */
 void DrawFlyByBars(void);                                                       /* 0x6E040 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* [A] psx-pc: the view depth up to which cars and pedestrians are drawn in full detail: the PC's
+   15000 in place of the PSX 10000, farther with the zoom as switch_detail_distance */
+#define DETAIL_DISTANCE		(switch_detail_distance + 5000)
 /* ---- end of hand-written ---- */
 
 #endif

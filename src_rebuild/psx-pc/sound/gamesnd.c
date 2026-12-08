@@ -5,6 +5,7 @@
 
 #include "../dr_types.h"
 #include "eax/xmplay.h"		// [A] psx-pc: the XM player of the PC side (eax/xmplay.c)
+#include "eax/pcsound.h"	// [A] psx-pc: SOUND_ENVIRONMENT_*
 #include "eax/psxmusic.h"	// [A] psx-pc: PSXMusic_Lock, the XM player runs on the stream thread
 #include "xmcompat.h"
 
@@ -24,6 +25,10 @@ DR_SIZE(GEAR_DESC, 20);
 
 
 /* NOTE: VOICES.BLK load buffer at 0x80100000; outside this folder. */
+
+/* [A] psx-pc: GetCameraEnvironment */
+#define COVER_HEIGHT			2000	/* how far below its roof an indoor model covers */
+#define COVER_MAX_RADIUS		3000
 
 /* ControlCarRevs */
 #define FREE_REVS				20000	/* the revs of an engine running free (wheelspin, rear wheels up) */
@@ -416,17 +421,153 @@ void DoDopplerSFX(void)
 	}
 }
 
+// [A]
+// The environment in an indoor model, SOUND_ENVIRONMENT_NONE if the camera is not below its top and
+// inside the box of its vertices.
+// NOTE: guess: a tunnel is made of long sections (1500 x 3000, the entrance 4500 x 1500), the ceilings
+// of the garages of square tiles; so it is in all the cities.
+static int GetModelEnvironment(CELL_OBJECT *cop, MODEL *model)
+{
+	IMATRIX *mat;
+	SVECTOR *vert;
+	int dx, dy, dz;
+	int x, z;
+	int minx, maxx, minz, maxz, top;
+	int i;
+
+	dx = camera_position.vx - cop->pos.vx;
+	dy = camera_position.vy - cop->pos.vy;
+	dz = camera_position.vz - cop->pos.vz;
+
+	if (ABS(dx) > model->bounding_sphere || ABS(dz) > model->bounding_sphere || model->num_vertices == 0)
+		return SOUND_ENVIRONMENT_NONE;
+
+	// as CameraCollisionCheck
+	mat = &matrixtable[cop->yang & 0x3F];
+	x = (dx * mat->m[0][0] + dz * mat->m[2][0]) / 4096;
+	z = (dx * mat->m[0][2] + dz * mat->m[2][2]) / 4096;
+
+	vert = (SVECTOR *)model->vertices;
+	minx = maxx = vert->vx;
+	minz = maxz = vert->vz;
+	top = vert->vy;
+
+	for (i = 1, vert++; i < model->num_vertices; i++, vert++)
+	{
+		minx = MIN(minx, vert->vx);
+		maxx = MAX(maxx, vert->vx);
+		minz = MIN(minz, vert->vz);
+		maxz = MAX(maxz, vert->vz);
+		top = MIN(top, vert->vy);
+	}
+
+	// y points down; a wall (no width) is never above
+	if (x <= minx || x >= maxx || z <= minz || z >= maxz || dy < top || dy > top + COVER_HEIGHT)
+		return SOUND_ENVIRONMENT_NONE;
+
+	if (maxx - minx >= 2 * (maxz - minz) || maxz - minz >= 2 * (maxx - minx))
+		return SOUND_ENVIRONMENT_TUNNEL;
+
+	return SOUND_ENVIRONMENT_GARAGE;
+}
+
+// [A]
+// The environment of the camera: a tunnel or a garage when it is under a roof (the PC
+// CheckForUnderCover looks for the cover boxes of the indoor models; the PSX models have none): an
+// indoor model is above it, or the road is one, the test DoWeather makes for the rain (the road of the
+// San Francisco tunnels and of some garages is an ordinary one). The models larger than
+// COVER_MAX_RADIUS are the hills and houses around an entrance.
+// NOTE: guess: with only the road it stays what it was, else a road of the traffic is a tunnel (below
+// a bridge).
+// In the open it is SOUND_ENVIRONMENT_OUTSIDE: the reverb rings out after the exit.
+static int GetCameraEnvironment(void)
+{
+	static int last_environment = SOUND_ENVIRONMENT_NONE;
+	ROUTE_DATA route;
+	CELL_OBJECT *cop;
+	MODEL *model;
+	int cellx, cellz;
+	int x, z;
+	int regx, regz;
+	int barrel;
+	int cell;
+	int environment;
+
+	if (GameLevel == 2)
+		return SOUND_ENVIRONMENT_GARAGE;
+
+	cellx = (camera_position.vx + units_across_halved) / cell_size;
+	cellz = (camera_position.vz + units_down_halved) / cell_size;
+
+	for (x = MAX(cellx - 1, 0); x <= cellx + 1 && x < cells_across; x++)
+	{
+		for (z = MAX(cellz - 1, 0); z <= cellz + 1 && z < cells_down; z++)
+		{
+			regx = x / region_size;
+			regz = z / region_size;
+			barrel = (regx & 1) + 2 * (regz & 1);
+
+			if (RoadMapRegions[barrel] != regx + regz * (cells_across / region_size))
+				continue;
+
+			cell = cell_ptrs[barrel * region_size * region_size + x % region_size + (z % region_size) * region_size];
+
+			for (; cell != 0xFFFF; cell = cells[cell].next)
+			{
+				cop = (CELL_OBJECT *)cell_objects + cells[cell].num;
+				model = modelpointers[cop->type];
+
+				if (model == NULL || (model->flags2 & MODEL_FLAG_INDOORS) == 0 || model->bounding_sphere > COVER_MAX_RADIUS)
+					continue;
+
+				environment = GetModelEnvironment(cop, model);
+
+				if (environment != SOUND_ENVIRONMENT_NONE)
+				{
+					last_environment = environment;
+					return environment;
+				}
+			}
+		}
+	}
+
+	if (ROADS_GetRouteData(camera_position.vx, camera_position.vz, &route))
+	{
+		model = modelpointers[route.type];
+
+		if (model != NULL && (model->flags2 & MODEL_FLAG_INDOORS))
+		{
+			if (last_environment == SOUND_ENVIRONMENT_NONE)
+			{
+				if (ROADS_GetRoadOrJunction(camera_position.vx, camera_position.vz) < 0)
+					last_environment = SOUND_ENVIRONMENT_GARAGE;
+				else
+					last_environment = SOUND_ENVIRONMENT_TUNNEL;
+			}
+
+			return last_environment;
+		}
+	}
+
+	last_environment = SOUND_ENVIRONMENT_NONE;
+	return SOUND_ENVIRONMENT_OUTSIDE;
+}
+
 /* [0x4CF50] [D] [A] */
 // NOTE: sound: D2 SoundTasks; cop music once FelonyRating >= 659, listener
 // velocity from the player car, engine/idle/siren channels and speech channel 9.
 // NOTE: [A] psx-pc: XM_SetSongPos with the lock and only with a song set up (xmplay.c would index
 // its tables with -1)
+// NOTE: [A] psx-pc: the reverb under a roof, as the PC SoundTasks, but another one in a garage than in
+// a tunnel; the PSX has it in GameLevel 2 only (GameInit).
 void SoundTasks(void)
 {
 	unsigned short pos;
 	CAR_DATA *cp;
 	int count;
 	int sample;
+
+	SetReverbEnvironment(GetCameraEnvironment());
 
 	if (copmusic == 0 && FelonyRating >= 659)
 	{

@@ -16,6 +16,12 @@ extern SOUND_CALLBACKS SoundCalls;
 extern DSOUND_CARD_INFO SoundDevices[];
 extern int num_soundcards;
 extern int EnableEAX;
+
+// [A] psx-pc: SetSoundSystemEnvironment, the ones used of the table in eax/alsound.c
+#define SOUND_ENVIRONMENT_OUTSIDE	(-2)	// dry, the reverb rings out
+#define SOUND_ENVIRONMENT_NONE		(-1)	// dry at once
+#define SOUND_ENVIRONMENT_GARAGE	3		// EAX parking lot; the PC does not use it
+#define SOUND_ENVIRONMENT_TUNNEL	6		// EAX sewer pipe, the PC's under any roof (SoundTasks)
 extern float gEffectsVolume;	// [A] psx-pc: the PC gMasterVolume
 
 // functions

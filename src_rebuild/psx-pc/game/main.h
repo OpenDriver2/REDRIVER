@@ -56,6 +56,7 @@ void nullsub_12(void);
 void nullsub_5(void);
 extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) */
 extern int gStartPosZ;
+extern int gDisplayPosition;	/* [A] the player position on the screen, as REDRIVER2 (pause.c Debug Options) */
 extern int gUnlockAll;		/* [A] -unlockall, as REDRIVER2 unlockAll */
 extern int gStartInMotel;	/* [A] psx-pc: the command line of host_main.c */
 extern int gStartMission;
