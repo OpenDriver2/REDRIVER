@@ -9,10 +9,17 @@
 
 /* NOTE: file-local layouts, from psx/types/game.h and the IDB type dump. */
 
-// [0x6E39C] [D]
+// [0x6E39C] [D] [A]
+// NOTE: Pursuit and Getaway have no high score table; the original reads address 8 then
+// and ignores the value. On the PC that read crashes, so return first.
 void SetGameTargetFromHighScore(unsigned int *target, int type, HISCORE_ENTRY *table)
 {
 	unsigned int score;
+
+#ifndef PSX
+	if ( table == NULL )
+		return;
+#endif
 
 	score = table->score;
 	if ( type == 18 )
@@ -66,20 +73,22 @@ int MakeTrailblazerScore(int time, int flags)
 // [0x6E4CC] [D]
 int GetTrailblazerScorePosition(int packedScore, HISCORE_TABLE *scoreTable)
 {
-	HISCORE_TABLE *endTable;
+	HISCORE_ENTRY *entry;
+	HISCORE_ENTRY *endEntry;
 	int position;
 	unsigned int flagsMask;
 	int entryScore;
 	int compare;
 
-	endTable = scoreTable + 1;
+	entry = scoreTable->entry;
+	endEntry = entry + 5;
 	position = 0;
-	if ( scoreTable < &scoreTable[1] )
+	if ( entry < endEntry )
 	{
 		flagsMask = packedScore & 0xFE000000;
 		do
 		{
-			entryScore = scoreTable->entry[0].score;
+			entryScore = entry->score;
 			compare = -1;
 			if ( (entryScore & 0xFE000000) >= flagsMask )
 			{
@@ -93,12 +102,12 @@ int GetTrailblazerScorePosition(int packedScore, HISCORE_TABLE *scoreTable)
 			}
 			if ( compare == -1 )
 				break;
-			scoreTable = scoreTable + 12;
+			++entry;
 			++position;
 		}
-		while ( scoreTable < endTable );
+		while ( entry < endEntry );
 	}
-	if ( scoreTable != endTable )
+	if ( entry != endEntry )
 		return position;
 	return -1;
 }
@@ -110,9 +119,8 @@ int GetSurvivalScorePosition(int time, HISCORE_TABLE *scoreTable)
 
 	for ( i = 0; i < 5; ++i )
 	{
-		if ( scoreTable->entry[0].score < time )
+		if ( scoreTable->entry[i].score < time )
 			break;
-		scoreTable = scoreTable + 12;
 	}
 	if ( i != 5 )
 		return i;
@@ -120,24 +128,22 @@ int GetSurvivalScorePosition(int time, HISCORE_TABLE *scoreTable)
 }
 
 // [0x6E598] [D]
+// result is three words: the time, its position (or -1) and the best lap (-1: no lap record).
 int GetTimeTrialScorePosition(int time, int bestLap, HISCORE_TABLE *scoreTable, int *result)
 {
 	int position;
-	HISCORE_TABLE *cursor;
 
 	position = 0;
-	cursor = scoreTable;
 	do
 	{
-		if ( time < cursor->entry[0].score )
+		if ( time < scoreTable->entry[position].score )
 			break;
 		++position;
-		cursor = cursor + 12;
 	}
 	while ( position < 5 );
 	if ( position == 5 )
 		position = -1;
-	if ( bestLap >= scoreTable[1].entry[0].score )
+	if ( bestLap >= ((HISCORE_TABLE_LAP *)scoreTable)->bestlap.score )
 		result[2] = -1;
 	else
 		result[2] = bestLap;
@@ -153,9 +159,8 @@ int GetCheckpointScorePosition(int time, HISCORE_TABLE *scoreTable)
 
 	for ( i = 0; i < 5; ++i )
 	{
-		if ( time < scoreTable->entry[0].score )
+		if ( time < scoreTable->entry[i].score )
 			break;
-		scoreTable = scoreTable + 12;
 	}
 	if ( i != 5 )
 		return i;
@@ -167,8 +172,7 @@ int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 {
 	HISCORE_TABLE *table;
 	int position;
-	int trailblazerScore;
-	int unused;
+	int result[3];		// see GetTimeTrialScorePosition
 
 	table = 0;
 	if ( gameType == 18 )
@@ -185,7 +189,7 @@ int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 
 	if ( table == 0 )
 		return 0;
-	unused = -1;
+	result[2] = -1;
 	if ( gameType == 18 )
 	{
 		position = GetCheckpointScorePosition(*score, table);
@@ -198,7 +202,7 @@ int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 		{
 			position = -1;
 			if ( gameType == 22 )
-				position = GetTimeTrialScorePosition(*score, *(int *)(score[1] + 28), table, &trailblazerScore);
+				position = GetTimeTrialScorePosition(*score, *(int *)(score[1] + 28), table, result);
 		}
 	}
 	else
@@ -206,11 +210,11 @@ int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 		position = -1;
 		if ( gameType == 17 )
 		{
-			trailblazerScore = MakeTrailblazerScore(*score, *(int *)score[1]);
-			position = GetTrailblazerScorePosition(trailblazerScore, table);
+			result[0] = MakeTrailblazerScore(*score, *(int *)score[1]);
+			position = GetTrailblazerScorePosition(result[0], table);
 		}
 	}
-	if ( position == -1 && unused == -1 )
+	if ( position == -1 && result[2] == -1 )
 		return 0;
 	return 1;
 }

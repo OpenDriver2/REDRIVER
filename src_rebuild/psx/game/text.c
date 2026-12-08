@@ -447,10 +447,13 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 	return penX;
 }
 
-// [0x5D4C0] [D]
+// [0x5D4C0] [D] [A]
 // The name entry keyboard: characters 0..123 in rows from startX to maxX, the selected one red.
 // flags 1 (the high score name entry) leaves out '"', '\'' and '`'; other non-zero flags draw
 // nothing but the texture page packet.
+// NOTE: [A] characters without a glyph (AsciiTable 255) are skipped on the PC: the original reads
+// fontinfo[-1] for them, unused zero memory on the PlayStation (zero size, nothing to see), but
+// other data here, which drew white boxes over the keyboard.
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags)
 {
 	int x;
@@ -472,6 +475,11 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 	{
 		if (flags != 0 && (flags != 1 || i == '"' || i == '\'' || i == '`'))
 			continue;
+
+#ifndef PSX
+		if (AsciiTable[i] == 255)
+			continue;
+#endif
 
 		// NOTE: the original indexes fontinfo with the signed AsciiTable entry
 		fontInfo = &fontinfo[(signed char)AsciiTable[i]];
