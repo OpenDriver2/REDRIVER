@@ -13,6 +13,10 @@ enum
 	PSX_BUTTONS
 };
 
+// the binds of the game: the PSX buttons, then those of the PC that are several of them
+#define INPUT_LOOK_BEHIND	PSX_BUTTONS			// L2 and R2, as the PC LookBehind
+#define INPUT_BINDS			(PSX_BUTTONS + 1)
+
 // the game controller binds that are not buttons
 #define INPUT_BIND_NONE				(-1)
 #define INPUT_BIND_TRIGGER_LEFT		(-2)

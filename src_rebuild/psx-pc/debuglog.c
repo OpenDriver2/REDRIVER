@@ -4,7 +4,7 @@
  *
  * LogQuick and LogTimestamp come from the PC debug.c (game6.4g/debug.c, Driver_sym2.i64), the
  * log header from the PC WinMain (game6.4g/shell.c). printMsg / printInfo / printWarning /
- * printError (driver.h) write to the console and to the log through DebugLogPrintf.
+ * printError (driver.h) write to stdout (if redirected) and to the log through DebugLogPrintf.
  */
 
 #include <stdio.h>
@@ -76,7 +76,7 @@ void LogHeader(void)
 }
 
 // [A]
-// NOTE: printMsg / printInfo / printWarning / printError: the console and the log, one LogQuick
+// NOTE: printMsg / printInfo / printWarning / printError: stdout and the log, one LogQuick
 // line per call (a trailing newline is dropped, LogQuick adds its own).
 void DebugLogPrintf(const char *fmt, ...)
 {

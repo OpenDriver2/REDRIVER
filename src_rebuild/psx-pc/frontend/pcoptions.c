@@ -387,8 +387,8 @@ static FE_BUTTON controls_menufunc[2] =
 
 static int controls_selection = 0;
 
-// the game actions and their PSX buttons (input.h PSX_*), in the order of the screen
-#define PC_ACTIONS		12
+// the game actions and their binds (input.h PSX_*, INPUT_LOOK_BEHIND), in the order of the screen
+#define PC_ACTIONS		13
 
 typedef struct PC_ACTION
 {
@@ -408,14 +408,16 @@ static PC_ACTION pc_actions[PC_ACTIONS] =
 	{ "Horn", PSX_R1 },
 	{ "Look Left", PSX_L2 },
 	{ "Look Right", PSX_R2 },
+	{ "Look Behind", INPUT_LOOK_BEHIND },
 	{ "Change View", PSX_SELECT },
 	{ "Pause", PSX_START },
 };
 
-// two columns of PC_ROWS actions (the PC keymap screen), Reset and Accept under them
-#define PC_ROWS			(PC_ACTIONS / 2)
+// two columns of PC_ROWS actions (the PC keymap screen; the second may be shorter), Reset and Accept
+// under them
+#define PC_ROWS			((PC_ACTIONS + 1) / 2)
 #define BINDS_TOP		190
-#define BINDS_STEP		25
+#define BINDS_STEP		22
 #define BINDS_RESET		(PC_ACTIONS * 2 + 1)	// the text items after the title and the actions
 #define BINDS_ACCEPT	(PC_ACTIONS * 2 + 2)
 
@@ -427,7 +429,7 @@ static int binds_selection = 0;
 static int binds_device = 0;		// 0 the keyboard, 1 the game controller
 
 // the binds put back when the screen is left with triangle
-static int binds_saved[PSX_BUTTONS];
+static int binds_saved[INPUT_BINDS];
 
 // [A]
 // The name of a game controller bind on the screen.
@@ -698,10 +700,10 @@ static int SelectPCBinds(int device)
 		if (i < PC_ACTIONS)
 		{
 			// left / right to the other column, up / down in the column, then Reset / Accept
-			button->l = (unsigned char)((i + PC_ROWS) % PC_ACTIONS);
+			button->l = (unsigned char)(i < PC_ROWS ? MIN(i + PC_ROWS, PC_ACTIONS - 1) : i - PC_ROWS);
 			button->r = button->l;
 			button->u = (unsigned char)(i % PC_ROWS == 0 ? PC_ACTIONS + 1 : i - 1);
-			button->d = (unsigned char)(i % PC_ROWS == PC_ROWS - 1 ? PC_ACTIONS : i + 1);
+			button->d = (unsigned char)(i == PC_ROWS - 1 || i == PC_ACTIONS - 1 ? PC_ACTIONS : i + 1);
 		}
 		else
 		{
@@ -712,7 +714,7 @@ static int SelectPCBinds(int device)
 		}
 	}
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	for (i = 0; i < INPUT_BINDS; i++)
 		binds_saved[i] = device == 0 ? Input_GetKeyBind(i) : Input_GetPadBind(i);
 
 	SetPCBindOptions();
@@ -736,7 +738,7 @@ static int SelectPCBinds(int device)
 	if (result == -1)
 	{
 		// each saved bind is its button's only one, so setting them in turn takes nothing from the others
-		for (i = 0; i < PSX_BUTTONS; i++)
+		for (i = 0; i < INPUT_BINDS; i++)
 		{
 			if (device == 0)
 				Input_SetKeyBind(i, binds_saved[i]);

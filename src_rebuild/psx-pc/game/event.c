@@ -268,7 +268,7 @@ void SetUpEvents(int level, int loadModels)
 			}
 			else
 			{
-				printf("Model %s was not found\n", ev->modelName);
+				printInfo("Model %s was not found\n", ev->modelName);
 			}
 		}
 

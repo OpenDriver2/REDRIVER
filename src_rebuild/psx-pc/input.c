@@ -17,13 +17,14 @@
 #include "input.h"
 #include "utils/ini.h"
 
-// keys of each button, up to two; 0 is no key
+// keys of each bind (PSX_*, INPUT_LOOK_BEHIND), up to two; 0 is no key
 typedef struct
 {
-	SDL_Scancode keys[PSX_BUTTONS][2];
+	SDL_Scancode keys[INPUT_BINDS][2];
 } KEY_MAPPING;
 
-// the psx-port config.ini [kbcontrols_game]: the defaults of gameKeys
+// the psx-port config.ini [kbcontrols_game]: the defaults of gameKeys; S is L3 there, which the
+// game does not use
 static const KEY_MAPPING defaultGameKeys =
 {
 	{
@@ -36,13 +37,14 @@ static const KEY_MAPPING defaultGameKeys =
 		{ SDL_SCANCODE_UP },			// cross
 		{ SDL_SCANCODE_DOWN },		// square
 		{ SDL_SCANCODE_C },			// select
-		{ SDL_SCANCODE_S },			// L3
+		{ 0 },						// L3
 		{ SDL_SCANCODE_RETURN },		// R3
 		{ SDL_SCANCODE_ESCAPE },		// start
 		{ 0 },						// up
 		{ SDL_SCANCODE_RIGHT },		// right
 		{ 0 },						// down
 		{ SDL_SCANCODE_LEFT },		// left
+		{ SDL_SCANCODE_S },			// look behind
 	}
 };
 
@@ -94,13 +96,17 @@ static const int defaultPadButtons[PSX_BUTTONS] =
 	SDL_CONTROLLER_BUTTON_DPAD_LEFT,		// left
 };
 
-static int padButtons[PSX_BUTTONS];
+// look behind; taken from R3, which the game does not use
+#define DEFAULT_PAD_LOOK_BEHIND		SDL_CONTROLLER_BUTTON_RIGHTSTICK
 
-// the names of the buttons in config.ini (the psx-port's)
-static const char *buttonNames[PSX_BUTTONS] =
+static int padButtons[INPUT_BINDS];
+
+// the names of the binds in config.ini (the buttons the psx-port's)
+static const char *buttonNames[INPUT_BINDS] =
 {
 	"l2", "r2", "l1", "r1", "triangle", "circle", "cross", "square",
 	"select", "l3", "r3", "start", "up", "right", "down", "left",
+	"lookbehind",
 };
 
 #define TRIGGER_THRESHOLD	16000
@@ -162,6 +168,16 @@ static int PadBindDown(SDL_GameController *controller, int bind)
 	return 0;
 }
 
+// [A]
+// The PSX buttons of a bind, as bits of the pad word.
+static int BindButtons(int bind)
+{
+	if (bind == INPUT_LOOK_BEHIND)
+		return (1 << PSX_L2) | (1 << PSX_R2);
+
+	return 1 << bind;
+}
+
 // 1 while a name is typed, 2 after it until the keyboard buttons are let go (Input_SetTextMode)
 static int textMode;
 
@@ -182,12 +198,12 @@ void Input_ReadPad(PADRAW *raw, int menu)
 	keyState = SDL_GetKeyboardState(NULL);
 	word = 0;
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	for (i = 0; i < INPUT_BINDS; i++)
 	{
 		for (k = 0; k < 2; k++)
 		{
 			if (keys->keys[i][k] && keyState[keys->keys[i][k]])
-				word |= 1 << i;
+				word |= BindButtons(i);
 		}
 	}
 
@@ -202,12 +218,12 @@ void Input_ReadPad(PADRAW *raw, int menu)
 	// Alt-Enter is the full screen switch, not a button
 	if (SDL_GetModState() & KMOD_ALT)
 	{
-		for (i = 0; i < PSX_BUTTONS; i++)
+		for (i = 0; i < INPUT_BINDS; i++)
 		{
 			for (k = 0; k < 2; k++)
 			{
 				if (keys->keys[i][k] == SDL_SCANCODE_RETURN)
-					word &= ~(1 << i);
+					word &= ~BindButtons(i);
 			}
 		}
 	}
@@ -225,6 +241,9 @@ void Input_ReadPad(PADRAW *raw, int menu)
 			if (PadBindDown(controller, menu ? defaultPadButtons[i] : padButtons[i]))
 				word |= 1 << i;
 		}
+
+		if (!menu && PadBindDown(controller, padButtons[INPUT_LOOK_BEHIND]))
+			word |= BindButtons(INPUT_LOOK_BEHIND);
 
 		stickX = SDL_GameControllerGetAxis(controller, SDL_CONTROLLER_AXIS_LEFTX);
 
@@ -300,6 +319,8 @@ void Input_ResetPadBinds(void)
 
 	for (i = 0; i < PSX_BUTTONS; i++)
 		padButtons[i] = defaultPadButtons[i];
+
+	Input_SetPadBind(INPUT_LOOK_BEHIND, DEFAULT_PAD_LOOK_BEHIND);
 }
 
 // [A]
@@ -342,12 +363,16 @@ static const char *ConfigValue(ini_t *config, const char *section, const char *k
 // The game binds from config.ini: [kbcontrols_game] the SDL key names, [controls_game] the SDL
 // game controller button names or lefttrigger / righttrigger (the psx-port format); an empty value
 // is no bind, a missing one the default.
+// NOTE: a config of before INPUT_LOOK_BEHIND (or the psx-port's) does not have it: its default is
+// taken from L3 / R3, but not from a button the game uses.
 void Input_LoadConfig(ini_t *config)
 {
 	char buf[64];
 	const char *value;
 	SDL_Scancode key;
 	SDL_GameControllerButton button;
+	int look_key;
+	int look_pad;
 	int i;
 
 	Input_ResetBinds();
@@ -355,7 +380,10 @@ void Input_LoadConfig(ini_t *config)
 	if (!config)
 		return;
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	look_key = gameKeys.keys[INPUT_LOOK_BEHIND][0];
+	look_pad = padButtons[INPUT_LOOK_BEHIND];
+
+	for (i = 0; i < INPUT_BINDS; i++)
 	{
 		value = ConfigValue(config, "kbcontrols_game", buttonNames[i], buf, sizeof(buf));
 
@@ -381,30 +409,52 @@ void Input_LoadConfig(ini_t *config)
 			}
 		}
 	}
+
+	if (!ini_get(config, "kbcontrols_game", buttonNames[INPUT_LOOK_BEHIND]))
+	{
+		for (i = 0; i < PSX_BUTTONS; i++)
+		{
+			if (i != PSX_L3 && i != PSX_R3 && gameKeys.keys[i][0] == (SDL_Scancode)look_key)
+				look_key = SDL_SCANCODE_UNKNOWN;
+		}
+
+		Input_SetKeyBind(INPUT_LOOK_BEHIND, look_key);
+	}
+
+	if (!ini_get(config, "controls_game", buttonNames[INPUT_LOOK_BEHIND]))
+	{
+		for (i = 0; i < PSX_BUTTONS; i++)
+		{
+			if (i != PSX_L3 && i != PSX_R3 && padButtons[i] == look_pad)
+				look_pad = INPUT_BIND_NONE;
+		}
+
+		Input_SetPadBind(INPUT_LOOK_BEHIND, look_pad);
+	}
 }
 
 // [A]
-// The config.ini name of a PSX button (PSX_*).
+// The config.ini name of a bind (PSX_*, INPUT_LOOK_BEHIND).
 const char *Input_ButtonName(int button)
 {
 	return buttonNames[button];
 }
 
 // [A]
-// The key of a PSX button in the game (0 none).
+// The key of a bind in the game (0 none).
 int Input_GetKeyBind(int button)
 {
 	return gameKeys.keys[button][0];
 }
 
 // [A]
-// The key of a PSX button in the game; a key bound to another button is taken from it.
+// The key of a bind in the game; a key bound to another one is taken from it.
 void Input_SetKeyBind(int button, int key)
 {
 	int i;
 	int k;
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	for (i = 0; i < INPUT_BINDS; i++)
 	{
 		for (k = 0; k < 2; k++)
 		{
@@ -418,19 +468,19 @@ void Input_SetKeyBind(int button, int key)
 }
 
 // [A]
-// The game controller bind of a PSX button (INPUT_BIND_*, or an SDL_GameControllerButton).
+// The game controller button of a bind (INPUT_BIND_*, or an SDL_GameControllerButton).
 int Input_GetPadBind(int button)
 {
 	return padButtons[button];
 }
 
 // [A]
-// The game controller bind of a PSX button; one bound to another button is taken from it.
+// The game controller button of a bind; one bound to another is taken from it.
 void Input_SetPadBind(int button, int bind)
 {
 	int i;
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	for (i = 0; i < INPUT_BINDS; i++)
 	{
 		if (padButtons[i] == bind)
 			padButtons[i] = INPUT_BIND_NONE;

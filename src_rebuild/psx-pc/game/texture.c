@@ -476,5 +476,5 @@ void frontend__GetTextureDetails(char *name, TEXTURE_DETAILS *info)
 		}
 	}
 
-	printf("(details) couldn't find texture %s\n", name);
+	printInfo("(details) couldn't find texture %s\n", name);
 }

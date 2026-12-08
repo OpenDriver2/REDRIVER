@@ -29,7 +29,7 @@ workspace "OpenDriver1PSXPC"
 	filter {}
 
 project "DriverPSXPC"
-	kind "ConsoleApp"
+	kind "WindowedApp"
 	targetdir "bin_psxpc/%{cfg.buildcfg}"
 	targetname "Driver"
 
@@ -61,7 +61,7 @@ project "DriverPSXPC"
 		"dwmapi",		-- the refreshes of the display (hosttime.c)
 	}
 
-	-- main() with no console window of its own choosing, without SDL2main (as premake5.lua)
+	-- main() with no console, without SDL2main (as premake5.lua); the log is debug.log
 	entrypoint "mainCRTStartup"
 
 	linkoptions { "/SAFESEH:NO" }

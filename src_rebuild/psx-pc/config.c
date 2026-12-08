@@ -231,7 +231,7 @@ int SaveConfig(void)
 	sprintf(value, "%d", gRealTimeLights != 0);
 	Config_Set(&cfg, "render", "realTimeLights", value);
 
-	for (i = 0; i < PSX_BUTTONS; i++)
+	for (i = 0; i < INPUT_BINDS; i++)
 	{
 		// no bind is an empty value (Input_LoadConfig)
 		Config_Set(&cfg, "kbcontrols_game", Input_ButtonName(i), Input_KeyName(Input_GetKeyBind(i)));

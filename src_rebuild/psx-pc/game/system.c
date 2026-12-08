@@ -501,7 +501,7 @@ int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 		strcpy(currentfilename, namea);
 		if ( CdSearchFile(&searchFileInfo, namea) == NULL )
 		{
-			printf("can't load %s\n", namea);
+			printInfo("can't load %s\n", namea);
 		}
 	}
 
@@ -536,7 +536,7 @@ int LoadfileSeg(char *name, char *addr, int offset, int loadsize)
 	{
 		if ( ((u_int)addr & 3) != 0 )
 		{
-			printf("\naddress invalid %s \n", namea);
+			printInfo("\naddress invalid %s \n", namea);
 		}
 		CdIntToPos(sector, &pos);
 		CdControlB(CdlSetloc, (u_char *)&pos, 0);

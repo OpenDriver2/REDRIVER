@@ -33,7 +33,7 @@ int main(int argc, char **argv)
 	float farClip;
 	int i;
 
-	setvbuf(stdout, NULL, _IONBF, 0);		// the log reaches the console before a crash
+	setvbuf(stdout, NULL, _IONBF, 0);		// for a redirected stdout, there is no console
 
 	for (i = 1; i < argc; i++)
 	{
