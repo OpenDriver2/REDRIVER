@@ -402,8 +402,9 @@ int gUnlockAll = 0;
 
 #define CHEAT_OPEN			-2		/* CheatCodes[i][0] of an open cheat */
 
-// [A] the level of each Take a Ride mission (120..126), as the city menu sets it (takearide.c)
-static int takearide_levels[7] = { 0, 0, 1, 1, 3, 5, 5 };
+// [A] the level of each Take a Ride mission (120..127), as the city menu sets it (takearide.c); 127 is
+// Newcastle (cheats.c)
+static int takearide_levels[8] = { 0, 0, 1, 1, 3, 5, 5, 7 };
 
 // [0x2452c] [D] [A]
 // NOTE: the original calls _main (0x738F0) first; in this IDB that symbol is an
@@ -493,13 +494,13 @@ int driver_main(void)
 	}
 
 	// NOTE: [A] -mission: start the mission straight from the command line, without the frontend,
-	// as REDRIVER2 -mission does; for testing. Missions 120..126 are Take a Ride (their level is
+	// as REDRIVER2 -mission does; for testing. Missions 120..127 are Take a Ride (their level is
 	// the city the menu would set), anything else is GT_MISSION unless -gametype says otherwise.
 	// The level of other missions comes from -level (or the mission script LOADMAP). Missions
 	// 104..107 are Carnage, started as its menu does, with the record and the name entry.
 	if (gStartMission >= 0)
 	{
-		int takearide = gStartMission >= 120 && gStartMission <= 126;
+		int takearide = gStartMission >= 120 && gStartMission <= 127;
 
 		ReInitSystem();
 		gCurrentMissionNumber = gStartMission;

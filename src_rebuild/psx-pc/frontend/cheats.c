@@ -9,218 +9,265 @@
 #include "frontend.h"
 #include "../dr_types.h"
 
-/* Menu strings (0x1C0748..0x1C07C0), in address order. */
+/* [A] psx-pc: the menu is laid out as the PC one (game6.4g frontend/cheats.c): the title, a line for each
+   open cheat with its name at the left and its state at the right, run by HandleMenu. The PSX printed
+   them in capitals in the large font, 36 lines apart from y 150. The PSX code is in
+   psx/frontend/cheats.c */
 
-#define CHEAT_DISABLED		6	/* CheatCodes entry 6 ({3, -1}): SelectCheats closes it */
+/* the entries of CheatCodes */
+#define CHEAT_CREDITS		0
+#define CHEAT_INVINCIBILITY	1
+#define CHEAT_IMMUNITY		2
+#define CHEAT_REARWHEEL		3
+#define CHEAT_MINIS			4
+#define CHEAT_STILTS		5
+/* [A] psx-pc: entry 6 ({3, -1}), which the PSX has no use for and SelectCheats closed, is Play Newcastle
+   of the PC (playnewcastle_choosefunc): the city of the credits to drive in. MISSION.BLK has its Take a
+   Ride, mission 127, which the PSX starts only for the credits */
+#define CHEAT_NEWCASTLE		6
+#define CHEAT_ANTIPODEAN	7
+#define NUM_CHEATS			8
 
-/* 0x1CEA40: labels per CheatCodes entry; entry 6 has no effect in SelectCheats. */
-static char *cheats_names[8] =
+#define CHEAT_OPEN			-2		/* CheatCodes[i][0] of an open cheat */
+#define CHEAT_CLOSED		-3		/* [A] of a closed one without a code: no button, nor the end of a code (-1) */
+
+#define NEWCASTLE_LEVEL		7
+#define NEWCASTLE_MISSION	127
+
+/* the places of the PC */
+#define CHEATS_NAME_X		45
+#define CHEATS_STATE_X		595
+#define CHEATS_FIRST_Y		190
+#define CHEATS_LINE_STEP	24
+#define CHEATS_FONT			2		/* 3: the selected line */
+
+/* 0x1CEA40: labels per CheatCodes entry.
+   NOTE: [A] psx-pc: not in capitals, as the PC; entry 6 was "0". */
+static char *cheats_names[NUM_CHEATS] =
 {
-	"CREDITS", "INVINCIBILITY", "IMMUNITY", "REAR WHEEL",
-	"MINIS", "STILTS", "0", "ANTIPODEAN",
+	"Credits", "Invincibility", "Immunity", "Rear Wheel",
+	"Minis", "Stilts", "Play Newcastle", "Antipodean",
 };
 
-/* 0x1D2E48 / 0x1D2E50: highlighted cheat and number of open cheats. */
+/* [A] the order of the lines: the switches, then Play Newcastle and Credits, as on the PC */
+static const unsigned char cheats_order[NUM_CHEATS] =
+{
+	CHEAT_IMMUNITY, CHEAT_INVINCIBILITY, CHEAT_REARWHEEL, CHEAT_MINIS,
+	CHEAT_STILTS, CHEAT_ANTIPODEAN, CHEAT_NEWCASTLE, CHEAT_CREDITS,
+};
+
+/* 0x1D2E48 / 0x1D2E50: highlighted line and number of open cheats. */
 static int cheats_selection = 0;
 static int cheats_num_open = 0;
 
-/* [0x1C70F0] [D]
-   NOTE: frontend (pc): runs the Cheats menu. The back button counts only in a frame
-   without the cross button (the disassembly branches on 0x40 first). */
-int SelectCheats(void)
-{
-	char found = 0;
-	int i;
-	int *code;
-	int start;
-	int next;
-	int j;
+/* [A] the cheat of each line; the title, a name and a state a line, the end; the buttons */
+static int cheats_lines[NUM_CHEATS];
+static FE_TEXT cheats_textitems[2 + 2 * NUM_CHEATS];
+static FE_BUTTON cheats_menufunc[NUM_CHEATS];
 
-	cheats_num_open = 0;
-	cheats_selection = 0;
-	CheatCodes[CHEAT_DISABLED][0] = -1;	/* NOTE: closes entry 6, a one-button code (IDB was cheats_unused) */
-	if (NumCheats > 0)
+static char cheats_empty_text[4] = "";
+
+// [A]
+// The flag of a cheat that is a switch, NULL of the others.
+static int *GetCheatFlag(int cheat)
+{
+	switch (cheat)
 	{
-		code = CheatCodes[0];
-		for (i = 0; i < NumCheats; ++i, code += 14)
-		{
-			if (*code == -2)
-			{
-				if (!found)
-				{
-					found = 1;
-					cheats_selection = i;
-				}
-				++cheats_num_open;
-			}
-		}
+		case CHEAT_INVINCIBILITY:
+			return &gInvincibleCar;
+		case CHEAT_IMMUNITY:
+			return &gPlayerImmune;
+		case CHEAT_REARWHEEL:
+			return &gCheatFlags.RearWheelSteer;
+		case CHEAT_MINIS:
+			return &gCheatFlags.MiniCars;
+		case CHEAT_STILTS:
+			return &gCheatFlags.Stilts;
+		case CHEAT_ANTIPODEAN:
+			return &gCheatFlags.Australia;
 	}
-	gFrontendScreen = 6;
-	FEOpenCloseScreen(0, 0, 1);
-	for ( ;; )
+
+	return NULL;
+}
+
+// [A]
+// The state of every line (the PC SetOptionsCheats).
+static void SetOptionsCheats(void)
+{
+	int *flag;
+	int i;
+
+	for (i = 0; i < cheats_num_open; i++)
 	{
-		ReadInput();
-		if ((paddp & 0x4000) != 0)
-		{
-			start = cheats_selection++;
-			if (cheats_selection >= 8)
-				cheats_selection = 0;
-			while (CheatCodes[cheats_selection][0] != -2)
-			{
-				next = cheats_selection + 1;
-				if (start == cheats_selection)
-					break;
-				cheats_selection = next;
-				if (next >= 8)
-					cheats_selection = 0;
-			}
-		}
-		else if ((paddp & 0x1000) != 0)
-		{
-			start = cheats_selection--;
-			if (cheats_selection < 0)
-				cheats_selection = 7;
-			while (CheatCodes[cheats_selection][0] != -2)
-			{
-				next = cheats_selection - 1;
-				if (start == cheats_selection)
-					break;
-				cheats_selection = next;
-				if (next < 0)
-					cheats_selection = 7;
-			}
-		}
-		if ((paddp & 0x40) == 0)
-		{
-			if ((paddp & 0x10) != 0)
-			{
-				gFrontendScreen = 1;
-				return -1;
-			}
-		}
-		else if (cheats_num_open > 0)
-		{
-			switch (cheats_selection)
-			{
-			case 0:
-				gPlayerImmune = 0;
-				gInvincibleCar = 0;
-				GameLevel = 7;
-				gDoCredits = 1;
-				gCurrentMissionNumber = 5;
-				gCheatFlags.RearWheelSteer = 0;
-				gCheatFlags.MiniCars = 0;
-				gCheatFlags.Stilts = 0;
-				gCheatFlags.LowGravity = 0;
-				gCheatFlags.Australia = 0;
-				GameType = GT_DEMO;
-				GameStart();
-				cheats_num_open = 0;
-				if (NumCheats > 0)
-				{
-					code = CheatCodes[0];
-					for (j = 0; j < NumCheats; ++j, code += 14)
-					{
-						if (*code == -2)
-						{
-							/* NOTE: found is not reset by the original here. */
-							if (!found)
-							{
-								found = 1;
-								cheats_selection = j;
-							}
-							++cheats_num_open;
-						}
-					}
-				}
-				break;
-			case 1:
-				gInvincibleCar ^= 1;
-				break;
-			case 2:
-				gPlayerImmune ^= 1;
-				break;
-			case 3:
-				gCheatFlags.RearWheelSteer ^= 1;
-				break;
-			case 4:
-				gCheatFlags.MiniCars ^= 1;
-				break;
-			case 5:
-				gCheatFlags.Stilts ^= 1;
-				break;
-			case 7:
-				gCheatFlags.Australia ^= 1;
-				break;
-			default:
-				break;
-			}
-		}
-		DrawFrontend();
-		EndFrame();
-		SetupCheats();
+		flag = GetCheatFlag(cheats_lines[i]);
+
+		if (flag == NULL)
+			cheats_textitems[i * 2 + 2].text = cheats_empty_text;
+		else
+			cheats_textitems[i * 2 + 2].text = *flag != 0 ? "On" : "Off";
 	}
 }
 
-/* [0x1C753C] [D]
-   NOTE: frontend (pc): PC SetupCheats role - lists cheats with ON/OFF or
-   "Sorry - No Cheats Activated"; prints through two MCARD overlay text
-   functions. Translated from the disassembly because Hex-Rays' goto-based
-   loop hides which row is printed. */
-void SetupCheats(void)
+// [A]
+// HandleMenu has moved cheats_selection already: the fonts of all the lines.
+static void cheat_selfunc(int flag)
 {
-	int *flag = &gCheatFlags.RearWheelSteer;	/* rows 3.. walk the CHEATS fields */
-	int i = 0;
-	short y = 150;
-	char **name = cheats_names;
-	int *code = CheatCodes[0];
-	char *str;
+	int i;
 
-	if (NumCheats <= 0)
-		goto done;
-	for ( ;; )
+	for (i = 0; i < NUM_CHEATS; i++)
 	{
-		int before_three = i < 3;
+		cheats_textitems[i * 2 + 1].font = i == cheats_selection ? CHEATS_FONT + 1 : CHEATS_FONT;
+		cheats_textitems[i * 2 + 2].font = cheats_textitems[i * 2 + 1].font;
+	}
+}
 
-		if (*code == -2)
-		{
-			if (i == cheats_selection)
-				FESetTextParams(20, y, 1, 0, 0);
-			else
-				FESetTextParams(20, y, 0, 0, 0);
-			FEPrintString(*name);
-			if (i == 1)
-			{
-				FESetTextParams(380, y, 0, 0, 0);
-				str = gInvincibleCar ? "ON" : "OFF";
-				FEPrintString(str);
-			}
-			else if (i == 2)
-			{
-				FESetTextParams(380, y, 0, 0, 0);
-				str = gPlayerImmune ? "ON" : "OFF";
-				FEPrintString(str);
-			}
-			else if (i != 0)
-			{
-				FESetTextParams(380, y, 0, 0, 0);
-				str = *flag == 1 ? "ON" : "OFF";
-				FEPrintString(str);
-			}
-			y += 36;
-		}
-		if (!before_three)
-			++flag;
-		++name;
-		++i;
-		code += 14;
-		if (i >= NumCheats)
+// [A]
+static void cheat_unselfunc(int flag)
+{
+}
+
+// [A]
+// Starts the game set up by the caller; the menu again when it ends.
+static void StartCheatGame(void)
+{
+	FEOpenCloseScreen(0, cheats_textitems, 0);
+	GameStart();
+	gFrontendScreen = 6;
+	SetOptionsCheats();
+	FEOpenCloseScreen(0, cheats_textitems, 1);
+}
+
+// [A]
+// The switch of the PSX SelectCheats.
+static int cheat_choosefunc(void)
+{
+	int *flag;
+
+	if (cheats_num_open == 0)
+		return -1;
+
+	switch (cheats_lines[cheats_selection])
+	{
+		case CHEAT_CREDITS:
+			gPlayerImmune = 0;
+			gInvincibleCar = 0;
+			GameLevel = 7;
+			gDoCredits = 1;
+			gCurrentMissionNumber = 5;
+			gCheatFlags.RearWheelSteer = 0;
+			gCheatFlags.MiniCars = 0;
+			gCheatFlags.Stilts = 0;
+			gCheatFlags.LowGravity = 0;
+			gCheatFlags.Australia = 0;
+			GameType = GT_DEMO;
+			StartCheatGame();
+			break;
+		case CHEAT_NEWCASTLE:
+			GameLevel = NEWCASTLE_LEVEL;
+			gCurrentMissionNumber = NEWCASTLE_MISSION;
+			GameType = GT_TAKEARIDE;
+			StartCheatGame();
+			break;
+		default:
+			flag = GetCheatFlag(cheats_lines[cheats_selection]);
+			*flag ^= 1;
+			SetOptionsCheats();
 			break;
 	}
-done:
-	if (cheats_num_open == 0)
+
+	return 0;
+}
+
+/* [0x1C70F0] [D] [A]
+   NOTE: frontend (pc): runs the Cheats menu. */
+// NOTE: [A] psx-pc: as the PC function, the menu by HandleMenu (with its sounds). Always -1: the caller
+// starts a game for any other result.
+int SelectCheats(void)
+{
+	SetupCheats();
+	cheats_selection = 0;
+	FESetMenu(cheats_menufunc, cheats_num_open > 0 ? cheats_num_open : 1, 0);
+	gFrontendScreen = 6;
+	FEOpenCloseScreen(0, cheats_textitems, 1);
+
+	for ( ;; )
 	{
-		FESetTextParams(320, 240, 1, 2, 0);
-		FEPrintString("Sorry - No Cheats Activated");
+		ReadInput();
+
+		if (HandleMenu(cheats_menufunc, &cheats_selection) != 0)
+			break;
+
+		DrawFrontend();
+		DrawMenu(cheats_textitems);
+		EndFrame();
 	}
+
+	FEOpenCloseScreen(0, cheats_textitems, 0);
+	gFrontendScreen = 1;
+	return -1;
+}
+
+// [A]
+static void SetCheatText(int item, int x, int y, int font, int justify, char *text)
+{
+	FE_TEXT *t;
+
+	t = &cheats_textitems[item];
+	memset(t, 0, sizeof(*t));
+	t->x = x;
+	t->y = y;
+	t->font = font;
+	t->justify = justify;
+	t->text = text;
+	t->color.r = 255;
+	t->color.g = 255;
+	t->color.b = 255;
+	t->color.pad = 255;
+}
+
+/* [0x1C753C] [D] [A]
+   NOTE: frontend (pc): PC SetupCheats role - lists the open cheats. */
+// NOTE: [A] psx-pc: as the PC function, builds the lines of the menu once; the PSX one printed them every
+// frame, "Sorry - No Cheats Activated" without any (here the line of the PC). Play Newcastle is open when
+// the credits are; the PSX closed its entry in SelectCheats.
+void SetupCheats(void)
+{
+	int count;
+	int lines;
+	int y;
+	int i;
+
+	CheatCodes[CHEAT_NEWCASTLE][0] = CheatCodes[CHEAT_CREDITS][0] == CHEAT_OPEN ? CHEAT_OPEN : CHEAT_CLOSED;
+
+	SetCheatText(0, 40, 150, 0, 0, "Cheats:");
+
+	count = 0;
+
+	for (i = 0; i < NUM_CHEATS; i++)
+	{
+		if (CheatCodes[cheats_order[i]][0] == CHEAT_OPEN)
+			cheats_lines[count++] = cheats_order[i];
+	}
+
+	cheats_num_open = count;
+	lines = count > 0 ? count : 1;
+
+	for (i = 0; i < lines; i++)
+	{
+		y = CHEATS_FIRST_Y + i * CHEATS_LINE_STEP;
+		SetCheatText(i * 2 + 1, CHEATS_NAME_X, y, CHEATS_FONT, 0, count > 0 ? cheats_names[cheats_lines[i]] : "None Available");
+		SetCheatText(i * 2 + 2, CHEATS_STATE_X, y, CHEATS_FONT, 1, cheats_empty_text);
+
+		cheats_menufunc[i].selfunc = cheat_selfunc;
+		cheats_menufunc[i].unselfunc = cheat_unselfunc;
+		cheats_menufunc[i].choosefunc = cheat_choosefunc;
+		cheats_menufunc[i].l = i;
+		cheats_menufunc[i].r = i;
+		cheats_menufunc[i].u = i > 0 ? i - 1 : lines - 1;
+		cheats_menufunc[i].d = i < lines - 1 ? i + 1 : 0;
+	}
+
+	cheats_textitems[lines * 2 + 1].text = NULL;
+
+	SetOptionsCheats();
 }

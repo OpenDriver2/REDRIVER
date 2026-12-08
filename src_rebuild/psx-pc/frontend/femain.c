@@ -20,7 +20,7 @@
 /* 0x1CDC80..0x1CDCEC: frontend-wide state (invented names in IDA). */
 int gMenuSelectionMoved = 1;
 int frontend_move_sound = 0;
-unsigned char frontend_cheat_progress[6] = { 0 };
+unsigned char frontend_cheat_progress[8] = { 0 };	/* NOTE: [A] psx-pc: 6 in the IDB, one for each of the NumCheats */
 
 /* 0x1CDE88..0x1CDECC: frontend screen offsets and draw environment. */
 int fe_offset_x = 0;
