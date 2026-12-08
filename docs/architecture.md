@@ -481,7 +481,7 @@ The PC menus are not drawn with Glide polygons:
   a one shot past that doesn't start. The back end is a `SOUND_CALLBACKS` table, filled by `eax/alsound.c` ([A],
   not in the original, which has DirectSound 5 and EAX 1.0). OpenAL Soft: a source per channel and a buffer per
   sample, z negated (DirectSound is left handed), the inverse clamped distance model with rolloff 0.33 ([A], 1.0 in the original, softer as on the PSX), the speed of
-  sound scaled by the distance factor, changes held with `AL_SOFT_deferred_updates`, the EAX
+  sound and the reverb (`AL_METERS_PER_UNIT`) scaled by the distance factor, changes held with `AL_SOFT_deferred_updates`, the EAX
   environments as the EFX presets of the same names with the table's volume, decay and damping on
   one effect slot (`SetEnvironment`) that every channel sends to, 2D channels head relative;
   `gSoundCompatibility` and the mixer format options do nothing there, `gAudioSpeakerMode` is
