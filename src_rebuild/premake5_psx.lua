@@ -80,6 +80,7 @@ project "DriverPSX"
 		"psx/**.c",
 		"psx/**.cpp",
 		"psx/**.h",
+		"psx/driver.rc",		-- the icon
 		-- REDRIVER2-style shared headers (kept explicit so they are visible
 		-- in the IDE even if the glob above is narrowed later).
 		"psx/driver.h",
