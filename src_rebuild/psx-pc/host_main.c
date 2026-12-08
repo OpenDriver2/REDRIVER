@@ -23,7 +23,7 @@ extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_t
 // [A]
 // NOTE: the options of psx/redriver2_psxpc.cpp: -ini <file>, -motel, -mission <n>,
 // -gametype <n>, -level <n>, -replay [n], -startpos <x> <z>, -unlockall; -stepdump <file> [steps]
-// (stepdump.c); -screenshot <file> <frame> (game/system.c SwapDrawBuffers).
+// (stepdump.c); -nofmv: no videos (game/fmv.c); -screenshot <file> <frame> (game/system.c SwapDrawBuffers).
 int main(int argc, char **argv)
 {
 	ini_t *config;
@@ -44,6 +44,8 @@ int main(int argc, char **argv)
 		}
 		else if (!strcmp(argv[i], "-motel"))
 			gStartInMotel = 1;
+		else if (!strcmp(argv[i], "-nofmv"))
+			gNoFMV = 1;
 		else if (!strcmp(argv[i], "-mission") && i + 1 < argc)
 			gStartMission = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-gametype") && i + 1 < argc)

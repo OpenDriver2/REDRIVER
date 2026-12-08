@@ -5,7 +5,9 @@
  * Not an original file; see mdec.h. The bitstream: 4 halfwords (the size of the run / level data in
  * words, 0x3800, the quantisation scale, the version), then 16 bit words read from the high bit. The
  * macroblocks of 16 x 16 go down the columns, left to right; each has the 8 x 8 blocks Cr, Cb and four
- * of Y. A block is its DC in 10 bits, then the run / level codes of MPEG-1 (ISO 11172-2, table B.14).
+ * of Y. A block is its DC, then the run / level codes of MPEG-1 (ISO 11172-2, table B.14). The DC is 10
+ * bits in version 2; in version 3 its difference to the last block of the same kind (Cr, Cb, Y) in
+ * steps of 4, by the size codes of MPEG-1 (tables B.12, B.13).
  */
 
 #include <math.h>
@@ -17,6 +19,7 @@
 #define MDEC_HEADER_SIZE	8
 #define MDEC_BLOCK			64		// coefficients of a block
 #define MDEC_VLC_BITS		16		// the longest code, without its sign
+#define MDEC_DC_SIZES		9		// sizes of a DC difference, 0 .. 8 bits
 #define MDEC_PI				3.14159265358979
 
 typedef struct MDEC_CODE
@@ -33,6 +36,12 @@ typedef struct MDEC_BITS
 	int size;					// in bits
 	int pos;
 } MDEC_BITS;
+
+typedef struct MDEC_DC_CODE
+{
+	unsigned char length;
+	unsigned char code;
+} MDEC_DC_CODE;
 
 // the codes of table B.14 without the sign bit, the end of block (10) and the escape (000001)
 static const MDEC_CODE mdec_codes[111] =
@@ -65,6 +74,13 @@ static const MDEC_CODE mdec_codes[111] =
 	{ 16, 0x1A, 11, 2 }, { 16, 0x19, 12, 2 }, { 16, 0x18, 13, 2 }, { 16, 0x17, 14, 2 },
 	{ 16, 0x16, 15, 2 }, { 16, 0x15, 16, 2 }, { 16, 0x1F, 27, 1 }, { 16, 0x1E, 28, 1 },
 	{ 16, 0x1D, 29, 1 }, { 16, 0x1C, 30, 1 }, { 16, 0x1B, 31, 1 },
+};
+
+// the codes of the sizes of the DC differences of version 3: tables B.13 (Cr, Cb) and B.12 (Y)
+static const MDEC_DC_CODE mdec_dc_codes[2][MDEC_DC_SIZES] =
+{
+	{ { 2, 0x00 }, { 2, 0x01 }, { 2, 0x02 }, { 3, 0x06 }, { 4, 0x0E }, { 5, 0x1E }, { 6, 0x3E }, { 7, 0x7E }, { 8, 0xFE } },
+	{ { 3, 0x04 }, { 2, 0x00 }, { 2, 0x01 }, { 3, 0x05 }, { 3, 0x06 }, { 4, 0x0E }, { 5, 0x1E }, { 6, 0x3E }, { 7, 0x7E } },
 };
 
 // the quantisation matrix of the MDEC, by the place of the coefficient
@@ -167,6 +183,41 @@ static int GetSigned10(MDEC_BITS *bits)
 }
 
 // [A]
+// The DC difference of version 3 added to dc; luma: a block of Y. 0: a bad stream.
+static int AddDCDifference(MDEC_BITS *bits, int luma, int *dc)
+{
+	const MDEC_DC_CODE *code;
+	int size;
+	int value;
+
+	for (size = 0; size < MDEC_DC_SIZES; size++)
+	{
+		code = &mdec_dc_codes[luma][size];
+
+		if (PeekBits(bits, code->length) == code->code)
+			break;
+	}
+
+	if (size == MDEC_DC_SIZES)
+		return 0;
+
+	bits->pos += code->length;
+
+	if (size > 0)
+	{
+		value = GetBits(bits, size);
+
+		// the lower half is negative
+		if (value < 1 << (size - 1))
+			value -= (1 << size) - 1;
+
+		*dc += value * 4;
+	}
+
+	return 1;
+}
+
+// [A]
 // The inverse cosine transform, along the lines and then the columns.
 static void InverseDCT(const float *in, float *out)
 {
@@ -202,8 +253,8 @@ static void InverseDCT(const float *in, float *out)
 }
 
 // [A]
-// The 64 samples of the next block; 0: a bad stream.
-static int DecodeBlock(MDEC_BITS *bits, int scale, float *out)
+// The 64 samples of the next block with its DC dc, the bits are past it; 0: a bad stream.
+static int DecodeBlock(MDEC_BITS *bits, int dc, int scale, float *out)
 {
 	float block[MDEC_BLOCK];
 	const MDEC_CODE *code;
@@ -213,7 +264,7 @@ static int DecodeBlock(MDEC_BITS *bits, int scale, float *out)
 	int i;
 
 	memset(block, 0, sizeof(block));
-	block[0] = (float)(GetSigned10(bits) * mdec_quant[0]);
+	block[0] = (float)(dc * mdec_quant[0]);
 
 	i = 0;
 
@@ -275,12 +326,31 @@ static int Colour5(float value)
 }
 
 // [A]
-int DecodeMdecPicture(const unsigned char *data, int size, int w, int h, int stp, unsigned short *out)
+// 0 .. 255 to the 8 bits of a colour.
+static unsigned char Colour8(float value)
+{
+	if (value <= 0.0f)
+		return 0;
+
+	if (value >= 255.0f)
+		return 255;
+
+	return (unsigned char)(value + 0.5f);
+}
+
+// [A]
+// The picture as 15 bit PSX colours in out15 or as B, G, R, 255 bytes in out32, the other is NULL.
+static int DecodePicture(const unsigned char *data, int size, int w, int h, int stp, unsigned short *out15, unsigned char *out32)
 {
 	MDEC_BITS bits;
 	float block[6][MDEC_BLOCK];		// Cr, Cb, Y: top left, top right, bottom left, bottom right
+	int dc[3];						// the last of Cr, Cb, Y
 	float luma, cr, cb;
+	float r, g, b;
+	unsigned char *pixel;
+	int version;
 	int scale;
+	int kind;
 	int mx, my;
 	int x, y;
 	int i;
@@ -288,14 +358,20 @@ int DecodeMdecPicture(const unsigned char *data, int size, int w, int h, int stp
 	if (!mdec_ready)
 		InitMdecTables();
 
-	if (size < MDEC_HEADER_SIZE || (data[2] | (data[3] << 8)) != MDEC_MAGIC || (data[6] | (data[7] << 8)) != 2)
+	if (size < MDEC_HEADER_SIZE || (data[2] | (data[3] << 8)) != MDEC_MAGIC)
 		return 0;
 
 	scale = data[4] | (data[5] << 8);
+	version = data[6] | (data[7] << 8);
+
+	if (version != 2 && version != 3)
+		return 0;
 
 	bits.data = data + MDEC_HEADER_SIZE;
 	bits.size = (size - MDEC_HEADER_SIZE) / 2 * 16;
 	bits.pos = 0;
+
+	dc[0] = dc[1] = dc[2] = 0;
 
 	for (mx = 0; mx < w; mx += 16)
 	{
@@ -303,7 +379,14 @@ int DecodeMdecPicture(const unsigned char *data, int size, int w, int h, int stp
 		{
 			for (i = 0; i < 6; i++)
 			{
-				if (!DecodeBlock(&bits, scale, block[i]))
+				kind = i < 2 ? i : 2;
+
+				if (version == 2)
+					dc[kind] = GetSigned10(&bits);
+				else if (!AddDCDifference(&bits, kind == 2, &dc[kind]))
+					return 0;
+
+				if (!DecodeBlock(&bits, dc[kind], scale, block[i]))
 					return 0;
 			}
 
@@ -315,14 +398,39 @@ int DecodeMdecPicture(const unsigned char *data, int size, int w, int h, int stp
 					cr = block[0][(y >> 1) * 8 + (x >> 1)];
 					cb = block[1][(y >> 1) * 8 + (x >> 1)];
 
-					out[(my + y) * w + mx + x] = (unsigned short)(Colour5(luma + 1.402f * cr)
-						| (Colour5(luma - 0.3437f * cb - 0.7143f * cr) << 5)
-						| (Colour5(luma + 1.772f * cb) << 10)
-						| (stp ? 0x8000 : 0));
+					r = luma + 1.402f * cr;
+					g = luma - 0.3437f * cb - 0.7143f * cr;
+					b = luma + 1.772f * cb;
+
+					if (out15 != NULL)
+					{
+						out15[(my + y) * w + mx + x] = (unsigned short)(Colour5(r) | (Colour5(g) << 5)
+							| (Colour5(b) << 10) | (stp ? 0x8000 : 0));
+					}
+					else
+					{
+						pixel = out32 + ((my + y) * w + mx + x) * 4;
+						pixel[0] = Colour8(b);
+						pixel[1] = Colour8(g);
+						pixel[2] = Colour8(r);
+						pixel[3] = 255;
+					}
 				}
 			}
 		}
 	}
 
 	return 1;
+}
+
+// [A]
+int DecodeMdecPicture(const unsigned char *data, int size, int w, int h, int stp, unsigned short *out)
+{
+	return DecodePicture(data, size, w, h, stp, out, NULL);
+}
+
+// [A]
+int DecodeMdecFrame(const unsigned char *data, int size, int w, int h, unsigned char *out)
+{
+	return DecodePicture(data, size, w, h, 0, NULL, out);
 }

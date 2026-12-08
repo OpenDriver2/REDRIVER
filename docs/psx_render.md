@@ -18,7 +18,8 @@ ordering table in memory. How each part was ported: [psx_pc_render.md](psx_pc_re
 | `psx-pc/game/testmath.c/.h` | PC part + `[A]` | `ooz_table`, the float camera (`BuildWorldMatrix`, `SetFloatCameraAngles`). |
 | `psx-pc/game/debris.c` | PSX + `[A]` | The effects list (`EfxAddPoly`, `DisplayEffects`). |
 | `psx-pc/game/draw2d.c/.h` | `[A]` | The 2D (HUD, maps, text) through Glide (`D2_*`, `D2_DrawFrame`). |
-| `psx-pc/Engine/mdec.c/.h` | `[A]` | MDEC pictures (bitstream version 2) to 15 bit colours: the credits photos (`cred/credits.c`). |
+| `psx-pc/Engine/mdec.c/.h` | `[A]` | MDEC pictures (bitstream versions 2 and 3): to 15 bit colours the credits photos (`cred/credits.c`), to 24 bit the frames of the videos. |
+| `psx-pc/FMV/strplay.c/.h` | `[A]` | The videos, `NFMV\<n / 10>\RENDER<n>.STR` as raw sectors (RIFF CDXA, as the XA files): the player of `PlayRender` (`game/fmv.c`) in place of `NFMV.EXE`. The sound is the XA stream on the same file. `-nofmv` turns them off. |
 | `psx-pc/shell.c/.h` | PC copy, `[D] [A]` | The window: `InitWindow`, `InitDisplay`, `HandleWinMessages`, `CloseGame`. |
 | `psx-pc/pc_types.h` | `[A]` | The float `VECTOR`/`MATRIX` and `TextureSet` of the PC engine files. |
 

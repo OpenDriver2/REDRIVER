@@ -5,6 +5,7 @@
 void ReInitSystem(void);                                                        /* 0x6D56C */
 void PlayRender(int render);                                                    /* 0x6D610 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern int gNoFMV;	/* [A] psx-pc: -nofmv (host_main.c) */
 /* ---- end of hand-written ---- */
 
 #endif

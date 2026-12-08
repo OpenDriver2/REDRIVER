@@ -13,10 +13,9 @@ int UseGLDevice(void);
 void gl_GetHWSettings(HARDWARE_SETTINGS *settings);
 FxBool gl_LfbLockInfo(GrBuffer_t buffer, LFB_INFO *info);
 void gl_RepaintWindow(void);
-int gl_StartVideo(void);
-void gl_StopVideo(void);
-int gl_SetVideoSize(int width, int height);
-void gl_ShowVideoFrame(const void *data);
+int gl_StartVideo(int width, int height);		// [A] psx-pc: on the device of the game
+void gl_StopVideo(int keep);
+void gl_ShowVideoFrame(const void *data, int lines, int swap_interval);
 void gl_SetScreenScale(float scale);
 void gl_SetFarFade(float far_dist);		// [A] psx-pc: as on the PC
 void gl_SetCoverage(int on);			// [A] psx-pc: the coverage alpha of the filtered PSX 2D

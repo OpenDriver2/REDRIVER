@@ -41,7 +41,7 @@ int MusicStream_IsActive(void);				// 0: stopped, or the track has played to its
 int MusicStream_TakeFailure(void);			// 1 once when the last file could not be read
 
 // The XA stream, a player of its own beside the music (sound/xaplay.c): one channel of a PSX XA file
-// (RIFF CDXA) up to its end marker. Requests as the music's.
+// (RIFF CDXA) up to its end marker, or the sound of an STR video (FMV/strplay.c). Requests as the music's.
 void XAStream_Play(const char *filename, int channel);
 void XAStream_Stop(void);
 void XAStream_SetVolume(float volume);		// 0 - 1, linear

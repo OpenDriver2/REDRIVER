@@ -56,9 +56,6 @@
 
 #define ALPHA_REF_OFF	256.0f	// passes any alpha
 
-#define VIDEO_WIDTH		640
-#define VIDEO_HEIGHT	480
-
 // [A] psx-pc: as on the PC, the part of the way to far_clip that polygons fade out on
 #define FAR_FADE_PART	0.15f
 
@@ -821,25 +818,17 @@ void gl_RepaintWindow(void)
 //------------------------------------------------------------------------------------------
 // Video
 
-// The videos are always 640x480, whatever the resolution of the game. The device is open for them
-// between ShutdownDrawingSystem and InitDrawingSystem, so the window is repainted as ever.
-int gl_StartVideo(void)
-{
-	return OpenDevice(VIDEO_WIDTH, VIDEO_HEIGHT);
-}
+// NOTE: [A] psx-pc: the videos of the PSX (FMV/strplay.c) are drawn on the device of the game, which
+// stays open with its textures; the PC closes it and opens one of 640x480 for them
 
-// Leaves the window black
-void gl_StopVideo(void)
+// The size of the pictures
+int gl_StartVideo(int width, int height)
 {
-	gl_BufferClear(0, 0, GR_WDEPTHVALUE_FARTHEST);
-	gl_BufferSwap(0);
+	if (!gl_active)
+		return 0;
 
-	gl_SstWinClose();
-}
+	FlushBatchedPrims();
 
-// The texture and frame buffer go with the context
-int gl_SetVideoSize(int width, int height)
-{
 	glGenTextures(1, &gl_video_texture);
 	glBindTexture(GL_TEXTURE_2D, gl_video_texture);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
@@ -853,25 +842,81 @@ int gl_SetVideoSize(int width, int height)
 	gl_video_width = width;
 	gl_video_height = height;
 
-	return glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+	if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+		return 1;
+
+	gl_StopVideo(1);
+	return 0;
 }
 
-// As StepVideo does: the full width, double height, in the middle. data is 32 bit BGRA, top row
-// first, which is how the frame buffers are kept.
-// NOTE: filtered; the DirectDraw blit was whatever the card did when it stretched
-void gl_ShowVideoFrame(const void *data)
+// The whole back buffer black, whatever the clip window
+static void ClearVideoBuffer(void)
 {
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnable(GL_SCISSOR_TEST);
+}
+
+// Leaves the window black, or with the last picture on it (keep)
+void gl_StopVideo(int keep)
+{
+	if (!gl_active)
+		return;
+
+	glBindFramebuffer(GL_FRAMEBUFFER, gl_framebuffer[gl_back]);
+	glDeleteFramebuffers(1, &gl_video_framebuffer);
+	glDeleteTextures(1, &gl_video_texture);
+	gl_video_framebuffer = 0;
+	gl_video_texture = 0;
+
+	ClearVideoBuffer();
+
+	if (!keep)
+	{
+		gl_BufferSwap(0);
+		ClearVideoBuffer();
+	}
+}
+
+// data is 32 bit BGRA, top row first, which is how the frame buffers are kept.
+// The picture fills the width of a 4:3 screen of lines lines. It is made as large as it goes on the
+// window: in the middle with black above and below on a 4:3 one, as on the PSX; without the black as
+// far as the window is wider.
+void gl_ShowVideoFrame(const void *data, int lines, int swap_interval)
+{
+	int width;
+	int height;
+	int x;
 	int y;
 
+	if (!gl_active)
+		return;
+
+	width = gl_width;
+	height = gl_width * 3 * gl_video_height / (4 * lines);
+
+	if (height > gl_height)
+	{
+		width = gl_height * 4 * lines / (3 * gl_video_height);
+		height = gl_height;
+	}
+
+	x = (gl_width - width) / 2;
+	y = (gl_height - height) / 2;
+
+	ClearVideoBuffer();
+
 	glBindTexture(GL_TEXTURE_2D, gl_video_texture);
+	glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 	glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, gl_video_width, gl_video_height, GL_BGRA, GL_UNSIGNED_BYTE, data);
 
-	y = (VIDEO_HEIGHT - 2 * gl_video_height) >> 1;
-
 	glBindFramebuffer(GL_READ_FRAMEBUFFER, gl_video_framebuffer);
-	glBlitFramebuffer(0, 0, gl_video_width, gl_video_height, 0, y, VIDEO_WIDTH, y + 2 * gl_video_height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glDisable(GL_SCISSOR_TEST);
+	glBlitFramebuffer(0, 0, gl_video_width, gl_video_height, x, y, x + width, y + height, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+	glEnable(GL_SCISSOR_TEST);
 
-	gl_BufferSwap(1);
+	gl_BufferSwap(swap_interval);
 }
 
 static void FX_CALL gl_ClipWindow(FxU32 minx, FxU32 miny, FxU32 maxx, FxU32 maxy)

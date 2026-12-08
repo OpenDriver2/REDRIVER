@@ -119,7 +119,7 @@ on one engine stays possible for the future; no separate architecture is built f
 
 **6. The rest.**
 - Frontend, motel (`flat`), iview.
-- FMV: STR (MDEC and XA sound) through `FMV/`.
+- FMV: STR (MDEC and XA sound), `FMV/strplay.c` (done).
 - Saves.
 - Texts: a script generates the language files into `data\`; strings in the code become indices.
 - Carnage, the driving game of the PC the PSX does not have (`game/carnage.c`, done):

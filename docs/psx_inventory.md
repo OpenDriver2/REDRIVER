@@ -185,7 +185,7 @@ The PSX data (disc layout `DRIVER\...`) and the PC code that reads its counterpa
 | `SOUND\VOICES.BLK`, the sound banks of the `.LEV` (`data_cb_soundbank`), `SOUND\FESAMPS.SBK` | `gamesnd.c`, `sound.c` | `sound.c` (`LoadSounds`, `.dss`), `gsound.c`, `eax/alsound.c` (`OpenAL_LoadSoundBuffer`) |
 | `SOUND\MUSIC.BIN`, `FETUNE.XM` + `FETUNE.SBK` | `gamesnd.c` | `eax/psxmusic.c` (game songs today; the frontend tune to add), `eax/cdaudio.c` |
 | `XA\CUTS.XA`, `NMAJ.XA`, `MV1..5.XA` | `sound/xaplay.c` | new: XA decoder → `eax/alstream.cpp` |
-| FMV (`FMV\PFMV.EXE` + STR) | `fmv.c` | `FMV/render.c`, `FMV/mpeg.c` (new MDEC decoder) — later |
+| FMV (`NFMV\NFMV.EXE`, PAL `FMV\PFMV.EXE` + STR) | `fmv.c` | `FMV/strplay.c`, `Engine/mdec.c` (new), the sound `eax/alstream.cpp` |
 | `DATA\LANG.ENG` | `text.c` `InitStringLanguage` (164 lines) | `pres.c` `InitStringMng` / `InitStringLanguage` (section 8) |
 | Memory card (`BASLUS-00842*`) | `overlay_mcard/*` | `frontend/config.c` (`LoadSavedGame`, `UpdateSavedGame`, scores, replays) |
 | Code overlays `FRONTEND.BIN`, `MCARD.BIN`, `CRED.BIN`, `IVIEW.BIN`, `DT*.BIN` | `LOAD_OVERLAY` | none: compiled in |
@@ -247,7 +247,7 @@ PC data with no PSX use: `.dss` banks, `Audio\`, `FMVData\*.mpg`, `Music\` (CD t
 2. `IVECTOR` for the PSX `VECTOR`, `IMATRIX` for `MATRIX` (section 6).
 3. `Random` / `RandomInit`: game code, deterministic; the PSX ones stay (section 5).
 4. Texts: `LANG.ENG` for the motel as it is; new `GAME.ENG` and `MISSION.ENG` (section 8).
-5. FMV: later, there is no decoder yet.
+5. FMV: an STR player of our own (`FMV/strplay.c`) in place of `NFMV.EXE`.
 6. `carnage`, `lamps`, `mirror` stay (a bonus later); `checkpoint` leaves for the PSX one.
 7. File layout: a new folder `src_rebuild/psx-pc/` with its own project; `psx/` and
    `game6.4g/` stay as they are (section 9).
