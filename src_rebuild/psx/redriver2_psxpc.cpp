@@ -28,6 +28,7 @@ extern "C" int gStartReplay;
 extern "C" int gStartPosX;
 extern "C" int gStartPosZ;
 extern "C" int gUnlockAll;
+extern "C" int gNoFMV;
 extern "C" char gStepDumpFile[260];	// [A] the step check (utils/stepdump.c)
 extern "C" int gStepDumpMax;
 extern "C" int gFastLoadingScreens;
@@ -344,6 +345,11 @@ int main(int argc, char** argv)
 			// [A] REDRIVER2 unlockAll: all cities and cheats open
 			gUnlockAll = 1;
 		}
+		else if (!strcmp(argv[i], "-nofmv"))
+		{
+			// [A] no videos
+			gNoFMV = 1;
+		}
 		else if (!strcmp(argv[i], "-stepdump") && i + 1 < argc)
 		{
 			// [A] the step check against psx-pc: a line per step into <file>, quit after [steps]
@@ -416,6 +422,8 @@ int main(int argc, char** argv)
 	// configure Psy-X CD image reader
 	if (cdImageFileName)
 		PsyX_CDFS_Init(cdImageFileName, 0, 0);
+	else
+		PsyX_CDFS_Init_Folder("\\DRIVER\\", gDataFolder);	// the XA and STR files
 
 	if (config)
 	{
