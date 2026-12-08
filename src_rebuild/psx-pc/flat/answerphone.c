@@ -29,23 +29,25 @@ int answerphone_flash_direction = 20;
 /* NOTE: 0x1CF0B0 / 0x1CF0B4 are never read; they look like a second flash value/direction pair. */
 static int answerphone_unused_1CF0B0 = 50;
 static int answerphone_unused_1CF0B4 = 30;
+// NOTE: [A] psx-pc: the text and the icons are where the PC has them on 640 x 480 (the PSX on 512 x 240:
+// the text at 200, the icons at x 135, 200, 265, 330 and y 140)
 FE_TEXT answerphone_textitems[2] =
 {
-	{ 50, 200, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 50, 430, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ -1, -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 int answerphone_fade_music = 1;
 int answerphone_wait_frames = 0;
-int answerphone_rew_x = 135;
-int answerphone_play_x = 200;
-int answerphone_ffwd_x = 265;
-int answerphone_accept_x = 330;
+int answerphone_rew_x = 142;
+int answerphone_play_x = 242;
+int answerphone_ffwd_x = 342;
+int answerphone_accept_x = 442;
 /* the speech of each mission message: MV file * 8 + channel, by the message data (1..41), -1: none.
    NOTE: element 0 is the icon Y coordinate. The IDB type is int[8], but the table goes on up to
    motelsetup_textitems (0x1CF198). Rooms with the messages 42 and 43 only play a render. */
 static int answerphone_xa[42] =
 {
-	140,
+	350,
 	0, 1, 2, 3, 4, 5, -1, 6, 7, 8,
 	9, 10, 11, -1, 11, 12, 13, 14, 15, 16,
 	17, -1, 18, 20, 21, 21, 22, -1, -1, -1,

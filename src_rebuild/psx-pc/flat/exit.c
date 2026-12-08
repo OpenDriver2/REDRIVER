@@ -8,18 +8,21 @@
 
 
 /* Data at 0x1CF208..0x1CF280, in address order. */
+// NOTE: [A] psx-pc: the places of the PC on 640 x 480: the title at the left, YES above NO in the middle
+// (the PSX on 512 x 240: the title centred at 80, YES and NO side by side at x 196 and 280, y 100)
 FE_TEXT areyousure_textitems[4] =
 {
-	{ 40, 80, 0, 1, 0, 0, "Are You Sure?", { 255, 255, 255, 255 } },
-	{ 196, 100, 0, 0, 0, 0, "YES",      { 255, 255, 255, 255 } },
-	{ 280, 100, 0, 0, 0, 0, "NO",       { 255, 255, 255, 255 } },
+	{ 40, 150, 0, 0, 0, 0, "Are You Sure?", { 255, 255, 255, 255 } },
+	{ 320, 200, 0, 1, 0, 0, "YES",      { 255, 255, 255, 255 } },
+	{ 320, 230, 0, 1, 0, 0, "NO",       { 255, 255, 255, 255 } },
 	{ -1, -1, 0, 0, 0, 0, NULL,         { 255, 255, 255, 255 } },
 };
 
+// NOTE: [A] psx-pc: up / down change the item too, as YES is above NO (the PSX: only left / right)
 FE_BUTTON areyousure_buttons[2] =
 {
-	{ areyousure__yes_selfunc, areyousure__yes_unselfunc, areyousure__yes_choosefunc, 1, 1, 0, 0 },
-	{ areyousure__no_selfunc, areyousure__no_unselfunc, areyousure__no_choosefunc, 0, 0, 1, 1 },
+	{ areyousure__yes_selfunc, areyousure__yes_unselfunc, areyousure__yes_choosefunc, 1, 1, 1, 1 },
+	{ areyousure__no_selfunc, areyousure__no_unselfunc, areyousure__no_choosefunc, 0, 0, 0, 0 },
 };
 
 int areyousure_selected = 0;

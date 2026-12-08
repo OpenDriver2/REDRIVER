@@ -33,7 +33,9 @@ int motel_camera_basis[9];	/* 0x1D3120 */
 int motel_camera_basis_9;	/* 0x1D3144 */
 int motel_camera_basis_10;	/* 0x1D3148 */
 
-// [0x1C977C] [D]
+// [0x1C977C] [D] [A]
+// NOTE: [A] psx-pc: the arrows are where the PC has them, (30, 420) and (580, 420) of 640 x 480; the PSX
+// left arrow has one empty column more at its left. The PSX: (30, 194) and (452, 194) of 512 x 240.
 void DrawMotelArrows(void)
 {
 	motel_arrow_flash_value += motel_arrow_flash_direction;
@@ -47,9 +49,9 @@ void DrawMotelArrows(void)
 		motel_arrow_flash_value = 0;
 		motel_arrow_flash_direction = -motel_arrow_flash_direction;
 	}
-	MyDrawIcon(30, 194, &motel_left_arrow_texture,
+	MyDrawIcon(29, 420, &motel_left_arrow_texture,
 		motel_arrow_flash_value, motel_arrow_flash_value, motel_arrow_flash_value, 0, 1);
-	MyDrawIcon(452, 194, &motel_right_arrow_texture,
+	MyDrawIcon(580, 420, &motel_right_arrow_texture,
 		motel_arrow_flash_value, motel_arrow_flash_value, motel_arrow_flash_value, 0, 1);
 }
 
@@ -211,7 +213,8 @@ selection_changed:
 	return new_selection;
 }
 
-// [0x1CB95C] [D]
+// [0x1CB95C] [D] [A]
+// NOTE: [A] psx-pc: the texts are on the 640 x 480 of the PC motel (D2_SetHud), in the PC text size.
 void DrawMotelMenu(FE_TEXT *texts)
 {
 	FE_TEXT *item;
@@ -222,6 +225,8 @@ void DrawMotelMenu(FE_TEXT *texts)
 	char *text_left;
 	int x;
 	int y_left;
+
+	D2_SetHud(D2_HUD_CENTRE);
 
 	item = texts;
 	while ( item->text != 0 )
@@ -252,6 +257,8 @@ void DrawMotelMenu(FE_TEXT *texts)
 			PrintString(text_left, x, y_left);
 		}
 	}
+
+	D2_SetHud(D2_HUD_OFF);
 }
 
 // [A]

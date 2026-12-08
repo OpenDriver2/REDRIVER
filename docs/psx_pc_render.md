@@ -94,12 +94,14 @@ The contracts wave 2 added:
   of the PC: the bars (`HUD_BAR_*`, `overlay.h`), the overhead map (`HUD_MAP_*`, `overmap.h`), the
   compass, the cop indicators, the counters, the timer, the mission messages, the pause menu and the
   menus at the end of a game (`PAUSE_ROW_Y`, `pause.c`), the film director (`ICON_POS`,
-  `CAMERA_BAR_*`, `director.c`), the full screen map (`SetFullscreenMapTransform`, `overlay.c`) and the
-  save slots (`SLOTS_*`, `saves.c`). The order, the colours and the semi-transparency
+  `CAMERA_BAR_*`, `director.c`), the full screen map (`SetFullscreenMapTransform`, `overlay.c`), the
+  save slots (`SLOTS_*`, `saves.c`) and the motel (`DrawMotelMenu`, `MyDrawIcon`: all in the middle, as
+  the PC motel). The order, the colours and the semi-transparency
   stay those of the PSX. On a window wider than 4:3 this space keeps its proportions, and an item stays
   at its side (`D2_HUD_LEFT`, `D2_HUD_CENTRE`, `D2_HUD_RIGHT`).
-- The text of the other screens (the motel, the interview) is still on the PSX 512 x 240 screen, but as high as on the PC, in the middle of its line (`D2_SetTextLine`,
-  `FONT_ASPECT`): the PSX screen draws the same font about 1.5 times higher.
+- The text of the other screens (the interview) is still on the PSX 512 x 240 screen, but as high as
+  on the PC, in the middle of its line (`D2_SetTextLine`, `FONT_ASPECT`): the PSX screen draws the same
+  font about 1.5 times higher.
 - `game/testmath.h`: `SetFloatCameraAngles` (from `IBuildWorldMatrix`), the source of the float
   camera `BuildWorldMatrix` makes.
 - `Engine/3dfx/gfxinit.h`: `gBilinearFiltering` (`[render] bilinearFiltering`).

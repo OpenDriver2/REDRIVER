@@ -11,9 +11,10 @@
 /* NOTE: the two jump tables at 0x1C09E0 / 0x1C0A00 are compiler data and are not rebuilt. */
 
 /* Data at 0x1CEF30..0x1CF364, in address order. */
+// NOTE: [A] psx-pc: at the PC height, 430 of 480 (the PSX: 210 of 240)
 FE_TEXT motel_textitems[2] =
 {
-	{ 50, 210, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 50, 430, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ -1, -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 /* NOTE: write-only in DoFlat (cleared), no reader found. */

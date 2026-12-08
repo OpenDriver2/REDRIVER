@@ -13,6 +13,8 @@
 // NOTE: [A] psx-pc: the SPRT through the 2D drawing with the tpage of the icon set right before it. The PSX
 // set it with an off-screen POLY_FT3 at OT 0, drawn after the sprites of OT 1, so a sprite took the
 // tpage current then.
+// NOTE: [A] psx-pc: x, y are of the PC motel, 640 x 480 (D2_SetHud, in the middle of a window wider than
+// 4:3 as the PC motel_xoffset): a texel is a pixel of it, as on the PC, whose icons are as large.
 void MyDrawIcon(short x, short y, TEXTURE_DETAILS *texture,
 	unsigned char red, unsigned char green, unsigned char blue, int mirror, unsigned char blend)
 {
@@ -23,12 +25,16 @@ void MyDrawIcon(short x, short y, TEXTURE_DETAILS *texture,
 	else
 		tpage = texture->tpageid;
 
+	D2_SetHud(D2_HUD_CENTRE);
+
 	/* added last, drawn first: the icon's tpage, then the sprite */
 	D2_AddSprite(1, D2_SEMITRANS, x, y,
 		texture->coords.u1 - texture->coords.u0 + 1, texture->coords.v2 - texture->coords.v0 + 1,
 		texture->coords.u0, texture->coords.v0, texture->clutid, D2_RGB(red, green, blue));
 	D2_AddDrawMode(1, tpage);
 	D2_End();
+
+	D2_SetHud(D2_HUD_OFF);
 #if 0 // the PSX code
 	SPRT *primptr;
 	DB *db1;
