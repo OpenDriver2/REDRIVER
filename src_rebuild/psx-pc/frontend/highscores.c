@@ -125,16 +125,24 @@ static char highscore_caption[192];
 static int max_tables;
 static char highscore_names[5][32];
 
-// [0x1C7730] [D]
+// [0x1C7730] [D] [A]
 // NOTE: frontend (pc): PC SelectShowHighscore - table screen with Left: previous /
 // Right: next (table index 0x1CEC5C).
+// NOTE: [A] psx-pc: the screen is ShowHighscoreTable, which AddScore opens at the table of the race.
 int SelectShowHighscore(void)
+{
+	return ShowHighscoreTable(0);
+}
+
+// [A]
+// SelectShowHighscore from the table index of highscore_type.
+int ShowHighscoreTable(int index)
 {
 	int ret;
 	int old_index;
 
 	gFrontendScreen = 5;
-	highscore_index = 0;
+	highscore_index = index;
 	SetOptionsHighScore();
 	highscore_selection = 0;
 	FEOpenCloseScreen(highscore_polyitems, highscore_textitems, 1);

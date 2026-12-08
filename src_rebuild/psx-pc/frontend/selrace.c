@@ -88,20 +88,19 @@ FE_BUTTON timetrial_menufunc[2] =
 
 // [0x6E644] [D] [A]
 // NOTE: [A] psx-pc: the tables are saved to SAVES\SCORES.HI after a name is entered
-// (Saves_SaveScores), as the PC; the best lap insert falls through to it.
+// (Saves_SaveScores), as the PC; the best lap insert falls through to it. Then the table of the
+// race is shown (ShowHighscoreTable), as the PC AddScore (0x414bdb) does.
 // NOTE: hiscore (pc): PC AddScore - CheckForRecord/FindPlayerScorePosition inlined,
 // then SetupEnterPlayerName and InsertHighScore. NOTE: score[0] is the result
 // value, score[1] points at more result data (trailblazer: its first dword;
-// dirt track: lap time at +28). Hex-Rays splits one stack slot into
-// score_value/best_lap_score; kept as decompiled, including the always -1
-// best_lap_score branch.
+// dirt track: best lap at +28). entry is the three words GetTimeTrialScorePosition fills:
+// the score, its position and the best lap (-1: no lap record).
 int AddScore(int *score, int type, int index)
 {
 	HISCORE_TABLE *table = 0;
 	int result = -1;
 	int position = -1;
-	int score_value = -1;
-	int best_lap_score = -1;
+	int entry[3] = { -1, -1, -1 };
 	char name[8];
 
 	switch ( type )
@@ -126,33 +125,36 @@ int AddScore(int *score, int type, int index)
 	switch ( type )
 	{
 		case 18:
-			score_value = *score;
-			position = GetCheckpointScorePosition(score_value, table);
+			entry[0] = *score;
+			position = GetCheckpointScorePosition(entry[0], table);
 			break;
 		case 19:
-			score_value = *score;
-			position = GetSurvivalScorePosition(score_value, table);
+			entry[0] = *score;
+			position = GetSurvivalScorePosition(entry[0], table);
 			break;
 		case 22:
-			position = GetTimeTrialScorePosition(*score, *(int *)(score[1] + 28), table, &score_value);
+			position = GetTimeTrialScorePosition(*score, *(int *)(score[1] + 28), table, entry);
 			break;
 		case 17:
-			score_value = MakeTrailblazerScore(*score, *(int *)score[1]);
-			position = GetTrailblazerScorePosition(score_value, table);
+			entry[0] = MakeTrailblazerScore(*score, *(int *)score[1]);
+			position = GetTrailblazerScorePosition(entry[0], table);
 			break;
 		default:
 			break;
 	}
-	if ( position == -1 && best_lap_score == -1 )
+	if ( position == -1 && entry[2] == -1 )
 		return result;
 	result = SetupEnterPlayerName(name);
 	if ( result != 0 )
 	{
 		if ( position != -1 )
-			result = InsertHighScore(table, position, name, score_value);
-		if ( best_lap_score != -1 )
-			result = InsertHighScore(table, 5, name, best_lap_score);
+			result = InsertHighScore(table, position, name, entry[0]);
+		if ( entry[2] != -1 )
+			result = InsertHighScore(table, 5, name, entry[2]);
 		Saves_SaveScores();	/* [A] psx-pc: the tables into SAVES\SCORES.HI, as the PC */
+
+		highscore_type = type;
+		ShowHighscoreTable(index);
 	}
 	return result;
 }

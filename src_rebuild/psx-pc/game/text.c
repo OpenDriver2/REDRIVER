@@ -668,6 +668,9 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 // nothing but the texture page packet.
 // NOTE: [A] psx-pc: each POLY_FT4 is a D2_AddPoly at OT index gFontOTIndex, the null POLY_FT3 at OT 6 a
 // D2_AddDrawMode (Glide, game/draw2d.c). The current == 0 test is left out (no DB in the PC drawing).
+// NOTE: [A] characters without a glyph (AsciiTable 255) are skipped: the original reads fontinfo[-1]
+// for them, unused zero memory on the PlayStation (zero size, nothing to see), but other data here,
+// which drew white boxes over the keyboard.
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags)
 {
 	int x;
@@ -682,6 +685,9 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 	{
 		/* flags 1: the high score name entry has no '"', '\'' and '`' */
 		if ( flags != 0 && (flags != 1 || i == '"' || i == '\'' || i == '`') )
+			continue;
+
+		if ( AsciiTable[i] == 255 )
 			continue;
 
 		/* NOTE: the original indexes fontinfo with the signed AsciiTable entry */

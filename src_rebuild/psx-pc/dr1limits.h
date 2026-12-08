@@ -41,6 +41,8 @@
 #define NUM_CITIES				4		/* gNumCitiesOpen: Miami, San Francisco, Los Angeles, New York */
 #define CELL_SIZE				3000	/* the cell of the cell-object map (ProcessMapLump: the PSX cellsize) */
 
+#define MAX_TPAGES				128	/* texture_pages[128], texture_cluts[128][32]: the texture sets */
+
 /* civ_clut[600]: the car palette cluts, built by ProcessCarModelLump */
 #define CIV_CLUT_PER_PAGE		300	/* civ_clut entries per paletted texture page (first_paletised_page on) */
 #define CIV_CLUT_PER_TEXTURE	10	/* civ_clut entries per texture: two per palette 2..6 */

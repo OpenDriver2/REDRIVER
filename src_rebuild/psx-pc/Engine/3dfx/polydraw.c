@@ -1810,12 +1810,16 @@ void DrawWheelPolys(MODEL *model, int transparent)
 // [A]
 // NOTE: [A] psx-pc: the CLUT of a low detail car polygon (texture set poly[1], texture id u16 at
 // poly + 2) in a car palette, as draw.c CarPolyClut: texture_cluts for palette 1, else the
-// civ_clut entry of the palette
+// civ_clut entry of the palette; a polygon without a texture (texture set 255, the cars of the
+// training level) takes civ_clut entry 0, as buildNewCarFromModel (cars.c)
 static unsigned short CarLowPolyClut(unsigned char *poly, int palette)
 {
 	int texture;
 
 	texture = *(unsigned short *)(poly + 2);
+
+	if (poly[1] >= MAX_TPAGES)
+		return civ_clut[palette == 1 ? 8 : (palette - 2) * 2];
 
 	if (palette == 1)
 		return texture_cluts[poly[1]][texture];

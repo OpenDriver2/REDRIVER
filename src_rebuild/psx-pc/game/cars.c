@@ -1883,6 +1883,9 @@ void buildNewCars(void)
 // vertex word is v0 v1 v3 v2, uv3_uv2 is uv2 << 16 | uv3 (prim order of POLY_FT4).
 // NOTE: [A] the original also refuses a model pointer outside the 8 MB of PSX RAM
 // ((model & 0xfffffff) > 0x800000); only the NULL check is kept on the PC.
+// NOTE: [A] the car models of the training level (Dirt Track) have polygons without a texture
+// (texture_set 255): the original writes their clut far behind civ_clut, into the level memory.
+// On the PC that write crashes, so it is skipped and the polygon gets civ_clut entry 0.
 void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted, int shiny)
 {
 	int i, pass;
@@ -2011,6 +2014,11 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 					{
 						palIndex = (pgt3->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt3->texture_id * 10;
 
+#ifndef PSX
+						if (pgt3->texture_set >= MAX_TPAGES)
+							palIndex = 0;
+						else
+#endif
 						civ_clut[palIndex + 8] = texture_cluts[pgt3->texture_set][*(u_short *)&pgt3->texture_id];
 
 						cp->vindices = pgt3->v0 | pgt3->v1 << 8 | pgt3->v2 << 16;
@@ -2043,6 +2051,11 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 					{
 						palIndex = (pgt4->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt4->texture_id * 10;
 
+#ifndef PSX
+						if (pgt4->texture_set >= MAX_TPAGES)
+							palIndex = 0;
+						else
+#endif
 						civ_clut[palIndex + 8] = texture_cluts[pgt4->texture_set][*(u_short *)&pgt4->texture_id];
 
 						cp->vindices = pgt4->v0 | pgt4->v1 << 8 | pgt4->v3 << 16 | pgt4->v2 << 24;
