@@ -1287,10 +1287,14 @@ void StepOneCar(CAR_DATA *cp, int phys)
 	cp->mayBeColliding = 0;
 }
 
-// [0x1eeb4] [D]
+// [0x1eeb4] [D] [A]
 // NOTE: cell data: bits 0-15 the road height (bit 2 shadow under, bits 0-2 kept only in
 // training), 16-25 the surface and model of the cell, bit 30 x/z swapped, bit 31 mirrored.
 // The model's flags2 bit 14 is grass (a wavy surface), shape_flags bit 7 water.
+// NOTE: [A] host build, as psx-pc: a cell whose model the level does not have (modelpointers NULL)
+// has no surface, as outside the map. The motel (FLAT.LEV) has road map cells of model 564 under
+// its start position, where InitPlayerCarPosition places the car; the PSX read the pointer left
+// there by the city loaded before, or address 0.
 int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 {
 	int mapX;
@@ -1359,6 +1363,16 @@ int FindSurface(VECTOR *pos, VECTOR *normal, VECTOR *out, int id)
 		hSubShad = 1;
 
 	model = modelpointers[(cellData >> 16) & 0x3FF];
+#ifndef PSX
+	if (model == NULL)
+	{
+		normal->vx = 0;
+		normal->vy = 4096;
+		normal->vz = 0;
+		out->vy = 0;
+		return 4096;
+	}
+#endif
 	localOnGrass = (model->flags2 & MODEL_FLAG_GRASS) != 0;
 	if (localOnGrass == 0 || id == 0)
 	{
