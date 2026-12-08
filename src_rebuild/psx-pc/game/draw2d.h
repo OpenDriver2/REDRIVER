@@ -108,8 +108,12 @@ extern void D2_End(void);
 extern void D2_DrawFrame(void);
 // [A] the 2D added since the last D2_DrawFrame is not drawn (an ordering table cleared undrawn)
 extern void D2_DiscardFrame(void);
-// the PSX screen of the primitives: w x h (the game's 512 x 240, the frontend's 320 x 480), over
-// the viewport of the 3D or (window) the whole window
+#define D2_OVER_VIEWPORT	0		// over the viewport of the 3D
+#define D2_OVER_WINDOW		1		// over the whole window
+#define D2_OVER_WINDOW_4_3	2		// 4:3 in the middle of the window, as the PC frontend, black at the sides
+
+// the PSX screen of the primitives: w x h (the game's 512 x 240, the frontend's 320 x 480), where
+// window (D2_OVER_*) tells
 extern void D2_SetScreenSize(int w, int h, int window);
 
 #endif // GAME_DRAW2D_H

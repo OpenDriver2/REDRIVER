@@ -137,6 +137,8 @@ int SelectShowHighscore(void)
 
 // [A]
 // SelectShowHighscore from the table index of highscore_type.
+// NOTE: [A] psx-pc: a frame each pass, not only after a move: the input comes with the frames (the PSX
+// pads with the vertical blank), without one no key was seen and the screen could not be left.
 int ShowHighscoreTable(int index)
 {
 	int ret;
@@ -156,15 +158,9 @@ int ShowHighscoreTable(int index)
 			break;
 		if ( old_index != highscore_index )
 			SetOptionsHighScore();
-		if ( gMenuSelectionMoved != 0 )
-		{
-			DrawFrontend();
-			DrawMenu(highscore_textitems);
-			EndFrame();
-			DrawFrontend();
-			DrawMenu(highscore_textitems);
-			EndFrame();
-		}
+		DrawFrontend();
+		DrawMenu(highscore_textitems);
+		EndFrame();
 	}
 	gFrontendScreen = 6;
 	FEOpenCloseScreen(highscore_polyitems, highscore_textitems, 0);

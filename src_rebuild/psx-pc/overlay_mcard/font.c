@@ -10,14 +10,20 @@
 FE_TEXT_PARAMS feTextParams = { 0, 0, 0, 0, 0, { 255, 255, 255, 255 } };
 FE_FONTDEF feFonts[4];
 
-// [0xE6D60] [D]
+// [0xE6D60] [D] [A]
+// NOTE: [A] psx-pc: the capitals E .. Q of the small font (2, 3) are a line higher in the texture than
+// its other letters: they are taken from the line above (empty), so they stand on the same line.
 void LoadFont2(char *filename, char *texname, unsigned char font, short spacing)
 {
 	FE_FONTDEF *def;
 	unsigned short clutid;
 	int i;
+	int font3;
 	TEXTURE_DETAILS info;
 	char buffer[8];
+
+	/* [A] by the texture: the saved games screen has it as font 1 */
+	font3 = strcmp(texname, "DRFONT3") == 0 || strcmp(texname, "DRFONT4") == 0;
 
 	Loadfile(filename, (char *)_other_buffer);
 	frontend__GetTextureDetails(texname, &info);
@@ -50,6 +56,11 @@ void LoadFont2(char *filename, char *texname, unsigned char font, short spacing)
 	def->height = *(short *)_other_buffer;
 	for (i = 0; i < 256; i++)
 		def->chars[i] = *(FE_CHARDATA *)(_other_buffer + 4 + 4 * i);
+	if ( font3 )	/* [A] */
+	{
+		for (i = 'E'; i <= 'Q'; i++)
+			def->chars[i].v--;
+	}
 }
 
 // [0xE6F14] [D]
@@ -87,7 +98,9 @@ void FEResetTextParams(void)
 
 // [0xE7398] [D] [A]
 // LIBGPU: setPolyFT4(primptr); addPrimOT(current->ot, 1, primptr).
-// NOTE: [A] psx-pc: the POLY_FT4 through the 2D drawing (D2_AddPoly at OT 1), opaque and colour modulated.
+// NOTE: [A] psx-pc: the POLY_FT4 through the 2D drawing (D2_AddPolyF at OT 1), opaque and colour modulated.
+// NOTE: [A] psx-pc: at its x and width of 640, not cut to whole pixels of 320 (x >> 1, width >> 1): the
+// letters keep their width and distance, as on the PC.
 void FEDrawChar(int x, short y, int width, short height,
 	unsigned char u, unsigned char v, short tpage, int clut, RGB *colour)
 {
@@ -95,7 +108,7 @@ void FEDrawChar(int x, short y, int width, short height,
 	int r;
 	int g;
 	int b;
-	int right;
+	float xy[8];
 	int i;
 
 	r = colour->r;
@@ -110,11 +123,12 @@ void FEDrawChar(int x, short y, int width, short height,
 		g = colour->g;
 		b = colour->b;
 	}
-	right = (x >> 1) + (width >> 1);
 	for (i = 0; i < 4; i++)
 	{
-		vert[i].x = (short)((i & 1) ? right : x >> 1);
-		vert[i].y = (short)((i & 2) ? y + height : y);
+		xy[i * 2] = ((i & 1) ? x + width : x) * 0.5f;
+		xy[i * 2 + 1] = (float)((i & 2) ? y + height : y);
+		vert[i].x = (short)xy[i * 2];
+		vert[i].y = (short)xy[i * 2 + 1];
 		vert[i].u = (unsigned char)((i & 1) ? u + width - 1 : u);
 		vert[i].v = (unsigned char)((i & 2) ? v + height - 1 : v);
 		vert[i].r = (unsigned char)r;
@@ -122,7 +136,7 @@ void FEDrawChar(int x, short y, int width, short height,
 		vert[i].b = (unsigned char)b;
 		vert[i].pad = 0;
 	}
-	D2_AddPoly(1, 4, D2_TEXTURED, tpage, FE_CLUT(clut), vert);
+	D2_AddPolyF(1, 4, D2_TEXTURED, tpage, FE_CLUT(clut), vert, xy);
 #if 0 // the PSX code
 	POLY_FT4 *primptr;
 	int r;

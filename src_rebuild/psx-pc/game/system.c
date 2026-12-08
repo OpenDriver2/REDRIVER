@@ -885,7 +885,7 @@ void ShowFrame2D(int vsync, int keep)
 // viewport of the 3D; the PSX draw and display envs are kept below.
 void SetupDrawBuffer(void)
 {
-	D2_SetScreenSize(512, 240, 0);
+	D2_SetScreenSize(512, 240, D2_OVER_VIEWPORT);
 #if 0 // the PSX code
 	SetDefDrawEnv(&MPBuff[0].draw, 0, 0, 512, 240);
 	SetDefDrawEnv(&MPBuff[1].draw, 0, 256, 512, 240);

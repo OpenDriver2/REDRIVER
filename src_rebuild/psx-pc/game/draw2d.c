@@ -97,7 +97,7 @@ static int d2_area_hud;						// the space of d2_area
 // the PSX screen of the 2D (D2_SetScreenSize): the game's, or the frontend's 320 x 480
 static int d2_screen_w = D2_SCREEN_W;
 static int d2_screen_h = D2_SCREEN_H;
-static int d2_whole_window;				// over the whole window, not the viewport of the 3D
+static int d2_window;						// D2_OVER_*
 static int d2_filter;						// the filter set, -1 none yet in this group
 
 // the PSX screen, or the HUD space, on the PC one (D2_SetSpace)
@@ -404,19 +404,19 @@ void D2_End(void)
 }
 
 // [A]
-// The PSX screen the coordinates of the primitives are on: w x h, over the viewport of the 3D or
-// (window) the whole window. The draw area is reset to the whole screen.
+// The PSX screen the coordinates of the primitives are on: w x h, window D2_OVER_*. The draw area is
+// reset to the whole screen.
 // NOTE: [A] psx-pc: a new screen drops the 2D added for the old one and not drawn yet
 // (D2_DiscardFrame): its positions and draw areas are of the old screen (the game's last frame, its
 // DR_AREA of 512 x 240, clipped the frontend's 320 x 480 to the top half).
 void D2_SetScreenSize(int w, int h, int window)
 {
-	if (w != d2_screen_w || h != d2_screen_h || window != d2_whole_window)
+	if (w != d2_screen_w || h != d2_screen_h || window != d2_window)
 		D2_DiscardFrame();
 
 	d2_screen_w = w;
 	d2_screen_h = h;
-	d2_whole_window = window;
+	d2_window = window;
 
 	d2_area[0] = 0;
 	d2_area[1] = 0;
@@ -429,6 +429,20 @@ void D2_SetScreenSize(int w, int h, int window)
 // Drawing
 
 // [A]
+// The columns of the window at each side of a 4:3 picture in its middle (D2_OVER_WINDOW_4_3).
+static int D2_SideWidth(void)
+{
+	int side;
+
+	if (d2_window != D2_OVER_WINDOW_4_3)
+		return 0;
+
+	side = (display_width - display_height * 4 / 3) / 2;
+
+	return side > 0 ? side : 0;
+}
+
+// [A]
 // The PSX screen on the PC one: the 512 x 240 of the PSX stretched over the viewport of the 3D (the
 // clip window ResetViewport sets, screen_scale), as the PC 2D follows the viewport; the whole window
 // when there is none yet.
@@ -438,7 +452,7 @@ static void D2_SetScreen(void)
 {
 	d2_space = D2_HUD_OFF;
 
-	if (!d2_whole_window && clipxmax > clipxmin && clipymax > clipymin)
+	if (d2_window == D2_OVER_VIEWPORT && clipxmax > clipxmin && clipymax > clipymin)
 	{
 		d2_x0 = clipxmin;
 		d2_y0 = clipymin;
@@ -447,9 +461,9 @@ static void D2_SetScreen(void)
 	}
 	else
 	{
-		d2_x0 = 0.0f;
+		d2_x0 = (float)D2_SideWidth();
 		d2_y0 = 0.0f;
-		d2_sx = (float)display_width / (float)d2_screen_w;
+		d2_sx = (float)(display_width - 2 * D2_SideWidth()) / (float)d2_screen_w;
 		d2_sy = (float)display_height / (float)d2_screen_h;
 	}
 }
@@ -473,7 +487,7 @@ static void D2_SetSpace(int hud)
 	w = d2_sx * d2_screen_w;
 	h = d2_sy * d2_screen_h;
 
-	d2_sx = w / D2_HudViewWidth();
+	d2_sx = w / (d2_window == D2_OVER_WINDOW_4_3 ? (float)D2_HUD_W : D2_HudViewWidth());
 	d2_sy = h / D2_HUD_H;
 
 	if (hud == D2_HUD_CENTRE)
@@ -502,7 +516,7 @@ static float D2_LineWidth(void)
 // The clip window of the viewport, as ResetViewport sets it.
 static void D2_ViewportClip(void)
 {
-	if (!d2_whole_window && clipxmax > clipxmin && clipymax > clipymin)
+	if (d2_window == D2_OVER_VIEWPORT && clipxmax > clipxmin && clipymax > clipymin)
 		grClipWindow((FxU32)(int)clipxmin, (FxU32)(int)clipymin, (FxU32)(int)clipxmax, (FxU32)(int)clipymax);
 	else
 		grClipWindow(0, 0, display_width, display_height);
@@ -1054,6 +1068,8 @@ static void D2_Replay(unsigned int serial)
 
 	if (d2_area_hud != D2_HUD_OFF || d2_area[0] != 0 || d2_area[1] != 0 || d2_area[2] != d2_screen_w || d2_area[3] != d2_screen_h)
 		D2_AreaClip();
+	else if (D2_SideWidth() != 0)
+		grClipWindow(D2_SideWidth(), 0, display_width - D2_SideWidth(), display_height);
 	else
 		D2_ViewportClip();
 
@@ -1118,6 +1134,16 @@ void D2_DrawFrame(void)
 	unsigned int serial;
 	unsigned int n;
 	unsigned int i;
+
+	// nothing is drawn at the sides of a 4:3 picture: what an earlier frame left there goes
+	if (D2_SideWidth() != 0)
+	{
+		grClipWindow(0, 0, D2_SideWidth(), display_height);
+		grBufferClear(0, 0, GR_WDEPTHVALUE_FARTHEST);
+		grClipWindow(display_width - D2_SideWidth(), 0, display_width, display_height);
+		grBufferClear(0, 0, GR_WDEPTHVALUE_FARTHEST);
+		D2_ViewportClip();
+	}
 
 	first = d2_frame_first;
 	count = d2_group_serial - first;

@@ -51,11 +51,13 @@ typedef struct FE_QUAD
 	int flags;
 } FE_QUAD;
 
+#define FE_DIM_COLOUR		32		/* a quarter of 128: the 64 of 255 of the PC SetupQuit */
 #define FE_CLUT(clutid)		getClut(960, (clutid) + 256)	/* GetClut(960, clutid + 256) */
 
 void FE_SetQuad(FE_QUAD *q, int x, int y, TEXTURE_DETAILS *info, int flags);	/* [A] */
 void FE_SetQuadRect(FE_QUAD *q, int x0, int y0, int x1, int y1);				/* [A] */
 void FE_AddQuad(int ot, FE_QUAD *q);											/* [A] */
+extern int fe_dimmed;															/* [A] the pictures at a quarter of their brightness */
 /* ---- end of hand-written ---- */
 
 #endif

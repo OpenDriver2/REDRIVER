@@ -6,6 +6,7 @@
 #include <stddef.h>
 #include "frontend.h"
 #include "pcoptions.h"	/* [A] psx-pc: the PC Controls and Detail screens */
+#include "shell.h"		/* [A] psx-pc: CloseGame */
 
 static int frame_count = 0;		// IDB main._frame_count (0x1CFDB0)
 
@@ -88,14 +89,100 @@ FE_BUTTON menufunc[8] =		/* used by femain.c */
 	{ scores_selfunc,    scores_unselfunc,    scores_choosefunc,    6, 0, 7, 7 },
 };
 
+/* [A] psx-pc: the quit question of the PC main menu (game6.4g/frontend/main.c SetupQuit) */
+static void quitno_selfunc(int flag);
+static void quitno_unselfunc(int flag);
+static int quitno_choosefunc(void);
+static void quityes_selfunc(int flag);
+static void quityes_unselfunc(int flag);
+static int quityes_choosefunc(void);
+
+static FE_TEXT quit_textitems[3] =
+{
+	{ 330, 235, 0, 1, 0, 0, "Cancel", { 255, 255, 255, 255 } },	/* ends at x */
+	{ 345, 235, 0, 0, 0, 0, "Quit",     { 255, 255, 255, 255 } },
+	{ -1,  -1,  0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
+};
+
+static FE_BUTTON quitmenufunc[2] =
+{
+	{ quitno_selfunc,  quitno_unselfunc,  quitno_choosefunc,  1, 1, 0, 0 },
+	{ quityes_selfunc, quityes_unselfunc, quityes_choosefunc, 0, 0, 1, 1 },
+};
+
+static int quit_selection;
+static int ask_quit;
+
 /* 0x1CDE5C..0x1CDE68 */
 int gFrontendScreen = 1;
 int main__selection = 0;
 int gCityMenuTitle = 0;
 int demo_timer_count = 0;
 
+// [A]
+// Shows (on) or hides the quit question, the rest of the main menu dimmed behind it (the PC
+// SetupQuit).
+static void SetupQuit(int on)
+{
+	int colour;
+
+	StartSound(0, 0, 0, gMasterVolume, 4096);
+
+	ask_quit = on;
+	fe_dimmed = on;
+
+	colour = on ? FE_DIM_COLOUR : 255;
+	textitems[0].color.r = colour;
+	textitems[0].color.g = colour;
+	textitems[0].color.b = colour;
+
+	if (on)
+	{
+		quit_selection = 0;
+		FESetMenu(quitmenufunc, 2, 0);
+	}
+}
+
+// [A]
+static void quitno_selfunc(int flag)
+{
+	quit_textitems[0].font = 1;
+}
+
+// [A]
+static void quitno_unselfunc(int flag)
+{
+	quit_textitems[0].font = 0;
+}
+
+// [A]
+static int quitno_choosefunc(void)
+{
+	return -1;
+}
+
+// [A]
+static void quityes_selfunc(int flag)
+{
+	quit_textitems[1].font = 1;
+}
+
+// [A]
+static void quityes_unselfunc(int flag)
+{
+	quit_textitems[1].font = 0;
+}
+
+// [A]
+static int quityes_choosefunc(void)
+{
+	return 1;
+}
+
 /* [0x1C0AE8] [D] [A] */
 // NOTE: [A] psx-pc: ResetGraph and SetDispMask are left out.
+// NOTE: [A] psx-pc: Escape (triangle) asks to quit, as the PC DoFrontend; the PSX menu ignored it. No
+// demo starts meanwhile.
 void DoFrontEnd(void)
 {
 	int selection;
@@ -113,11 +200,29 @@ void DoFrontEnd(void)
 				SetXAVolume(gMusicVolume);
 			}
 			ReadInput();
-			selection = HandleMenu(menufunc, &main__selection);
+			if ( ask_quit != 0 )	/* [A] */
+			{
+				demo_timer_count = 0;
+				selection = HandleMenu(quitmenufunc, &quit_selection);
+				if ( selection == 1 )
+				{
+					FEOpenCloseScreen(0, 0, 0);
+					CloseGame();
+				}
+				if ( selection == -1 )
+				{
+					SetupQuit(0);
+					FESetMenu(menufunc, 8, main__selection);
+				}
+				selection = 0;
+			}
+			else
+				selection = HandleMenu(menufunc, &main__selection);
 			if ( selection == -1 )
 			{
 				demo_timer_count = 0;
 				FESetMenu(menufunc, 8, main__selection);
+				SetupQuit(1);		/* [A] */
 			}
 			else if ( selection <= 0 )
 			{
@@ -137,9 +242,13 @@ void DoFrontEnd(void)
 			}
 			DrawFrontendBackground();
 			DrawMenu(textitems);
+			if ( ask_quit != 0 )	/* [A] */
+				DrawMenu(quit_textitems);
 			EndFrame();
 			DrawFrontendBackground();
 			DrawMenu(textitems);
+			if ( ask_quit != 0 )	/* [A] */
+				DrawMenu(quit_textitems);
 			EndFrame();
 			if ( demo_timer_count >= 1500 )
 				StartDemoGame();

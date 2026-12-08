@@ -90,21 +90,33 @@ void FE_SetQuadRect(FE_QUAD *q, int x0, int y0, int x1, int y1)
 }
 
 // [A]
+// The pictures are drawn at a quarter of their brightness, as the PC main menu behind the quit question.
+int fe_dimmed;
+
+// [A]
 // addPrimOT(current->ot, ot, q): the quad in the 2D of the frame, its colour that of v[0].
 void FE_AddQuad(int ot, FE_QUAD *q)
 {
 	D2_VERT v[4];
+	int flags;
+	int dim;
 	int i;
+
+	flags = q->flags;
+	dim = fe_dimmed && (flags & D2_TEXTURED);
+
+	if (dim)
+		flags &= ~D2_SHADETEX;		/* the colour counts */
 
 	for (i = 0; i < 4; i++)
 	{
 		v[i] = q->v[i];
-		v[i].r = q->v[0].r;
-		v[i].g = q->v[0].g;
-		v[i].b = q->v[0].b;
+		v[i].r = dim ? FE_DIM_COLOUR : q->v[0].r;
+		v[i].g = dim ? FE_DIM_COLOUR : q->v[0].g;
+		v[i].b = dim ? FE_DIM_COLOUR : q->v[0].b;
 	}
 
-	D2_AddPoly(ot, 4, q->flags, q->tpage, q->clut, v);
+	D2_AddPoly(ot, 4, flags, q->tpage, q->clut, v);
 }
 
 /* 0x1CFDE8: 1 while FESetMenu runs the menu callbacks. */
@@ -1143,8 +1155,8 @@ move:
    NOTE: frontend: D2 SetFEDrawMode role - PAL/NTSC video mode and the two
    draw/disp envs. */
 // NOTE: [A] psx-pc: the frontend's screen (320 x 480 NTSC, 320 x 512 PAL) is that of the 2D drawing
-// (D2_SetScreenSize), over the whole window; the PSX video mode, draw and display envs are kept
-// below.
+// (D2_SetScreenSize), 4:3 in the middle of the window as the PC frontend; the PSX video mode, draw
+// and display envs are kept below.
 void SetFEDrawMode(void)
 {
 	DRAW_MODE *mode;
@@ -1163,7 +1175,7 @@ void SetFEDrawMode(void)
 	}
 	fe_screen_w = mode->width;
 	fe_screen_h = mode->height;
-	D2_SetScreenSize(mode->width, mode->height, 1);
+	D2_SetScreenSize(mode->width, mode->height, D2_OVER_WINDOW_4_3);
 #if 0 // the PSX code
 	DRAW_MODE *mode;
 	int video;

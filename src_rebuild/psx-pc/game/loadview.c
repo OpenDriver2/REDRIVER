@@ -228,9 +228,9 @@ void FadeGameScreen(int flag, int speed)
 // derived from gInFrontend/gInMotel at the end.
 // NOTE: [A] psx-pc: the picture goes to the texture store (LoadClutImage, LoadTPageImage at the
 // VRAM places of LoadClut / LoadImage) and is drawn on the 320 x 480 screen of the 2D drawing
-// (D2_SetScreenSize, the whole window; SetupDrawBuffer sets the game's back) by the sprites and
-// the null polygons of their tpage (D2_DRAWPRIM), a frame each fade step (ShowFrame2D) without
-// waiting for the vertical blank (the PSX VSync(0)), as ShowLoading; SetDispMask is left out.
+// (D2_SetScreenSize, 4:3 in the middle of the window; SetupDrawBuffer sets the game's back) by the
+// sprites and the null polygons of their tpage (D2_DRAWPRIM), a frame each fade step (ShowFrame2D)
+// without waiting for the vertical blank (the PSX VSync(0)), as ShowLoading; SetDispMask is left out.
 void ShowLoadingScreen(char *screen_name, int effect)
 {
 	int done;
@@ -244,7 +244,7 @@ void ShowLoadingScreen(char *screen_name, int effect)
 	fade = 255;
 	fade_step = -4;
 
-	D2_SetScreenSize(320, 480, 1);
+	D2_SetScreenSize(320, 480, D2_OVER_WINDOW_4_3);
 
 	Loadfile(screen_name, _other_buffer);
 	dest.x = 320;
@@ -467,7 +467,7 @@ void CloseShutters(int speed, int width, int height)
 	grow = 0;
 	done = 0;
 	D2_DiscardFrame();
-	D2_SetScreenSize(width, height, 1);
+	D2_SetScreenSize(width, height, D2_OVER_WINDOW);
 	memset(v, 0, sizeof(v));
 	do
 	{
@@ -486,7 +486,7 @@ void CloseShutters(int speed, int width, int height)
 			done = 1;
 	}
 	while ( done == 0 );
-	D2_SetScreenSize(512, 240, 0);
+	D2_SetScreenSize(512, 240, D2_OVER_VIEWPORT);
 #if 0 // the PSX code
 	POLY_F4 top;
 	POLY_F4 bottom;
