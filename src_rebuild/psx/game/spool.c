@@ -1520,7 +1520,7 @@ void Unpack_CellPtrs(void)
 }
 
 #ifndef PSX
-// [A] REDRIVER2 SIMPLE_SPOOL: the PC reads the whole queue at once with loadsectors (the
+// [A] REDRIVER2 SIMPLE_SPOOL: the PC reads the whole queue at once with readsectors (the
 // level file), running the same buffer steps as the CD callbacks.
 int UpdateSpoolPC(void)
 {
@@ -1538,20 +1538,20 @@ int UpdateSpoolPC(void)
 		{
 			case 0:		// regions
 			case 3:		// misc
-				loadsectors(current->addr, sector, current->nsectors);
+				readsectors(current->addr, sector, current->nsectors);
 
 				if (current->func != NULL)
 					current->func();
 				break;
 			case 1:		// a texture page: the CLUT sector, then 4 chunks of 4 sectors
 				nTPchunks = 0;
-				loadsectors(current->addr + 0x4000, sector, 1);
+				readsectors(current->addr + 0x4000, sector, 1);
 				sector++;
 				SendTPage();
 
 				for (nTPchunks = 1; nTPchunks < 5; nTPchunks++)
 				{
-					loadsectors(current->addr + 0x2000 * (loadbank_write & 1), sector, 4);
+					readsectors(current->addr + 0x2000 * (loadbank_write & 1), sector, 4);
 					sector += 4;
 					SendTPage();
 
@@ -1567,7 +1567,7 @@ int UpdateSpoolPC(void)
 				{
 					n = left < 2 ? left : 2;
 
-					loadsectors(current->addr + 4096 * (loadbank_write & 1), sector, n);
+					readsectors(current->addr + 4096 * (loadbank_write & 1), sector, n);
 					sector += n;
 					SendSBK();
 

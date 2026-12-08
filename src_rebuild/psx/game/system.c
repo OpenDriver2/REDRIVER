@@ -605,8 +605,6 @@ int loadsectorsPC(char* addr, int sector, int nsectors)
 		fread(addr, CDSECTOR_SIZE, nsectors, fp);
 
 		fclose(fp);
-
-		ShowLoading();
 		return 1;
 	}
 
@@ -620,10 +618,11 @@ int loadsectorsPC(char* addr, int sector, int nsectors)
 
 #endif // USE_PC_FILESYSTEM
 
-// [0x512FC] [D] [A]
-// NOTE: [A] host build (USE_PC_FILESYSTEM): loadsectorsPC reads the sectors from the current
-// level file, as REDRIVER2.
-void loadsectors(char *addr, int sector, int nsectors)
+// [A] the read of loadsectors, without ShowLoading: UpdateSpoolPC reads during the game, where
+// the CD callbacks of the PSX spooler show nothing.
+// NOTE: host build (USE_PC_FILESYSTEM): loadsectorsPC reads the sectors from the current level
+// file, as REDRIVER2; without the file they are read from the CD.
+void readsectors(char *addr, int sector, int nsectors)
 {
 	CdlLOC pos;
 
@@ -645,7 +644,13 @@ void loadsectors(char *addr, int sector, int nsectors)
 
 	while ( load_complete == 0 )
 		;
+}
 
+// [0x512FC] [D] [A]
+// NOTE: [A] the read itself is in readsectors.
+void loadsectors(char *addr, int sector, int nsectors)
+{
+	readsectors(addr, sector, nsectors);
 	ShowLoading();
 }
 
