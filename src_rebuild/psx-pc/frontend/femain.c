@@ -1552,7 +1552,8 @@ int ReloadFrontendScreens(void)
    NOTE: frontend (guess): starts the chosen game, then adds its high score.
    NOTE: index is the race within the game type (survival passes the city);
    AddScore's second score word is the address of mission.count.
-   NOTE: [A] psx-pc: the result of Carnage is carnage_score. */
+   NOTE: [A] psx-pc: the result of Carnage is carnage_score; no score after Exit in the menu of a record
+   (gWantScore, as the PC want_score). */
 int StartGameFromFrontend(int index)
 {
 	int practice;
@@ -1565,6 +1566,8 @@ int StartGameFromFrontend(int index)
 	table = GetHighScoreTable(GameType, index);
 	SetGameTargetFromHighScore(&mission.record_time, GameType, table);
 	GameStart();
+	if (!gWantScore)	/* [A] */
+		return 0;
 	result = 655360;
 	if (gCheatFlags.RearWheelSteer == 0)
 	{

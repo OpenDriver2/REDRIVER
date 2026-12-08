@@ -12,6 +12,7 @@
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 #include "game/draw2d.h"	/* [A] psx-pc: D2_SetHud */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
+#include "game/pauseoptions.h"	/* [A] psx-pc: Sound Setup, Gfx Details */
 
 #define PT(x, y, just, text, r, g, b, a) { (x), (y), (just), { 0, 0, 0 }, (text), (r), (g), (b), (a) }
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
@@ -24,26 +25,37 @@
 #define PAUSE_RETURN_RESTART	1
 #define PAUSE_RETURN_QUIT		2
 #define PAUSE_RETURN_REPLAY		3
-#define PAUSE_SHOWMAP_RESULT	9			/* HandlePauseMenu: the row selected when the map is closed */
+#define PAUSE_SHOWMAP_RESULT	7			/* HandlePauseMenu: the row selected when the map is closed */
 /* [A] psx-pc: the menus are on the 640 x 480 of the PC HUD (D2_SetHud), with the title and the rows
    where the PC menus have them (game6.4g pause.c) */
 #define PAUSE_MESSAGE_Y			240			/* the controller messages */
 #define PAUSE_TITLE_Y			120
 #define PAUSE_ROW_Y(row)		(170 + 30 * (row))
-#define PAUSE_VALUE_X			410			/* the volumes, right of their centred rows; NOTE: guess, the PC has a sound menu */
 #define PAUSE_SURE_TITLE_Y		150			/* Are You Sure? */
 #define PAUSE_SURE_Y			200
 #define PAUSE_YES_X				272			/* ends at 310, where the PC right aligns it */
 #define PAUSE_NO_X				330
-#define PAUSE_STRING_SHOW_MAP	2			/* pauseStrings[]: the only entry read */
+#define PAUSE_ITEMS				9			/* the title and the rows of pause_items ... */
+#define PAUSETRAINING_ITEMS		6			/* ... pausetraining_items ... */
+#define PAUSENOMAP_ITEMS		8			/* ... and pausenomap_items */
+#define PAUSE_GREY				127			/* Show Map without a map, as the PC bGrayShowMap */
 
 #define REPLAY_BUFFER_SIZE		0x3E00		/* SaveReplay: the replay buffer passed to the memory card */
 #define SAVE_GAME_SIZE			0x1E00		/* SaveGame: the size passed with gSaveData (SAVE_DATA is smaller) */
 
+// [A] psx-pc: 0: Exit was chosen instead of Enter Score, the score is not entered (the PC want_score)
+int gWantScore = 1;
+
+static int soundsetup_func(void);
+static int gfxdetails_func(void);
+static int enterscore_func(void);
+static int exitnoscore_func(void);
+static void showmap_unselfunc(void);
+
 /* Data in address order. */
 
-/* NOTE: the name is ours; the IDB names only [2] (off_8C388), the one entry the code reads
-   (ShowPauseMenu). Whether 0x8C380-0x8C3B0 is one table is a guess. */
+/* NOTE: the name is ours; the IDB names only [2] (off_8C388), the one entry the PSX code reads
+   (ShowPauseMenu: "Show Map"; not read here). Whether 0x8C380-0x8C3B0 is one table is a guess. */
 /* 0x8C380 */
 char *pauseStrings[13] =
 {
@@ -61,15 +73,16 @@ char *pauseStrings[13] =
 	"Are You Sure?",
 	"This will end your game.\nAre you Sure?",
 };
+// NOTE: [A] psx-pc: the rows of the PC pause menus (game6.4g pause.c: pause1_menu, pause2_menu / pause3_menu,
+// pause4_menu): Sound Setup and Gfx Details with screens of their own (pauseoptions.c) in place of the
+// PSX rows Sfx Volume and Music Volume. The arrays keep the PSX sizes, the entries after the rows are empty.
 PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
 {
 	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
 	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sound Setup", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Gfx Details", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(4), 1, "Film Director", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(5), 1, "Quick Replay", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(6), 1, "Show Map", 255, 255, 255, 255),
@@ -79,49 +92,42 @@ PAUSE_TEXT pause_text[12] =				/* 0x8C3B4 */
 PAUSE_ITEM pause_items[11] =			/* 0x8C474 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
-	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 10, 2),
+	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 8, 2),
 	PI(default_selfunc, default_unselfunc, restart_func, 2, 2, 1, 3),
-	PI(sfxvolume_selfunc, sfxvolume_unselfunc, default_func, 3, 3, 2, 5),
-	PI(default_selfunc, default_unselfunc, default_func, 4, 4, 2, 5),
-	PI(musicvolume_selfunc, musicvolume_unselfunc, default_func, 5, 5, 3, 7),
-	PI(default_selfunc, default_unselfunc, default_func, 6, 6, 3, 7),
-	PI(default_selfunc, default_unselfunc, filmdirector_func, 7, 7, 5, 8),
-	PI(default_selfunc, default_unselfunc, quickreplay_func, 8, 8, 7, 9),
-	PI(default_selfunc, default_unselfunc, showmap_func, 9, 9, 8, 10),
-	PI(default_selfunc, default_unselfunc, exit_func, 10, 10, 9, 1),
+	PI(default_selfunc, default_unselfunc, soundsetup_func, 3, 3, 2, 4),
+	PI(default_selfunc, default_unselfunc, gfxdetails_func, 4, 4, 3, 5),
+	PI(default_selfunc, default_unselfunc, filmdirector_func, 5, 5, 4, 6),
+	PI(default_selfunc, default_unselfunc, quickreplay_func, 6, 6, 5, 7),
+	PI(default_selfunc, showmap_unselfunc, showmap_func, 7, 7, 6, 8),
+	PI(default_selfunc, default_unselfunc, exit_func, 8, 8, 7, 1),
 };
 PAUSE_TEXT pausetraining_text[9] =		/* 0x8C524 */
 {
 	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
 	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sound Setup", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Gfx Details", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(4), 1, "Exit", 255, 255, 255, 255),
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM pausetraining_items[8] =		/* 0x8C5B4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
-	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 7, 2),
+	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 5, 2),
 	PI(default_selfunc, default_unselfunc, tryit_func, 2, 2, 1, 3),
-	PI(sfxvolume_selfunc, sfxvolume_unselfunc, default_func, 3, 3, 2, 5),
-	PI(default_selfunc, default_unselfunc, default_func, 4, 4, 2, 5),
-	PI(musicvolume_selfunc, musicvolume_unselfunc, default_func, 5, 5, 3, 7),
-	PI(default_selfunc, default_unselfunc, default_func, 6, 6, 3, 7),
-	PI(default_selfunc, default_unselfunc, exit_func, 7, 7, 5, 1),
+	PI(default_selfunc, default_unselfunc, soundsetup_func, 3, 3, 2, 4),
+	PI(default_selfunc, default_unselfunc, gfxdetails_func, 4, 4, 3, 5),
+	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
 };
+// (not read on the PSX; here the menu of the interview, as the PC pause4_menu)
 PAUSE_TEXT pausenomap_text[11] =			/* 0x8C634 */
 {
 	PT(320, PAUSE_TITLE_Y, 1, "PAUSE", 255, 255, 64, 255),
 	PT(320, PAUSE_ROW_Y(0), 1, "Continue", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(1), 1, "Restart", 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(2), 1, "Sfx Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(2), 0, 0, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(3), 1, "Music Volume", 255, 255, 255, 255),
-	PT(PAUSE_VALUE_X, PAUSE_ROW_Y(3), 0, 0, 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Sound Setup", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Gfx Details", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(4), 1, "Film Director", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(5), 1, "Quick Replay", 255, 255, 255, 255),
 	PT(320, PAUSE_ROW_Y(6), 1, "Exit", 255, 255, 255, 255),
@@ -130,15 +136,13 @@ PAUSE_TEXT pausenomap_text[11] =			/* 0x8C634 */
 PAUSE_ITEM pausenomap_items[10] =			/* 0x8C6E4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
-	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 9, 2),
+	PI(default_selfunc, default_unselfunc, continue_func, 1, 1, 7, 2),
 	PI(default_selfunc, default_unselfunc, restart_func, 2, 2, 1, 3),
-	PI(sfxvolume_selfunc, sfxvolume_unselfunc, default_func, 3, 3, 2, 5),
-	PI(default_selfunc, default_unselfunc, default_func, 4, 4, 2, 5),
-	PI(musicvolume_selfunc, musicvolume_unselfunc, default_func, 5, 5, 3, 7),
-	PI(default_selfunc, default_unselfunc, default_func, 6, 6, 3, 7),
-	PI(default_selfunc, default_unselfunc, filmdirector_func, 7, 7, 5, 8),
-	PI(default_selfunc, default_unselfunc, quickreplay_func, 8, 8, 7, 9),
-	PI(default_selfunc, default_unselfunc, exit_func, 9, 9, 8, 1),
+	PI(default_selfunc, default_unselfunc, soundsetup_func, 3, 3, 2, 4),
+	PI(default_selfunc, default_unselfunc, gfxdetails_func, 4, 4, 3, 5),
+	PI(default_selfunc, default_unselfunc, filmdirector_func, 5, 5, 4, 6),
+	PI(default_selfunc, default_unselfunc, quickreplay_func, 6, 6, 5, 7),
+	PI(default_selfunc, default_unselfunc, exit_func, 7, 7, 6, 1),
 };
 PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
 {
@@ -177,6 +181,30 @@ PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
 	PI(default_selfunc, default_unselfunc, SaveReplay, 3, 3, 2, 4),
 	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
 	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
+};
+// [A]
+// psx-pc: the PC menu of a game that made the score table (gameover1b_menu): Exit under Enter Score
+// leaves without entering it. On the PSX Enter Score is the exit (gameoverscore_text, not read here).
+static PAUSE_TEXT gameoverexit_text[8] =
+{
+	PT(320, PAUSE_TITLE_Y, 1, "Game Over", 255, 255, 64, 255),
+	PT(320, PAUSE_ROW_Y(0), 1, "Film Director", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(1), 1, "Quick Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(2), 1, "Save Replay", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(3), 1, "Play Again", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(4), 1, "Enter Score", 255, 255, 255, 255),
+	PT(320, PAUSE_ROW_Y(5), 1, "Exit", 255, 255, 255, 255),
+	PT(-1, -1, 0, 0, 255, 255, 255, 255),
+};
+static PAUSE_ITEM gameoverexit_items[7] =
+{
+	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
+	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 6, 2),
+	PI(default_selfunc, default_unselfunc, quickreplay_func, 2, 2, 1, 3),
+	PI(default_selfunc, default_unselfunc, SaveReplay, 3, 3, 2, 4),
+	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
+	PI(default_selfunc, default_unselfunc, enterscore_func, 5, 5, 4, 6),
+	PI(default_selfunc, default_unselfunc, exitnoscore_func, 6, 6, 5, 1),
 };
 PAUSE_TEXT practiceover_text[4] =		/* 0x8C924 */
 {
@@ -441,9 +469,10 @@ static char DebugImmuneText[32];
 static char DebugGhostText[32];
 static char DebugPositionText[32];
 
-// the game's pause menu (pause_text / pause_items) with the Debug Options row above Exit
-static PAUSE_TEXT pausedebug_text[13];
-static PAUSE_ITEM pausedebug_items[12];
+// the game's pause menu (pause_text / pause_items, or the interview's pausenomap_*) with the Debug
+// Options row above Exit
+static PAUSE_TEXT pausedebug_text[PAUSE_ITEMS + 2];
+static PAUSE_ITEM pausedebug_items[PAUSE_ITEMS + 1];
 
 static PAUSE_TEXT debug_text[DEBUG_ITEMS + 1] =
 {
@@ -478,31 +507,35 @@ static void DebugOptionsText(void)
 }
 
 // [A]
-// The game's pause menu (ShowPauseMenu: pause_text, pause_items as set for the map) with the
-// Debug Options row above Exit (row 10, Exit row 11 one line lower), into ActiveMenu / BaseMenu.
-static void PauseAddDebugOptions(void)
+// A pause menu of count items (ShowPauseMenu) with the Debug Options row above its last one, Exit, which
+// goes one line lower, into ActiveMenu / BaseMenu.
+static void PauseAddDebugOptions(PAUSE_ITEM *items, PAUSE_TEXT *text, int count)
 {
-	memcpy(pausedebug_text, pause_text, sizeof(pause_text));
-	memcpy(pausedebug_items, pause_items, sizeof(pause_items));
+	int row;
+
+	row = count - 1;
+
+	memcpy(pausedebug_text, text, count * sizeof(PAUSE_TEXT));
+	memcpy(pausedebug_items, items, count * sizeof(PAUSE_ITEM));
 
 	/* Exit one row down */
-	pausedebug_text[11] = pause_text[10];
-	pausedebug_text[11].y = pause_text[10].y + PAUSE_ROW_Y(1) - PAUSE_ROW_Y(0);
-	pausedebug_text[12] = pause_text[11];
+	pausedebug_text[row + 1] = text[row];
+	pausedebug_text[row + 1].y = text[row].y + PAUSE_ROW_Y(1) - PAUSE_ROW_Y(0);
+	pausedebug_text[row + 2] = text[row + 1];
 
-	pausedebug_items[11] = pause_items[10];
-	pausedebug_items[11].l = 11;
-	pausedebug_items[11].r = 11;
-	pausedebug_items[11].u = 10;
-	pausedebug_items[11].d = 1;
-	pausedebug_items[1].u = 11;
+	pausedebug_items[row + 1] = items[row];
+	pausedebug_items[row + 1].l = row + 1;
+	pausedebug_items[row + 1].r = row + 1;
+	pausedebug_items[row + 1].u = row;
+	pausedebug_items[row + 1].d = 1;
+	pausedebug_items[1].u = row + 1;
 
-	/* Debug Options in its place: the rows above lead to it (their d is 10) */
-	pausedebug_text[10].text = "Debug Options";
-	pausedebug_items[10].func = debugoptions_func;
-	pausedebug_items[10].d = 11;
+	/* Debug Options in its place: the rows above lead to it */
+	pausedebug_text[row].text = "Debug Options";
+	pausedebug_items[row].func = debugoptions_func;
+	pausedebug_items[row].d = row + 1;
 
-	BaseMenuNumItems = 12;
+	BaseMenuNumItems = count + 1;
 	ActiveMenu = pausedebug_items;
 	BaseMenu = pausedebug_items;
 	ActiveMenuText = pausedebug_text;
@@ -890,6 +923,47 @@ int showmap_func(void)
 	return 1;
 }
 
+// [A]
+// Show Map is grey without a map (the PC bGrayShowMap); the rows around it skip it (ShowPauseMenu).
+static void showmap_unselfunc(void)
+{
+	unsigned char colour;
+
+	colour = gLoadedOverlay != 0 ? 255 : PAUSE_GREY;
+
+	ActiveMenuText[ActiveMenuItem].r = colour;
+	ActiveMenuText[ActiveMenuItem].g = colour;
+	ActiveMenuText[ActiveMenuItem].b = colour;
+}
+
+// [A]
+static int soundsetup_func(void)
+{
+	SelectPauseSound();
+	return ActiveMenuItem;
+}
+
+// [A]
+static int gfxdetails_func(void)
+{
+	SelectPauseGraphics();
+	return ActiveMenuItem;
+}
+
+// [A]
+static int enterscore_func(void)
+{
+	gWantScore = 1;
+	return exit_func();
+}
+
+// [A]
+static int exitnoscore_func(void)
+{
+	gWantScore = 0;
+	return exit_func();
+}
+
 // [0x6C4A4] [D]
 // NOTE: an empty function as default_func; row 0 is never the selected one.
 int title_func(void)
@@ -911,6 +985,7 @@ void title_unselfunc(void)
 // NOTE: [A] psx-pc: triangle also goes back from Debug Options (debug_items, debug build).
 // NOTE: [A] psx-pc: Start with triangle (the keyboard's Esc) goes back from a submenu or continues,
 // instead of acting on the selected row as well.
+// NOTE: [A] psx-pc: no volume rows, they are in Sound Setup as on the PC (pauseoptions.c).
 int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 {
 	PAUSE_ITEM *items;
@@ -926,6 +1001,7 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 		DoNotSwap = 1;
 		return PAUSE_SHOWMAP_RESULT;
 	}
+#if 0 // the PSX code: the volume rows
 	if ( VolumeSlider != 0 )
 	{
 		if ( VolumeSlider == VOLUME_SLIDER_SFX )
@@ -973,6 +1049,7 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 			}
 		}
 	}
+#endif
 	// [A] psx-pc: the keyboard's Esc is both Start and triangle of the menus (input.c menuKeys), and
 	// Start acts on the row: Esc goes back from a submenu, continues a menu with a Continue row and
 	// does nothing in another
@@ -1067,6 +1144,8 @@ void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection)
 // debug build).
 // NOTE: [A] psx-pc: the menu is on the 640 x 480 of the PC HUD (D2_SetHud, PAUSE_ROW_Y).
 // NOTE: [A] psx-pc: the result of Carnage is carnage_score.
+// NOTE: [A] psx-pc: the rows are those of the PC menus (pause_text, gameoverexit_text). Without a map Show
+// Map is grey (the PSX takes the row out); the interview has the menu without it (pausenomap_text).
 int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 {
 	char skipframe;
@@ -1077,6 +1156,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 
 	PauseSound();
 	skipframe = 1;
+	gWantScore = 1;	/* [A] */
 
 	// the score may be entered when it makes the table and no cheat helped
 	allownameentry = 0;
@@ -1164,7 +1244,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 		else if ( gPracticeMode != 0 )
 			SelectMenu(practiceover_items, practiceover_text, 3);
 		else if ( allownameentry != 0 )
-			SelectMenu(gameoverscore_items, gameoverscore_text, 6);
+			SelectMenu(gameoverexit_items, gameoverexit_text, 7);	/* [A] */
 		else
 			SelectMenu(gameover_items, gameover_text, 6);
 		skipframe = 0;
@@ -1172,11 +1252,9 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 	}
 	else
 	{
-		sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
-		sprintf(MusicVolumeText, "%d", gMusicVolume / VOLUME_STEP + 100);
 		if ( GameType == GT_DIRTTRACK )
 		{
-			BaseMenuNumItems = 8;
+			BaseMenuNumItems = PAUSETRAINING_ITEMS;
 			ActiveMenu = pausetraining_items;
 			BaseMenu = pausetraining_items;
 			ActiveMenuText = pausetraining_text;
@@ -1185,7 +1263,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 		}
 		else if ( GameType == GT_TRAINING )
 		{
-			BaseMenuNumItems = 8;
+			BaseMenuNumItems = PAUSETRAINING_ITEMS;
 			ActiveMenu = pausetraining_items;
 			BaseMenu = pausetraining_items;
 			ActiveMenuText = pausetraining_text;
@@ -1194,33 +1272,30 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 		}
 		else
 		{
-			BaseMenuNumItems = 11;
-			if ( gLoadedOverlay != 0 )
+			if ( gDoInterview != 0 )
 			{
-				pause_items[8].d = 9;
-				pause_items[10].u = 9;
-				pause_text[10].y = PAUSE_ROW_Y(7);
-				pause_text[9].text = pauseStrings[PAUSE_STRING_SHOW_MAP];
+				BaseMenuNumItems = PAUSENOMAP_ITEMS;
+				ActiveMenu = pausenomap_items;
+				ActiveMenuText = pausenomap_text;
 			}
 			else
 			{
-				pause_items[8].d = 10;
-				pause_items[10].u = 8;
-				pause_text[10].y = PAUSE_ROW_Y(6);
-				pause_text[9].text = EmptyText;
+				/* without a map the rows around Show Map skip it */
+				pause_items[6].d = gLoadedOverlay != 0 ? 7 : 8;
+				pause_items[8].u = gLoadedOverlay != 0 ? 7 : 6;
+
+				BaseMenuNumItems = PAUSE_ITEMS;
+				ActiveMenu = pause_items;
+				ActiveMenuText = pause_text;
 			}
-			ActiveMenu = pause_items;
-			BaseMenu = pause_items;
-			ActiveMenuText = pause_text;
-			BaseMenuText = pause_text;
+			BaseMenu = ActiveMenu;
+			BaseMenuText = ActiveMenuText;
 #if defined(_DEBUG) || defined(DEBUG_OPTIONS)
-			PauseAddDebugOptions();	/* [A] psx-pc: Debug Options, as the Driver 2 review code */
+			/* [A] psx-pc: Debug Options, as the Driver 2 review code */
+			PauseAddDebugOptions(ActiveMenu, ActiveMenuText, BaseMenuNumItems);
 #endif
 		}
 
-		/* the volume values are drawn as their own (left-justified) rows */
-		ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
-		ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
 		for ( i = 0; i < BaseMenuNumItems; ++i )
 		{
 			ActiveMenuItem = i;
@@ -1245,6 +1320,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			skipframe = 0;
 			continue;
 		}
+		D2_SetOnTop(1);	/* [A] over the HUD, as on the PC */
 		D2_SetHud(D2_HUD_CENTRE);	/* [A] */
 		if ( pad_connected != 0 )
 		{
@@ -1278,6 +1354,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 			PrintStringCentred("No Controller Connected", PAUSE_MESSAGE_Y);
 		}
 		D2_SetHud(D2_HUD_OFF);
+		D2_SetOnTop(0);
 		if ( ActiveMenuItem != -1 )
 		{
 			ActiveMenuText[ActiveMenuItem].r = 255;

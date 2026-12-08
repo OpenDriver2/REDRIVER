@@ -104,6 +104,9 @@ The contracts wave 2 added:
   stop the drawing (`gDrawShadows`, `gDrawSmoke`, ...): the game step stays the same with them off.
   The Detail and Sound screens of the frontend (`frontend/pcoptions.c`, `soundoptions.c`) have the same
   settings.
+- The pause menus have the rows of the PC ones: Sound Setup and Gfx Details (`game/pauseoptions.c`, the
+  settings of the motel) in place of the PSX volume rows, Show Map grey without a map, Exit under Enter
+  Score after a record. Save Game after a mission stays from the PSX (the PC does not have it there).
 - The text of the other screens (the interview) is still on the PSX 512 x 240 screen, but as high as
   on the PC, in the middle of its line (`D2_SetTextLine`, `FONT_ASPECT`): the PSX screen draws the same
   font about 1.5 times higher.
@@ -114,6 +117,7 @@ The contracts wave 2 added:
   the edges (the PSX texture pages hold many pictures).
 - A filtered glyph (`D2_SetGlyph`) is drawn from a copy with undrawn texels around it (`GetPsxGlyph`,
   `tset.c`), as the glyphs of the PSX fonts touch each other: its edges are soft, its texels all of one size.
+- `D2_SetOnTop`: the pause menus are drawn over the HUD and the map, as on the PC.
 
 Each package owns its files; nobody edits another package's files. Shared needs go into the report.
 

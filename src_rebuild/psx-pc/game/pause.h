@@ -123,6 +123,7 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection);                           
 void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection);                  /* 0x6C8D4 */
 int ShowPauseMenu(enum PAUSEMODE_PSX mode);                                     /* 0x6C964 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+extern int gWantScore;	/* [A] psx-pc: 0: Exit was chosen instead of Enter Score */
 /* ---- end of hand-written ---- */
 
 #endif
