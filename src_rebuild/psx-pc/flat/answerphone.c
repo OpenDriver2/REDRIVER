@@ -40,8 +40,18 @@ int answerphone_rew_x = 135;
 int answerphone_play_x = 200;
 int answerphone_ffwd_x = 265;
 int answerphone_accept_x = 330;
-/* NOTE: guessed role; element 0 doubles as the icon Y coordinate. */
-int answerphone_xa[8] = { 140, 0, 1, 2, 3, 4, 5, -1 };
+/* the speech of each mission message: MV file * 8 + channel, by the message data (1..41), -1: none.
+   NOTE: element 0 is the icon Y coordinate. The IDB type is int[8], but the table goes on up to
+   motelsetup_textitems (0x1CF198). Rooms with the messages 42 and 43 only play a render. */
+static int answerphone_xa[42] =
+{
+	140,
+	0, 1, 2, 3, 4, 5, -1, 6, 7, 8,
+	9, 10, 11, -1, 11, 12, 13, 14, 15, 16,
+	17, -1, 18, 20, 21, 21, 22, -1, -1, -1,
+	26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
+	36,
+};
 
 /* 0x1CF288..0x1CF28C. */
 int answerphone_message_count = 0;
