@@ -7,7 +7,8 @@
  * - DirectSound is left handed and OpenAL right handed, so z is negated on the way in. Without that
  *   left and right swap.
  * - the distance model of DirectSound is AL_INVERSE_DISTANCE_CLAMPED, with the minimum distance as
- *   the reference distance; distance factor becomes the speed of sound in world units.
+ *   the reference distance; distance factor becomes the speed of sound in world units and the
+ *   metres per unit of the reverb.
  * - gSoundCompatibility (hardware buffers, voice manager) means nothing here and is ignored.
  *
  * The device and its context outlive the sound system: CloseAudio deletes only its own sources and
@@ -489,7 +490,8 @@ void OpenAL_SetSpeakerMode(int mode)
 }
 
 // [A]
-// distanceFactor is metres per world unit, and velocities are in world units.
+// distanceFactor is metres per world unit, and velocities are in world units. The reverb fades with
+// the distance in metres: at the default of 1 a unit the echo of far sounds is up to 8 dB too quiet.
 void OpenAL_SetWorldStats(float distanceFactor, float minDistance, float maxDistance, float rolloffFactor, float dopplerFactor)
 {
 	al_min_distance = minDistance;
@@ -499,6 +501,7 @@ void OpenAL_SetWorldStats(float distanceFactor, float minDistance, float maxDist
 
 	alSpeedOfSound(al_speed_of_sound);
 	alDopplerFactor(dopplerFactor);
+	alListenerf(AL_METERS_PER_UNIT, distanceFactor);
 }
 
 // [A]
