@@ -287,9 +287,7 @@ void DrawMotelFade(void)
 // (SwapDrawBuffers). The menus of the motel (DrawSync, VSync(0), SwapDrawBuffers) take the same.
 void MotelEndFrame(void)
 {
-	while (VBlankCount() - motel_last_vsync < 2)
-		WaitVBlank();
-
+	WaitFrame(2);
 	motel_last_vsync = VBlankCount();
 	SwapDrawBuffers();
 }

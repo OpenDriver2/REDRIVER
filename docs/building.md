@@ -81,6 +81,9 @@ msbuild build_psxpc/OpenDriver1PSXPC.sln /p:Configuration=Debug /p:Platform=Win3
   with `// TODO: psx-pc stage 4`, the PSX primitive types are memberless (`psx_prim_types.h`).
 - `host_main.c` reads the command line of the psx-port build and `[fs] dataFolder` of
   `config.ini`; `hosttime.c` gives the 60 Hz blank count for `VSync(-1)`.
+- Frame pacing (`hosttime.c` `WaitFrame`): a timer; on a display of 60 Hz or a multiple it
+  follows the refreshes the DWM tells, so that a frame of the 30 fps game stays for equally many of
+  them. `[render] vsync=0` in `config.ini` leaves the timer alone, without the swap interval.
 - Stage 4 (rendering, `docs/psx_render.md`): the PC window and Glide-on-OpenGL device
   (`D3DGlide/`, `Engine/3dfx/`, `shell.c`; glad and the Glide SDK headers are in the project)
   open at 640x480. `-screenshot <file> <frame>` writes that shown frame as a BMP. Without an

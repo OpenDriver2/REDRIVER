@@ -10,7 +10,7 @@
 #include "../dr_types.h"
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
-#include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1) */
+#include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
 
 
 /* Data in address order. */
@@ -342,14 +342,13 @@ static void FadeOutWithDrawGame(int *oldPause)
 
 // [0x2360C] [D] [A]
 // NOTE: psx-pc: the PSX code, Fast Forward included (it draws no game and does not wait); the
-// frame wait counts VBlankCount for VSync(-1). The PSX display calls (SetDispMask, DrawSync, the
-// clear colour) wait for the PC drawing (stage 4).
+// frame wait (two VSync(-1) counts since the last frame) is WaitFrame (hosttime.c). The PSX
+// display calls (SetDispMask, DrawSync, the clear colour) wait for the PC drawing (stage 4).
 // NOTE: [A] psx-pc: VsyncProc (the vertical blank callback of the PSX sound) twice a game frame,
 // after the frame wait, Fast Forward too: the channel times are the same in every run
 // (docs/psx_pc_sound.md).
 void GameLoop(void)
 {
-	static int frame = 0;			// IDB $_frame, 0x96924
 	int copCar;
 	int v1;
 	int result;
@@ -619,11 +618,7 @@ simulation:
 				if ( NoPlayerControl != 0 && AttractMode == 0 )
 					ControlReplay();
 				if ( FastForward == 0 )
-				{
-					while ( (VBlankCount() - frame) < 2 )
-						;
-					frame = VBlankCount();
-				}
+					WaitFrame(2);
 				// [A] psx-pc: the two vertical blanks of the frame (VsyncProc, sound.c)
 				VsyncProc();
 				VsyncProc();

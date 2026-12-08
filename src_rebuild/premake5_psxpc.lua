@@ -58,6 +58,7 @@ project "DriverPSXPC"
 	links {
 		"SDL2",
 		"OpenAL32",
+		"dwmapi",		-- the refreshes of the display (hosttime.c)
 	}
 
 	-- main() with no console window of its own choosing, without SDL2main (as premake5.lua)

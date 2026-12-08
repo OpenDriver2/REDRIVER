@@ -15,7 +15,7 @@
 #include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: the frame on the PC device */
 #include "D3DGlide/glide_gl.h"
 #include "D3DGlide/glide_ptrs.h"
-#include "../hosttime.h"	/* [A] psx-pc: WaitVBlank */
+#include "../hosttime.h"	/* [A] psx-pc: WaitFrame */
 #include "D3DGlide/system.h"
 #include "game/draw2d.h"
 #include "eax/pcsound.h"	/* [A] psx-pc: UpdateSound */
@@ -621,6 +621,7 @@ void sector_ready(u_char intr, u_char *result)
 #if USE_PC_FILESYSTEM
 
 // [A] REDRIVER2: reads the sectors from the current level file
+// NOTE: ShowLoading is in loadsectors: the spooler reads during the game, where the PSX one shows nothing.
 int loadsectorsPC(char* addr, int sector, int nsectors)
 {
 	char namebuffer[64];
@@ -645,8 +646,6 @@ int loadsectorsPC(char* addr, int sector, int nsectors)
 		fread(addr, CDSECTOR_SIZE, nsectors, fp);
 
 		fclose(fp);
-
-		ShowLoading();
 		return 1;
 	}
 
@@ -666,6 +665,7 @@ int loadsectorsPC(char* addr, int sector, int nsectors)
 void loadsectors(char *addr, int sector, int nsectors)
 {
 	loadsectorsPC(addr, sector, nsectors);
+	ShowLoading();
 #if 0
 	CdlLOC pos;
 
@@ -873,7 +873,7 @@ void ShowFrame2D(int vsync, int keep)
 
 	if (vsync)
 	{
-		WaitVBlank();
+		WaitFrame(1);
 		VsyncProc();
 	}
 

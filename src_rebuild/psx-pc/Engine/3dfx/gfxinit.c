@@ -16,6 +16,7 @@
 #include "Engine/3dfx/gfxinit.h"
 #include "game/testmath.h"		// [A] psx-pc: PreCalculateOOZ
 #include "shell.h"
+#include "hosttime.h"		// [A] psx-pc: FrameSwapInterval
 
 #include "D3DGlide/glide_ptrs.h"
 #include "D3DGlide/d3dglide.h"
@@ -452,10 +453,11 @@ void StartOfFrame(void)
 }
 
 // [0x426a8a] [D] [A]
-// NOTE: [A] psx-pc: current_object_computed_value is the PSX one (draw.c), not counted here
+// NOTE: [A] psx-pc: current_object_computed_value is the PSX one (draw.c), not counted here; the
+// swap interval is the frame's (FrameSwapInterval, hosttime.c)
 void EndOfFrame(void)
 {
-	grBufferSwap(0);
+	grBufferSwap(FrameSwapInterval());
 
 	if (viewport_reset)
 	{

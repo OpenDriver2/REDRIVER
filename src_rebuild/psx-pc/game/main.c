@@ -6,7 +6,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
-#include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(0) in DrawGame */
+#include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
@@ -653,15 +653,13 @@ void RenderGame(void)
 }
 
 // [0x25c04] [D] [A]
-// NOTE: [A] psx-pc: VSync(0) waits for the next VBlankCount; DrawSync(0) left out (the PC drawing has
+// NOTE: [A] psx-pc: VSync(0) is WaitFrame (hosttime.c); DrawSync(0) left out (the PC drawing has
 // no queue). Used by the pause menu loop (ShowPauseMenu).
 // NOTE: [A] psx-pc: the effects RenderGame adds go to the PC effects list (debris.c), which the
 // game loop draws at the end of HandleDebris; here it is drawn after RenderGame (the PSX drew
 // them through the OT of the frame).
 int DrawGame(void)
 {
-	int vbl;
-
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
@@ -669,10 +667,7 @@ int DrawGame(void)
 	DrawRearViewMirror();		/* [A] psx-pc: the PC mirror over the frame (game/mirror.c) */
 	FadeGameScreen(0, 8);
 
-	/* VSync(0) */
-	vbl = VBlankCount();
-	while ( VBlankCount() == vbl )
-		;
+	WaitFrame(1);	/* VSync(0) */
 
 	return ++FrameCnt;
 #if 0 // the PSX code

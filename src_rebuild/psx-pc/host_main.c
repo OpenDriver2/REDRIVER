@@ -15,6 +15,7 @@
 #include "Engine/3dfx/tset.h"
 #include "config.h"
 #include "input.h"
+#include "hosttime.h"
 #include "saves.h"
 
 extern int gDoRearViewMirror;		// game/mirror.c (Engine/3dfx/object.h needs pc_types.h before driver.h)
@@ -96,6 +97,8 @@ int main(int argc, char **argv)
 	// 2 one
 	mirror_far_clip = MIRROR_FAR_CLIP_DEFAULT;
 
+	// [A] [render] vsync (on by default): the frames follow the refreshes of the display (hosttime.c)
+
 	// [A] the game binds of the keyboard and the game controller ([kbcontrols_game],
 	// [controls_game]; the defaults without a config)
 	config = ini_load(gConfigFile);
@@ -110,6 +113,7 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "rearViewMirror", "%d", &gDoRearViewMirror);
 		ini_sget(config, "render", "mirrorDrawDistance", "%f", &mirror_far_clip);
 		ini_sget(config, "render", "realTimeLights", "%d", &gRealTimeLights);
+		ini_sget(config, "render", "vsync", "%d", &gVSync);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))
@@ -126,6 +130,7 @@ int main(int argc, char **argv)
 	}
 
 	gBilinearFiltering = filter != 0;
+	gVSync = gVSync != 0;
 
 	// [A] far_clip within the range of the PC keys; InitEngineGlobals keeps it
 	if (farClip < FAR_CLIP_MIN)
