@@ -597,10 +597,4 @@ int options__centerscreen_choosefunc(void)
 	SelectPCDetail();
 	FEOpenCloseScreen(0, options_textitems, 1);
 	return 0;
-#if 0 // the PSX code
-	FEOpenCloseScreen(0, options_textitems, 0);
-	SelectCenterScreen();
-	FEOpenCloseScreen(0, options_textitems, 1);
-	return 0;
-#endif
 }
