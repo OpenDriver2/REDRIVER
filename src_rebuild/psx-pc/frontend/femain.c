@@ -13,6 +13,7 @@
 #endif
 #include "frontend.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* Other named string/page tables were inlined at their use sites. */
 
@@ -1535,10 +1536,11 @@ int ReloadFrontendScreens(void)
 #endif
 }
 
-/* [0x1C4BC8] [D]
+/* [0x1C4BC8] [D] [A]
    NOTE: frontend (guess): starts the chosen game, then adds its high score.
    NOTE: index is the race within the game type (survival passes the city);
-   AddScore's second score word is the address of mission.count. */
+   AddScore's second score word is the address of mission.count.
+   NOTE: [A] psx-pc: the result of Carnage is carnage_score. */
 int StartGameFromFrontend(int index)
 {
 	int practice;
@@ -1573,7 +1575,7 @@ int StartGameFromFrontend(int index)
 								|| (result = 4080, mission.objective != 4080))
 							{
 								score[1] = (int)&mission.count;
-								score[0] = mission.timer;
+								score[0] = GameType == GT_CARNAGE ? carnage_score : mission.timer;	/* [A] Carnage */
 								return AddScore(score, GameType, index);
 							}
 						}

@@ -10,6 +10,7 @@
 
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* DrawOverheadTarget: the arrow is TARGET_ARROW_LENGTH map units long at most */
 #define TARGET_ARROW_LENGTH		46
@@ -509,6 +510,8 @@ int DrawTimer(int *counts, short x, short y)
 // NOTE: [A] psx-pc: all of it at the PC's places on its 640 x 480 HUD (D2_SetHud): the texts of the
 // driving games (DrawGameSpecificOverlays), the timer (DisplayTimer), the bonus (DisplayTimeBonus) and
 // the messages (DrawMissionText). NOTE: guess: status_text, which the PC does not have
+// NOTE: [A] psx-pc: Carnage: the damage done and the record, as the PC (without its "$", which the
+// PSX font does not have)
 void DrawMission(MISSION_PSX *pMission)
 {
 	DMSVariable *var;
@@ -542,6 +545,22 @@ void DrawMission(MISSION_PSX *pMission)
 			textX = PrintString("Best: ", 470, 10);
 			FormatTimeString(buffer, pMission->record_time, 1);
 			PrintString(buffer, textX, 10);
+			break;
+		case GT_CARNAGE:	/* [A] */
+			PrintStringRightAligned("damage:", 535, 80);
+			D2_SetHud(D2_HUD_LEFT);
+			PrintString("Records", 16, 55);
+			PrintString("damage:", 16, 80);
+			if (pMission->record_time != 0)
+				sprintf(buffer, "%d", pMission->record_time);
+			else
+				strcpy(buffer, "-");
+			PrintString(buffer, 120, 80);
+			D2_SetHud(D2_HUD_RIGHT);
+			SetTextColour(HUD_VALUE_GREY, HUD_VALUE_GREY, HUD_VALUE_GREY);
+			sprintf(buffer, "%d", carnage_score);
+			PrintString(buffer, 545, 80);
+			SetTextColour(HUD_TEXT_R, HUD_TEXT_G, HUD_TEXT_B);
 			break;
 	}
 

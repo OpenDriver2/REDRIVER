@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 #define MAX_DAMAGED_LAMPS		5		/* damaged_lamp[5] */
 #define DAMAGED_LAMPS_SEARCHED	4		/* damage_lamp searches only the first four */
@@ -237,14 +238,17 @@ BOOL damage_lamp(int lampId)
 	return 0;
 }
 
-// [0x43270] [D]
+// [0x43270] [D] [A]
 // Starts a knocked over object; the object itself is moved away (x = SMASH_REMOVED_X) and
 // drawn by DrawSmashable_sprites at the DAMAGED_OBJECT position.
+// NOTE: [A] psx-pc: the object scores in the Carnage game (ReportCarnage), as on the PC
 int damage_object(CELL_OBJECT *cop, IVECTOR *velocity)
 {
 	DAMAGED_OBJECT *dam;
 	TRAINING_OBJECT_PSX *saved;
 	int n;
+
+	ReportCarnage(cop->type);	/* [A] */
 
 	dam = &damaged_object[NextDamagedPmeter++];
 	dam->cop = cop;

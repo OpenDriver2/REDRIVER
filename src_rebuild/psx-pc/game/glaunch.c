@@ -12,6 +12,7 @@
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* [A] psx-pc: the road and ground tiles in full detail at any distance, as the PC, which has no low
    detail ones; the PSX building_near_dist was 7000, building_far_dist 9000 */
@@ -105,6 +106,7 @@ PERCENTAGE_BAR PlayerDamageBar;	/* 0xBE9E0 */
 // [0x22818] [D] [A]
 // NOTE: psx-pc: VBlankCount for VSync(-1) (the chase replay choice).
 // NOTE: [A] psx-pc: the player's damage bar at the PC's place (HUD_BAR_*, overlay.h)
+// NOTE: [A] psx-pc: InitCarnage, as in the PC GameInit
 void GameInit(void)
 {
 	int chase;
@@ -241,6 +243,7 @@ void GameInit(void)
 	}
 	if ( NewLevel != 0 )
 		InitAnimatingObjects();
+	InitCarnage();	/* [A] */
 	int_garage_door();
 	SpoolSYNC();
 	InitPlayerCarPosition();
@@ -765,9 +768,10 @@ void GameStart(void)
 		case GT_PURSUIT:
 		case GT_GETAWAY:
 		case GT_DIRTTRACK:
+		case GT_CARNAGE:		/* [A] */
 			NoPlayerControl = 0;
 			ReplayMode = 0;
-			if ( GameType == GT_SURVIVAL )
+			if ( GameType == GT_SURVIVAL || GameType == GT_CARNAGE )	/* [A] Carnage */
 			{
 				gPlayerImmune = 0;
 				gInvincibleCar = 0;

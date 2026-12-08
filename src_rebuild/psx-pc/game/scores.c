@@ -6,12 +6,14 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* NOTE: file-local layouts, from psx/types/game.h and the IDB type dump. */
 
 // [0x6E39C] [D] [A]
 // NOTE: Pursuit and Getaway have no high score table; the original reads address 8 then
 // and ignores the value. On the PC that read crashes, so return first.
+// NOTE: [A] psx-pc: the record of Carnage (GT_CARNAGE) is a score, kept in the same word
 void SetGameTargetFromHighScore(unsigned int *target, int type, HISCORE_ENTRY *table)
 {
 	unsigned int score;
@@ -22,7 +24,7 @@ void SetGameTargetFromHighScore(unsigned int *target, int type, HISCORE_ENTRY *t
 #endif
 
 	score = table->score;
-	if ( type == 18 )
+	if ( type == 18 || type == GT_CARNAGE )	/* [A] Carnage */
 		goto label_9;
 	if ( type < 19 )
 	{
@@ -46,9 +48,12 @@ label_9:
 	}
 }
 
-// [0x6E418] [D]
+// [0x6E418] [D] [A]
+// NOTE: [A] psx-pc: the tables of Carnage are gCarnageScores (carnage.c), not in the PSX save
 HISCORE_ENTRY *GetHighScoreTable(int type, int index)
 {
+	if ( type == GT_CARNAGE )	/* [A] */
+		return gCarnageScores[index].entry;
 	if ( type == 18 )
 		return gSaveData.checkpoint[index].entry;
 	if ( type >= 19 )
@@ -167,7 +172,8 @@ int GetCheckpointScorePosition(int time, HISCORE_TABLE *scoreTable)
 	return -1;
 }
 
-// [0x6E854] [D]
+// [0x6E854] [D] [A]
+// NOTE: [A] psx-pc: Carnage (GT_CARNAGE): the higher score is better, as the time of Survival
 int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 {
 	HISCORE_TABLE *table;
@@ -175,6 +181,8 @@ int FindPlayerScorePosition(int *score, int gameType, int raceIndex)
 	int result[3];		// see GetTimeTrialScorePosition
 
 	table = 0;
+	if ( gameType == GT_CARNAGE )	/* [A] */
+		return GetSurvivalScorePosition(*score, &gCarnageScores[raceIndex]) != -1;
 	if ( gameType == 18 )
 		table = &gSaveData.checkpoint[raceIndex];
 	else if ( gameType >= 19 )

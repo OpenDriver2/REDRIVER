@@ -122,6 +122,15 @@ on one engine stays possible for the future; no separate architecture is built f
 - FMV: STR (MDEC and XA sound) through `FMV/`.
 - Saves.
 - Texts: a script generates the language files into `data\`; strings in the code become indices.
+- Carnage, the driving game of the PC the PSX does not have (`game/carnage.c`, done):
+  - missions 104 - 107 (Miami, San Francisco, Los Angeles, New York), `GT_CARNAGE`; their scripts
+    are written by `BuildCarnageMission` in place of MISSION.BLK, with the PC start points
+    moved to where the PSX maps have those places;
+    `-mission 104` starts one directly;
+  - the score is the PC's: smashed objects by kind, found by the PSX model names (by number where
+    the level has no name), and 100 per 120 of the car damage of the PC formula;
+  - the player's car has the mass of the PC Freight Train cheat, as on the PC;
+  - the high scores are in `SAVES\CARNAGE.HI`, as the PSX save has no tables for it.
 
 **7. Cleanup.**
 - Check nothing of PsyCross is used in `psx-pc/`; drop PC data it does not use.

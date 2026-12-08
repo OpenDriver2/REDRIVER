@@ -6,6 +6,7 @@
 
 #include "frontend.h"
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* NOTE: IDA places these in FRONTEND/SELRACE.C; dirttrack.c uses them extern.
    prev_selection = -1 is required by timetrial__mode_unselfunc's != -1 guard. */
@@ -90,6 +91,7 @@ FE_BUTTON timetrial_menufunc[2] =
 // NOTE: [A] psx-pc: the tables are saved to SAVES\SCORES.HI after a name is entered
 // (Saves_SaveScores), as the PC; the best lap insert falls through to it. Then the table of the
 // race is shown (ShowHighscoreTable), as the PC AddScore (0x414bdb) does.
+// NOTE: [A] psx-pc: Carnage (GT_CARNAGE), its tables are gCarnageScores.
 // NOTE: hiscore (pc): PC AddScore - CheckForRecord/FindPlayerScorePosition inlined,
 // then SetupEnterPlayerName and InsertHighScore. NOTE: score[0] is the result
 // value, score[1] points at more result data (trailblazer: its first dword;
@@ -114,6 +116,9 @@ int AddScore(int *score, int type, int index)
 		case 19:
 			table = &gSaveData.survival[index];
 			break;
+		case GT_CARNAGE:	/* [A] */
+			table = &gCarnageScores[index];
+			break;
 		case 22:
 			table = (HISCORE_TABLE *)&gSaveData.dirttrack[index];
 			break;
@@ -129,6 +134,7 @@ int AddScore(int *score, int type, int index)
 			position = GetCheckpointScorePosition(entry[0], table);
 			break;
 		case 19:
+		case GT_CARNAGE:	/* [A] */
 			entry[0] = *score;
 			position = GetSurvivalScorePosition(entry[0], table);
 			break;

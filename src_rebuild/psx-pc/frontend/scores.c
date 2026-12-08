@@ -4,8 +4,9 @@
    Driver 1 PSX - high score event menu and the name-entry keyboard drawing. */
 
 #include "frontend.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
-#define SCORES_MENU_COUNT		3		/* SelectScores passes 3 for the four items (as in the original) */
+#define SCORES_MENU_COUNT		5		/* [A] psx-pc: all the items; SelectScores passes 3 for four in the original */
 
 #define NAME_KEY_DELETE			128		/* selectedChar of the Delete and Accept keys */
 #define NAME_KEY_ACCEPT			129
@@ -35,26 +36,32 @@ static int scores__survival_choosefunc(void);
 static void scores__dirttrack_selfunc(int flag);
 static void scores__dirttrack_unselfunc(int flag);
 static int scores__dirttrack_choosefunc(void);
+static void scores__carnage_selfunc(int flag);
+static void scores__carnage_unselfunc(int flag);
+static int scores__carnage_choosefunc(void);
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
-/* The title and four event items whose text SetupScores fills, terminator. */
-static FE_TEXT scores_textitems[6] =
+/* The title and four event items whose text SetupScores fills, terminator.
+   NOTE: [A] psx-pc: the Carnage item, the last one as on the PC */
+static FE_TEXT scores_textitems[7] =
 {
 	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 195, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 230, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 265, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 300, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 335, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },	/* [A] */
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };										/* 0x1CECD4 */
 
-/* Checkpoint, Trail Blazer, Survival, Dirt Track. */
-static FE_BUTTON scores_menufunc[4] =
+/* Checkpoint, Trail Blazer, Survival, Dirt Track, [A] Carnage. */
+static FE_BUTTON scores_menufunc[5] =
 {
-	{ scores__checkpoint_selfunc,  scores__checkpoint_unselfunc,  scores__checkpoint_choosefunc,  0, 0, 3, 1 },
+	{ scores__checkpoint_selfunc,  scores__checkpoint_unselfunc,  scores__checkpoint_choosefunc,  0, 0, 4, 1 },
 	{ scores__trailblazer_selfunc, scores__trailblazer_unselfunc, scores__trailblazer_choosefunc, 1, 1, 0, 2 },
 	{ scores__survival_selfunc,    scores__survival_unselfunc,    scores__survival_choosefunc,    2, 2, 1, 3 },
-	{ scores__dirttrack_selfunc,   scores__dirttrack_unselfunc,   scores__dirttrack_choosefunc,   3, 3, 2, 0 },
+	{ scores__dirttrack_selfunc,   scores__dirttrack_unselfunc,   scores__dirttrack_choosefunc,   3, 3, 2, 4 },
+	{ scores__carnage_selfunc,     scores__carnage_unselfunc,     scores__carnage_choosefunc,     4, 4, 3, 0 },
 };										/* 0x1CED84 */
 
 int scores_selection = 0;				/* 0x1CEDF4 */
@@ -85,8 +92,9 @@ int SelectScores(void)
 	return ret;
 }
 
-// [0x1C80EC] [D]
+// [0x1C80EC] [D] [A]
 // Fills the menu labels.
+// NOTE: [A] psx-pc: Carnage
 void SetupScores(void)
 {
 	scores_textitems[0].text = "<High Scores>";
@@ -94,6 +102,7 @@ void SetupScores(void)
 	scores_textitems[2].text = "Trail Blazer";
 	scores_textitems[3].text = "Survival";
 	scores_textitems[4].text = "Dirt Track";
+	scores_textitems[5].text = "Carnage";	/* [A] */
 }
 
 // [0x1C8134] [D]
@@ -186,6 +195,30 @@ static int scores__dirttrack_choosefunc(void)
 	int ret;
 
 	highscore_type = GT_DIRTTRACK;
+	FEOpenCloseScreen(NULL, scores_textitems, 0);
+	ret = SelectShowHighscore();
+	FEOpenCloseScreen(NULL, scores_textitems, 1);
+	return ret;
+}
+
+// [A]
+static void scores__carnage_selfunc(int flag)
+{
+	scores_textitems[5].font = 1;
+}
+
+// [A]
+static void scores__carnage_unselfunc(int flag)
+{
+	scores_textitems[5].font = 0;
+}
+
+// [A]
+static int scores__carnage_choosefunc(void)
+{
+	int ret;
+
+	highscore_type = GT_CARNAGE;
 	FEOpenCloseScreen(NULL, scores_textitems, 0);
 	ret = SelectShowHighscore();
 	FEOpenCloseScreen(NULL, scores_textitems, 1);

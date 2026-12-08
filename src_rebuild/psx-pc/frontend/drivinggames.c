@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* Menu strings (0x1C03C0..0x1C0426), in address order. */
 
@@ -26,30 +27,38 @@ static int drivinggames__survival_choosefunc(void);
 static void drivinggames__dirttrack_selfunc(int flag);
 static void drivinggames__dirttrack_unselfunc(int flag);
 static int drivinggames__dirttrack_choosefunc(void);
+static void drivinggames__carnage_selfunc(int flag);
+static void drivinggames__carnage_unselfunc(int flag);
+static int drivinggames__carnage_choosefunc(void);
+
+#define DRIVINGGAMES_MENU_COUNT	7	/* [A] psx-pc: 6 in the original */
 
 /* 0x1CE120: title, Pursuit, Getaway, Cross Town Checkpoint, Trail Blazer,
-   Survival, Dirt Track, terminator. */
-static FE_TEXT drivinggames_textitems[8] =
+   Survival, Dirt Track, terminator.
+   NOTE: [A] psx-pc: Carnage and the rows of the PC menu, 30 lines apart (34 in the original). */
+static FE_TEXT drivinggames_textitems[9] =
 {
 	{  40, 150, 0, 0, 0, 0, "Choose Your Race Type:",  { 255, 255, 255, 255 } },
 	{ 320, 190, 0, 2, 0, 0, "Pursuit",         { 255, 255, 255, 255 } },
-	{ 320, 224, 0, 2, 0, 0, "Getaway",         { 255, 255, 255, 255 } },
-	{ 320, 258, 0, 2, 0, 0, "Cross Town Checkpoint",  { 255, 255, 255, 255 } },
-	{ 320, 292, 0, 2, 0, 0, "Trail Blazer",     { 255, 255, 255, 255 } },
-	{ 320, 326, 0, 2, 0, 0, "Survival",      { 255, 255, 255, 255 } },
-	{ 320, 360, 0, 2, 0, 0, "Dirt Track",       { 255, 255, 255, 255 } },
+	{ 320, 220, 0, 2, 0, 0, "Getaway",         { 255, 255, 255, 255 } },
+	{ 320, 250, 0, 2, 0, 0, "Cross Town Checkpoint",  { 255, 255, 255, 255 } },
+	{ 320, 280, 0, 2, 0, 0, "Trail Blazer",     { 255, 255, 255, 255 } },
+	{ 320, 310, 0, 2, 0, 0, "Survival",      { 255, 255, 255, 255 } },
+	{ 320, 340, 0, 2, 0, 0, "Dirt Track",       { 255, 255, 255, 255 } },
+	{ 320, 370, 0, 2, 0, 0, "Carnage",          { 255, 255, 255, 255 } },	/* [A] */
 	{  -1,  -1, 0, 0, 0, 0, NULL,             { 255, 255, 255, 255 } },
 };
 
-/* 0x1CE1A0. */
-static FE_BUTTON drivinggames_menufunc[6] =
+/* 0x1CE1A0. NOTE: [A] psx-pc: Carnage, the last item as on the PC */
+static FE_BUTTON drivinggames_menufunc[DRIVINGGAMES_MENU_COUNT] =
 {
-	{ drivinggames__pursuit_selfunc,   drivinggames__pursuit_unselfunc,   drivinggames__pursuit_choosefunc,   0, 0, 5, 1 },
+	{ drivinggames__pursuit_selfunc,   drivinggames__pursuit_unselfunc,   drivinggames__pursuit_choosefunc,   0, 0, 6, 1 },
 	{ drivinggames__getaway_selfunc,   drivinggames__getaway_unselfunc,   drivinggames__getaway_choosefunc,   1, 1, 0, 2 },
 	{ drivinggames__checkpoint_selfunc,drivinggames__checkpoint_unselfunc,drivinggames__checkpoint_choosefunc,2, 2, 1, 3 },
 	{ drivinggames__trail_selfunc,     drivinggames__trail_unselfunc,     drivinggames__trail_choosefunc,     3, 3, 2, 4 },
 	{ drivinggames__survival_selfunc,  drivinggames__survival_unselfunc,  drivinggames__survival_choosefunc,  4, 4, 3, 5 },
-	{ drivinggames__dirttrack_selfunc, drivinggames__dirttrack_unselfunc, drivinggames__dirttrack_choosefunc, 5, 5, 4, 0 },
+	{ drivinggames__dirttrack_selfunc, drivinggames__dirttrack_unselfunc, drivinggames__dirttrack_choosefunc, 5, 5, 4, 6 },
+	{ drivinggames__carnage_selfunc,   drivinggames__carnage_unselfunc,   drivinggames__carnage_choosefunc,   6, 6, 5, 0 },
 };
 
 /* 0x1CE200: also read by SelectRace and the race/mode choosefuncs. */
@@ -62,7 +71,7 @@ int SelectDrivingGames(void)
 	int ret;
 
 	drivinggames_selection = 0;
-	FESetMenu(drivinggames_menufunc, 6, 0);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 0);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	for ( ;; )
 	{
@@ -103,7 +112,7 @@ static int drivinggames__pursuit_choosefunc(void)
 	SelectRace();
 	gFrontendScreen = 6;
 	drivinggames_selection = 0;
-	FESetMenu(drivinggames_menufunc, 6, 0);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 0);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }
@@ -132,7 +141,7 @@ static int drivinggames__getaway_choosefunc(void)
 	SelectRace();
 	gFrontendScreen = 6;
 	drivinggames_selection = 1;
-	FESetMenu(drivinggames_menufunc, 6, 1);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 1);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }
@@ -161,7 +170,7 @@ static int drivinggames__checkpoint_choosefunc(void)
 	SelectRace();
 	gFrontendScreen = 6;
 	drivinggames_selection = 2;
-	FESetMenu(drivinggames_menufunc, 6, 2);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 2);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }
@@ -190,7 +199,7 @@ static int drivinggames__trail_choosefunc(void)
 	SelectRace();
 	gFrontendScreen = 6;
 	drivinggames_selection = 3;
-	FESetMenu(drivinggames_menufunc, 6, 3);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 3);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }
@@ -246,7 +255,7 @@ static int drivinggames__survival_choosefunc(void)
 	}
 	gFrontendScreen = 6;
 	drivinggames_selection = 4;
-	FESetMenu(drivinggames_menufunc, 6, 4);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 4);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }
@@ -275,7 +284,47 @@ static int drivinggames__dirttrack_choosefunc(void)
 	SelectDirtTrackMode();
 	gFrontendScreen = 6;
 	drivinggames_selection = 5;
-	FESetMenu(drivinggames_menufunc, 6, 5);
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 5);
+	FEOpenCloseScreen(0, drivinggames_textitems, 1);
+	return 0;
+}
+
+// [A]
+static void drivinggames__carnage_selfunc(int flag)
+{
+	drivinggames_textitems[7].font = 1;
+}
+
+// [A]
+static void drivinggames__carnage_unselfunc(int flag)
+{
+	drivinggames_textitems[7].font = 0;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the Carnage game of the PC, as drivinggames__survival_choosefunc.
+static int drivinggames__carnage_choosefunc(void)
+{
+	int index;
+
+	FEOpenCloseScreen(0, 0, 0);
+	gFrontendScreen = 2;
+	gCityMenuTitle = 4;
+	GameType = GT_CARNAGE;
+	if ( SelectCity() != 0 )
+	{
+		for ( index = NUM_CARNAGE_MISSIONS - 1; index > 0; index-- )
+		{
+			if ( GetCarnageLevel(CARNAGE_MISSION + index) == GameLevel )
+				break;
+		}
+		gCurrentMissionNumber = CARNAGE_MISSION + index;
+		GameType = GT_CARNAGE;
+		StartGameFromFrontend(index);
+	}
+	gFrontendScreen = 6;
+	drivinggames_selection = 6;
+	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 6);
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	return 0;
 }

@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 #include "game/draw2d.h"	/* [A] psx-pc: the PC HUD space of the texts */
 
 #ifndef NULL
@@ -391,8 +392,9 @@ void InitialiseMissionDefaults(MISSION_PSX *mission)
 	mission->flags |= MISSION_FLAG_PLAYER_DAMAGE;
 }
 
-// [0x686BC] [D]
+// [0x686BC] [D] [A]
 // NOTE: D2/PC name. Loads mission from MISSIONS\MISSION.BLK and pre-scans it.
+// NOTE: [A] psx-pc: the Carnage missions are not in the file, BuildCarnageMission writes them
 void LoadMission(int missionnum)
 {
 	MISSION_LOOKUP *lookup = MissionLookup;
@@ -401,16 +403,23 @@ void LoadMission(int missionnum)
 
 	mission.id = missionnum;
 	mission.script = (int *)MissionMallocPtr;
-	while (lookup->last < missionnum)
+	if (IS_CARNAGE_MISSION(missionnum))	/* [A] */
 	{
-		if (lookup->last == MISSION_LOOKUP_END)
-			break;
-		++lookup;
+		end = (int *)(MissionMallocPtr + BuildCarnageMission(missionnum, (int *)MissionMallocPtr));
 	}
-	LoadfileSeg("MISSIONS\\MISSION.BLK", (char *)offset,
-		((lookup->end - (lookup->last - missionnum)) << 16) >> 14, 8);
-	end = (int *)(MissionMallocPtr + LoadfileSeg("MISSIONS\\MISSION.BLK",
-		MissionMallocPtr, offset[0], offset[1] - offset[0]));
+	else
+	{
+		while (lookup->last < missionnum)
+		{
+			if (lookup->last == MISSION_LOOKUP_END)
+				break;
+			++lookup;
+		}
+		LoadfileSeg("MISSIONS\\MISSION.BLK", (char *)offset,
+			((lookup->end - (lookup->last - missionnum)) << 16) >> 14, 8);
+		end = (int *)(MissionMallocPtr + LoadfileSeg("MISSIONS\\MISSION.BLK",
+			MissionMallocPtr, offset[0], offset[1] - offset[0]));
+	}
 	mission.script_end = end;
 	if (NoPlayerControl == 0)
 		gHaveStoredData = 0;

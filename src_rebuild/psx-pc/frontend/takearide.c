@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* Forward declarations for the menu callbacks and helpers below. */
 static void cityselect__miami_selfunc(int flag);
@@ -53,7 +54,7 @@ static FE_BUTTON cityselect_menufunc[4] =
 
 /* 0x1CE088..0x1CE0BC. */
 static int cityselect_selection;
-static char *cityselect_titles[4] = { "Quick Race:", "Quick Chase:", "Take A Ride:", "Survival:" };
+static char *cityselect_titles[5] = { "Quick Race:", "Quick Chase:", "Take A Ride:", "Survival:", "Carnage:" };	/* [A] Carnage */
 char *cityselect_citynames[4] = { "Miami", "San Francisco", "Los Angeles", "New York" };
 static char *cityselect_picnames[4] = { "MIAMI", "SF2", "LA2", "NY2" };
 static int cityselect_pic_y[4] = { 182, 168, 194, 156 };
@@ -154,13 +155,14 @@ static void cityselect__miami_unselfunc(int flag)
 	cityselect_textitems[1].font = 0;
 }
 
-// [0x1C444C] [D]
+// [0x1C444C] [D] [A]
 // NOTE: frontend menu handler; see above for the name.
+// NOTE: [A] psx-pc: the city of Carnage too, as Survival.
 static int cityselect__miami_choosefunc(void)
 {
 	int result;
 
-	if ( GameType == GT_SURVIVAL )
+	if ( GameType == GT_SURVIVAL || GameType == GT_CARNAGE )	/* [A] Carnage */
 	{
 		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
 		return 1;
@@ -196,13 +198,14 @@ static void cityselect__sanfran_unselfunc(int flag)
 	cityselect_textitems[2].font = 0;
 }
 
-// [0x1C4560] [D]
+// [0x1C4560] [D] [A]
 // NOTE: frontend menu handler; see above for the name.
+// NOTE: [A] psx-pc: the city of Carnage too, as Survival.
 static int cityselect__sanfran_choosefunc(void)
 {
 	int result;
 
-	if ( GameType == GT_SURVIVAL )
+	if ( GameType == GT_SURVIVAL || GameType == GT_CARNAGE )	/* [A] Carnage */
 	{
 		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
 		return 1;
@@ -242,9 +245,10 @@ static void cityselect__losang_unselfunc(int flag)
 // NOTE: frontend menu handler; see above for the name. Los Angeles does not
 // run the day/night menu in the original.
 // NOTE: [A] psx-pc: DrawSync, VSync and SetDispMask are left out (EndFrame waits for the vertical blank).
+// NOTE: [A] psx-pc: the city of Carnage too, as Survival.
 static int cityselect__losang_choosefunc(void)
 {
-	if ( GameType == GT_SURVIVAL )
+	if ( GameType == GT_SURVIVAL || GameType == GT_CARNAGE )	/* [A] Carnage */
 	{
 		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
 	}
@@ -293,13 +297,14 @@ static void cityselect__newyork_unselfunc(int flag)
 	cityselect_textitems[4].font = 0;
 }
 
-// [0x1C4760] [D]
+// [0x1C4760] [D] [A]
 // NOTE: frontend menu handler; see above for the name.
+// NOTE: [A] psx-pc: the city of Carnage too, as Survival.
 static int cityselect__newyork_choosefunc(void)
 {
 	int result;
 
-	if ( GameType == GT_SURVIVAL )
+	if ( GameType == GT_SURVIVAL || GameType == GT_CARNAGE )	/* [A] Carnage */
 	{
 		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
 		return 1;

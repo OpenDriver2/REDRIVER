@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* Data in address order. */
 IVECTOR sparkVelocity = { 0, 50 };	/* 0x10034 */
@@ -375,10 +376,13 @@ static void UpdateCarFromState(CAR_DATA *cp, RigidBodyState *st)
 	LongQuaternion2Matrix((LONGQUATERNION *)&st->v[3], &cp->where);
 }
 
-// [0x1bac0] [D]
+// [0x1bac0] [D] [A]
 // NOTE: st.v is fposition[0..2], orientation[3..6], linearVelocity[7..9], angularVelocity[10..12].
 // Cars that may collide step in 4 sub frames x 2 Runge-Kutta steps through tp/d0/d1; car m is
 // tested against the cars before it (k < m), whose deltas are already reset for this step.
+// NOTE: [A] psx-pc: in the Carnage game (carnage_flags) the player's car is not damaged or pushed by
+// the other cars and turns them by half: the PC plays it with its Freight Train cheat; the hits
+// score, once a sub frame as on the PC (ReportCarnageCarHit)
 void GlobalTimeStep(void)
 {
 	int i;
@@ -392,6 +396,7 @@ void GlobalTimeStep(void)
 	int strikeVel;
 	int c0NotInfiniteMass;
 	int c1NotInfiniteMass;
+	int twist;		/* [A] */
 	short rearVz;
 	short frontVz;
 	short wheelY;
@@ -565,11 +570,18 @@ void GlobalTimeStep(void)
 					if (howHard > 0)
 					{
 						CarHitByPlayer(c0->id, c1->id, howHard);
+						if (RKstep == 0)	/* [A] */
+						{
+							ReportCarnageCarHit(c0, &lever0, howHard);
+							ReportCarnageCarHit(c1, &lever1, howHard);
+						}
 						if (c0->id != 23 || c1->id != 23)
 						{
-							if (DamageCar3D(c0, &lever0, howHard >> 1, c1) != 0)
+							if ((carnage_flags == 0 || c0->id != 0)	/* [A] */
+								&& DamageCar3D(c0, &lever0, howHard >> 1, c1) != 0)
 								c0->needsDenting = 1;
-							if (DamageCar3D(c1, &lever1, howHard >> 1, c0) != 0)
+							if ((carnage_flags == 0 || c1->id != 0)	/* [A] */
+								&& DamageCar3D(c1, &lever1, howHard >> 1, c0) != 0)
 								c1->needsDenting = 1;
 						}
 						if (howHard >= 10241)
@@ -614,6 +626,17 @@ void GlobalTimeStep(void)
 							c0NotInfiniteMass = 0;
 					}
 
+					/* [A] psx-pc: the Freight Train of the Carnage game */
+					twist = 55;
+					if (carnage_flags != 0 && (c0->id == 0 || c1->id == 0))
+					{
+						twist >>= 1;
+						if (c0->id == 0)
+							c0NotInfiniteMass = 0;
+						else
+							c1NotInfiniteMass = 0;
+					}
+
 					if (c0NotInfiniteMass != 0)
 					{
 						/* a 4WD car hitting a normal one takes less of the push */
@@ -632,9 +655,9 @@ void GlobalTimeStep(void)
 						thisDelta->n.linearVelocity[0] -= impulse.vx;
 						thisDelta->n.linearVelocity[1] -= impulse.vy;
 						thisDelta->n.linearVelocity[2] -= impulse.vz;
-						torque[0] = 55 * ((impulse.vy * lever0[2] - impulse.vz * lever0[1] + 2048) >> 12);
-						torque[1] = 55 * ((impulse.vz * lever0[0] - impulse.vx * lever0[2] + 2048) >> 12);
-						torque[2] = 55 * ((impulse.vx * lever0[1] - impulse.vy * lever0[0] + 2048) >> 12);
+						torque[0] = twist * ((impulse.vy * lever0[2] - impulse.vz * lever0[1] + 2048) >> 12);
+						torque[1] = twist * ((impulse.vz * lever0[0] - impulse.vx * lever0[2] + 2048) >> 12);
+						torque[2] = twist * ((impulse.vx * lever0[1] - impulse.vy * lever0[0] + 2048) >> 12);
 						thisDelta->n.angularVelocity[0] += torque[0];
 						thisDelta->n.angularVelocity[1] += torque[1];
 						thisDelta->n.angularVelocity[2] += torque[2];
@@ -657,9 +680,9 @@ void GlobalTimeStep(void)
 						delta_j->n.linearVelocity[0] += impulse.vx;
 						delta_j->n.linearVelocity[1] += impulse.vy;
 						delta_j->n.linearVelocity[2] += impulse.vz;
-						torque[0] = 55 * ((lever1[1] * impulse.vz - lever1[2] * impulse.vy + 2048) >> 12);
-						torque[1] = 55 * ((lever1[2] * impulse.vx - lever1[0] * impulse.vz + 2048) >> 12);
-						torque[2] = 55 * ((lever1[0] * impulse.vy - lever1[1] * impulse.vx + 2048) >> 12);
+						torque[0] = twist * ((lever1[1] * impulse.vz - lever1[2] * impulse.vy + 2048) >> 12);
+						torque[1] = twist * ((lever1[2] * impulse.vx - lever1[0] * impulse.vz + 2048) >> 12);
+						torque[2] = twist * ((lever1[0] * impulse.vy - lever1[1] * impulse.vx + 2048) >> 12);
 						delta_j->n.angularVelocity[0] += torque[0];
 						delta_j->n.angularVelocity[1] += torque[1];
 						delta_j->n.angularVelocity[2] += torque[2];

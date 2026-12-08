@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "frontend.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 /* Forward declarations for the menu callbacks in this file. */
 static void highscores__prev_selfunc(int flag);
@@ -81,7 +82,7 @@ static FE_BUTTON highscore_menuitems[2] =
 
 int highscore_selection;
 int highscore_index;
-static char *highscore_table_names[4] = { "TRAILBLAZER", "CHECKPOINT", "SURVIVAL", "DIRT TRACK" };
+static char *highscore_table_names[5] = { "TRAILBLAZER", "CHECKPOINT", "SURVIVAL", "DIRT TRACK", "CARNAGE" };	/* [A] Carnage */
 
 /* 0x1CEC80: five 9-byte time slots plus a best-lap slot; the initial bytes
    put "1".."5" at the start of each slot. */
@@ -215,10 +216,12 @@ static int highscores__next_choosefunc(void)
 	return 0;
 }
 
-// [0x1C7900] [D]
+// [0x1C7900] [D] [A]
 // NOTE: frontend (pc): PC SetOptionsHighScore - formats the five rows (+ Best Lap
 // for Dirt Track, flags for Trail Blazer) via GetHighScoreTable. Hex-Rays showed
 // a bogus pointer return that no caller uses, so this is declared void.
+// NOTE: [A] psx-pc: the tables of Carnage, the scores in place of the times ("-" for an empty entry,
+// as the PC; without its "$", which the PSX fonts do not have).
 void SetOptionsHighScore(void)
 {
 	char buffer[256];
@@ -244,13 +247,17 @@ void SetOptionsHighScore(void)
 			kind = 3;
 			max = 4;
 			break;
+		case GT_CARNAGE:	/* [A] */
+			kind = 4;
+			max = NUM_CARNAGE_MISSIONS;
+			break;
 		default:
 			return;
 	}
 	max_tables = max;
 	if ( kind >= 2 )
 	{
-		if ( kind == 2 )
+		if ( kind == 2 || kind == 4 )	/* [A] Carnage */
 			sprintf(buffer, "%s", cityselect_citynames[highscore_index]);
 		else
 			sprintf(buffer, "%d", highscore_index + 1);
@@ -268,6 +275,14 @@ void SetOptionsHighScore(void)
 		{
 			sprintf(highscore_names[i], "%d flags", highscore_table[i].score >> 25);
 			FormatTimeString(&highscore_times[i * 9], highscore_table[i].score & 0x1FFFFFF, 1);
+		}
+		else if ( highscore_type == GT_CARNAGE )	/* [A] */
+		{
+			if ( highscore_table[i].score != 0 )
+				sprintf(&highscore_times[i * 9], "%d", highscore_table[i].score);
+			else
+				strcpy(&highscore_times[i * 9], "-");
+			strcpy(highscore_names[i], highscore_empty_text);
 		}
 		else
 		{

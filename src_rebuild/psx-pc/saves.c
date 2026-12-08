@@ -11,7 +11,8 @@
  * - SAVES\REPLAYn.BIN, 8 slots with a name: the replay buffer (REPLAY_SAVE_SIZE bytes), saved in
  *   the pause menu and the film director, loaded by the Replay screen;
  * - SAVES\SCORES.HI: the high score tables of gSaveData, loaded at the start and saved when a
- *   score is entered (no Load / Save Hi-Scores).
+ *   score is entered (no Load / Save Hi-Scores);
+ * - SAVES\CARNAGE.HI: the tables of Carnage (gCarnageScores), which the PSX save does not have.
  * A file is a header (its kind and a checksum), the name and the data; the files are not the
  * PC's (the PSX content), so the kinds are not the PC's idents.
  */
@@ -24,12 +25,14 @@
 #include "saves.h"
 #include "input.h"
 #include "game/draw2d.h"
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 #define SAVES_FOLDER		"SAVES"
 
 #define SAVE_IDENT_GAME		0x47585350		// 'PSXG'
 #define SAVE_IDENT_REPLAY	0x52585350		// 'PSXR'
 #define SAVE_IDENT_SCORES	0x53585350		// 'PSXS'
+#define SAVE_IDENT_CARNAGE	0x43585350		// 'PSXC'
 
 typedef struct SAVE_HEADER
 {
@@ -234,12 +237,15 @@ void Saves_LoadScores(void)
 
 	if (Saves_Read(SAVES_FOLDER "\\SCORES.HI", SAVE_IDENT_SCORES, NULL, tables, SCORES_SIZE))
 		memcpy((char *)&gSaveData + SCORES_OFFSET, tables, SCORES_SIZE);
+
+	Saves_Read(SAVES_FOLDER "\\CARNAGE.HI", SAVE_IDENT_CARNAGE, NULL, gCarnageScores, sizeof(gCarnageScores));
 }
 
 // [A]
 void Saves_SaveScores(void)
 {
 	Saves_Write(SAVES_FOLDER "\\SCORES.HI", SAVE_IDENT_SCORES, "", (char *)&gSaveData + SCORES_OFFSET, SCORES_SIZE);
+	Saves_Write(SAVES_FOLDER "\\CARNAGE.HI", SAVE_IDENT_CARNAGE, "", gCarnageScores, sizeof(gCarnageScores));
 }
 
 //------------------------------------------------------------------------------------------

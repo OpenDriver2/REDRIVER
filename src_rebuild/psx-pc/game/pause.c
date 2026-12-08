@@ -11,6 +11,7 @@
 #include "../dr_types.h"
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 #include "game/draw2d.h"	/* [A] psx-pc: D2_SetHud */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
 #define PT(x, y, just, text, r, g, b, a) { (x), (y), (just), { 0, 0, 0 }, (text), (r), (g), (b), (a) }
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
@@ -1065,6 +1066,7 @@ void SetupMenu(PAUSE_ITEM *menu, int numItems, int selection)
 // NOTE: [A] psx-pc: the game's pause menu gets the Debug Options row (PauseAddDebugOptions,
 // debug build).
 // NOTE: [A] psx-pc: the menu is on the 640 x 480 of the PC HUD (D2_SetHud, PAUSE_ROW_Y).
+// NOTE: [A] psx-pc: the result of Carnage is carnage_score.
 int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 {
 	char skipframe;
@@ -1088,7 +1090,7 @@ int ShowPauseMenu(enum PAUSEMODE_PSX mode)
 	{
 		// NOTE: the second word is the address of mission.count, as in the original
 		score[1] = (int)&mission.count;
-		score[0] = mission.timer;
+		score[0] = GameType == GT_CARNAGE ? carnage_score : mission.timer;	/* [A] Carnage */
 		allownameentry = FindPlayerScorePosition(score, GameType, gRaceIndex) == 1;
 	}
 	gNoSaveGameAllowed[0] = 0;

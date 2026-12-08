@@ -9,6 +9,7 @@
 #include "../dr_types.h"
 #include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
 #include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
+#include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
@@ -494,7 +495,8 @@ int driver_main(void)
 	// NOTE: [A] -mission: start the mission straight from the command line, without the frontend,
 	// as REDRIVER2 -mission does; for testing. Missions 120..126 are Take a Ride (their level is
 	// the city the menu would set), anything else is GT_MISSION unless -gametype says otherwise.
-	// The level of other missions comes from -level (or the mission script LOADMAP).
+	// The level of other missions comes from -level (or the mission script LOADMAP). Missions
+	// 104..107 are Carnage, started as its menu does, with the record and the name entry.
 	if (gStartMission >= 0)
 	{
 		int takearide = gStartMission >= 120 && gStartMission <= 126;
@@ -506,8 +508,16 @@ int driver_main(void)
 			GameLevel = gStartLevel;
 		else if (takearide)
 			GameLevel = takearide_levels[gStartMission - 120];
+		else if (IS_CARNAGE_MISSION(gStartMission))
+			GameLevel = GetCarnageLevel(gStartMission);
 		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
-		GameStart();
+		if (IS_CARNAGE_MISSION(gStartMission))
+		{
+			GameType = GT_CARNAGE;
+			StartGameFromFrontend(gStartMission - CARNAGE_MISSION);
+		}
+		else
+			GameStart();
 	}
 
 	// NOTE: [A] -replay: play an attract replay straight from the command line, as the frontend
