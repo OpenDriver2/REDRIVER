@@ -23,6 +23,7 @@
 #include "driver.h"
 #include "saves.h"
 #include "input.h"
+#include "game/draw2d.h"
 
 #define SAVES_FOLDER		"SAVES"
 
@@ -244,11 +245,12 @@ void Saves_SaveScores(void)
 //------------------------------------------------------------------------------------------
 // the slots screen in the game font (the PSX 512 x 240 screen of the game text)
 
-#define SLOTS_TITLE_Y		40
-#define SLOTS_TOP			70
-#define SLOTS_STEP			16
-#define SLOTS_X				170
-#define SLOTS_NAME_X		195
+// on the 640 x 480 of the PC HUD (D2_SetHud): the PC positions (pause.c savereplay_menu, flat/savegame.c)
+#define SLOTS_TITLE_Y		110
+#define SLOTS_TOP			160
+#define SLOTS_STEP			25
+#define SLOTS_X				190
+#define SLOTS_NAME_X		230
 #define SAVE_NAME_TYPED		15		// the characters typed, as the PC's gamename_index < 15
 #define SLOTS_BLINK			10		// frames of the cursor, as the PC's underscore_delay
 
@@ -380,6 +382,8 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 			cursor ^= 1;
 		}
 
+		D2_SetHud(D2_HUD_CENTRE);
+
 		SetTextColour(255, 255, 255);
 		PrintStringCentred(kind == SAVE_KIND_GAME ? "Save Game" : "Save Replay", SLOTS_TITLE_Y);
 
@@ -401,6 +405,8 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 
 			PrintString(line, SLOTS_NAME_X, SLOTS_TOP + i * SLOTS_STEP);
 		}
+
+		D2_SetHud(D2_HUD_OFF);
 
 		if (frame_end)
 			frame_end();

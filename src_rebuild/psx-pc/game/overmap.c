@@ -1476,16 +1476,25 @@ void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char s
 }
 
 // [0x5813C] [D] [A]
-// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPolyF at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c) on the
+// HUD space; a PSX line is 2 HUD ones, which gives the size of the PC dots (gDotTexture, 16 x 16).
 void DrawFullscreenBlip(char *colour, IVECTOR *position)
 {
-	int size;
+	float half;
+	float xy[8];
 	D2_VERT v[4];
+	int i;
 
-	size = (RSIN((FrameCnt << 8) & 0xF00) + 5000) >> 11;
+	half = (RSIN((FrameCnt << 8) & 0xF00) + 5000) / 2048.0f * 2.0f;
 
-	MapBlipQuad(v, position->vx - size, position->vy - size, position->vx + size, position->vy + size, colour);
-	D2_AddPoly(D2_DRAWPRIM, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | 0x20, light_texture.clutid, v);
+	for (i = 0; i < 4; i++)
+	{
+		xy[i * 2] = (i & 1) ? position->vx + half : position->vx - half;
+		xy[i * 2 + 1] = (i & 2) ? position->vy + half : position->vy - half;
+	}
+
+	MapBlipQuad(v, 0, 0, 0, 0, colour);
+	D2_AddPolyF(D2_DRAWPRIM, 4, D2_TEXTURED | D2_SEMITRANS, light_texture.tpageid | 0x20, light_texture.clutid, v, xy);
 	D2_End();
 #if 0 // the PSX code
 	int size;
@@ -1555,7 +1564,7 @@ void WorldToFullscreenMap(IVECTOR *position)
 
 // [0x5847C] [D] [A]
 // NOTE: [A] psx-pc: the null POLY_FT3 is a D2_AddDrawMode, the POLY_G3 a D2_AddPoly, both at
-// D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
+// D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c), the positions on the HUD space.
 void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 {
 	int dx, dy;
@@ -1623,7 +1632,8 @@ void DrawFullscreenPlayerArrow(IVECTOR *player, IVECTOR *target)
 }
 
 // [0x585D8] [D] [A]
-// NOTE: [A] psx-pc: the LINE_G2s are D2_AddLine at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the LINE_G2s are D2_AddLine at D2_DRAWPRIM (DrawPrim; Glide, game/draw2d.c), root on
+// the HUD space, a PSX pixel 2 HUD ones (COMPASS_SCALE of overlay.c).
 BOOL DrawBigCompass(IVECTOR *root)
 {
 	int i;
@@ -1641,16 +1651,16 @@ BOOL DrawBigCompass(IVECTOR *root)
 	sn = RSIN(ang);
 	cs = RCOS(ang);
 
-	tipX = vertex[0].vx + ((sn * 25) >> 12);
-	tipY = vertex[0].vy + ((cs * 25) >> 12);
+	tipX = vertex[0].vx + ((sn * 25) >> 11);
+	tipY = vertex[0].vy + ((cs * 25) >> 11);
 
-	position.vx = vertex[0].vx + ((sn * 15) >> 11);
-	position.vz = vertex[0].vy + ((cs * 15) >> 11);
+	position.vx = vertex[0].vx + ((sn * 15) >> 10);
+	position.vz = vertex[0].vy + ((cs * 15) >> 10);
 
-	vertex[1].vx = vertex[0].vx + ((RSIN(ang - 200) * 5) >> 10);
-	vertex[1].vy = vertex[0].vy + ((RCOS(ang - 200) * 5) >> 10);
-	vertex[2].vx = vertex[0].vx + ((RSIN(ang + 200) * 5) >> 10);
-	vertex[2].vy = vertex[0].vy + ((RCOS(ang + 200) * 5) >> 10);
+	vertex[1].vx = vertex[0].vx + ((RSIN(ang - 200) * 5) >> 9);
+	vertex[1].vy = vertex[0].vy + ((RCOS(ang - 200) * 5) >> 9);
+	vertex[2].vx = vertex[0].vx + ((RSIN(ang + 200) * 5) >> 9);
+	vertex[2].vy = vertex[0].vy + ((RCOS(ang + 200) * 5) >> 9);
 
 	for (i = 0; i < 3; i++)
 	{

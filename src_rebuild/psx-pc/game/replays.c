@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "../dr_types.h"
+#include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 
 /* The replay block in replay_buffer, laid out by InitPadRecording. */
 #define REPLAY_STREAM0_OFS		0x0000	/* stream 0: the player pads */
@@ -430,7 +431,11 @@ void cjpRecord(int stream, unsigned int *ppad, char *psteer, char *ptype)
 	}
 	else
 	{
-		PrintString("Out of Tape", 20, 208);
+		// [A] psx-pc: on the 640 x 480 of the PC HUD. NOTE: guess: the place, above the status text of
+		// the mission and the timer at the bottom left; the PC has no such text
+		D2_SetHud(D2_HUD_LEFT);
+		PrintString("Out of Tape", 16, 376);
+		D2_SetHud(D2_HUD_OFF);
 	}
 	UnpackPad(packed, ppad, psteer, ptype);
 }

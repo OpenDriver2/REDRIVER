@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
@@ -548,7 +549,9 @@ frameSetup:
 				if ( blink >= 0x10 )
 					blink = 32 - blink;
 				SetTextColour(8 * blink, 0, 0);
-				PrintStringFeature("Fast Forward", 100, 30, 4096, 4096, 0);
+				D2_SetHud(D2_HUD_CENTRE);	/* [A] the 640 x 480 of the PC HUD, as the director menu */
+				PrintStringFeature("Fast Forward", DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y, 4096, 4096, 0);
+				D2_SetHud(D2_HUD_OFF);
 			}
 			CopyFrameBuffer();
 		}
@@ -646,12 +649,16 @@ simulation:
 			{
 				SetTextColour(255, 255, 255);
 				msg = "No Controller Connected";
-				PrintStringCentred(msg, 120);
+				D2_SetHud(D2_HUD_CENTRE);	/* [A] */
+				PrintStringCentred(msg, 240);
+				D2_SetHud(D2_HUD_OFF);
 			}
 			else if ( pad_connected == -1 )
 			{
 				SetTextColour(255, 255, 255);
-				PrintStringCentred("Unsupported Controller Connected", 120);
+				D2_SetHud(D2_HUD_CENTRE);	/* [A] */
+				PrintStringCentred("Unsupported Controller Connected", 240);
+				D2_SetHud(D2_HUD_OFF);
 			}
 			else if ( game_over == 0 )
 			{

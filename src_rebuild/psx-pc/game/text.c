@@ -44,6 +44,8 @@
 #define DIGIT_STEP			26
 #define COLON_STEP			14
 
+#define HUD_LINE_STEP		25.0f	/* the lines of the PC menus */
+
 /* Data owned by this file: the IDB types and initial values, in address order. */
 /* 0x8B6EC: u offset and width of the digits 0-9, '/' and ':' in the digit texture */
 FONT_DIGIT fontDigit[12] =
@@ -366,6 +368,9 @@ int PrintString(char *string, int x, int y)
 	unsigned int chr;
 	int width;
 	int total;
+	int advance;
+	int length;
+	int i;
 	int showMap = gShowMap;
 	char *next;
 	float scaleX, scaleY;
@@ -388,7 +393,7 @@ int PrintString(char *string, int x, int y)
 		D2_SetTextLine(y + FONT_MIDDLE, FONT_ASPECT);
 	}
 
-	width = 0;
+	total = 0;
 
 	for ( next = string; (chr = (unsigned char)*next) != 0; next++ )
 	{
@@ -396,33 +401,38 @@ int PrintString(char *string, int x, int y)
 		if ( index == 255 )
 			index = AsciiTable[63];
 
-		width += chr == 32 ? 6 : fontinfo[index].width;
+		total += chr == 32 ? 6 : fontinfo[index].width;
 	}
 
-	total = width;
+	/* [A] each glyph is drawn over the shadow of the one before it, which it overlaps on the HUD space:
+	   from the last glyph, as the command added last is drawn first; from the first one with gShowMap,
+	   where the commands are drawn in the order of the calls */
+	length = (int)(next - string);
+	width = showMap != 0 ? 0 : total;
 
-	/* [A] from the last glyph: the command added last is drawn first, so each glyph is drawn over the
-	   shadow of the one before it, which it overlaps on the HUD space */
-	while ( next != string )
+	for ( i = 0; i < length; i++ )
 	{
-		chr = (unsigned char)*--next;
-
-		if ( chr == 32 )
-		{
-			width -= 6;
-			continue;
-		}
+		chr = (unsigned char)string[showMap != 0 ? i : length - 1 - i];
 
 		index = AsciiTable[chr];
 		if ( index == 255 )
 			index = AsciiTable[63];
 
-		width -= fontinfo[index].width;
+		advance = chr == 32 ? 6 : fontinfo[index].width;
 
-		D2_AddSpriteF(showMap != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, x + width * step, top + fontinfo[index].offy * scaleY,	/* DrawPrim / addPrim */
-			fontinfo[index].width * scaleX, fontinfo[index].height * scaleY,
-			fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontinfo[index].width, fontinfo[index].height, fontclutid,
-			D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+		if ( showMap == 0 )
+			width -= advance;
+
+		if ( chr != 32 )
+		{
+			D2_AddSpriteF(showMap != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, x + width * step, top + fontinfo[index].offy * scaleY,	/* DrawPrim / addPrim */
+				fontinfo[index].width * scaleX, fontinfo[index].height * scaleY,
+				fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontinfo[index].width, fontinfo[index].height, fontclutid,
+				D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+		}
+
+		if ( showMap != 0 )
+			width += advance;
 	}
 
 	/* Invisible polygon that terminates the glyph list in the OT: it sets the font tpage. */
@@ -647,11 +657,54 @@ int DigitWidth(char *string)
 	return (int)(width * HUD_DIGIT_W + 0.5f);
 }
 
+// [A]
+// PrintStringFeature on the HUD space: the string from pen x, y (in a line from left), the glyphs of
+// the size of PrintString's there, w and h times. The last one is added first, as in PrintString.
+// Returns the pen after the string.
+static float PrintFeatureHud(const char *string, float left, float x, float y, float w, float h, int transparent)
+{
+	OUT_FONTINFO *fontInfo;
+	D2_VERT v[4];
+	float xy[8];
+	float end;
+	int chr;
+	int i;
+
+	chr = (unsigned char)*string;
+
+	if ( chr == 0 )
+		return x;
+
+	if ( chr == '\n' )
+		return PrintFeatureHud(string + 1, left, left, y + HUD_LINE_STEP * h, w, h, transparent);
+
+	if ( chr == ' ' )
+		return PrintFeatureHud(string + 1, left, x + SPACE_WIDTH * HUD_FONT_STEP * w, y, w, h, transparent);
+
+	if ( AsciiTable[chr] == 255 )
+		return PrintFeatureHud(string + 1, left, x, y, w, h, transparent);
+
+	fontInfo = &fontinfo[AsciiTable[chr]];
+	end = PrintFeatureHud(string + 1, left, x + fontInfo->width * HUD_FONT_STEP * w, y, w, h, transparent);
+
+	for ( i = 0; i < 4; i++ )
+	{
+		xy[i * 2] = x + ((i & 1) ? fontInfo->width * HUD_FONT_W * w : 0.0f);
+		xy[i * 2 + 1] = y + (HUD_FONT_TOP + (fontInfo->offy + ((i & 2) ? fontInfo->height : 0)) * HUD_FONT_H) * h;
+	}
+
+	FontGlyphQuad(v, 0, 0, 0, 0, fontInfo, gFontColour.r, gFontColour.g, gFontColour.b);
+	D2_AddPolyF(gFontOTIndex, 4, D2_TEXTURED | (transparent ? D2_SEMITRANS : 0), fonttpage, fontclutid, v, xy);
+
+	return end;
+}
+
 // [0x5D164] [D] [A]
 // A scaled string (w and h are 12-bit fixed point scales) as POLY_FT4s at gFontOTIndex; '\n'
 // starts a new line. Unknown characters are skipped.
 // NOTE: [A] psx-pc: each POLY_FT4 is a D2_AddPoly at OT index gFontOTIndex (Glide, game/draw2d.c). The
-// current == 0 test is left out (no DB in the PC drawing).
+// current == 0 test is left out (no DB in the PC drawing). With D2_SetHud x, y and the result are those
+// of the PC HUD, as PrintString's (PrintFeatureHud).
 int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent)
 {
 	unsigned char *next;
@@ -661,6 +714,13 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 	int top, bottom, right;
 	OUT_FONTINFO *fontInfo;
 	D2_VERT v[4];
+
+	if ( D2_GetHud() != D2_HUD_OFF )
+	{
+		penX = (int)(PrintFeatureHud(string, (float)x, (float)x, (float)y, w / 4096.0f, h / 4096.0f, transparent) + 0.5f);
+		D2_End();
+		return penX;
+	}
 
 	penX = x;
 	penY = y;

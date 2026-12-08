@@ -80,8 +80,8 @@ static void OverlayVert(D2_VERT *v, int x, int y, int r, int g, int b)
 }
 
 // [A]
-// DrawN of the overhead map at the HUD position x, z, COMPASS_SCALE large.
-static void DrawHudN(float x, float z)
+// DrawN at the HUD position x, z, COMPASS_SCALE large, at OT index ot.
+static void DrawHudN(int ot, float x, float z)
 {
 	int i;
 	int grey;
@@ -101,7 +101,7 @@ static void DrawHudN(float x, float z)
 		xy[2] = drawNOffsets[i * 2] * COMPASS_SCALE + x;
 		xy[3] = drawNOffsets[i * 2 + 1] * COMPASS_SCALE + z;
 
-		D2_AddLineF(0, D2_SEMITRANS, &v[0], &v[1], xy);
+		D2_AddLineF(ot, D2_SEMITRANS, &v[0], &v[1], xy);
 
 		xy[0] = xy[2];
 		xy[1] = xy[3];
@@ -111,33 +111,12 @@ static void DrawHudN(float x, float z)
 }
 
 // [0x53C88] [D] [A]
-// NOTE: [A] psx-pc: each LINE_F2 is a D2_AddLine (Glide, game/draw2d.c) at OT index 0, or
-// D2_DRAWPRIM with drawImmediate (DrawPrim).
+// NOTE: [A] psx-pc: each LINE_F2 is a D2_AddLineF (Glide, game/draw2d.c) at OT index 0, or
+// D2_DRAWPRIM with drawImmediate (DrawPrim); position is on the HUD space (DrawHudN).
 int DrawN(IVECTOR *position, int drawImmediate)
 {
-	int *offsets;
-	int x;
-	int z;
-	int i;
-	int grey;
-	D2_VERT v[2];
-
-	/* the "N" is three lines through drawNBase and the three drawNOffsets points */
-	offsets = drawNOffsets;
-	x = drawNBaseU + position->vx;
-	z = drawNBaseV + position->vz;
-	for ( i = 0; i < 3; ++i )
-	{
-		grey = gNight == 0 ? 96 : 75;
-		OverlayVert(&v[0], x, z, grey, grey, grey);
-		x = offsets[0] + position->vx;
-		z = offsets[1] + position->vz;
-		OverlayVert(&v[1], x, z, grey, grey, grey);
-		D2_AddLine(drawImmediate != 0 ? D2_DRAWPRIM : 0, D2_SEMITRANS, &v[0], &v[1]);	/* DrawPrim / addPrim */
-		offsets += 2;
-	}
-	D2_End();
-	return i < 3;
+	DrawHudN(drawImmediate != 0 ? D2_DRAWPRIM : 0, (float)position->vx, (float)position->vz);
+	return 0;
 #if 0 // the PSX code
 	int *offsets;
 	int x;
@@ -229,7 +208,7 @@ void DrawCompass(void)
 		xy[3] = HUD_MAP_Y + vf[2 + i][1];
 		D2_AddLineF(0, D2_SEMITRANS | D2_GOURAUD, &line[0], &line[1], xy);
 	}
-	DrawHudN(HUD_MAP_X + vf[0][0], HUD_MAP_Y + vf[0][1]);
+	DrawHudN(0, HUD_MAP_X + vf[0][0], HUD_MAP_Y + vf[0][1]);
 	D2_AddDrawMode(0, 0x20);	/* setDrawTPage(tpage, 1, 1, 0x20) */
 	D2_End();
 #if 0 // the PSX code
@@ -754,26 +733,38 @@ void DrawPercentageBar(PERCENTAGE_BAR *bar)
 }
 
 // [A]
+// The PSX map on the HUD space (SetFullscreenMapTransform)
+static float fullscreen_map_scale;
+static float fullscreen_map_x;
+static float fullscreen_map_y;
+
+// [A]
 // The full screen map as the PC shows it: square texels (the PSX draws a texel to a pixel of its
 // 512 x 240 screen, which a 4:3 picture shows 1.6 times as high as wide) and the whole map in the
-// screen, centred (the PSX scrolls the San Francisco map, too high for it, with the player): the
-// D2 positions of the rectangle x0, y0 .. x1, y1 the PSX code draws the map in are scaled into it.
+// 640 x 480 of the HUD, centred (the PSX scrolls the San Francisco map, too high for it, with the
+// player): the positions of the rectangle x0, y0 .. x1, y1 the PSX code draws the map in are scaled
+// into it.
 static void SetFullscreenMapTransform(int x0, int y0, int x1, int y1)
 {
-	float aspect;
-	float scale;
 	float sx, sy;
 
-	aspect = (240.0f / 3.0f) / (512.0f / 4.0f);		/* a PSX pixel's width / height on a 4:3 picture */
+	sx = 640.0f / (float)(x1 - x0);
+	sy = 480.0f / (float)(y1 - y0);
 
-	sx = 512.0f * aspect / (float)(x1 - x0);
-	sy = 240.0f / (float)(y1 - y0);
-	scale = sx < sy ? sx : sy;
+	fullscreen_map_scale = sx < sy ? sx : sy;
+	fullscreen_map_x = 320.0f - (x0 + x1) * 0.5f * fullscreen_map_scale;
+	fullscreen_map_y = 240.0f - (y0 + y1) * 0.5f * fullscreen_map_scale;
 
-	sx = scale / aspect;
-	sy = scale;
+	D2_SetTransform(fullscreen_map_scale, fullscreen_map_scale, fullscreen_map_x, fullscreen_map_y);
+}
 
-	D2_SetTransform(sx, sy, 256.0f - (x0 + x1) * 0.5f * sx, 120.0f - (y0 + y1) * 0.5f * sy);
+// [A]
+// A position (vx, vy) of the PSX map to the HUD space, as the PC MapToFullscreen: the marks on the map
+// have the same size in every city.
+static void FullscreenMapToHud(IVECTOR *position)
+{
+	position->vx = (int)(position->vx * fullscreen_map_scale + fullscreen_map_x + 0.5f);
+	position->vy = (int)(position->vy * fullscreen_map_scale + fullscreen_map_y + 0.5f);
 }
 
 // [0x57AE4] [D] [A]
@@ -785,8 +776,9 @@ static void SetFullscreenMapTransform(int x0, int y0, int x1, int y1)
 // unpacks the tiles once into the image slots of tset.c, each tile polygon is textured from its
 // place there (D2_AddPolyImage) with the PSX tpage (ABR) and the PSX u, v order. LoadMapTile is
 // left out (the tile 0 of the small map is not loaded over; InitOverheadMap loads it again anyway).
-// NOTE: [A] psx-pc: the map, its blips, compass and arrow are drawn with square texels, the whole
-// map in the screen (SetFullscreenMapTransform), as the PC shows it.
+// NOTE: [A] psx-pc: on the 640 x 480 of the PC HUD (D2_SetHud): the map with square texels, the whole
+// map in the screen (SetFullscreenMapTransform), as the PC shows it, its blips, compass and arrow in
+// HUD pixels, and the text.
 void DrawFullscreenMap(void)
 {
 	OVERMAP *map;
@@ -808,7 +800,8 @@ void DrawFullscreenMap(void)
 	MakeFullscreenMapImage();
 
 	/* clear the screen */
-	D2_AddTile(D2_DRAWPRIM, 0, 0, 0, 512, 240, D2_RGB(0, 0, 0));
+	D2_AddTile(D2_DRAWPRIM, 0, 0, 0, 512, 240, D2_RGB(0, 0, 0));	/* the whole view, not the HUD space */
+	D2_SetHud(D2_HUD_CENTRE);
 
 	map = &overlaidmaps[GameLevel];
 	width = map->width;
@@ -930,6 +923,8 @@ void DrawFullscreenMap(void)
 	}
 	player.vx += offsetX;
 	player.vy += offsetY;
+	D2_ResetTransform();	/* [A] the marks are in HUD pixels */
+	FullscreenMapToHud(&player);
 	DrawFullscreenBlip(colour, &player);
 	DrawBigCompass(&player);
 
@@ -943,11 +938,10 @@ void DrawFullscreenMap(void)
 		WorldToFullscreenMap(&target);
 		target.vx += offsetX;
 		target.vy += offsetY;
+		FullscreenMapToHud(&target);	/* [A] */
 		DrawFullscreenBlip(colour, &target);
 		DrawFullscreenPlayerArrow(&player, &target);
 	}
-
-	D2_ResetTransform();	/* [A] */
 
 	InitOverheadMap();
 
@@ -955,7 +949,8 @@ void DrawFullscreenMap(void)
 	D2_AddDrawMode(D2_DRAWPRIM, fonttpage);
 	D2_End();
 
-	PrintStringCentred("Press Any Button To Return To The Pause Menu", 210);
+	PrintStringCentred("Press Any Button To Return To The Pause Menu", 446);	/* [A] 210 of 240 on the PSX */
+	D2_SetHud(D2_HUD_OFF);
 #if 0 // the PSX code
 	TILE *polys;
 	POLY_GT4 *back;

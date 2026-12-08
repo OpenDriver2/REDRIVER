@@ -8,7 +8,7 @@
 
 #include "../dr_types.h"
 #include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
-#include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud in DisplayPlayerPosition */
+#include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
@@ -579,7 +579,12 @@ void RenderGame(void)
 			col = 32 - col;
 		SetTextColour((unsigned char)(8 * col), 0, 0);
 		if (!gDoCredits)
-			PrintString("DEMO", 35, 15);
+		{
+			/* [A] psx-pc: the place of the PC's "demonstration" text (DisplayDemonstration) */
+			D2_SetHud(D2_HUD_LEFT);
+			PrintString("DEMO", 16, 16);
+			D2_SetHud(D2_HUD_OFF);
+		}
 	}
 
 	if (GameLevel == 0)

@@ -71,6 +71,11 @@ int FirstCamera(void);                                                          
 #define CAMERA_LAST				254		/* next of the last camera (FindNextChange) */
 #define CAMERA_UNLINKED			127		/* next set by DeleteAllCameras */
 
+/* [A] psx-pc: "Auto Director" and "Fast Forward", on the 640 x 480 of the PC HUD (D2_SetHud): beside the
+   first icon of the menu, as the PC has the text beside an icon; 100, 30 on the PSX */
+#define DIRECTOR_STATUS_X		65
+#define DIRECTOR_STATUS_Y		39
+
 /* ---- end of hand-written ---- */
 
 #endif

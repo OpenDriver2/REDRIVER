@@ -10,13 +10,19 @@
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 
-/* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE. */
+/* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE.
+   [A] psx-pc: on the 640 x 480 of the PC HUD (D2_SetHud), in the place of the PC bar (game6.4g
+   DrawCameraBar), a frame a pixel as on both; the PSX has it at y 15..20 of 240, x 49..463, centre 256 */
 
-#define CAMERA_BAR_CENTRE		256
-#define CAMERA_BAR_LEFT			50		/* marks are drawn at x 50..462 */
-#define CAMERA_BAR_WIDTH		413
-#define CAMERA_BAR_MIN_X		49		/* the camera boxes are clipped to 49..463 */
-#define CAMERA_BAR_MAX_X		463
+#define CAMERA_BAR_CENTRE		320
+#define CAMERA_BAR_LEFT			17		/* marks are drawn at x 17..623 */
+#define CAMERA_BAR_WIDTH		607
+#define CAMERA_BAR_MIN_X		16		/* the camera boxes are clipped to 16..624 */
+#define CAMERA_BAR_MAX_X		624
+#define CAMERA_BAR_TOP			432
+#define CAMERA_BAR_BOTTOM		464
+#define CAMERA_BAR_TICK_TOP		456
+#define CAMERA_BAR_OVERHANG		6		/* the mark of the current frame above and below the bar */
 #define CAMERA_BAR_TICK			32		/* a tick every 32 frames */
 #define CAMERA_BAR_NO_END		200000	/* the end of the last camera */
 
@@ -55,7 +61,7 @@
 #define MENU_IN_CAR				3
 #define MENU_CHASE				4
 #define MENU_TRIPOD				5
-#define EDIT_MENU_OFFSET		40		/* the Change Camera menu x offset */
+#define EDIT_MENU_OFFSET		53		/* the Change Camera menu x offset: a column ([A] psx-pc: 40 on the PSX) */
 
 #define CURSOR_PLAY				0
 #define CURSOR_AUTO_DIRECTOR	1
@@ -92,7 +98,44 @@
 #define CAMERA_VIEW_IN_CAR		2
 #define CAMERA_VIEW_ZOOM		5
 
-/* The replay director icons: x, y, texture, text, text x, y. */
+/* [A] psx-pc: the icons on the 640 x 480 of the PC HUD, the squares of the PC menu (game6.4g Director.c
+   ICON_POS, ICON_SIZE): 45 x 45 each, 53 apart; the text under an icon or beside it (DTF_TEXT_RIGHT) */
+#define ICON_SIZE				45
+#define ICON_POS(n)				(53 * (n) + 16)
+#define ICON_AT(column, row)	ICON_POS(column), ICON_POS(row)
+#define TEXT_UNDER(column, row)	ICON_POS(column), ICON_POS(row) + 49
+#define TEXT_BESIDE(column, row)	ICON_POS(column) + 49, ICON_POS(row) + ICON_SIZE - 22	/* 22: the PC font */
+
+/* The replay director icons: x, y, texture, text, text x, y.
+   NOTE: [A] psx-pc: the places of the PC menu; the columns and rows are the PSX ones (40 x 28 apart
+   from 40, 10). The PSX positions are below. */
+REPLAY_ICON replay_icons[23] =
+{
+	{ ICON_AT(0, 0), &pause, "Pause", TEXT_UNDER(0, 0) },
+	{ ICON_AT(0, 0), &playpause, "Play", TEXT_UNDER(0, 0) },
+	{ ICON_AT(2, 0), &playcam, "Fast Forward", TEXT_UNDER(2, 0) },
+	{ ICON_AT(3, 0), &frameadv, "Frame Advance", TEXT_UNDER(3, 0) },
+	{ ICON_AT(5, 0), &addcam, "Add Camera", TEXT_UNDER(5, 0) },
+	{ ICON_AT(6, 0), &editcam, "Change Camera", TEXT_UNDER(6, 0) },
+	{ ICON_AT(5, 5), &delcam, "Delete Camera", TEXT_BESIDE(5, 5) },
+	{ ICON_AT(7, 0), &save2card, "Save Replay", TEXT_UNDER(7, 0) },
+	{ ICON_AT(1, 0), &autocam, "Auto Director", TEXT_UNDER(1, 0) },
+	{ ICON_AT(8, 0), &ok, "Exit Director", TEXT_UNDER(8, 0) },
+	{ ICON_AT(5, 1), &incar, "In Car", TEXT_BESIDE(5, 1) },
+	{ ICON_AT(5, 2), &chasecar, "Chase Camera", TEXT_BESIDE(5, 2) },
+	{ ICON_AT(5, 3), &fixedcam, "Tripod Camera", TEXT_BESIDE(5, 3) },
+	{ ICON_AT(5, 4), &ok, "OK to Add Camera", TEXT_BESIDE(5, 4) },
+	{ ICON_AT(6, 1), &choosecar, "You or pursuer", TEXT_UNDER(6, 1) },
+	{ ICON_AT(6, 3), &movecampos, "Move Camera", TEXT_UNDER(6, 3) },
+	{ ICON_AT(7, 3), &lookcar, "Lock to Car", TEXT_UNDER(7, 3) },
+	{ ICON_AT(8, 3), &movecam, "Rotate", TEXT_UNDER(8, 3) },
+	{ ICON_AT(9, 3), &lenschan, "Zoom", TEXT_UNDER(9, 3) },
+	{ ICON_AT(6, 2), &movecampos, "Move Camera", TEXT_UNDER(6, 2) },
+	{ ICON_AT(4, 0), &restart, "Rewind to the beginning", TEXT_UNDER(4, 0) },
+	{ ICON_AT(5, 4), &clock, "Move Camera Start", TEXT_BESIDE(5, 4) },
+	{ ICON_AT(5, 6), &ok, "Accept", TEXT_BESIDE(5, 6) },
+};										/* 0x8B528 */
+#if 0 // the PSX data
 REPLAY_ICON replay_icons[23] =
 {
 	{ 40, 10, &pause, "Pause", 40, 55 },
@@ -119,6 +162,7 @@ REPLAY_ICON replay_icons[23] =
 	{ 240, 122, &clock, "Move Camera Start", 280, 142 },
 	{ 240, 178, &ok, "Accept", 280, 198 },
 };										/* 0x8B528 */
+#endif
 
 /* The icon rows, replay_icons indices ended by 255. */
 unsigned char menu0[4] = { 0, 255 };								/* 0x8B698: paused */
@@ -268,20 +312,19 @@ int CheckCameraChange(int frameCount)
 
 // [A]
 // A black LINE_F2 of the camera bar.
-// NOTE: [A] psx-pc: the LINE_F2 is a D2_AddLine at OT index 0 (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the LINE_F2 is a D2_AddLineF at OT index 0 (Glide, game/draw2d.c), y0 and y1 its
+// ends on the HUD space.
 static void CameraBarLine(int x, int y0, int y1)
 {
 	D2_VERT v[2];
+	float xy[4];
 
-	v[0].x = (short)x;
-	v[0].y = (short)y0;
-	v[1].x = (short)x;
-	v[1].y = (short)y1;
-	v[0].u = v[0].v = v[1].u = v[1].v = 0;
-	v[0].r = v[0].g = v[0].b = 0;
-	v[1].r = v[1].g = v[1].b = 0;
-	v[0].pad = v[1].pad = 0;
-	D2_AddLine(0, 0, &v[0], &v[1]);
+	memset(v, 0, sizeof(v));
+	/* the line goes half its width of 2 past its ends */
+	xy[0] = xy[2] = (float)x;
+	xy[1] = y0 + 1.0f;
+	xy[3] = y1 - 1.0f;
+	D2_AddLineF(0, 0, &v[0], &v[1], xy);
 #if 0 // the PSX code
 	LINE_F2 *bar;
 
@@ -296,7 +339,7 @@ static void CameraBarLine(int x, int y0, int y1)
 
 // [0x58FCC] [D] [A]
 // NOTE: [A] psx-pc: the POLY_G4s are D2_AddPoly at OT index 0 (Glide, game/draw2d.c), the lines
-// CameraBarLine.
+// CameraBarLine; in the place and the size of the PC bar (CAMERA_BAR_*), with the PSX marks and colours.
 // The camera bar: a coloured box for each camera change, the frame ticks and the start and
 // end marks, scrolling past the current frame.
 unsigned int CameraBar(int cameraCnt)
@@ -318,7 +361,7 @@ unsigned int CameraBar(int cameraCnt)
 	last = 1;
 	idx = 0;
 
-	CameraBarLine(CAMERA_BAR_CENTRE, 12, 22);
+	CameraBarLine(CAMERA_BAR_CENTRE, CAMERA_BAR_TOP - CAMERA_BAR_OVERHANG, CAMERA_BAR_BOTTOM + CAMERA_BAR_OVERHANG);
 	if (PlaybackCamera->FrameCnt == CAMERA_FREE)
 	{
 		D2_End();
@@ -343,18 +386,18 @@ unsigned int CameraBar(int cameraCnt)
 		max_x = frame + CAMERA_BAR_CENTRE - cameraCnt;
 
 		if (first && min_x >= CAMERA_BAR_LEFT && min_x < CAMERA_BAR_MAX_X)
-			CameraBarLine(min_x, 15, 19);
+			CameraBarLine(min_x, CAMERA_BAR_TOP, CAMERA_BAR_BOTTOM);
 
 		for (x = 0; x < last; x++)
 		{
 			if ((unsigned)(max_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
-				CameraBarLine(max_x + x, 15, 19);
+				CameraBarLine(max_x + x * 2, CAMERA_BAR_TOP, CAMERA_BAR_BOTTOM);
 		}
 
 		for (; bar_x < max_x; bar_x += CAMERA_BAR_TICK)
 		{
 			if ((unsigned)(bar_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
-				CameraBarLine(bar_x, 17, 19);
+				CameraBarLine(bar_x, CAMERA_BAR_TICK_TOP, CAMERA_BAR_BOTTOM);
 		}
 
 		switch (cam->cameraview & 7)
@@ -406,10 +449,10 @@ unsigned int CameraBar(int cameraCnt)
 		{
 			if (min_x < CAMERA_BAR_MIN_X)
 				min_x = CAMERA_BAR_MIN_X;
-			v[0].x = (short)min_x; v[0].y = 15;
-			v[1].x = (short)max_x; v[1].y = 15;
-			v[2].x = (short)min_x; v[2].y = 20;
-			v[3].x = (short)max_x; v[3].y = 20;
+			v[0].x = (short)min_x; v[0].y = CAMERA_BAR_TOP;
+			v[1].x = (short)max_x; v[1].y = CAMERA_BAR_TOP;
+			v[2].x = (short)min_x; v[2].y = CAMERA_BAR_BOTTOM;
+			v[3].x = (short)max_x; v[3].y = CAMERA_BAR_BOTTOM;
 			D2_AddPoly(0, 4, D2_GOURAUD, 0, 0, v);
 			first = 0;
 		}
@@ -562,8 +605,8 @@ int DeleteAllCameras(void)
 }
 
 // [0x5972C] [D] [A]
-// NOTE: [A] psx-pc: each SPRT is a D2_AddSprite, the off-screen POLY_FT3 a D2_AddDrawMode, at OT index 0
-// (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: each SPRT is a D2_AddSpriteF, the off-screen POLY_FT3 a D2_AddDrawMode, at OT index 0
+// (Glide, game/draw2d.c); the icons are ICON_SIZE squares on the HUD space, as the PC draws them.
 // Draws an icon row; greys the icons that cannot be used now.
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
@@ -610,7 +653,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		if (selected == count)
 		{
 			SetTextColour(255, 255, 64);
-			PrintString(icon->TextPtr, icon->tx + x_offset + 1, icon->ty);
+			PrintString(icon->TextPtr, icon->tx + x_offset, icon->ty);
 		}
 
 		flags = 0;
@@ -641,10 +684,11 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		{
 			rgb = D2_RGB(100, 100, 100);
 		}
-		D2_AddSprite(0, flags, icon->x + x_offset + 1, icon->y + 16,
+		D2_AddSpriteF(0, flags, (float)(icon->x + x_offset), (float)icon->y, (float)ICON_SIZE, (float)ICON_SIZE,
+			Icon_texture->coords.u0, Icon_texture->coords.v0,
 			Icon_texture->coords.u1 - Icon_texture->coords.u0 + 1,
 			Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1,
-			Icon_texture->coords.u0, Icon_texture->coords.v0, Icon_texture->clutid, rgb);
+			Icon_texture->clutid, rgb);
 
 		/* the off-screen POLY_FT3 that sets the icon tpage */
 		D2_AddDrawMode(0, Icon_texture->tpageid);
@@ -762,16 +806,20 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 #endif
 }
 
-// [0x59B84] [D]
+// [0x59B84] [D] [A]
+// NOTE: [A] psx-pc: on the 640 x 480 of the PC HUD (D2_SetHud), as the PC menu and bar.
 void ShowReplayOptions(void)
 {
 	if (quick_replay != 0)
 		return;
+	D2_SetHud(D2_HUD_CENTRE);
 	ShowReplayMenu();
 	CameraBar(CameraCnt);
+	D2_SetHud(D2_HUD_OFF);
 }
 
-// [0x59BBC] [D]
+// [0x59BBC] [D] [A]
+// NOTE: [A] psx-pc: "Auto Director" is beside the pause icon of the PC menu (DIRECTOR_STATUS_X / Y).
 void ShowReplayMenu(void)
 {
 	if (menuactive > MENU_NONE || PlayMode == PLAY_FRAME_ADVANCE || PlayMode == PLAY_FRAME_STEP)
@@ -803,7 +851,7 @@ void ShowReplayMenu(void)
 	if (AutoDirect != 0 && pauseflag == 0)
 	{
 		SetTextColour(StrobeColour(CameraCnt), 0, 0);
-		PrintString("Auto Director", 100, 30);
+		PrintString("Auto Director", DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y);
 	}
 }
 
