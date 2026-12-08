@@ -37,6 +37,7 @@ project "DriverPSXPC"
 		"psx-pc/**.c",
 		"psx-pc/**.cpp",					-- eax/alstream.cpp, the music stream (stage 5)
 		"psx-pc/**.h",
+		"psx-pc/driver.rc",				-- the icon of Driver.exe
 		"dependency/glad/src/glad.c",		-- the OpenGL loader of D3DGlide/glide_gl.c (stage 4)
 		"dependency/stb/stb_vorbis.c",		-- the Ogg files of eax/alstream.cpp (stage 5)
 	}
