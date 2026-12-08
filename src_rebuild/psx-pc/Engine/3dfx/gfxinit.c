@@ -192,6 +192,19 @@ void ResetViewport(int x, int y, char clear)
 	gl_SetScreenScale(screen_scale);
 }
 
+// [A]
+// Moves the centre of the 3D to x of the view, 0 its left edge, 1 the right one: what the PSX
+// SetGeomOffset does for the credits. The clip window stays; ResetViewport puts the centre back.
+void SetViewCentreX(float x)
+{
+	float shift;
+
+	shift = (x - 0.5f) * (clipxmax - clipxmin);
+
+	d3d_screen_xmid = (float)(display_width / 2) + shift;
+	screen_xmid = d3d_screen_xmid + VERTEX_SNAPPER;
+}
+
 // [0x42640e] [D]
 // Shrinks the 3D view by 5 % (down to 20 %).
 void ReduceViewport(void)

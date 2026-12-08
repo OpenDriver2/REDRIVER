@@ -3,14 +3,42 @@
    IDA folder: CRED/CREDITS.C, addresses 0x1A06B8-0x1A1C0C.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
-// [A] psx-pc: no libpress (#include <libpress.h>)
-
 #include "../dr_types.h"
+#include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: the view of the 3D */
+#include "Engine/3dfx/tset.h"		/* [A] psx-pc: the texture store */
+#include "game/draw2d.h"			/* [A] psx-pc: the 2D through Glide */
+#include "Engine/mdec.h"				/* [A] psx-pc: the photos, in place of libpress */
+
+/* [A] psx-pc: the PSX code of the functions marked [A] is in psx/cred/credits.c */
+
+/* the PSX screen: the width of the game's picture (credits_screen_width) and the scrolling go by it */
+#define CREDITS_SCREEN_W	512
+#define CREDITS_VIEW_W		240		/* of the game's picture beside the list */
+#define CREDITS_TOP			48		/* the list is hidden above, by the logo */
+
+/* [A] psx-pc: the credits are drawn on the 640 x 480 of the PC HUD (D2_SetHud), the sizes and places of
+   the PC credits (game6.4g/credits.c): the list in the middle of the right half. The entries keep the
+   gaps and the speed of the PSX (2 of these lines a PSX one), which the length of the replay fits */
+#define CREDITS_HUD_W		640
+#define CREDITS_HUD_H		480
+#define CREDITS_HEAD_H		96		/* black under the Driver logo */
+#define CREDITS_HEAD_Y		10
+#define CREDITS_FOOT_Y		456		/* black below */
+#define CREDITS_EDGE_H		32		/* the list goes dark over these lines at both ends */
+#define CREDITS_PHOTO_HUD_W	84
+#define CREDITS_PHOTO_HUD_H	128
+#define CREDITS_BORDER		6
+
+#define CREDITS_PHOTO_W		80		/* texels */
+#define CREDITS_PHOTO_H		64
+#define CREDITS_STRIP_W		16		/* of the colour picture: 5 strips, 4 to a row of the page */
+#define CREDITS_STRIPS		5
+#define CREDITS_PHOTO_TPAGE	62		/* 4 bit, ABR 1, VRAM 896,256 */
+#define CREDITS_MDEC_TPAGE	318		/* the same page, 15 bit */
+#define CREDITS_DARK_TPAGE	64		/* ABR 2, subtractive */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct CREDITS_INFO_PSX CREDITS_INFO_PSX;
-
-typedef u_short DECDCTTAB[34816];
 
 struct CREDITS_INFO_PSX
 {
@@ -175,17 +203,17 @@ static CREDITS_INFO_PSX credits[141] =
 /* Data at 0x1A1AB8..0x1B3874, in address order. */
 static int credits_mdec_active = 0;
 static int credits_end_counter = 0;
-static int credits_mdec_mode = 512;
 static int dword_1A1AC4 = 0;
 static int credits_margins[5] = { 16, 32, 62, 80, 80 };
 /* The table itself is emitted in CREDITS_DATA above, in address order. */
-static int dword_1A1F44 = 0;
+/* NOTE: [A] psx-pc: the border of the PC photos, 6 pixels at each side; the PSX has -4, -4, 85, 4;
+   -5, -4, 5, 72; 80, -4, 2, 72; -4, 64, 85, 4 on its screen */
 static RECT16 credits_photo_border[4] =
 {
-	{ -4, -4, 85, 4 },
-	{ -5, -4, 5, 72 },
-	{ 80, -4, 2, 72 },
-	{ -4, 64, 85, 4 },
+	{ -CREDITS_BORDER, -CREDITS_BORDER, CREDITS_PHOTO_HUD_W + 2 * CREDITS_BORDER, CREDITS_BORDER },
+	{ -CREDITS_BORDER, 0, CREDITS_BORDER, CREDITS_PHOTO_HUD_H },
+	{ CREDITS_PHOTO_HUD_W, 0, CREDITS_BORDER, CREDITS_PHOTO_HUD_H },
+	{ -CREDITS_BORDER, CREDITS_PHOTO_HUD_H, CREDITS_PHOTO_HUD_W + 2 * CREDITS_BORDER, CREDITS_BORDER },
 };
 static RGB credits_pens[4] =
 {
@@ -194,81 +222,123 @@ static RGB credits_pens[4] =
 	{ 40, 40, 40, 0 },
 	{ 0, 0, 0, 0 },
 };
-static RECT16 credits_load_rect = { 0, 0, 0, 0 };
 static int dword_1A1F88 = 0;
 static int credits_ypos[141];
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-static POLY_FT4 credits_photo_prims[2];
-#endif
 static int credits_current_texture_slot = 0;
 static int credits_current_entry = 0;
-static u_long *credits_mdec_decode_buffer = 0;
-static DECDCTTAB credits_dct_vlc_table;	/* 0x1A27F8, NOTE: the IDB types it u_short; the PsyQ table is 0x11000 bytes */
-static int credits_mdec_slice_index = 0;
 static int dword_1B3800 = 0;
 static int dword_1B3808 = 0;
 static int credits_texture_slots[2] = { 0, 0 };
 static unsigned char *credits_faces_data = 0;
 static int credits_scrollpos = 0;
-static TEXTURE_DETAILS credits_logo_textures[2];
 static int credits_screen_width = 0;
-static TEXTURE_DETAILS credits_background_texture;
 static int credits_screen_width_step = 0;
-static int credits_mdec_slices_left = 0;
-static u_long *credits_mdec_output_buffer = 0;
 
-/* Local functions (forward declarations). */
+/* [A] psx-pc: the two photo slots, what InitCredits puts into credits_photo_prims */
+static const struct { unsigned char u, v; unsigned short clut; } credits_photo_slots[2] =
+{
+	{ 128, 128, 28731 },
+	{ 0, 192, 28795 },
+};
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
 TEXTURE_DETAILS credits_reflec_tex;	/* 0x1A3828 */
 TEXTURE_DETAILS credits_gt_tex;	/* 0x1A3836 */
 TEXTURE_DETAILS credits_dlogo_tex;	/* 0x1A3850 */
 
-// [0x1A06B8] [D]
+// [A]
+// The width of the game's picture on the 640 of the PC screen: 640, half of it beside the list.
+static float CreditsPictureWidth(void)
+{
+	return CREDITS_HUD_W - (CREDITS_SCREEN_W - credits_screen_width) * (CREDITS_HUD_W / 2) / (float)(CREDITS_SCREEN_W - CREDITS_VIEW_W);
+}
+
+// [A]
+// The left edge of the black part, in HUD pixels from the left of the view (wider than 640 on a window
+// wider than 4:3, D2_HudViewWidth).
+static int CreditsListLeft(void)
+{
+	return (int)(CreditsPictureWidth() * D2_HudViewWidth() / CREDITS_HUD_W + 0.5f);
+}
+
+// [A]
+// The middle of the list: of the half of the view it is in.
+static int CreditsMiddle(void)
+{
+	return CreditsListLeft() + (int)(D2_HudViewWidth() * 0.25f + 0.5f);
+}
+
+// [A]
+// A texture of the credits, a texel a pixel as on the PC, centred on the list.
+static void AddCreditsTexture(int ot, TEXTURE_DETAILS *texture, int y)
+{
+	int w;
+
+	w = texture->coords.u3 - texture->coords.u0;
+
+	D2_AddSprite(ot, 0, CreditsMiddle() - w / 2, y, w, texture->coords.v3 - texture->coords.v0,
+		texture->coords.u0, texture->coords.v0, texture->clutid, D2_RGB(128, 128, 128));
+	D2_AddDrawMode(ot, texture->tpageid);
+}
+
+// [A]
+// A rectangle that darkens what is behind it, 255 to black, from top to bottom; a draw mode of ABR 2
+// must be added after it.
+static void AddCreditsGradient(int ot, int x, int y, int w, int h, int top, int bottom)
+{
+	D2_VERT v[4];
+	int i;
+
+	memset(v, 0, sizeof(v));
+	for ( i = 0; i < 4; i++ )
+	{
+		v[i].x = (short)((i & 1) ? x + w : x);
+		v[i].y = (short)((i & 2) ? y + h : y);
+		v[i].r = v[i].g = v[i].b = (unsigned char)((i & 2) ? bottom : top);
+	}
+
+	D2_AddPoly(ot, 4, D2_SEMITRANS | D2_GOURAUD, 0, 0, v);
+}
+
+// [A]
+// The ends of the list go dark, as on the PC (game6.4g DrawCredits: FlatPoly2, FlatPoly); over the
+// list (OT 3 - 5), under the logo (OT 1).
+static void DrawCreditsEdges(void)
+{
+	int left;
+	int width;
+
+	if ( credits_screen_width == CREDITS_SCREEN_W )
+		return;
+
+	left = CreditsListLeft();
+	width = (int)D2_HudViewWidth() + 1 - left;
+
+	AddCreditsGradient(2, left, CREDITS_HEAD_H, width, CREDITS_EDGE_H, 255, 0);
+	AddCreditsGradient(2, left, CREDITS_FOOT_Y - CREDITS_EDGE_H, width, CREDITS_EDGE_H, 0, 255);
+	D2_AddTile(2, 0, left, CREDITS_FOOT_Y, width, CREDITS_HUD_H - CREDITS_FOOT_Y, D2_RGB(0, 0, 0));
+	D2_AddDrawMode(2, CREDITS_DARK_TPAGE);
+}
+
+// [0x1A06B8] [D] [A]
+// NOTE: [A] psx-pc: no MDEC buffers and tables (Engine/mdec.c); the photo prims are credits_photo_slots.
 void InitCredits(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
 	int y_pos;
 	CREDITS_INFO_PSX *entry;
 	int *ypos_ptr;
 	int type;
 
 	gHudEnabled = 0;
-	credits_photo_prims[0].clut = 28731;
-	credits_photo_prims[0].u0 = 0x80;
-	credits_photo_prims[0].v0 = 0x80;
-	credits_photo_prims[0].v1 = 0x80;
-	credits_photo_prims[0].u2 = 0x80;
-	credits_photo_prims[0].v2 = -65;
-	credits_photo_prims[0].v3 = -65;
-	credits_photo_prims[0].tpage = 62;
-	credits_photo_prims[0].u1 = -48;
-	credits_photo_prims[0].u3 = -48;
-	credits_photo_prims[1].tpage = 62;
-	credits_photo_prims[1].clut = 28795;
-	credits_photo_prims[1].v0 = -64;
-	credits_photo_prims[1].v1 = -64;
-	credits_photo_prims[1].u0 = 0;
-	credits_photo_prims[1].u1 = 80;
-	credits_photo_prims[1].u2 = 0;
-	credits_photo_prims[1].v2 = -1;
-	credits_photo_prims[1].u3 = 80;
-	credits_photo_prims[1].v3 = -1;
-	credits_mdec_decode_buffer = mallocptr;
-	credits_mdec_output_buffer = mallocptr + 10240;
-	mallocptr += 22528;
-	credits_faces_data = mallocptr;
+	credits_faces_data = (unsigned char *)mallocptr;
 	mallocptr += Loadfile("GFX\\FACES.TEX", mallocptr);
-	DecDCTReset(0);
-	DecDCTvlcBuild(credits_dct_vlc_table);
 	y_pos = 128;
 	credits_mdec_active = 0;
 	dword_1B3808 = 0;
 	dword_1A1F88 = 0;
 	dword_1B3800 = -1;
 	dword_1A1AC4 = 0;
-	credits_screen_width = 512;
+	credits_screen_width = CREDITS_SCREEN_W;
 	credits_scrollpos = -256;
 	credits_current_entry = 0;
 	credits_end_counter = 0;
@@ -290,444 +360,237 @@ void InitCredits(void)
 		}
 		while ( entry->type != 10 );
 	}
-#endif
 }
 
-// [0x1A088C] [D]
-void CreditsDCTOutCallback(void)
-{
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int next_slice;
-
-	LoadImage(&credits_load_rect, &credits_mdec_decode_buffer[512 * credits_mdec_slice_index]);
-	next_slice = (credits_mdec_slice_index + 1) & 7;
-	credits_load_rect.x += 16;
-	credits_mdec_slice_index = next_slice;
-	if ( credits_load_rect.x == 960 )
-	{
-		credits_load_rect.x = 896;
-		credits_load_rect.y += 64;
-	}
-	if ( --credits_mdec_slices_left != 0 )
-		DecDCTout(&credits_mdec_decode_buffer[512 * next_slice], credits_mdec_mode);
-	else
-	{
-		DecDCToutCallback(0);
-		credits_mdec_active = 0;
-	}
-#endif
-}
-
-// [0x1A0974] [D]
+// [0x1A0974] [D] [A]
+// FACES.TEX: per photo the offsets of its MDEC stream (the colour picture) and of its 4 bit image.
+// NOTE: [A] psx-pc: the images go to the texture store. The colour picture is decoded at once, so
+// CreditsDCTOutCallback (0x1A088C), which loaded its strips as the MDEC gave them, is left out and
+// credits_mdec_active stays 0. The result is not used (the PSX returns 0 too).
 int GetCreditsTexture(int photo_index, int texture_slot)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	unsigned short picture[CREDITS_PHOTO_W * CREDITS_PHOTO_H];
+	unsigned short strip[CREDITS_STRIP_W * CREDITS_PHOTO_H];
 	int *face_entry;
 	unsigned char *image;
-	u_long *compressed_data;
-	short texture_y;
+	RECT16 rect;
+	int i;
+	int y;
 
-	/* FACES.TEX: per photo the offsets of its MDEC stream and of its clut/border image */
 	face_entry = (int *)&credits_faces_data[8 * photo_index];
-	compressed_data = (u_long *)&credits_faces_data[face_entry[0]];
 	image = &credits_faces_data[face_entry[1]];
 
-	credits_load_rect.x = 944;
-	credits_load_rect.y = texture_slot + 448;
-	credits_load_rect.w = 16;
-	credits_load_rect.h = 1;
-	LoadImage(&credits_load_rect, (u_long *)(image + 0x14));
+	rect.x = 944;
+	rect.y = texture_slot + 448;
+	rect.w = 16;
+	rect.h = 1;
+	LoadClutImage(&rect, image + 0x14);
+
 	if ( texture_slot != 0 )
 	{
-		credits_load_rect.x = 896;
-		texture_y = 448;
+		rect.x = 896;
+		rect.y = 448;
 	}
 	else
 	{
-		credits_load_rect.x = 928;
-		texture_y = 384;
+		rect.x = 928;
+		rect.y = 384;
 	}
-	credits_load_rect.y = texture_y;
-	credits_load_rect.w = 20;
-	credits_load_rect.h = 64;
-	LoadImage(&credits_load_rect, (u_long *)(image + 0x40));
-	credits_load_rect.x = 16 * ((5 * texture_slot) & 3) + 896;
-	credits_load_rect.y = (((5 * texture_slot) >> 2) << 6) + 256;
-	credits_load_rect.w = 16;
-	credits_mdec_slice_index = 0;
-	credits_load_rect.h = 64;
-	credits_mdec_slices_left = 5;
-	DecDCToutCallback((void *)CreditsDCTOutCallback);
-	DecDCTvlc2(compressed_data, credits_mdec_output_buffer, credits_dct_vlc_table);
-	DecDCTin(credits_mdec_output_buffer, 2);
-	DecDCTout(&credits_mdec_decode_buffer[512 * credits_mdec_slice_index], credits_mdec_mode);
-	credits_mdec_active = 1;
-	return dword_1A1F44;
-#endif
+	rect.w = 20;
+	rect.h = CREDITS_PHOTO_H;
+	LoadTPageImage(&rect, image + 0x40);
+
+	memset(picture, 0, sizeof(picture));
+	if ( !DecodeMdecPicture(&credits_faces_data[face_entry[0]], face_entry[1] - face_entry[0],
+			CREDITS_PHOTO_W, CREDITS_PHOTO_H, 1, picture) )
+		printInfo("GetCreditsTexture: bad picture %d\n", photo_index);
+
+	rect.x = 16 * ((5 * texture_slot) & 3) + 896;
+	rect.y = (((5 * texture_slot) >> 2) << 6) + 256;
+	rect.w = CREDITS_STRIP_W;
+	for ( i = 0; i < CREDITS_STRIPS; i++ )
+	{
+		for ( y = 0; y < CREDITS_PHOTO_H; y++ )
+			memcpy(&strip[y * CREDITS_STRIP_W], &picture[y * CREDITS_PHOTO_W + i * CREDITS_STRIP_W], CREDITS_STRIP_W * sizeof(strip[0]));
+
+		LoadTPageImage(&rect, strip);
+
+		rect.x += CREDITS_STRIP_W;
+		if ( rect.x == 960 )
+		{
+			rect.x = 896;
+			rect.y += 64;
+		}
+	}
 	return 0;
 }
 
-// [0x1A0B0C] [D]
+// [0x1A0B0C] [D] [A]
+// Four 250-grey tiles round the photo, from credits_photo_border.
+// NOTE: [A] psx-pc: drawn through Glide (game/draw2d.c) on the 640 x 480 of the PC HUD, as the
+// functions below.
 void DrawBorderBox(short x, short y)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int i;
-	TILE *primptr;
 	RECT16 *border;
-	DB *db;
+	int i;
 
-	/* four 250-grey tiles round the photo, from credits_photo_border */
-	i = 0;
-	primptr = (TILE *)current->primptr;
-	border = credits_photo_border;
-	do
+	for ( i = 0; i < 4; i++ )
 	{
-		setTile(primptr);
-		primptr->r0 = 250;
-		primptr->g0 = 250;
-		primptr->b0 = 250;
-		primptr->x0 = border->x + x;
-		primptr->y0 = border->y + y;
-		++i;
-		primptr->w = border->w;
-		primptr->h = border->h;
-		db = current;
-		++border;
-		addPrim(&db->ot[4], primptr);
-		++primptr;
+		border = &credits_photo_border[i];
+		D2_AddTile(4, 0, border->x + x, border->y + y, border->w, border->h, D2_RGB(250, 250, 250));
 	}
-	while ( i < 4 );
-	db->primptr = (char *)primptr;
-#endif
 }
 
-// [0x1A0BE8] [D]
+// [0x1A0BE8] [D] [A]
+// The colour picture of the photo in its five 16 x 64 strips, added to the 4 bit one.
+// NOTE: [A] psx-pc: sprites with a draw mode in place of the POLY_FT4s, whose u, v one past the strip
+// would filter in the next one.
 void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fade)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int xpos;
+	float w;
 	int texel;
 	int i;
-	short bottom;
-	POLY_FT4 *primptr;
-	unsigned char u;
-	int v;
-	DB *db;
 
-	/* five 16x64 semi-transparent strips of the photo texture (tpage 318), then a DR_STP.
-	   NOTE: the clut is not set, as in the original. */
-	xpos = x;
+	w = (float)CREDITS_PHOTO_HUD_W / CREDITS_STRIPS;
 	texel = 5 * textureSlot;
-	i = 0;
-	bottom = y + 64;
-	primptr = (POLY_FT4 *)current->primptr;
-	do
+
+	for ( i = 0; i < CREDITS_STRIPS; i++, texel++ )
 	{
-		primptr->x0 = xpos;
-		primptr->x2 = xpos;
-		xpos += 16;
-		u = texel & 3;
-		v = texel++ >> 2;
-		setPolyFT4(primptr);
-		u *= 16;
-		v = (v << 6) & 0xFF;
-		primptr->v0 = v;
-		primptr->v1 = v;
-		v = (v + 64) & 0xFF;
-		primptr->r0 = fade;
-		primptr->g0 = fade;
-		primptr->b0 = fade;
-		primptr->u0 = u;
-		primptr->u1 = u + 16;
-		primptr->u2 = u;
-		primptr->v2 = v;
-		primptr->u3 = u + 16;
-		primptr->v3 = v;
-		setSemiTrans(primptr, 1);
-		db = current;
-		++i;
-		primptr->tpage = 318;
-		primptr->y0 = y;
-		primptr->x1 = xpos;
-		primptr->y1 = y;
-		primptr->y2 = bottom;
-		primptr->x3 = xpos;
-		primptr->y3 = bottom;
-		addPrim(&db->ot[3], primptr);
-		++primptr;
+		D2_AddSpriteF(3, D2_SEMITRANS, x + i * w, y, w, CREDITS_PHOTO_HUD_H,
+			(texel & 3) * CREDITS_STRIP_W, (texel >> 2) << 6, CREDITS_STRIP_W, CREDITS_PHOTO_H, 0, D2_RGB(fade, fade, fade));
 	}
-	while ( i < 5 );
-	SetDrawStp((DR_STP *)primptr, 1);
-	current->primptr = (char *)primptr + sizeof(DR_STP);
-#endif
+
+	D2_AddDrawMode(3, CREDITS_MDEC_TPAGE);
 }
 
-// [0x1A0D40] [D]
+// [0x1A0D40] [D] [A]
+// The Driver logo above the list, on a black tile that hides what scrolls out.
+// NOTE: [A] fixes a bug of the game: the texture is read at 0x1B3850, which nothing fills;
+// InitTextureNames writes it to 0x1A3850 (credits_dlogo_tex), 0x10000 lower.
 void DrawCreditsBackground(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	short width;
-	SPRT *primptr;
-	TILE *tile;
-	DR_MODE *mode;
-	DB *db;
-	DB *db2;
-	DB *db3;
+	int left;
 
-	width = credits_screen_width;
-	primptr = (SPRT *)current->primptr;
-	setSprt(primptr);
-	primptr->r0 = 0x80;
-	primptr->g0 = 0x80;
-	primptr->b0 = 0x80;
-	primptr->x0 = width;
-	primptr->y0 = 0;
-	primptr->u0 = credits_background_texture.coords.u0;
-	primptr->v0 = credits_background_texture.coords.v0;
-	primptr->w = credits_background_texture.coords.u3 - credits_background_texture.coords.u0;
-	db = current;
-	primptr->h = credits_background_texture.coords.v3 - credits_background_texture.coords.v0;
-	primptr->clut = credits_background_texture.clutid;
-	addPrim(&db->ot[1], primptr);
+	left = CreditsListLeft();
 
-	/* a black tile 64 lines high to the right of the panel */
-	tile = (TILE *)(primptr + 1);
-	setTile(tile);
-	tile->r0 = 0;
-	tile->g0 = 0;
-	tile->b0 = 0;
-	tile->x0 = width;
-	db2 = current;
-	tile->h = 64;
-	tile->y0 = 0;
-	tile->w = 512 - credits_screen_width;
-	addPrim(&db2->ot[1], tile);
-
-	/* the background texture page for the sprite, drawn before it */
-	mode = (DR_MODE *)(tile + 1);
-	SetDrawMode(mode, 0, 0, credits_background_texture.tpageid, 0);
-	db3 = current;
-	addPrim(&db3->ot[1], mode);
-	db3->primptr = (char *)(mode + 1);
-#endif
+	/* drawn in the reverse order: the tile, the logo */
+	AddCreditsTexture(1, &credits_dlogo_tex, CREDITS_HEAD_Y);
+	D2_AddTile(1, 0, left, 0, (int)D2_HudViewWidth() + 1 - left, CREDITS_HEAD_H, D2_RGB(0, 0, 0));
 }
 
-// [0x1A0F1C] [D]
+// [0x1A0F1C] [D] [A]
+// A photo with its border; 0 when it is above the list.
+// NOTE: the colour picture is added for photo 9 only, as in the original.
+// NOTE: [A] psx-pc: a sprite in place of the POLY_FT4, see DrawCreditsPhotoOverlay.
 int DrawCreditsTextWithTexture(int texture_slot, int y_pos)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	short y;
-	unsigned char fade;
-	POLY_FT4 *primptr;
-	DB *db;
+	int fade;
+	int x;
+	int y;
 
-	y = y_pos;
-	if ( y_pos + 72 < 48 )
+	if ( y_pos + 72 < CREDITS_TOP )
 		return 0;
-	/* 176 - y_pos, kept in 0..40 */
-	if (176 - y_pos < 0)
+
+	fade = 176 - y_pos;
+	if ( fade < 0 )
 		fade = 0;
-	else if (176 - y_pos > 40)
+	else if ( fade > 40 )
 		fade = 40;
-	else
-		fade = 176 - y_pos;
+
+	x = CreditsMiddle() - CREDITS_PHOTO_HUD_W / 2;
+	y = y_pos * 2;
 
 	if ( credits_texture_slots[texture_slot] == 9 )
-		DrawCreditsPhotoOverlay(350, y_pos, texture_slot, fade);
-	/* the original copies the 10 words of the prepared POLY_FT4 in 16-byte blocks */
-	primptr = (POLY_FT4 *)current->primptr;
-	*primptr = credits_photo_prims[texture_slot];
-	setPolyFT4(primptr);
-	setSemiTrans(primptr, 1);
-	primptr->y2 = y + 64;
-	primptr->y3 = y + 64;
-	primptr->r0 = 0x80;
-	primptr->g0 = 0x80;
-	primptr->b0 = 0x80;
-	db = current;
-	primptr->x0 = 350;
-	primptr->y0 = y;
-	primptr->x1 = 430;
-	primptr->y1 = y;
-	primptr->x2 = 350;
-	primptr->x3 = 430;
-	addPrim(&db->ot[3], primptr);
-	db->primptr += sizeof(POLY_FT4);
-	DrawBorderBox(350, y);
+		DrawCreditsPhotoOverlay(x, y, texture_slot, fade);
+
+	D2_AddSpriteF(3, D2_SEMITRANS, (float)x, (float)y, CREDITS_PHOTO_HUD_W, CREDITS_PHOTO_HUD_H,
+		credits_photo_slots[texture_slot].u, credits_photo_slots[texture_slot].v, CREDITS_PHOTO_W, CREDITS_PHOTO_H,
+		credits_photo_slots[texture_slot].clut, D2_RGB(128, 128, 128));
+	D2_AddDrawMode(3, CREDITS_PHOTO_TPAGE);
+
+	DrawBorderBox(x, y);
 	return 1;
-#endif
-	return 0;
 }
 
-// [0x1A10D4] [D]
+// [0x1A10D4] [D] [A]
+// Moves the game's picture to the left to make room for the list, and back at the end.
+// NOTE: [A] psx-pc: the picture takes the left half, as on the PC. Only the centre of the view moves
+// (SetGeomOffset): the PSX also squeezes the picture to the width left (aspect.m[0][0]); here it keeps
+// its proportions and the black tile cuts it.
+// NOTE: [A] psx-pc: the picture starts at the edge of the window. The PSX leaves (512 - width) / 8
+// black at the left, by a second tile, and has the centre that much to the right (guess: for the
+// edges a TV hides).
 void SetCreditsScreenWidth(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int new_width;
-	short width;
-	TILE *primptr;
-	DB *db;
-	int width2;
-	DB *db2;
+	int left;
 
-	new_width = credits_screen_width + credits_screen_width_step;
 	credits_screen_width += credits_screen_width_step;
-	if ( credits_screen_width < 240 )
-		credits_screen_width = 240;
-	else if ( new_width >= 513 )
-		credits_screen_width = 512;
-	aspect.m[0][0] = (credits_screen_width << 12) / 320;
-	SetGeomOffset(((512 - credits_screen_width) >> 3) + credits_screen_width / 2, 120);
-	primptr = (TILE *)current->primptr;
-	setTile(primptr);
-	primptr->r0 = 0;
-	primptr->g0 = 0;
-	primptr->b0 = 0;
-	width = credits_screen_width;
-	db = current;
-	primptr->y0 = 0;
-	primptr->h = 240;
-	primptr->x0 = width;
-	primptr->w = 512 - width;
-	addPrim(&db->ot[6], primptr);
-	++primptr;
-	setTile(primptr);
-	primptr->r0 = 0;
-	primptr->g0 = 0;
-	primptr->b0 = 0;
-	width2 = credits_screen_width;
-	db2 = current;
-	primptr->x0 = 0;
-	primptr->y0 = 0;
-	primptr->h = 240;
-	primptr->w = (512 - width2) >> 3;
-	addPrim(&db2->ot[6], primptr);
-	db2->primptr += sizeof(TILE) * 2;
-#endif
+	if ( credits_screen_width < CREDITS_VIEW_W )
+		credits_screen_width = CREDITS_VIEW_W;
+	else if ( credits_screen_width > CREDITS_SCREEN_W )
+		credits_screen_width = CREDITS_SCREEN_W;
+
+	SetViewCentreX(CreditsPictureWidth() * 0.5f / CREDITS_HUD_W);
+
+	if ( credits_screen_width < CREDITS_SCREEN_W )
+	{
+		left = CreditsListLeft();
+		D2_AddTile(6, 0, left, 0, (int)D2_HudViewWidth() + 1 - left, CREDITS_HUD_H, D2_RGB(0, 0, 0));
+	}
 }
 
-// [0x1A1294] [D]
+// [0x1A1294] [D] [A]
+// A line of the list, centred; 0 when it is above the list. Unknown characters are left out.
+// NOTE: [A] psx-pc: the glyphs as large as the PC ones, from the last one, as PrintString has them on
+// the HUD space (each over the shadow of the one before it).
 int DrawCreditsText(char *text, int y_pos, int pen)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	short y;
-	SPRT *primptr;
-	RGB *pen_colour;
-	unsigned char r, g, b;
-	int x;
-	int ch;
-	char *text_ptr;
-	int ascii_index;
-	int font_index;
+	RGB *colour;
 	OUT_FONTINFO *font;
-	int width;
-	unsigned short clut;
-	DB *db;
-	DR_MODE *mode;
-	DB *db2;
+	float right;
+	int ch;
+	int i;
 
-	y = y_pos;
-	if ( y_pos + 16 < 48 )
+	if ( y_pos + 16 < CREDITS_TOP )
 		return 0;
-	primptr = (SPRT *)current->primptr;
-	pen_colour = &credits_pens[pen];
-	r = pen_colour->r;
-	g = pen_colour->g;
-	b = pen_colour->b;
-	x = StringWidth(text) / -2 + 385;
-	ch = *text;
-	text_ptr = text + 1;
-	if ( ch != 0 )
+
+	colour = &credits_pens[pen];
+	right = CreditsMiddle() + StringWidth((unsigned char *)text) * 0.5f;
+
+	for ( i = (int)strlen(text) - 1; i >= 0; i-- )
 	{
-		do
+		ch = (unsigned char)text[i];
+
+		if ( ch == ' ' )
 		{
-			if ( ch == 32 )
-			{
-				x += 6;
-			}
-			else
-			{
-				ascii_index = AsciiTable[ch];
-				if ( ascii_index != 255 )
-				{
-					font_index = ascii_index;
-					font = &fontinfo[font_index];
-					width = font->width;
-					setSprt(primptr);
-					primptr->r0 = r;
-					primptr->g0 = g;
-					primptr->b0 = b;
-					primptr->x0 = x;
-					primptr->y0 = font->offy + y;
-					primptr->u0 = font->x;
-					primptr->v0 = font->y - 53;
-					clut = fontclutid;
-					x += width;
-					primptr->w = width;
-					primptr->clut = clut;
-					primptr->h = font->height;
-					setSemiTrans(primptr, 1);
-					db = current;
-					addPrim(&db->ot[4], primptr);
-					++primptr;
-				}
-			}
-			ch = *text_ptr++;
+			right -= 6 * HUD_FONT_STEP;
 		}
-		while ( ch != 0 );
+		else if ( AsciiTable[ch] != 255 )
+		{
+			font = &fontinfo[AsciiTable[ch]];
+			right -= font->width * HUD_FONT_STEP;
+			D2_AddSpriteF(4, D2_SEMITRANS, right, y_pos * 2 + HUD_FONT_TOP + font->offy * HUD_FONT_H,
+				font->width * HUD_FONT_W, font->height * HUD_FONT_H,
+				font->x, (unsigned char)(font->y - 53), font->width, font->height, fontclutid,
+				D2_RGB(colour->r, colour->g, colour->b));
+		}
 	}
-	mode = (DR_MODE *)primptr;
-	SetDrawMode(mode, 1, 1, fonttpage, 0);
-	db2 = current;
-	addPrim(&db2->ot[4], mode);
-	db2->primptr = (char *)(mode + 1);
+
+	D2_AddDrawMode(4, fonttpage);
 	return 1;
-#endif
-	return 0;
 }
 
-// [0x1A14D8] [D]
+// [0x1A14D8] [D] [A]
+// Logo 0 Reflections, 1 GT; 0 when it is above the list.
+// NOTE: [A] fixes a bug of the game, as in DrawCreditsBackground: the textures are read at 0x1B3828,
+// InitTextureNames writes them to 0x1A3828 (credits_reflec_tex, credits_gt_tex).
 int DrawCreditsLogo(int logo, int y_pos)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	SPRT *primptr;
-	TEXTURE_DETAILS *texture;
-	DB *db;
-	DB *db2;
-
-	if ( y_pos + 64 < 48 )
+	if ( y_pos + 64 < CREDITS_TOP )
 		return 0;
-	primptr = (SPRT *)current->primptr;
-	setSprt(primptr);
-	primptr->r0 = 0x80;
-	primptr->g0 = 0x80;
-	primptr->b0 = 0x80;
-	primptr->x0 = 360;
-	texture = &credits_logo_textures[logo];
-	primptr->y0 = y_pos;
-	primptr->u0 = texture->coords.u0;
-	primptr->v0 = texture->coords.v0;
-	primptr->w = texture->coords.u3 - texture->coords.u0;
-	db = current;
-	primptr->h = texture->coords.v3 - texture->coords.v0;
-	primptr->clut = texture->clutid;
-	addPrim(&db->ot[5], primptr);
-	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, texture->tpageid, 0);
-	db2 = current;
-	addPrim(&db2->ot[5], &primptr[1]);
-	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
+
+	AddCreditsTexture(5, logo != 0 ? &credits_gt_tex : &credits_reflec_tex, y_pos * 2);
 	return 1;
-#endif
-	return 0;
 }
 
 // [0x1A1660] [D]
@@ -789,68 +652,37 @@ void ScrollCredits(void)
 	}
 }
 
-// [0x1A1830] [D]
+// [0x1A1830] [D] [A]
+// The picture goes dark from the top: a subtractive gradient over the screen.
 void DrawCreditsFade(int fade)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	int fade2;
-	POLY_G4 *primptr;
-	DB *db;
-	DB *db2;
+	int bottom;
 
-	fade2 = fade - 190;
-	if ( fade >= 256 )
+	bottom = fade - 190;
+	if ( fade > 255 )
 		fade = 255;
-	if ( fade2 >= 0 )
-	{
-		if ( fade2 >= 256 )
-			fade2 = 255;
-	}
-	else
-	{
-		fade2 = 0;
-	}
-	primptr = (POLY_G4 *)current->primptr;
-	setPolyG4(primptr);
-	setSemiTrans(primptr, 1);
-	primptr->r2 = fade2;
-	primptr->g2 = fade2;
-	primptr->b2 = fade2;
-	primptr->r3 = fade2;
-	primptr->g3 = fade2;
-	primptr->b3 = fade2;
-	primptr->r0 = fade;
-	primptr->g0 = fade;
-	primptr->b0 = fade;
-	primptr->r1 = fade;
-	primptr->g1 = fade;
-	primptr->b1 = fade;
-	db = current;
-	primptr->x0 = 0;
-	primptr->y0 = 0;
-	primptr->x1 = 512;
-	primptr->y1 = 0;
-	primptr->x2 = 0;
-	primptr->y2 = 256;
-	primptr->x3 = 512;
-	primptr->y3 = 256;
-	addPrim(&db->ot[1], primptr);
-	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, 64, 0);
-	db2 = current;
-	addPrim(&db2->ot[1], &primptr[1]);
-	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
-#endif
+	if ( bottom < 0 )
+		bottom = 0;
+	else if ( bottom > 255 )
+		bottom = 255;
+
+	/* 256 lines of the PSX */
+	AddCreditsGradient(1, 0, 0, (int)D2_HudViewWidth() + 1, 512, fade, bottom);
+	D2_AddDrawMode(1, CREDITS_DARK_TPAGE);
 }
 
-// [0x1A19B4] [D]
+// [0x1A19B4] [D] [A]
+// NOTE: [A] psx-pc: drawn on the 640 x 480 of the PC HUD, from the left of the view; the ends of the
+// list go dark as on the PC.
 int DrawCredits(void)
 {
 	int result;
 
+	D2_SetHud(D2_HUD_LEFT);
 	if ( FrameCnt >= 61 )
 		SetCreditsScreenWidth();
 	DrawCreditsBackground();
+	DrawCreditsEdges();		/* [A] psx-pc */
 	if ( credits_screen_width_step != 2 && credits_scrollpos >= 6441 )
 	{
 		credits_end_counter = 0;
@@ -864,11 +696,10 @@ int DrawCredits(void)
 		if ( credits_end_counter >= 61 )
 			DrawCreditsFade(4 * (credits_end_counter - 60));
 		if ( credits_end_counter < 201 )
-		{
 			++credits_end_counter;
-			return 0;
-		}
-		return 1;
+		else
+			result = 1;
 	}
+	D2_SetHud(D2_HUD_OFF);
 	return result;
 }

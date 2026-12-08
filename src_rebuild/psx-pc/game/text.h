@@ -51,6 +51,12 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int flags);/* 0x5D4C0 */
 int GetCharWidth(int glyphIndex);                                               /* 0x5D86C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+/* [A] psx-pc: the text on the HUD space (D2_SetHud, 640 x 480), see text.c */
+#define HUD_FONT_W			1.37f	/* the letters without their shadow: 'A' 17 wide on the PC, 12 here */
+#define HUD_FONT_H			1.4f	/* a capital: 16 lines on the PC, 11 here */
+#define HUD_FONT_STEP		1.18f	/* the PC letters are closer together: "Continue" 97, 82 here */
+#define HUD_FONT_TOP		3.0f
+
 int DigitWidth(char *string);	/* [A] psx-pc: of PrintDigit, in HUD pixels */
 /* ---- end of hand-written ---- */
 

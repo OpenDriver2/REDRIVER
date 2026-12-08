@@ -30,12 +30,8 @@
 /* [A] psx-pc: the text on the HUD space (D2_SetHud, 640 x 480): the sizes of a texel which give the
    PSX glyphs the size of the PC ones, and where the PC glyphs start in their cell, measured in the
    PC FONT and BIG textures and in FONT2.FNT and DIGIT. So a PC position puts the text where the PC
-   has it */
+   has it. HUD_FONT_W, HUD_FONT_H, HUD_FONT_STEP and HUD_FONT_TOP are in text.h */
 #define HUD_SCREEN_W		640
-#define HUD_FONT_W			1.37f	/* the letters without their shadow: 'A' 17 wide on the PC, 12 here */
-#define HUD_FONT_H			1.4f	/* a capital: 16 lines on the PC, 11 here */
-#define HUD_FONT_STEP		1.18f	/* the PC letters are closer together: "Continue" 97, 82 here */
-#define HUD_FONT_TOP		3.0f
 /* the big digits are narrower and smaller than the PC ones (36 x 37 for a '0', here 29 x 34): the
    width of the PSX screen, 1.17 times as high, the steps of the PSX */
 #define HUD_DIGIT_W			1.25f

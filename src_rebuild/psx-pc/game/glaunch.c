@@ -9,6 +9,7 @@
 
 #include "../dr_types.h"
 #include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
+#include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: SetViewCentreX */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
@@ -947,7 +948,7 @@ void GameStart(void)
 			if ( gDoCredits != 0 )
 			{
 				// [A] psx-pc: SetDispMask(0); left out
-				// [A] psx-pc: SetGeomOffset(256, 120); left out
+				SetViewCentreX(0.5f);	// [A] psx-pc: SetGeomOffset(256, 120)
 				aspect.m[0][0] = 6553;
 				gDoCredits = 0;
 			}
@@ -1209,7 +1210,7 @@ void LaunchGame(void)
 				again = 0;
 				break;
 			case 7:
-				// [A] psx-pc: SetGeomOffset(256, 120); left out
+				SetViewCentreX(0.5f);	// [A] psx-pc: SetGeomOffset(256, 120)
 				again = 0;
 				gDoCredits = 0;
 				aspect.m[0][0] = 6553;

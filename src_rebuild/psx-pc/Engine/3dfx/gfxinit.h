@@ -75,6 +75,7 @@ extern int InitDrawingSystem(int fullscreen, int keepViewport);
 extern void InitEngineGlobals(void);
 extern void ReduceViewport(void);
 extern void ResetViewport(int x, int y, char clear);
+extern void SetViewCentreX(float x);	// [A] psx-pc: the centre of the 3D, 0.5 the middle
 extern void SetFogType(void);
 extern void ShutdownDrawingSystem(void);
 extern void StartOfFrame(void);

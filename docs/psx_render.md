@@ -18,6 +18,7 @@ ordering table in memory. How each part was ported: [psx_pc_render.md](psx_pc_re
 | `psx-pc/game/testmath.c/.h` | PC part + `[A]` | `ooz_table`, the float camera (`BuildWorldMatrix`, `SetFloatCameraAngles`). |
 | `psx-pc/game/debris.c` | PSX + `[A]` | The effects list (`EfxAddPoly`, `DisplayEffects`). |
 | `psx-pc/game/draw2d.c/.h` | `[A]` | The 2D (HUD, maps, text) through Glide (`D2_*`, `D2_DrawFrame`). |
+| `psx-pc/Engine/mdec.c/.h` | `[A]` | MDEC pictures (bitstream version 2) to 15 bit colours: the credits photos (`cred/credits.c`). |
 | `psx-pc/shell.c/.h` | PC copy, `[D] [A]` | The window: `InitWindow`, `InitDisplay`, `HandleWinMessages`, `CloseGame`. |
 | `psx-pc/pc_types.h` | `[A]` | The float `VECTOR`/`MATRIX` and `TextureSet` of the PC engine files. |
 
