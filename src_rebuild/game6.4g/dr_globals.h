@@ -70,4 +70,9 @@
 // light per vertex
 #define OPENDRIVER_PIXEL_LIGHTS
 
+// [A] an echo of its own in the garages and in the tunnels (SoundTasks in gsound.c, GetCoverType in
+// effects.c), louder than the EAX values (OpenAL_SetEnvironment in eax/alsound.c); comment out for the
+// original sewer pipe under every roof
+#define OPENDRIVER_COVER_REVERB
+
 #endif // DR_GLOBALS_H

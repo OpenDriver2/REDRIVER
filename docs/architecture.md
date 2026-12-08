@@ -483,9 +483,15 @@ The PC menus are not drawn with Glide polygons:
   sample, z negated (DirectSound is left handed), the inverse clamped distance model with rolloff 0.33 ([A], 1.0 in the original, softer as on the PSX), the speed of
   sound and the reverb (`AL_METERS_PER_UNIT`) scaled by the distance factor, changes held with `AL_SOFT_deferred_updates`, the EAX
   environments as the EFX presets of the same names with the table's volume, decay and damping on
-  one effect slot (`SetEnvironment`) that every channel sends to, 2D channels head relative;
+  the effect slot that every channel sends to (`SetEnvironment`; of two slots, the other rings out with
+  the environment before), 2D channels head relative;
   `gSoundCompatibility` and the mixer format options do nothing there, `gAudioSpeakerMode` is
   `ALC_OUTPUT_MODE_SOFT`.
+- [A] Echo under a roof (`OPENDRIVER_COVER_REVERB`, `dr_globals.h`): `SoundTasks` sets the environment
+  by `GetCoverType` (`effects.c`), 6 in a tunnel, 3 in a garage (or under a canopy), 1 outside; the
+  original has 6 under every roof. The levels don't name them: a tunnel section is at least twice as
+  long as wide with a cover box over its whole width. Their levels in `eax/alsound.c` are those of
+  `psx-pc`.
 - Music: the original plays CD tracks over MCI, track n for `PlayCDTrack(n)`, and a 10 s timer
   clears `gMusicPlaying` at the end of a track, which the game answers by playing it again.
   `eax/cdaudio.c` keeps that API and timer; [A] the tracks are `Music\TrackNN.ogg` or `.wav`, found

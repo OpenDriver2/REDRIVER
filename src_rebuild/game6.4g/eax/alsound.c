@@ -40,6 +40,7 @@
 #define MAX_AL_CHANNELS		20
 #define MAX_AL_BUFFERS		80
 #define MAX_AL_DEVICES		8
+#define NUM_REVERB_SLOTS	2
 
 #define SPEED_OF_SOUND		343.3f	// m/s, what DirectSound assumes
 
@@ -102,7 +103,12 @@ static ALCint al_output_mode;			// of al_device
 static AL_SOUND_CHANNEL SoundChannels[MAX_AL_CHANNELS];
 static AL_SOUND_BUFFER SoundBuffers[MAX_AL_BUFFERS];
 static ALuint reverb_effect;
-static ALuint reverb_slot;
+
+// two slots: the sounds go to one, the other rings out with the environment before. One slot does that
+// by itself for one change, a second change within the echo cuts it off (tunnel, garage, street).
+static ALuint reverb_slots[NUM_REVERB_SLOTS];
+static int reverb_environments[NUM_REVERB_SLOTS];	// in the slots, -1: none yet
+static int reverb_current;							// the slot of the sounds
 
 static float al_speed_of_sound = SPEED_OF_SOUND;
 static float al_min_distance = 100.0f;
@@ -130,6 +136,20 @@ static const float environment_params[7][3] = {
 	{ 0.417f, 0.4f, 0.666f },
 	{ 0.652f, 2.886f, 0.25f },
 };
+
+#ifdef OPENDRIVER_COVER_REVERB
+
+#define ENVIRONMENT_GARAGE	3
+#define ENVIRONMENT_TUNNEL	6
+
+// The late reverb gain, the reflections gain and the HF decay ratio under a roof, in place of the
+// values above and of the preset.
+// NOTE: not from the original, set by ear in the PC build of the PSX version: with the values of the
+// table the garage can't be heard over the engine
+static const float garage_params[3] = { 1.5f, 0.9375f, 0.8f };
+static const float tunnel_params[3] = { 1.6236f, 0.8194f, 0.25f };
+
+#endif
 
 // [A]
 // Adds a device to SoundDevices, the name cut to 31 characters with "..." as in
@@ -204,6 +224,20 @@ static ALCint SpeakerModeToAL(int mode)
 }
 
 // [A]
+static void DeleteReverb(void)
+{
+	if (reverb_slots[0])
+		alDeleteAuxiliaryEffectSlots(NUM_REVERB_SLOTS, reverb_slots);
+
+	if (reverb_effect)
+		alDeleteEffects(1, &reverb_effect);
+
+	reverb_slots[0] = 0;
+	reverb_slots[1] = 0;
+	reverb_effect = 0;
+}
+
+// [A]
 // The reverb is optional: without it the game just sounds dry, as DirectSound does without EAX.
 static void CreateReverb(void)
 {
@@ -211,27 +245,23 @@ static void CreateReverb(void)
 
 	alGenEffects(1, &reverb_effect);
 	alEffecti(reverb_effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB);
-	alGenAuxiliaryEffectSlots(1, &reverb_slot);
+	alGenAuxiliaryEffectSlots(NUM_REVERB_SLOTS, reverb_slots);
+
+	reverb_environments[0] = -1;
+	reverb_environments[1] = -1;
+	reverb_current = 0;
 
 	if (alGetError() == AL_NO_ERROR)
 		return;
 
 	LogQuick("OpenAL: no EFX reverb");
-
-	if (reverb_slot)
-		alDeleteAuxiliaryEffectSlots(1, &reverb_slot);
-
-	if (reverb_effect)
-		alDeleteEffects(1, &reverb_effect);
-
-	reverb_slot = 0;
-	reverb_effect = 0;
+	DeleteReverb();
 }
 
 // [A]
 // All sounds, 2D ones too: the frontend's are 2D and EAX reverberates them. The send leaves out
 // MONO_CENTRE_GAIN, which makes up for panning that the reverb doesn't go through.
-static void SendToReverb(const ALuint *sources)
+static void SendToReverb(void)
 {
 	ALuint filter;
 	int i;
@@ -242,7 +272,7 @@ static void SendToReverb(const ALuint *sources)
 	alFilterf(filter, AL_LOWPASS_GAINHF, 1.0f);
 
 	for (i = 0; i < MAX_AL_CHANNELS; i++)
-		alSource3i(sources[i], AL_AUXILIARY_SEND_FILTER, reverb_slot, 0, filter);
+		alSource3i(SoundChannels[i].source, AL_AUXILIARY_SEND_FILTER, reverb_slots[reverb_current], 0, filter);
 
 	// a source keeps a copy of the filter
 	alDeleteFilters(1, &filter);
@@ -368,8 +398,8 @@ int InitOpenALSystem(int device)
 	if (EnableEAX)
 		CreateReverb();
 
-	if (reverb_slot)
-		SendToReverb(sources);
+	if (reverb_slots[0])
+		SendToReverb();
 
 	InitOpenAL();
 
@@ -426,14 +456,7 @@ void OpenAL_CloseAudio(void)
 		}
 	}
 
-	if (reverb_slot)
-		alDeleteAuxiliaryEffectSlots(1, &reverb_slot);
-
-	if (reverb_effect)
-		alDeleteEffects(1, &reverb_effect);
-
-	reverb_slot = 0;
-	reverb_effect = 0;
+	DeleteReverb();
 }
 
 // [A]
@@ -506,21 +529,51 @@ void OpenAL_SetWorldStats(float distanceFactor, float minDistance, float maxDist
 
 // [A]
 // The preset with the three values EAX 1.0 sets on top of it, translated as OpenAL Soft translates
-// EAX 1.0: volume is the late reverb gain, damping the HF decay ratio.
+// EAX 1.0: volume is the late reverb gain, damping the HF decay ratio. A new environment goes into the
+// other slot and the sounds with it, the old one rings out.
+// NOTE: with OPENDRIVER_COVER_REVERB the garage and the tunnel have levels of their own (garage_params)
 void OpenAL_SetEnvironment(int environment)
 {
 	const EFXEAXREVERBPROPERTIES *reverb;
 	const float *params;
+	float late_gain;
+	float reflections_gain;
 	float damping;
 
-	if (reverb_effect == 0)
+	if (reverb_effect == 0 || reverb_environments[reverb_current] == environment)
 		return;
+
+	reverb_current ^= 1;
+	SendToReverb();
+
+	// back in the environment the slot still has
+	if (reverb_environments[reverb_current] == environment)
+		return;
+
+	reverb_environments[reverb_current] = environment;
 
 	reverb = &environments[environment];
 	params = environment_params[environment];
 
 	// 0 in the underwater environment, below what EFX takes: the effect would keep the last value
 	damping = params[2] < AL_EAXREVERB_MIN_DECAY_HFRATIO ? AL_EAXREVERB_MIN_DECAY_HFRATIO : params[2];
+	late_gain = params[0];
+	reflections_gain = reverb->flReflectionsGain;
+
+#ifdef OPENDRIVER_COVER_REVERB
+	if (environment == ENVIRONMENT_GARAGE)
+	{
+		late_gain = garage_params[0];
+		reflections_gain = garage_params[1];
+		damping = garage_params[2];
+	}
+	else if (environment == ENVIRONMENT_TUNNEL)
+	{
+		late_gain = tunnel_params[0];
+		reflections_gain = tunnel_params[1];
+		damping = tunnel_params[2];
+	}
+#endif
 
 	alEffectf(reverb_effect, AL_EAXREVERB_DENSITY, reverb->flDensity);
 	alEffectf(reverb_effect, AL_EAXREVERB_DIFFUSION, reverb->flDiffusion);
@@ -530,10 +583,10 @@ void OpenAL_SetEnvironment(int environment)
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_TIME, params[1]);
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_HFRATIO, damping);
 	alEffectf(reverb_effect, AL_EAXREVERB_DECAY_LFRATIO, reverb->flDecayLFRatio);
-	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_GAIN, reverb->flReflectionsGain);
+	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_GAIN, reflections_gain);
 	alEffectf(reverb_effect, AL_EAXREVERB_REFLECTIONS_DELAY, reverb->flReflectionsDelay);
 	alEffectfv(reverb_effect, AL_EAXREVERB_REFLECTIONS_PAN, reverb->flReflectionsPan);
-	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_GAIN, params[0]);
+	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_GAIN, late_gain);
 	alEffectf(reverb_effect, AL_EAXREVERB_LATE_REVERB_DELAY, reverb->flLateReverbDelay);
 	alEffectfv(reverb_effect, AL_EAXREVERB_LATE_REVERB_PAN, reverb->flLateReverbPan);
 	alEffectf(reverb_effect, AL_EAXREVERB_ECHO_TIME, reverb->flEchoTime);
@@ -547,7 +600,7 @@ void OpenAL_SetEnvironment(int environment)
 	alEffecti(reverb_effect, AL_EAXREVERB_DECAY_HFLIMIT, reverb->iDecayHFLimit);
 
 	// the slot takes a copy of the effect
-	alAuxiliaryEffectSloti(reverb_slot, AL_EFFECTSLOT_EFFECT, reverb_effect);
+	alAuxiliaryEffectSloti(reverb_slots[reverb_current], AL_EFFECTSLOT_EFFECT, reverb_effect);
 }
 
 // [A]

@@ -27,12 +27,18 @@ extern int gLampDawnScale;
 extern char gDuskRed;
 extern char gDuskBlue;
 
+// [A] GetCoverType
+#define COVER_NONE		0
+#define COVER_GARAGE	1
+#define COVER_TUNNEL	2
+
 // functions
 extern void AddRainDrops(void);
 extern void AddSnow(void);
 extern void ChangeLightLevel(void);
 extern void ChangeSkyRGB(u_char red, u_char green, u_char blue);
 extern int CheckForUnderCover(float x, float y, float z);
+extern int GetCoverType(float x, float y, float z);
 extern void DisplayLightReflections(void);
 extern void DoDawn(void);
 extern void DoDusk(void);

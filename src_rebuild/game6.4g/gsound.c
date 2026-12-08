@@ -206,13 +206,21 @@ void ReleaseGameSounds(void)
 	gEnableLoseTailSounds = 0;
 }
 
-// [0x4d7bfe] [D]
+// [0x4d7bfe] [D] [A]
 // Every frame: the reverb under cover, the engines of the player (the ghost car 65 in the
 // training replay) and the cops, the speech queue, alarms and thunder.
+// NOTE: [A] with OPENDRIVER_COVER_REVERB the garages have the parking lot environment (3), which the
+// original never uses; covered_last is then a cover type
 void SoundTasks(void)
 {
 	int covered;
 
+#ifdef OPENDRIVER_COVER_REVERB
+	covered = GetCoverType(camera_position.vx, camera_position.vy, camera_position.vz);
+
+	if (covered != covered_last)
+		SetSoundSystemEnvironment(covered == COVER_TUNNEL ? 6 : covered == COVER_GARAGE ? 3 : 1);
+#else
 	covered = CheckForUnderCover(camera_position.vx, camera_position.vy, camera_position.vz);
 
 	if (covered)
@@ -224,6 +232,7 @@ void SoundTasks(void)
 	{
 		SetSoundSystemEnvironment(1);
 	}
+#endif
 
 	covered_last = covered;
 

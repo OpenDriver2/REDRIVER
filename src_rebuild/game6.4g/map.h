@@ -48,6 +48,7 @@ extern short *RoadMapDataRegions[4];
 extern CAMERA camera;
 extern MOVEABLE_OBJECT *moveable_object_mem_originals;
 extern int region_size;
+extern BOX model_bounding_box[];
 extern float gAmbientLightDay;
 extern int regions_down;
 extern int cells_across_halved;

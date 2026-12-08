@@ -46,6 +46,9 @@
 // a COLLISION_PACKET type CheckForUnderCover looks for (a roof)
 #define COLLISION_COVER		4
 
+// [A] GetCoverType: how far the sizes of a tunnel section may be off
+#define TUNNEL_MARGIN	100.0f
+
 // light_colour[] types drawn additively in DisplayLightReflections
 #define LIGHT_TYPE_ADD1		5
 #define LIGHT_TYPE_ADD2		9
@@ -1559,6 +1562,96 @@ int CheckForUnderCover(float x, float y, float z)
 	}
 
 	return 0;
+}
+
+// [A]
+// The kind of roof over x z, COVER_NONE where CheckForUnderCover finds none: the same boxes, but all
+// of them, a tunnel section has narrow ones too.
+// NOTE: the levels don't tell a tunnel from a garage, this goes by the shape: a tunnel is made of
+// sections at least twice as long as wide (1500 x 3000) with a box over the whole width. Checked on all
+// the cover boxes of the four cities: the tunnels are the two long ones and the short one of San
+// Francisco and the one of New York, the rest (garages, canopies, gates) is COVER_GARAGE.
+int GetCoverType(float x, float y, float z)
+{
+	int cellx;
+	int cellz;
+	int cell;
+	int i;
+	float rx;
+	float rz;
+	float tx;
+	float bx;
+	float bz;
+	float length;
+	float width;
+	MATRIX *mat;
+	BOX *box;
+	COLLISION_PACKET *packet;
+	CELL_DATA *cdp;
+	CELL_OBJECT *cop;
+	MODEL *model;
+
+	if (!CheckForUnderCover(x, y, z))
+		return COVER_NONE;
+
+	cellx = float_to_int((x + (float)units_across_halved) * cell_recip);
+	cellz = float_to_int((z + (float)units_down_halved) * cell_recip);
+
+	for (cell = cell_ptrs[region_size * (cellz % region_size) + cellx % region_size +
+			region_size * region_size * (((cellx / region_size) & 1) + 2 * ((cellz / region_size) & 1))];
+		cell != -1; cell = cdp->next)
+	{
+		cdp = &cells[cell];
+		cop = &cell_objects[cdp->num];
+		model = model_pointers[cop->type];
+
+		if (!(model->flags2 & MODEL_FLAG_INDOORS) || !model->collision_block)
+			continue;
+
+		box = &model_bounding_box[cop->type];
+		length = box->xmax - box->xmin;
+		width = box->zmax - box->zmin;
+
+		if (length < width)
+		{
+			tx = length;
+			length = width;
+			width = tx;
+		}
+
+		if (length < width * 2.0f - TUNNEL_MARGIN)
+			continue;
+
+		packet = (COLLISION_PACKET *)(model->collision_block + 4);
+
+		for (i = 0; i < *(int *)model->collision_block; i++, packet++)
+		{
+			if (packet->type != COLLISION_COVER ||
+				(float)packet->xsize < width - TUNNEL_MARGIN || (float)packet->zsize < width - TUNNEL_MARGIN)
+				continue;
+
+			// into the box's space, as CheckForUnderCover
+			rx = x - cop->pos.vx;
+			rz = z - cop->pos.vz;
+			mat = &(*matrix_mem)[cop->yang & 0xFFF];
+
+			bx = rx * mat->m[0][0] + rz * mat->m[2][0] - (float)packet->xpos;
+			bz = rx * mat->m[0][2] + rz * mat->m[2][2] - (float)packet->zpos;
+
+			if (packet->yang)
+			{
+				mat = &(*matrix_mem)[(unsigned short)packet->yang & 0xFFF];
+				tx = bx;
+				bx = bx * mat->m[0][0] + bz * mat->m[2][0];
+				bz = tx * mat->m[0][2] + bz * mat->m[2][2];
+			}
+
+			if (fabs(bx) < (float)(packet->xsize >> 1) && fabs(bz) < (float)(packet->zsize >> 1))
+				return COVER_TUNNEL;
+		}
+	}
+
+	return COVER_GARAGE;
 }
 
 // [0x4cf455] [D]
