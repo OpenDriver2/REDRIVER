@@ -7,6 +7,7 @@
 
 #include "../dr_types.h"
 #include "../fs.h"
+#include "../config.h"	/* [A] psx-pc: gAllowFMV */
 #include "FMV/strplay.h"	/* [A] psx-pc: the STR player */
 
 #define NFMV_LOAD_ADDR		0xFF800					/* NFMV.EXE is loaded here (IDB nfmv_load_addr) ... */
@@ -62,7 +63,7 @@ void ReInitSystem(void)
 // NOTE: [A] psx-pc: what NFMV.EXE does with the number is done here, the player is FMV/strplay.c: the
 // videos 70 and 71 are 73, and 50 - 62 leave their last picture on the screen for the speech that
 // follows (PlayLadderRender, mission/mladder.c). The files of the PAL disc are in FMV; a video that is
-// not there is left out. SpuQuit left out.
+// not there is left out. SpuQuit left out. No videos with gAllowFMV off (the motel options).
 void PlayRender(int render)
 {
 	char filename[128];
@@ -72,7 +73,7 @@ void PlayRender(int render)
 	StopAllChannels();
 	FreeXM();
 
-	if (gNoFMV || render < 0 || render >= NUM_RENDERS)
+	if (gNoFMV || !gAllowFMV || render < 0 || render >= NUM_RENDERS)
 		return;
 
 	keep = render >= 50 && render <= 62;

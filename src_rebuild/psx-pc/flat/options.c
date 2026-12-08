@@ -5,6 +5,7 @@
 
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
+#include "moteloptions.h"	/* [A] psx-pc: the PC options menus */
 
 /* Forward declarations for the menu callbacks below (referenced by the
    FE_BUTTON tables in this file). */
@@ -376,49 +377,13 @@ static int motelcontrols__forcefeedback_choosefunc(void)
 // [0x1CD5A8] [D] [A]
 // NOTE: frontend (pc): PC DoMotelOptions - motel Options menu (Music Volume,
 // Sfx Volume, Auto Handbrake, Vibration, Accept).
-// NOTE: [A] psx-pc: the frames end with MotelEndFrame (VSync(0), DrawSync, SwapDrawBuffers).
+// NOTE: [A] psx-pc: the options menu of the PC motel (SelectMotelOptions, moteloptions.c) in place of the
+// PSX one, between the same camera moves. As on the PC there is no Accept: the changes stay.
 int DoMotelOptions(void)
 {
 	DoMotelCamera(8);
-	moteloptions_saved_master_volume = gMasterVolume;
-	moteloptions_saved_music_volume = gMusicVolume;
-	moteloptions_saved_vibration = gVibration;
-	moteloptions_saved_training = gTrainingMode;
-	SetupMotelOptions();
-	moteloptions_accepted = 0;
-	moteloptions_selected = 0;
-	on_slider = 1;
-	do
-	{
-		ReadInput();
-		if ( motel_camera_moving == 0 )
-		{
-			moteloptions_selected = MotelMenuKeyControl(moteloptions_buttons, moteloptions_selected);
-			FlashMotelOptionsItem();
-		}
-		StartOfMotelFrame();
-		if ( motel_camera_moving == 0 )
-		{
-			FadeTextToFadeColour();
-			DrawMotelMenu(moteloptions_textitems);
-		}
-		MotelEndFrame();
-	}
-	while ( moteloptions_selected != -1 && moteloptions_accepted == 0 );
-	if ( moteloptions_accepted != 0 )
-	{
-		motel_saved_music_volume = gMusicVolume;
-	}
-	else
-	{
-		gMasterVolume = moteloptions_saved_master_volume;
-		gMusicVolume = moteloptions_saved_music_volume;
-		gVibration = moteloptions_saved_vibration;
-		gTrainingMode = moteloptions_saved_training;
-		SetXMVolume(moteloptions_saved_music_volume);
-		SetMasterVolume(gMasterVolume);
-	}
-	ResetMotelMenuItem(9);
+	SelectMotelOptions();
+	motel_saved_music_volume = gMusicVolume;
 	SetTextColour(0, 0, 0);
 	SetFade(255, 255, 255, 64);
 	DoMotelCamera(3);

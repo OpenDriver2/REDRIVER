@@ -10,6 +10,7 @@
 /* [A] psx-pc: the PC drawing (docs/psx_pc_render.md, wave 2 package S): the car shadows, tyre
    tracks and light pools through Glide as the PC shadow.c draws them */
 #include "pc_types.h"
+#include "config.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/object.h"
 #include "Engine/3dfx/polydraw.h"
@@ -970,10 +971,12 @@ void AddTyreTrack(int wheel)
 // NOTE: [A] psx-pc: draws the PC tyre tracks of all 4 wheels through Glide (DrawPcTyreTracks: the
 // PC DrawTyreTracks / DrawOtherTyreTracks) in place of the PSX ones; the PSX tracks (track_buffer)
 // are still made by the step (AddTyreTrack) but not drawn. Nothing of the step is read or written
-// here (no rand, no GTE). The PSX drawing is kept below.
+// here (no rand, no GTE). The PSX drawing is kept below. None with gDrawTyreTracks off (the motel
+// options).
 void DrawTyreTracks(void)
 {
-	DrawPcTyreTracks();
+	if (gDrawTyreTracks)
+		DrawPcTyreTracks();
 #if 0 // the PSX primitives
 	int wheel;
 	int track_loop;
@@ -1547,7 +1550,8 @@ static void PlaceShadowGrid(int id)
 // SHADOW_GREY x 2. The PSX subdivision of the quad (SubdivShadow, GameLevel 1 / 5) only sorted
 // it into the OT and is left out; nothing of the step is read or written here (no rand, no GTE).
 // NOTE: psx-pc: the PC also draws the detailed shadow for its truck (cp->model == 1); the PSX car
-// models are numbered otherwise, so that test is left out.
+// models are numbered otherwise, so that test is left out. None with gDrawShadows off (the motel
+// options).
 void PlaceShadowForCar(int id)
 {
 	CAR_DATA *cp;
@@ -1560,7 +1564,7 @@ void PlaceShadowForCar(int id)
 	int i;
 	static const int corner[4] = { 0, 1, 3, 2 };
 
-	if (id == 0 && gTrainingDemo == 1)
+	if (!gDrawShadows || (id == 0 && gTrainingDemo == 1))
 		return;
 
 	cp = &car_data[id];

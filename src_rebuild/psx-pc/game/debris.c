@@ -1,5 +1,6 @@
 #include "pc_types.h"		// [A] psx-pc: before driver.h, so asmmath.h declares the PC float math
 #include "driver.h"
+#include "config.h"
 /* IDA folder: GAME\DEBRIS.C, addresses 0x40BAC-0x4A064.
    Driver 1 PSX - debris, smoke, sparks, leaves, birds, light pools, lamp and car light
    streaks, lens flare and rain drop spawning.
@@ -4823,7 +4824,8 @@ void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType
 // NOTE: [A] psx-pc: the PC effects drawing: the integer projection HandleDebris set (EfxRtps: the
 // culling and the OT index); the POLY_FT3 / POLY_GT4 are primitives of the effects list
 // (EfxAddPoly) at the same OT index, their vertices in view space with the float camera
-// HandleDebris read (EfxReadCamera, EfxRtpsCam); the life write of far debris is kept.
+// HandleDebris read (EfxReadCamera, EfxRtpsCam); the life write of far debris is kept. Nothing is
+// drawn with gDrawDebris off (the motel options).
 void DisplayDebris(DEBRIS *debris, char type)
 {
 	int pos;
@@ -4848,6 +4850,9 @@ void DisplayDebris(DEBRIS *debris, char type)
 		debris->life = 1;
 		return;
 	}
+
+	if (!gDrawDebris)
+		return;
 
 	tv = &debris_rot_table[(unsigned char)debris->type][(pos >> 3) & (DEBRIS_ROT_STEPS - 1)];
 
@@ -5557,7 +5562,7 @@ void HandleDebris(void)
 // matrix and translation the integer projection (EfxRtps: the shrink test and the OT index); the
 // POLY_FT4 is a quad of the effects list (EfxAddPoly) at the same OT index around the smoke's
 // position in view space with the float camera; a sprite the PSX shrank to 100x100 pixels keeps
-// that size at its depth (EfxScreenView).
+// that size at its depth (EfxScreenView). Not drawn with gDrawSmoke off (the motel options).
 void DisplaySmoke(SMOKE *smoke)
 {
 	IVECTOR v;
@@ -5722,7 +5727,8 @@ void DisplaySmoke(SMOKE *smoke)
 			EfxLocalView(&c, NULL, &smokemesh[i], &view[i]);
 	}
 
-	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p, view);
+	if (gDrawSmoke)
+		EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS, smoke_texture.tpageid | tmode, smoke_texture.clutid, p, view);
 #if 0 // the PSX primitives
 	POLY_FT4 *poly;
 	IVECTOR v;

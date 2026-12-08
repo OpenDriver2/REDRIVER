@@ -8,6 +8,9 @@
 
 #include <stddef.h>
 #include "frontend.h"
+#include "pcoptions.h"		/* [A] psx-pc */
+#include "config.h"
+#include "eax/pcsound.h"
 
 /* Menu strings (0x1C0698..0x1C06F0), in address order.
    NOTE: unk_1C0698 is four zero bytes (empty string). */
@@ -24,12 +27,20 @@ static FE_POLY sound_polyitems[5] =
 };
 
 /* 0x1CE90C: title, Music volume, Effects volume, Accept, terminator. */
-static FE_TEXT sound_textitems[5] =
+// NOTE: [A] psx-pc: the settings of the PC Sound screen that psx-pc has are added (the name and the value
+// of each, after Accept), Accept is under them (260 on the PSX)
+static FE_TEXT sound_textitems[11] =
 {
 	{  40, 150, 0, 0, 0, 0, "Sound:", { 255, 255, 255, 255 } },
 	{  60, 200, 2, 0, 0, 0, "Music volume", { 255, 255, 255, 255 } },
 	{  60, 225, 2, 0, 0, 0, "Effects volume", { 255, 255, 255, 255 } },
-	{ 320, 260, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{ 320, 335, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{  60, 250, 2, 0, 0, 0, "Environmental Audio", { 255, 255, 255, 255 } },
+	{ 580, 250, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
+	{  60, 275, 2, 0, 0, 0, "Doppler Effect", { 255, 255, 255, 255 } },
+	{ 580, 275, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
+	{  60, 300, 2, 0, 0, 0, "Speakers", { 255, 255, 255, 255 } },
+	{ 580, 300, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -43,16 +54,28 @@ static int sound__effectsvolume_choosefunc(void);
 static void sound__musicvolume_selfunc(int flag);
 static void sound__musicvolume_unselfunc(int flag);
 static int sound__musicvolume_choosefunc(void);
+static void sound__pc_selfunc(int flag);
+static void sound__pc_unselfunc(int flag);
+static int sound__pc_choosefunc(void);
 
+#define SOUND_ITEMS		6		/* [A] psx-pc: the menu items */
+#define SOUND_REVERB	3		/* the first one added */
+#define SOUND_DOPPLER	4
+#define SOUND_SPEAKERS	5
+#define SOUND_PC_TEXT(item)	(4 + ((item) - SOUND_REVERB) * 2)
 
 /* 0x1CE95C: 3 menu items, then 4 left/right slider callbacks (indices 3-6).
    NOTE: the callbacks return int in IDA; cast to FE_BUTTON.selfunc (void) as
    HandleMenu ignores the result. */
-static FE_BUTTON sound_menufunc[7] =
+// NOTE: [A] psx-pc: 3 items are added after Accept (3-5), the slider callbacks are 6-9
+static FE_BUTTON sound_menufunc[SOUND_ITEMS + 4] =
 {
-	{ sound__musicvolume_selfunc, sound__musicvolume_unselfunc, sound__musicvolume_choosefunc, 5, 6, 2, 1 },
-	{ sound__effectsvolume_selfunc, sound__effectsvolume_unselfunc, sound__effectsvolume_choosefunc, 3, 4, 0, 2 },
-	{ sound__accept_selfunc, sound__accept_unselfunc, sound__accept_choosefunc, 2, 2, 1, 0 },
+	{ sound__musicvolume_selfunc, sound__musicvolume_unselfunc, sound__musicvolume_choosefunc, 8, 9, 2, 1 },
+	{ sound__effectsvolume_selfunc, sound__effectsvolume_unselfunc, sound__effectsvolume_choosefunc, 6, 7, 0, 3 },
+	{ sound__accept_selfunc, sound__accept_unselfunc, sound__accept_choosefunc, 2, 2, 5, 0 },
+	{ sound__pc_selfunc, sound__pc_unselfunc, sound__pc_choosefunc, 3, 3, 1, 4 },
+	{ sound__pc_selfunc, sound__pc_unselfunc, sound__pc_choosefunc, 4, 4, 3, 5 },
+	{ sound__pc_selfunc, sound__pc_unselfunc, sound__pc_choosefunc, 5, 5, 4, 2 },
 	{ (void (*)(int))EffectsVolumeDown, 0, 0, 0, 0, 0, 0 },
 	{ (void (*)(int))EffectsVolumeUp, 0, 0, 0, 0, 0, 0 },
 	{ (void (*)(int))MusicVolumeDown, 0, 0, 0, 0, 0, 0 },
@@ -76,6 +99,9 @@ FE_QUAD slider_knob[2];			/* 0x1D2CC0: IDA slider_master_knob, slider_music_knob
 /* 0x1D2E38 / 0x1D2E3C: saved volumes, restored on Cancel. */
 static int sound_saved_music_volume = 0;
 static int sound_saved_master_volume = 0;
+static int sound_saved_reverb;		/* [A] psx-pc */
+static int sound_saved_doppler;
+static int sound_saved_speakers;
 
 /* [0x6C020] [D]
    NOTE: guessed name - pause menu item select/unselect handler (menu table 0x8c3bc..) */
@@ -120,8 +146,61 @@ int options__audio_choosefunc(void)
 	return result;
 }
 
-/* [0x1C6748] [D]
+// [A]
+// The values of the items added.
+static void SetPCSoundOptions(void)
+{
+	sound_textitems[SOUND_PC_TEXT(SOUND_REVERB) + 1].text = sound_onoff_texts[gUseReverb != 0];
+	sound_textitems[SOUND_PC_TEXT(SOUND_DOPPLER) + 1].text = sound_onoff_texts[gUseDoppler != 0];
+	sound_textitems[SOUND_PC_TEXT(SOUND_SPEAKERS) + 1].text = pc_speaker_texts[gAudioSpeakerMode];
+}
+
+// [A]
+// The items added share their handlers: sound_selection is the new item here.
+static void sound__pc_selfunc(int flag)
+{
+	sound_textitems[SOUND_PC_TEXT(sound_selection)].font = 3;
+	sound_textitems[SOUND_PC_TEXT(sound_selection) + 1].font = 3;
+}
+
+// [A]
+// All of them are unselected (HandleMenu and FESetMenu select the new one after it).
+static void sound__pc_unselfunc(int flag)
+{
+	int i;
+
+	for (i = SOUND_PC_TEXT(SOUND_REVERB); i <= SOUND_PC_TEXT(SOUND_SPEAKERS) + 1; i++)
+		sound_textitems[i].font = 2;
+}
+
+// [A]
+// The frontend has no reverb: the next SetReverbEnvironment takes gUseReverb.
+static int sound__pc_choosefunc(void)
+{
+	if (sound_selection == SOUND_REVERB)
+	{
+		gUseReverb = gUseReverb == 0;
+	}
+	else if (sound_selection == SOUND_DOPPLER)
+	{
+		gUseDoppler = gUseDoppler == 0;
+		SetSoundSystemDoppler(gUseDoppler);
+	}
+	else
+	{
+		if (++gAudioSpeakerMode == PC_SPEAKER_MODES)
+			gAudioSpeakerMode = 0;
+
+		SetSoundSystemMode(gAudioSpeakerMode);
+	}
+
+	SetPCSoundOptions();
+	return 0;
+}
+
+/* [0x1C6748] [D] [A]
    NOTE: frontend (pc): runs the Sound menu. */
+// NOTE: [A] psx-pc: with the items added (SetPCSoundOptions); Accept writes them into config.ini
 int SelectAudioOptions(void)
 {
 	int result;
@@ -131,10 +210,14 @@ int SelectAudioOptions(void)
 	UpdateVolumeSliders();
 	force_volume_slider_update = 0;
 	sound_selection = 0;
-	FESetMenu(sound_menufunc, 3, 0);
+	SetPCSoundOptions();
+	FESetMenu(sound_menufunc, SOUND_ITEMS, 0);
 	FEOpenCloseScreen(sound_polyitems, sound_textitems, 1);
 	sound_saved_music_volume = gMusicVolume;
 	sound_saved_master_volume = gMasterVolume;
+	sound_saved_reverb = gUseReverb;
+	sound_saved_doppler = gUseDoppler;
+	sound_saved_speakers = gAudioSpeakerMode;
 	for ( ;; )
 	{
 		ReadInput();
@@ -153,6 +236,20 @@ int SelectAudioOptions(void)
 		gMasterVolume = sound_saved_master_volume;
 		SetXAVolume(sound_saved_music_volume);
 		SetMasterVolume(gMasterVolume);
+
+		gUseReverb = sound_saved_reverb;
+		gUseDoppler = sound_saved_doppler;
+		SetSoundSystemDoppler(gUseDoppler);
+
+		if (gAudioSpeakerMode != sound_saved_speakers)
+		{
+			gAudioSpeakerMode = sound_saved_speakers;
+			SetSoundSystemMode(gAudioSpeakerMode);
+		}
+	}
+	else
+	{
+		SaveConfig();
 	}
 	return 0;
 }

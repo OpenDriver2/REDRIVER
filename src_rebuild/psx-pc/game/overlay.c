@@ -4,6 +4,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 
 #include "../dr_types.h"
+#include "config.h"			/* [A] psx-pc: gDrawMap */
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 
 /* [A] psx-pc: HUD pixels a map unit of the compass and the "N" (the PC COMPASS_SCALE of game6.4g) */
@@ -286,7 +287,8 @@ void InitOverlays(void)
 	}
 }
 
-// [0x543D8] [D]
+// [0x543D8] [D] [A]
+// NOTE: [A] psx-pc: no overhead map with gDrawMap off (the motel options, as the PC)
 void DisplayOverlays(void)
 {
 	MISSION_TARGET_PSX *targets;
@@ -330,7 +332,8 @@ void DisplayOverlays(void)
 		else
 		{
 			FastForward = 0;
-			if ( (unsigned int)(GameLevel - 6) >= 2 )	/* not the 6/7 levels (sltiu) */
+			if ( (unsigned int)(GameLevel - 6) >= 2	/* not the 6/7 levels (sltiu) */
+				&& gDrawMap )	/* [A] psx-pc: the motel options */
 				DrawOverheadMap();
 			if ( CopsCanSeePlayer != 0 && FelonyRating >= 659 )
 				DrawCopIndicators();

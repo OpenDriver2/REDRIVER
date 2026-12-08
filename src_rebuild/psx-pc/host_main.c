@@ -116,6 +116,7 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "mirrorDrawDistance", "%f", &mirror_far_clip);
 		ini_sget(config, "render", "realTimeLights", "%d", &gRealTimeLights);
 		ini_sget(config, "render", "vsync", "%d", &gVSync);
+		LoadConfigSwitches(config);
 
 		dataFolderStr = ini_get(config, "fs", "dataFolder");
 		if (dataFolderStr && strlen(dataFolderStr) + 2 <= sizeof(gDataFolder))

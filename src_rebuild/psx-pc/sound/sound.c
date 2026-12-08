@@ -9,6 +9,7 @@
    voices of eax/psxmusic.c; its XM_Update runs on the music stream thread, so the XM calls here
    take PSXMusic_Lock. */
 
+#include "config.h"				/* [A] psx-pc: gUseReverb */
 #include "eax/pcsound.h"		/* [A] psx-pc: the PC sound engine */
 #include "eax/alstream.h"
 #include "eax/psxmusic.h"
@@ -222,10 +223,14 @@ void ResetSound(void)
 }
 
 // [A]
-// psx-pc: the reverb of the effects (SOUND_ENVIRONMENT_*, eax/pcsound.h), set only when it changes.
+// psx-pc: the reverb of the effects (SOUND_ENVIRONMENT_*, eax/pcsound.h), set only when it changes;
+// none with gUseReverb off (the motel options).
 void SetReverbEnvironment(int environment)
 {
 	static int last_environment = SOUND_ENVIRONMENT_NONE;
+
+	if (!gUseReverb)
+		environment = SOUND_ENVIRONMENT_NONE;
 
 	if (environment == last_environment)
 		return;

@@ -99,6 +99,11 @@ The contracts wave 2 added:
   the PC motel). The order, the colours and the semi-transparency
   stay those of the PSX. On a window wider than 4:3 this space keeps its proportions, and an item stays
   at its side (`D2_HUD_LEFT`, `D2_HUD_CENTRE`, `D2_HUD_RIGHT`).
+- The motel options are the PC menus (`flat/moteloptions.c`: Detail, Sound, Control, Gameplay) with the
+  settings psx-pc has, saved into `config.ini` (`config.c` `config_switches`). The Detail switches only
+  stop the drawing (`gDrawShadows`, `gDrawSmoke`, ...): the game step stays the same with them off.
+  The Detail and Sound screens of the frontend (`frontend/pcoptions.c`, `soundoptions.c`) have the same
+  settings.
 - The text of the other screens (the interview) is still on the PSX 512 x 240 screen, but as high as
   on the PC, in the middle of its line (`D2_SetTextLine`, `FONT_ASPECT`): the PSX screen draws the same
   font about 1.5 times higher.

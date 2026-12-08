@@ -4,10 +4,10 @@
  *
  * Not an original file. The PC saved its settings (frontend/config.c); here they are the keys
  * host_main.c reads from config.ini: [render] drawDistance, mirrorDrawDistance, rearViewMirror,
- * bilinearFiltering, realTimeLights and the game binds of input.c ([kbcontrols_game],
- * [controls_game]). Only those keys are written: each is replaced in its section (its comment
- * kept), or added at the end of the section, or with a new section at the end; the rest of the
- * file stays as it is.
+ * bilinearFiltering, realTimeLights, the switches of config_switches and the game binds of input.c
+ * ([kbcontrols_game], [controls_game]). Only those keys are written: each is replaced in its section
+ * (its comment kept), or added at the end of the section, or with a new section at the end; the rest
+ * of the file stays as it is.
  */
 
 #include <stdio.h>
@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "driver.h"
+#include "utils/ini.h"
 #include "config.h"
 #include "input.h"
 #include "shell.h"
@@ -23,6 +24,41 @@
 extern int gDoRearViewMirror;		// game/mirror.c
 
 char gConfigFile[260] = "config.ini";
+
+int gDrawShadows = 1;
+int gDrawSmoke = 1;
+int gDrawDebris = 1;
+int gDrawLensFlare = 1;
+int gDrawShinyCars = 1;
+int gDrawTyreTracks = 1;
+int gDrawMap = 1;
+int gUseReverb = 1;
+int gAllowFMV = 1;
+
+typedef struct CONFIG_SWITCH
+{
+	const char *section;
+	const char *key;
+	int *value;
+	int max;
+} CONFIG_SWITCH;
+
+static const CONFIG_SWITCH config_switches[] =
+{
+	{ "render", "shadows", &gDrawShadows, 1 },
+	{ "render", "smoke", &gDrawSmoke, 1 },
+	{ "render", "debris", &gDrawDebris, 1 },
+	{ "render", "lensFlare", &gDrawLensFlare, 1 },
+	{ "render", "shinyCars", &gDrawShinyCars, 1 },
+	{ "render", "tireTracks", &gDrawTyreTracks, 1 },
+	{ "render", "overlayMap", &gDrawMap, 1 },
+	{ "sound", "reverb", &gUseReverb, 1 },
+	{ "sound", "doppler", &gUseDoppler, 1 },
+	{ "sound", "speakers", &gAudioSpeakerMode, 4 },
+	{ "game", "fmv", &gAllowFMV, 1 },
+};
+
+#define CONFIG_SWITCHES		((int)(sizeof(config_switches) / sizeof(config_switches[0])))
 
 typedef struct CONFIG_TEXT
 {
@@ -184,7 +220,24 @@ static void Config_Set(CONFIG_TEXT *cfg, const char *section, const char *key, c
 }
 
 // [A]
-// NOTE: [A] psx-pc: the settings of the frontend (the Detail and Controls screens) written into
+// The switches config.ini has; a value out of range is left out.
+void LoadConfigSwitches(ini_t *config)
+{
+	int value;
+	int i;
+
+	for (i = 0; i < CONFIG_SWITCHES; i++)
+	{
+		value = -1;
+
+		if (ini_sget(config, config_switches[i].section, config_switches[i].key, "%d", &value)
+			&& value >= 0 && value <= config_switches[i].max)
+			*config_switches[i].value = value;
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: the settings of the options screens (the frontend and the motel) written into
 // config.ini (gConfigFile), as the PC saved its config; returns 0 when the file can not be written.
 int SaveConfig(void)
 {
@@ -230,6 +283,12 @@ int SaveConfig(void)
 	Config_Set(&cfg, "render", "bilinearFiltering", value);
 	sprintf(value, "%d", gRealTimeLights != 0);
 	Config_Set(&cfg, "render", "realTimeLights", value);
+
+	for (i = 0; i < CONFIG_SWITCHES; i++)
+	{
+		sprintf(value, "%d", *config_switches[i].value);
+		Config_Set(&cfg, config_switches[i].section, config_switches[i].key, value);
+	}
 
 	for (i = 0; i < INPUT_BINDS; i++)
 	{

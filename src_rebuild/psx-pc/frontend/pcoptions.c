@@ -4,8 +4,8 @@
  * Not an original file. The PSX Options menu had "View Controls" (the pad picture) and "Center
  * Screen" (the TV picture offset); psx-pc shows the picture of its own window, so those two items
  * are the PC settings here instead:
- * - Detail: the settings of the PC engine that psx-pc has (config.ini [render]): rear view mirror,
- *   real time lights, texture filtering, draw distance and mirror draw distance;
+ * - Detail: the settings of the PC engine that psx-pc has (config.ini [render]), those of the motel's
+ *   Detail screen (flat/moteloptions.c);
  * - Controls: the keys and the game controller buttons of the game actions, chosen as the PC
  *   version chose them (config.ini [kbcontrols_game], [controls_game]).
  * The screens are made like the PSX ones (gameplay.c, soundoptions.c): FE_TEXT / FE_BUTTON tables
@@ -27,76 +27,169 @@ extern int gDoRearViewMirror;		// game/mirror.c
 
 static char pc_empty_text[4] = "";
 static char *pc_onoff_texts[2] = { "Off", "On" };
+char *pc_speaker_texts[PC_SPEAKER_MODES] = { "Stereo", "Quadraphonic", "Mono", "Headphone", "Surround" };
 
 #define PC_SLIDER_REPEAT	6		// frames between the slider steps while left / right is held
 
 //------------------------------------------------------------------------------------------
+// The sliders
+
+#define PC_SLIDER_H			15
+#define PC_SLIDER_TOP		4		// under the top of the text line
+
+#define PC_VOLUME_MIN		(-10000)	// gMasterVolume, gMusicVolume: -10000 - 0
+#define PC_VOLUME_STEP		100
+
+// [A]
+// A slider as a bar on the 640 x 480 of the HUD, in the line of the text at y, value (0 - 1) of it filled.
+void DrawPCSlider(int x, int y, float value, int selected)
+{
+	int width;
+
+	width = (int)(value * PC_SLIDER_W + 0.5f);
+
+	if (width < 0)
+		width = 0;
+	if (width > PC_SLIDER_W)
+		width = PC_SLIDER_W;
+
+	y += PC_SLIDER_TOP;
+
+	D2_SetHud(D2_HUD_CENTRE);
+
+	// added last, drawn first: the empty bar, then the filled part and the frame
+	D2_AddFrame(1, x, y, PC_SLIDER_W, PC_SLIDER_H, D2_RGB(0, 0, 0));
+
+	if (width > 0)
+		D2_AddTile(1, 0, x, y, width, PC_SLIDER_H, selected ? D2_RGB(255, 0, 0) : D2_RGB(220, 220, 220));
+
+	D2_AddTile(1, 0, x, y, PC_SLIDER_W, PC_SLIDER_H, selected ? D2_RGB(90, 0, 0) : D2_RGB(90, 90, 90));
+	D2_End();
+
+	D2_SetHud(D2_HUD_OFF);
+}
+
+// [A]
+int StepPCVolume(int volume, int dir)
+{
+	volume += dir * PC_VOLUME_STEP;
+
+	if (volume < PC_VOLUME_MIN)
+		volume = PC_VOLUME_MIN;
+	if (volume > 0)
+		volume = 0;
+
+	return volume;
+}
+
+// [A]
+// The volume as 0 - 1, for DrawPCSlider.
+float PCVolumeValue(int volume)
+{
+	return (float)(volume - PC_VOLUME_MIN) / -PC_VOLUME_MIN;
+}
+
+// [A]
+void StepPCDistance(float *value, float min, float max, int dir)
+{
+	*value += dir * FAR_CLIP_STEP;
+
+	if (*value < min)
+		*value = min;
+	if (*value > max)
+		*value = max;
+}
+
+//------------------------------------------------------------------------------------------
 // Detail
 
-// title, the On / Off pairs, the slider labels, Accept, terminator
-static FE_TEXT detail_textitems[11] =
+// the switches, in the order of the items here and in the motel
+int *const pc_detail_switches[PC_DETAIL_SWITCHES] =
+{
+	&gDrawShadows, &gDrawSmoke, &gDrawDebris, &gDrawLensFlare, &gDoRearViewMirror,
+	&gDrawShinyCars, &gDrawTyreTracks, &gRealTimeLights, &gDrawMap, &gBilinearFiltering,
+};
+
+// the menu items: the switches in two columns of DETAIL_ROWS, then these
+#define DETAIL_ROWS			(PC_DETAIL_SWITCHES / 2)
+#define DETAIL_MIRROR_DIST	PC_DETAIL_SWITCHES
+#define DETAIL_VIEW_DIST	(PC_DETAIL_SWITCHES + 1)
+#define DETAIL_ACCEPT		(PC_DETAIL_SWITCHES + 2)
+#define DETAIL_ITEMS		(PC_DETAIL_SWITCHES + 3)
+
+// the text items: the title, the name and the value of each switch, then one of each item after them
+#define DETAIL_TEXT(item)	((item) < PC_DETAIL_SWITCHES ? 1 + (item) * 2 : 1 + PC_DETAIL_SWITCHES + (item))
+
+static FE_TEXT detail_textitems[] =
 {
 	{  40, 150, 0, 0, 0, 0, "Detail:", { 255, 255, 255, 255 } },
-	{  60, 200, 0, 0, 0, 0, "Rear View Mirror", { 255, 255, 255, 255 } },
-	{ 580, 200, 0, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  60, 225, 0, 0, 0, 0, "Real Time Lights", { 255, 255, 255, 255 } },
-	{ 580, 225, 0, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  60, 250, 0, 0, 0, 0, "Texture Filtering", { 255, 255, 255, 255 } },
-	{ 580, 250, 0, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  60, 275, 0, 0, 0, 0, "Draw Distance", { 255, 255, 255, 255 } },
-	{  60, 300, 0, 0, 0, 0, "Mirror Distance", { 255, 255, 255, 255 } },
-	{ 320, 345, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{  40, 190, 2, 0, 0, 0, "Shadows", { 255, 255, 255, 255 } },
+	{ 305, 190, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 212, 2, 0, 0, 0, "Smoke", { 255, 255, 255, 255 } },
+	{ 305, 212, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 234, 2, 0, 0, 0, "Debris", { 255, 255, 255, 255 } },
+	{ 305, 234, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 256, 2, 0, 0, 0, "Lens Flare", { 255, 255, 255, 255 } },
+	{ 305, 256, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 278, 2, 0, 0, 0, "Rear View Mirror", { 255, 255, 255, 255 } },
+	{ 305, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 190, 2, 0, 0, 0, "Shiny Cars", { 255, 255, 255, 255 } },
+	{ 600, 190, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 212, 2, 0, 0, 0, "Tire Tracks", { 255, 255, 255, 255 } },
+	{ 600, 212, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 234, 2, 0, 0, 0, "Real Time Lights", { 255, 255, 255, 255 } },
+	{ 600, 234, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 256, 2, 0, 0, 0, "Overlay Map", { 255, 255, 255, 255 } },
+	{ 600, 256, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 278, 2, 0, 0, 0, "Texture Filtering", { 255, 255, 255, 255 } },
+	{ 600, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 303, 2, 0, 0, 0, "Mirror Viewing Distance", { 255, 255, 255, 255 } },
+	{  40, 328, 2, 0, 0, 0, "Viewing Distance", { 255, 255, 255, 255 } },
+	{ 320, 363, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
-static void detail__mirror_selfunc(int flag);
-static void detail__mirror_unselfunc(int flag);
-static int detail__mirror_choosefunc(void);
-static void detail__lights_selfunc(int flag);
-static void detail__lights_unselfunc(int flag);
-static int detail__lights_choosefunc(void);
-static void detail__filter_selfunc(int flag);
-static void detail__filter_unselfunc(int flag);
-static int detail__filter_choosefunc(void);
-static void detail__drawdist_selfunc(int flag);
-static void detail__drawdist_unselfunc(int flag);
-static void detail__mirrordist_selfunc(int flag);
-static void detail__mirrordist_unselfunc(int flag);
+static void detail__item_selfunc(int flag);
+static void detail__item_unselfunc(int flag);
+static int detail__switch_choosefunc(void);
 static int detail__slider_choosefunc(void);
-static void detail__accept_selfunc(int flag);
-static void detail__accept_unselfunc(int flag);
 static int detail__accept_choosefunc(void);
-static void detail__drawdist_down(int flag);
-static void detail__drawdist_up(int flag);
 static void detail__mirrordist_down(int flag);
 static void detail__mirrordist_up(int flag);
+static void detail__viewdist_down(int flag);
+static void detail__viewdist_up(int flag);
 
-// 6 menu items, then the left / right steps of the two sliders (indices 6-9), as sound_menufunc
-static FE_BUTTON detail_menufunc[10] =
+// the menu items, then the left / right steps of the two sliders, as sound_menufunc
+static FE_BUTTON detail_menufunc[DETAIL_ITEMS + 4] =
 {
-	{ detail__mirror_selfunc, detail__mirror_unselfunc, detail__mirror_choosefunc, 0, 0, 5, 1 },
-	{ detail__lights_selfunc, detail__lights_unselfunc, detail__lights_choosefunc, 1, 1, 0, 2 },
-	{ detail__filter_selfunc, detail__filter_unselfunc, detail__filter_choosefunc, 2, 2, 1, 3 },
-	{ detail__drawdist_selfunc, detail__drawdist_unselfunc, detail__slider_choosefunc, 6, 7, 2, 4 },
-	{ detail__mirrordist_selfunc, detail__mirrordist_unselfunc, detail__slider_choosefunc, 8, 9, 3, 5 },
-	{ detail__accept_selfunc, detail__accept_unselfunc, detail__accept_choosefunc, 5, 5, 4, 0 },
-	{ detail__drawdist_down, 0, 0, 0, 0, 0, 0 },
-	{ detail__drawdist_up, 0, 0, 0, 0, 0, 0 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 5, 5, DETAIL_ACCEPT, 1 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 6, 6, 0, 2 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 7, 7, 1, 3 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 8, 8, 2, 4 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 9, 9, 3, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 0, 0, DETAIL_ACCEPT, 6 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 1, 1, 5, 7 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 2, 2, 6, 8 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 3, 3, 7, 9 },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 4, 4, 8, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS, DETAIL_ITEMS + 1, DETAIL_ROWS - 1, DETAIL_VIEW_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS + 2, DETAIL_ITEMS + 3, DETAIL_MIRROR_DIST, DETAIL_ACCEPT },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__accept_choosefunc, DETAIL_ACCEPT, DETAIL_ACCEPT, DETAIL_VIEW_DIST, 0 },
 	{ detail__mirrordist_down, 0, 0, 0, 0, 0, 0 },
 	{ detail__mirrordist_up, 0, 0, 0, 0, 0, 0 },
+	{ detail__viewdist_down, 0, 0, 0, 0, 0, 0 },
+	{ detail__viewdist_up, 0, 0, 0, 0, 0, 0 },
 };
 
 static int detail_selection = 0;
 static int detail_slider_delay = 0;
 
-// the sliders: [0] draw distance, [1] mirror draw distance
+// the sliders: [0] mirror draw distance, [1] draw distance
 static FE_QUAD detail_bar[2];
 static FE_QUAD detail_knob[2];
 
 // the values put back when the screen is left with triangle
-static int detail_saved_mirror;
-static int detail_saved_lights;
-static int detail_saved_filter;
+static int detail_saved[PC_DETAIL_SWITCHES];
 static float detail_saved_far_clip;
 static float detail_saved_mirror_far_clip;
 
@@ -104,33 +197,34 @@ static float detail_saved_mirror_far_clip;
 // The On / Off values and the knobs of the sliders.
 static void SetPCDetailOptions(void)
 {
-	static const float slider_min[2] = { FAR_CLIP_MIN, MIRROR_FAR_CLIP_MIN };
-	static const float slider_max[2] = { FAR_CLIP_MAX, MIRROR_FAR_CLIP_MAX };
+	static const float slider_min[2] = { MIRROR_FAR_CLIP_MIN, FAR_CLIP_MIN };
+	static const float slider_max[2] = { MIRROR_FAR_CLIP_MAX, FAR_CLIP_MAX };
 	float value[2];
 	TEXTURE_DETAILS info;
 	FE_QUAD *bar;
 	int offset;
+	int y;
 	int i;
 
-	detail_textitems[2].text = pc_onoff_texts[gDoRearViewMirror != 0];
-	detail_textitems[4].text = pc_onoff_texts[gRealTimeLights != 0];
-	detail_textitems[6].text = pc_onoff_texts[gBilinearFiltering != 0];
+	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
+		detail_textitems[DETAIL_TEXT(i) + 1].text = pc_onoff_texts[*pc_detail_switches[i] != 0];
 
-	value[0] = far_clip;
-	value[1] = mirror_far_clip;
+	value[0] = mirror_far_clip;
+	value[1] = far_clip;
 
 	for (i = 0; i < 2; i++)
 	{
 		bar = &detail_bar[i];
+		y = detail_textitems[DETAIL_TEXT(DETAIL_MIRROR_DIST + i)].y;
 
 		frontend__GetTextureDetails("SLIDEPSX", &info);
-		FE_SetQuad(bar, 226, detail_textitems[7 + i].y, &info, D2_SEMITRANS);
+		FE_SetQuad(bar, 226, y, &info, D2_SEMITRANS);
 
 		// the knob as UpdateVolumeSliders places it: the value's part of the bar width
 		offset = (int)((value[i] - slider_min[i]) * (bar->v[1].u - bar->v[0].u) / (slider_max[i] - slider_min[i]));
 
 		frontend__GetTextureDetails("BUTTPSX", &info);
-		FE_SetQuad(&detail_knob[i], 227 + offset, detail_textitems[7 + i].y, &info, D2_SEMITRANS);
+		FE_SetQuad(&detail_knob[i], 227 + offset, y, &info, D2_SEMITRANS);
 	}
 }
 
@@ -146,13 +240,7 @@ static void DetailSliderStep(float *value, float min, float max, int dir)
 
 	detail_slider_delay = PC_SLIDER_REPEAT;
 
-	*value += dir * FAR_CLIP_STEP;
-
-	if (*value < min)
-		*value = min;
-	if (*value > max)
-		*value = max;
-
+	StepPCDistance(value, min, max, dir);
 	SetPCDetailOptions();
 }
 
@@ -163,16 +251,16 @@ int SelectPCDetail(void)
 	int result;
 	int i;
 
-	detail_saved_mirror = gDoRearViewMirror;
-	detail_saved_lights = gRealTimeLights;
-	detail_saved_filter = gBilinearFiltering;
+	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
+		detail_saved[i] = *pc_detail_switches[i];
+
 	detail_saved_far_clip = far_clip;
 	detail_saved_mirror_far_clip = mirror_far_clip;
 
 	SetPCDetailOptions();
 	detail_selection = 0;
 	detail_slider_delay = 0;
-	FESetMenu(detail_menufunc, 6, 0);
+	FESetMenu(detail_menufunc, DETAIL_ITEMS, 0);
 	FEOpenCloseScreen(0, detail_textitems, 1);
 
 	for (;;)
@@ -204,9 +292,9 @@ int SelectPCDetail(void)
 
 	if (result == -1)
 	{
-		gDoRearViewMirror = detail_saved_mirror;
-		gRealTimeLights = detail_saved_lights;
-		gBilinearFiltering = detail_saved_filter;
+		for (i = 0; i < PC_DETAIL_SWITCHES; i++)
+			*pc_detail_switches[i] = detail_saved[i];
+
 		far_clip = detail_saved_far_clip;
 		mirror_far_clip = detail_saved_mirror_far_clip;
 	}
@@ -219,98 +307,38 @@ int SelectPCDetail(void)
 }
 
 // [A]
-static void DetailItemFont(int item, int font)
+// The items share their handlers: detail_selection is the new item here.
+static void detail__item_selfunc(int flag)
 {
-	detail_textitems[item].font = (unsigned char)font;
-	detail_textitems[item + 1].font = (unsigned char)font;
+	int text;
+
+	text = DETAIL_TEXT(detail_selection);
+	detail_textitems[text].font = 3;
+
+	if (detail_selection < PC_DETAIL_SWITCHES)
+		detail_textitems[text + 1].font = 3;
+
+	on_slider = detail_selection == DETAIL_MIRROR_DIST || detail_selection == DETAIL_VIEW_DIST;
 }
 
 // [A]
-static void detail__mirror_selfunc(int flag)
+// Every item is unselected (HandleMenu and FESetMenu select the new one after it).
+static void detail__item_unselfunc(int flag)
 {
-	DetailItemFont(1, 3);
-}
+	FE_TEXT *item;
 
-// [A]
-static void detail__mirror_unselfunc(int flag)
-{
-	DetailItemFont(1, 2);
-}
+	for (item = detail_textitems + 1; item->text != NULL; item++)
+		item->font = 2;
 
-// [A]
-static int detail__mirror_choosefunc(void)
-{
-	gDoRearViewMirror = !gDoRearViewMirror;
-	SetPCDetailOptions();
-	return 0;
-}
-
-// [A]
-static void detail__lights_selfunc(int flag)
-{
-	DetailItemFont(3, 3);
-}
-
-// [A]
-static void detail__lights_unselfunc(int flag)
-{
-	DetailItemFont(3, 2);
-}
-
-// [A]
-static int detail__lights_choosefunc(void)
-{
-	gRealTimeLights = !gRealTimeLights;
-	SetPCDetailOptions();
-	return 0;
-}
-
-// [A]
-static void detail__filter_selfunc(int flag)
-{
-	DetailItemFont(5, 3);
-}
-
-// [A]
-static void detail__filter_unselfunc(int flag)
-{
-	DetailItemFont(5, 2);
-}
-
-// [A]
-static int detail__filter_choosefunc(void)
-{
-	gBilinearFiltering = !gBilinearFiltering;
-	SetPCDetailOptions();
-	return 0;
-}
-
-// [A]
-static void detail__drawdist_selfunc(int flag)
-{
-	detail_textitems[7].font = 3;
-	on_slider = 1;
-}
-
-// [A]
-static void detail__drawdist_unselfunc(int flag)
-{
-	detail_textitems[7].font = 2;
 	on_slider = 0;
 }
 
 // [A]
-static void detail__mirrordist_selfunc(int flag)
+static int detail__switch_choosefunc(void)
 {
-	detail_textitems[8].font = 3;
-	on_slider = 1;
-}
-
-// [A]
-static void detail__mirrordist_unselfunc(int flag)
-{
-	detail_textitems[8].font = 2;
-	on_slider = 0;
+	*pc_detail_switches[detail_selection] = *pc_detail_switches[detail_selection] == 0;
+	SetPCDetailOptions();
+	return 0;
 }
 
 // [A]
@@ -320,33 +348,9 @@ static int detail__slider_choosefunc(void)
 }
 
 // [A]
-static void detail__accept_selfunc(int flag)
-{
-	detail_textitems[9].font = 3;
-}
-
-// [A]
-static void detail__accept_unselfunc(int flag)
-{
-	detail_textitems[9].font = 2;
-}
-
-// [A]
 static int detail__accept_choosefunc(void)
 {
 	return 1;
-}
-
-// [A]
-static void detail__drawdist_down(int flag)
-{
-	DetailSliderStep(&far_clip, FAR_CLIP_MIN, FAR_CLIP_MAX, -1);
-}
-
-// [A]
-static void detail__drawdist_up(int flag)
-{
-	DetailSliderStep(&far_clip, FAR_CLIP_MIN, FAR_CLIP_MAX, 1);
 }
 
 // [A]
@@ -359,6 +363,18 @@ static void detail__mirrordist_down(int flag)
 static void detail__mirrordist_up(int flag)
 {
 	DetailSliderStep(&mirror_far_clip, MIRROR_FAR_CLIP_MIN, MIRROR_FAR_CLIP_MAX, 1);
+}
+
+// [A]
+static void detail__viewdist_down(int flag)
+{
+	DetailSliderStep(&far_clip, FAR_CLIP_MIN, FAR_CLIP_MAX, -1);
+}
+
+// [A]
+static void detail__viewdist_up(int flag)
+{
+	DetailSliderStep(&far_clip, FAR_CLIP_MIN, FAR_CLIP_MAX, 1);
 }
 
 //------------------------------------------------------------------------------------------
@@ -462,27 +478,28 @@ static const char *PadBindLabel(int bind)
 }
 
 // [A]
+// The name of the bind of a button (PSX_*, INPUT_LOOK_BEHIND) on the screen.
+const char *PCBindLabel(int device, int button)
+{
+	const char *name;
+
+	if (device != 0)
+		return PadBindLabel(Input_GetPadBind(button));
+
+	name = Input_KeyName(Input_GetKeyBind(button));
+
+	return name[0] ? name : "-";
+}
+
+// [A]
 // The bind texts of the actions.
 static void SetPCBindOptions(void)
 {
-	const char *name;
 	int i;
 
 	for (i = 0; i < PC_ACTIONS; i++)
 	{
-		if (binds_device == 0)
-		{
-			name = Input_KeyName(Input_GetKeyBind(pc_actions[i].button));
-
-			if (!name[0])
-				name = "-";
-		}
-		else
-		{
-			name = PadBindLabel(Input_GetPadBind(pc_actions[i].button));
-		}
-
-		snprintf(binds_values[i], sizeof(binds_values[i]), "%s", name);
+		snprintf(binds_values[i], sizeof(binds_values[i]), "%s", PCBindLabel(binds_device, pc_actions[i].button));
 		binds_textitems[2 + i * 2].text = binds_values[i];
 	}
 }
@@ -497,20 +514,14 @@ static void DrawBindsFrame(void)
 }
 
 // [A]
-// Takes the next key (or game controller button) for the chosen action: first everything held is
+// Takes the next key (or game controller button) as the bind of button: first everything held is
 // let go (the button that chose it), then the first one pressed is the bind; Escape keeps the old
-// one. Waits for the new one to be let go, so the menu does not take it.
-static int binds__action_choosefunc(void)
+// one. draw shows a frame of the screen.
+void WaitPCBind(int device, int button, void (*draw)(void))
 {
-	PC_ACTION *action;
 	int key;
 	int pad;
 	int released;
-
-	action = &pc_actions[binds_selection];
-
-	snprintf(binds_values[binds_selection], sizeof(binds_values[binds_selection]), "%s",
-		binds_device == 0 ? "Press a key" : "Press a button");
 
 	released = 0;
 
@@ -529,27 +540,41 @@ static int binds__action_choosefunc(void)
 		{
 			break;
 		}
-		else if (binds_device == 0 && key != 0)
+		else if (device == 0 && key != 0)
 		{
-			Input_SetKeyBind(action->button, key);
+			Input_SetKeyBind(button, key);
 			break;
 		}
-		else if (binds_device != 0 && pad != INPUT_BIND_NONE)
+		else if (device != 0 && pad != INPUT_BIND_NONE)
 		{
-			Input_SetPadBind(action->button, pad);
+			Input_SetPadBind(button, pad);
 			break;
 		}
 
-		DrawBindsFrame();
+		draw();
 	}
+}
 
-	SetPCBindOptions();
-
+// [A]
+// Waits for the new bind to be let go, so the menu does not take it.
+void WaitPCBindReleased(void (*draw)(void))
+{
 	do
 	{
-		DrawBindsFrame();
+		draw();
 		ReadInput();
 	} while (Input_KeyDown() != 0 || Input_PadBindDown() != INPUT_BIND_NONE);
+}
+
+// [A]
+static int binds__action_choosefunc(void)
+{
+	snprintf(binds_values[binds_selection], sizeof(binds_values[binds_selection]), "%s",
+		binds_device == 0 ? "Press a key" : "Press a button");
+	WaitPCBind(binds_device, pc_actions[binds_selection].button, DrawBindsFrame);
+
+	SetPCBindOptions();
+	WaitPCBindReleased(DrawBindsFrame);
 
 	return 0;
 }

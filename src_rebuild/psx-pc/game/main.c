@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
+#include "config.h"				/* [A] psx-pc: gDrawLensFlare */
 #include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
@@ -632,7 +633,7 @@ void RenderGame(void)
 		DrawAllPedestrians();
 	DrawTyreTracks();
 	DrawTransparentObjects();	/* [A] psx-pc: the PC frame order */
-	if (!gNight && FastForward == 0 && GameLevel != 2)
+	if (!gNight && FastForward == 0 && GameLevel != 2 && gDrawLensFlare)	/* [A] psx-pc: the motel options */
 		DrawLensFlare();
 
 	if (!gDoCredits)

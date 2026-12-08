@@ -27,6 +27,7 @@
 
 #include "pc_types.h"		// [A] psx-pc: before driver.h, so asmmath.h declares the PC float math
 #include "driver.h"
+#include "config.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/object.h"
 #include "Engine/3dfx/polydraw.h"
@@ -1567,10 +1568,10 @@ void SetupCarShine(void)
 // [0x42d839] [D] [A]
 // Queues a car shine polygon; DrawCarShine draws them after the car.
 // NOTE: [A] psx-pc: the PSX shine polygon (plotCarPolyFT3 / FT4 shiny), not three Glide
-// vertices; no more than MAX_CAR_SHINES
+// vertices; no more than MAX_CAR_SHINES, none with gDrawShinyCars off (the PC gDoShinyCars)
 static void AddCarShine(PSX_POLY *p)
 {
-	if (NumShinyPolys >= MAX_CAR_SHINES)
+	if (NumShinyPolys >= MAX_CAR_SHINES || !gDrawShinyCars)
 		return;
 
 	car_shines[NumShinyPolys] = *p;
