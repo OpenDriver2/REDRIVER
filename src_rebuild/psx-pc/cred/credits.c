@@ -573,6 +573,7 @@ int DrawCreditsText(char *text, int y_pos, int pen)
 				font->width * HUD_FONT_W, font->height * HUD_FONT_H,
 				font->x, (unsigned char)(font->y - 53), font->width, font->height, fontclutid,
 				D2_RGB(colour->r, colour->g, colour->b));
+			D2_SetGlyph(font->width, font->height);
 		}
 	}
 

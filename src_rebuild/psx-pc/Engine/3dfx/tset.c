@@ -399,6 +399,7 @@ unsigned int tpage_version[PSX_TPAGE_COUNT];
 static unsigned int clut_version;
 
 static void ResetPsxTextures(void);
+static void ResetPsxGlyphs(void);
 
 // [A]
 void InitTextureStore(void)
@@ -409,6 +410,7 @@ void InitTextureStore(void)
 	clut_version++;
 
 	ResetPsxTextures();		// the textures of SetPsxTexture were made from what was here
+	ResetPsxGlyphs();
 }
 
 // [A]
@@ -512,7 +514,9 @@ unsigned short *GetClutData(int clut)
 // opaque and the STP part blended (draw2d.c).
 
 #define PSX_IMAGE_PARTS		3		// PSX_TEX_ALL, PSX_TEX_OPAQUE, PSX_TEX_STP
-#define PSX_TEX_COUNT		(GL_PSX_TEXTURES - PSX_IMAGE_COUNT * PSX_IMAGE_PARTS)	// the images (GetPsxImage) take the last ones
+#define PSX_GLYPH_IMAGES	4		// the slots of GetPsxGlyph, after those of GetPsxImage
+#define PSX_IMAGE_SLOTS		(PSX_IMAGE_COUNT + PSX_GLYPH_IMAGES)	// a power of two
+#define PSX_TEX_COUNT		(GL_PSX_TEXTURES - PSX_IMAGE_SLOTS * PSX_IMAGE_PARTS)	// the images (GetPsxImage) take the last ones
 #define PSX_TEX_HASH		512
 #define PSX_TEX_FREE		0xFFFFFFFF
 #define PSX_TEX_SIZE		256
@@ -741,6 +745,27 @@ static unsigned short PsxTexel(unsigned short c, int part)
 }
 
 // [A]
+// The PSX colour of the texel x, y of a page: its areas (PsxTexturePages), colour mode and CLUT colours.
+static unsigned short PsxPageColour(unsigned short **area, int mode, const unsigned short *clut, int x, int y)
+{
+	unsigned short h;
+
+	if (mode == 0)
+	{
+		h = area[0][y * PSX_TPAGE_WIDTH + (x >> 2)];
+		return clut[(h >> ((x & 3) * 4)) & 15];
+	}
+
+	if (mode == 1)
+	{
+		h = area[x >> 7][y * PSX_TPAGE_WIDTH + ((x >> 1) & 63)];
+		return clut[(h >> ((x & 1) * 8)) & 255];
+	}
+
+	return area[x >> 6][y * PSX_TPAGE_WIDTH + (x & 63)];
+}
+
+// [A]
 // The texture of the page and CLUT of index from the store, into its glide_gl image.
 static void MakePsxTexture(int index)
 {
@@ -753,8 +778,6 @@ static void MakePsxTexture(int index)
 	int part;
 	int x;
 	int y;
-	unsigned short h;
-	unsigned short c;
 
 	tex = &psx_textures[index];
 	mode = (tex->key >> 21) & 3;
@@ -772,22 +795,7 @@ static void MakePsxTexture(int index)
 	{
 		for (x = 0; x < PSX_TEX_SIZE; x++)
 		{
-			if (mode == 0)
-			{
-				h = area[0][y * PSX_TPAGE_WIDTH + (x >> 2)];
-				c = tex->clut[(h >> ((x & 3) * 4)) & 15];
-			}
-			else if (mode == 1)
-			{
-				h = area[x >> 7][y * PSX_TPAGE_WIDTH + ((x >> 1) & 63)];
-				c = tex->clut[(h >> ((x & 1) * 8)) & 255];
-			}
-			else
-			{
-				c = area[x >> 6][y * PSX_TPAGE_WIDTH + (x & 63)];
-			}
-
-			*dst++ = PsxTexel(c, part);
+			*dst++ = PsxTexel(PsxPageColour(area, mode, tex->clut, x, y), part);
 		}
 	}
 
@@ -843,20 +851,20 @@ void SetPsxTexturePart(int tpage, int clut, int part)
 // A slot is PSX_IMAGE_SIZE x PSX_IMAGE_SIZE PSX colours, made into a glide_gl image per part
 // (PSX_TEX_*) when drawn after a change, as the textures of the pages are.
 
-static unsigned short psx_image[PSX_IMAGE_COUNT][PSX_IMAGE_SIZE * PSX_IMAGE_SIZE];
-static unsigned int psx_image_version[PSX_IMAGE_COUNT];
-static unsigned int psx_image_built[PSX_IMAGE_COUNT][PSX_IMAGE_PARTS];	// the version made, 0 none
+static unsigned short psx_image[PSX_IMAGE_SLOTS][PSX_IMAGE_SIZE * PSX_IMAGE_SIZE];
+static unsigned int psx_image_version[PSX_IMAGE_SLOTS];
+static unsigned int psx_image_built[PSX_IMAGE_SLOTS][PSX_IMAGE_PARTS];	// the version made, 0 none
 
 // [A]
 unsigned short *GetPsxImage(int slot)
 {
-	return psx_image[slot & (PSX_IMAGE_COUNT - 1)];
+	return psx_image[slot & (PSX_IMAGE_SLOTS - 1)];
 }
 
 // [A]
 void PsxImageChanged(int slot)
 {
-	slot &= PSX_IMAGE_COUNT - 1;
+	slot &= PSX_IMAGE_SLOTS - 1;
 
 	if (++psx_image_version[slot] == 0)
 		psx_image_version[slot] = 1;
@@ -872,7 +880,7 @@ void SetPsxImagePart(int slot, int part)
 	if (!gl_IsActive())
 		return;
 
-	slot &= PSX_IMAGE_COUNT - 1;
+	slot &= PSX_IMAGE_SLOTS - 1;
 	part = part >= 0 && part < PSX_IMAGE_PARTS ? part : PSX_TEX_ALL;
 	index = PSX_TEX_COUNT + slot * PSX_IMAGE_PARTS + part;
 
@@ -890,4 +898,227 @@ void SetPsxImagePart(int slot, int part)
 	}
 
 	gl_SelectPsxTexture(index);
+}
+
+//------------------------------------------------------------------------------------------
+// [A] psx-pc: the glyphs with undrawn texels around them (tset.h GetPsxGlyph)
+//
+// A glyph is copied when it is first drawn, into the image slots after those of GetPsxImage: rows of
+// glyphs, PSX_GLYPH_BORDER texels not drawn between them. When a font (a page with a CLUT) was loaded
+// again, or there is no more place, all of them are dropped and copied again as they are drawn.
+
+#define PSX_GLYPH_FONTS		16
+#define PSX_GLYPH_COUNT		1024
+#define PSX_GLYPH_BORDER	1
+
+typedef struct PSXGLYPHFONT
+{
+	unsigned int key;			// PsxTextureKey, PSX_TEX_ALL
+	unsigned int built[4];		// as PSXTEXTURE
+	unsigned int clut_checked;
+	unsigned short clut[256];
+} PSXGLYPHFONT;
+
+typedef struct PSXGLYPH
+{
+	short font;
+	short slot;
+	short u, v, w, h;			// in the page
+	short x, y;					// in the slot
+} PSXGLYPH;
+
+static PSXGLYPHFONT psx_glyph_fonts[PSX_GLYPH_FONTS];
+static PSXGLYPH psx_glyphs[PSX_GLYPH_COUNT];
+static int psx_glyph_font_count;
+static int psx_glyph_count;
+static int psx_glyph_slot;					// the place of the next glyph
+static int psx_glyph_x = PSX_GLYPH_BORDER;
+static int psx_glyph_y = PSX_GLYPH_BORDER;
+static int psx_glyph_row;					// the highest glyph of the row
+
+// [A]
+static void ResetPsxGlyphs(void)
+{
+	int slot;
+
+	for (slot = PSX_IMAGE_COUNT; slot < PSX_IMAGE_SLOTS; slot++)
+	{
+		memset(GetPsxImage(slot), 0, PSX_IMAGE_SIZE * PSX_IMAGE_SIZE * sizeof(unsigned short));
+		PsxImageChanged(slot);
+	}
+
+	psx_glyph_font_count = 0;
+	psx_glyph_count = 0;
+	psx_glyph_slot = 0;
+	psx_glyph_x = PSX_GLYPH_BORDER;
+	psx_glyph_y = PSX_GLYPH_BORDER;
+	psx_glyph_row = 0;
+}
+
+// [A]
+// 1: the page or the CLUT of the font are not those its glyphs were copied from.
+static int PsxGlyphFontStale(PSXGLYPHFONT *font)
+{
+	unsigned short clut[256];
+	int pages[4];
+	int count;
+	int size;
+	int i;
+
+	count = PsxTexturePages(font->key, pages);
+
+	for (i = 0; i < count; i++)
+	{
+		if (font->built[i] != tpage_version[pages[i]])
+			return 1;
+	}
+
+	size = PsxTextureClutSize(font->key);
+
+	if (size != 0 && font->clut_checked != clut_version)
+	{
+		font->clut_checked = clut_version;
+
+		GetPsxTextureClut(font->key, clut);
+
+		if (memcmp(font->clut, clut, size * sizeof(unsigned short)) != 0)
+			return 1;
+	}
+
+	return 0;
+}
+
+// [A]
+static int FindPsxGlyphFont(unsigned int key)
+{
+	PSXGLYPHFONT *font;
+	int pages[4];
+	int count;
+	int i;
+
+	for (i = 0; i < psx_glyph_font_count; i++)
+	{
+		if (psx_glyph_fonts[i].key == key)
+		{
+			if (!PsxGlyphFontStale(&psx_glyph_fonts[i]))
+				return i;
+
+			ResetPsxGlyphs();
+			break;
+		}
+	}
+
+	if (psx_glyph_font_count == PSX_GLYPH_FONTS)
+		ResetPsxGlyphs();
+
+	font = &psx_glyph_fonts[psx_glyph_font_count];
+	font->key = key;
+	font->clut_checked = clut_version;
+	GetPsxTextureClut(key, font->clut);
+
+	count = PsxTexturePages(key, pages);
+
+	for (i = 0; i < count; i++)
+		font->built[i] = tpage_version[pages[i]];
+
+	return psx_glyph_font_count++;
+}
+
+// [A]
+// A place for w x h texels; 0: all the slots are full.
+static int PlacePsxGlyph(int w, int h)
+{
+	if (psx_glyph_x + w + PSX_GLYPH_BORDER > PSX_IMAGE_SIZE)
+	{
+		psx_glyph_x = PSX_GLYPH_BORDER;
+		psx_glyph_y += psx_glyph_row + PSX_GLYPH_BORDER;
+		psx_glyph_row = 0;
+	}
+
+	if (psx_glyph_y + h + PSX_GLYPH_BORDER > PSX_IMAGE_SIZE)
+	{
+		if (psx_glyph_slot == PSX_GLYPH_IMAGES - 1)
+			return 0;
+
+		psx_glyph_slot++;
+		psx_glyph_x = PSX_GLYPH_BORDER;
+		psx_glyph_y = PSX_GLYPH_BORDER;
+		psx_glyph_row = 0;
+	}
+
+	return 1;
+}
+
+// [A]
+int GetPsxGlyph(int tpage, int clut, int u, int v, int w, int h, int *gu, int *gv)
+{
+	PSXGLYPH *glyph;
+	unsigned short *area[4];
+	unsigned short *image;
+	unsigned int key;
+	int pages[4];
+	int count;
+	int font;
+	int x;
+	int y;
+	int i;
+
+	if (w <= 0 || h <= 0 || u < 0 || v < 0 || u + w > PSX_TEX_SIZE || v + h > PSX_TEX_SIZE
+		|| w + PSX_GLYPH_BORDER * 2 > PSX_IMAGE_SIZE || h + PSX_GLYPH_BORDER * 2 > PSX_IMAGE_SIZE)
+		return -1;
+
+	key = PsxTextureKey(tpage, clut, PSX_TEX_ALL);
+	font = FindPsxGlyphFont(key);
+
+	for (i = 0; i < psx_glyph_count; i++)
+	{
+		glyph = &psx_glyphs[i];
+
+		if (glyph->font == font && glyph->u == u && glyph->v == v && glyph->w == w && glyph->h == h)
+		{
+			*gu = glyph->x;
+			*gv = glyph->y;
+			return glyph->slot;
+		}
+	}
+
+	if (psx_glyph_count == PSX_GLYPH_COUNT || !PlacePsxGlyph(w, h))
+	{
+		ResetPsxGlyphs();
+		font = FindPsxGlyphFont(key);
+	}
+
+	glyph = &psx_glyphs[psx_glyph_count++];
+	glyph->font = (short)font;
+	glyph->slot = (short)(PSX_IMAGE_COUNT + psx_glyph_slot);
+	glyph->u = (short)u;
+	glyph->v = (short)v;
+	glyph->w = (short)w;
+	glyph->h = (short)h;
+	glyph->x = (short)psx_glyph_x;
+	glyph->y = (short)psx_glyph_y;
+
+	psx_glyph_x += w + PSX_GLYPH_BORDER;
+
+	if (h > psx_glyph_row)
+		psx_glyph_row = h;
+
+	count = PsxTexturePages(key, pages);
+
+	for (i = 0; i < count; i++)
+		area[i] = GetTPageArea(pages[i]);
+
+	image = GetPsxImage(glyph->slot);
+
+	for (y = 0; y < h; y++)
+	{
+		for (x = 0; x < w; x++)
+			image[(glyph->y + y) * PSX_IMAGE_SIZE + glyph->x + x] = PsxPageColour(area, PsxTPageMode(tpage), psx_glyph_fonts[font].clut, u + x, v + y);
+	}
+
+	PsxImageChanged(glyph->slot);
+
+	*gu = glyph->x;
+	*gv = glyph->y;
+	return glyph->slot;
 }

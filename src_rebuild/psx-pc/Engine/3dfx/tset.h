@@ -63,4 +63,9 @@ extern unsigned short *GetPsxImage(int slot);
 extern void PsxImageChanged(int slot);
 extern void SetPsxImagePart(int slot, int part);
 
+// [A] psx-pc: a copy of the w x h texels at u, v of a page (a glyph) with undrawn texels around it, for the
+// bilinear filter: the glyphs of the PSX fonts touch each other. The slot for SetPsxImagePart and the place
+// of the copy in it (gu, gv); -1 when there is none
+extern int GetPsxGlyph(int tpage, int clut, int u, int v, int w, int h, int *gu, int *gv);
+
 #endif // ENGINE_3DFX_TSET_H

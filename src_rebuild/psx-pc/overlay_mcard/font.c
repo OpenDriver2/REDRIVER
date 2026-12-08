@@ -137,6 +137,7 @@ void FEDrawChar(int x, short y, int width, short height,
 		vert[i].pad = 0;
 	}
 	D2_AddPolyF(1, 4, D2_TEXTURED, tpage, FE_CLUT(clut), vert, xy);
+	D2_SetGlyph(width, height);
 #if 0 // the PSX code
 	POLY_FT4 *primptr;
 	int r;

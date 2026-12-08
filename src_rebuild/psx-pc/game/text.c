@@ -425,6 +425,7 @@ int PrintString(char *string, int x, int y)
 				fontinfo[index].width * scaleX, fontinfo[index].height * scaleY,
 				fontinfo[index].x, (unsigned char)(fontinfo[index].y - 53), fontinfo[index].width, fontinfo[index].height, fontclutid,
 				D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+			D2_SetGlyph(fontinfo[index].width, fontinfo[index].height);
 		}
 
 		if ( showMap != 0 )
@@ -558,6 +559,7 @@ int PrintDigit(short x, short y, char *string)
 			(unsigned char)(digit_texture.coords.u0 + pDigit->xOffset),
 			(unsigned char)(digit_texture.coords.v0 + vOffset), width, height,
 			digit_texture.clutid, D2_RGB(gFontColour.r, gFontColour.g, gFontColour.b));
+		D2_SetGlyph(width, height);
 		pen += cellWidth;
 	}
 
@@ -691,6 +693,7 @@ static float PrintFeatureHud(const char *string, float left, float x, float y, f
 
 	FontGlyphQuad(v, 0, 0, 0, 0, fontInfo, gFontColour.r, gFontColour.g, gFontColour.b);
 	D2_AddPolyF(gFontOTIndex, 4, D2_TEXTURED | (transparent ? D2_SEMITRANS : 0), fonttpage, fontclutid, v, xy);
+	D2_SetGlyph(fontInfo->width, fontInfo->height);
 
 	return end;
 }
@@ -742,6 +745,7 @@ int PrintStringFeature(char *string, int x, int y, int w, int h, int transparent
 			D2_SetTextLine(penY + FONT_MIDDLE * h / 4096.0f, FONT_ASPECT * w / h);
 			FontGlyphQuad(v, penX, top, right, bottom, fontInfo, gFontColour.r, gFontColour.g, gFontColour.b);
 			D2_AddPoly(gFontOTIndex, 4, D2_TEXTURED | (transparent ? D2_SEMITRANS : 0), fonttpage, fontclutid, v);
+			D2_SetGlyph(fontInfo->width, fontInfo->height);
 
 			penX += (fontInfo->width * w) >> 12;
 		}
@@ -855,6 +859,7 @@ void DrawNameEntryChars(int startX, short y, int maxX, int selectedChar, int fla
 			FontGlyphQuad(v, x, top, right, bottom, fontInfo, 255, 255, 255);
 
 		D2_AddPoly(gFontOTIndex, 4, D2_TEXTURED, fonttpage | 0x20, fontclutid, v);
+		D2_SetGlyph(fontInfo->width, fontInfo->height);
 
 		if ( fontInfo->width != 0 )
 			x += 16;

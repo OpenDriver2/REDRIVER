@@ -63,6 +63,8 @@ typedef struct D2_CMD
 	float xy[8];				// a sprite (subpixel): x, y, w, h
 	float text_y;				// D2_SetTextLine
 	float text_aspect;			// 0: not a glyph
+	unsigned char glyph_w;		// D2_SetGlyph, 0: not a glyph
+	unsigned char glyph_h;
 	void (*func)(void *data);
 	void *data;
 } D2_CMD;
@@ -73,6 +75,7 @@ typedef struct D2_GROUP
 	unsigned int first;			// the serial of its first command
 	unsigned int count;
 	int ot;						// D2_DRAWPRIM: drawn in the order of the calls
+	int top;					// D2_SetOnTop
 } D2_GROUP;
 
 static D2_CMD d2_cmds[D2_MAX_COMMANDS];
@@ -84,6 +87,7 @@ static unsigned int d2_open_group;			// its serial
 static unsigned int d2_frame_first;		// the first group of the frame not drawn yet (D2_DrawFrame)
 static int d2_point;						// D2_SetPointSampled
 static int d2_hud;							// D2_SetHud
+static int d2_top;							// D2_SetOnTop
 static int d2_transform;					// D2_SetTransform: the positions added are scaled and moved
 static float d2_tsx, d2_tsy, d2_tox, d2_toy;
 static float d2_text_y;						// D2_SetTextLine
@@ -121,7 +125,7 @@ static D2_CMD *D2_NewCommand(int ot, int type)
 	D2_GROUP *group;
 	D2_CMD *cmd;
 
-	if (!d2_open || d2_groups[d2_open_group % D2_MAX_GROUPS].ot != ot)
+	if (!d2_open || d2_groups[d2_open_group % D2_MAX_GROUPS].ot != ot || d2_groups[d2_open_group % D2_MAX_GROUPS].top != d2_top)
 	{
 		d2_open_group = d2_group_serial++;
 		d2_open = 1;
@@ -131,6 +135,7 @@ static D2_CMD *D2_NewCommand(int ot, int type)
 		group->first = d2_cmd_serial;
 		group->count = 0;
 		group->ot = ot;
+		group->top = d2_top;
 	}
 
 	group = &d2_groups[d2_open_group % D2_MAX_GROUPS];
@@ -365,6 +370,16 @@ void D2_ResetTextLine(void)
 }
 
 // [A]
+void D2_SetGlyph(int tw, int th)
+{
+	D2_CMD *cmd;
+
+	cmd = &d2_cmds[(d2_cmd_serial - 1) % D2_MAX_COMMANDS];
+	cmd->glyph_w = (unsigned char)tw;
+	cmd->glyph_h = (unsigned char)th;
+}
+
+// [A]
 void D2_SetHud(int side)
 {
 	d2_hud = side;
@@ -389,6 +404,12 @@ int D2_HudSide(int x)
 float D2_HudViewWidth(void)
 {
 	return D2_HUD_W * wide_aspect;
+}
+
+// [A]
+void D2_SetOnTop(int on)
+{
+	d2_top = on != 0;
 }
 
 // [A]
@@ -763,15 +784,57 @@ static float D2_TextY(D2_CMD *cmd, float y)
 }
 
 // [A]
+// The image slot of a glyph (D2_SetGlyph) when it is filtered, and its place there; else -1.
+// NOTE: [A] psx-pc: the other filtered 2D takes its texture from half a texel in from the edges and stretches
+// that over the whole rectangle. Of a glyph this made the edges hard, and the texels of a narrow or low one
+// larger than those of a wide one. So a glyph is drawn from a copy with undrawn texels around it
+// (GetPsxGlyph; in the PSX fonts the next glyph is there).
+static int D2_FindGlyph(D2_CMD *cmd, int tpage, int *gu, int *gv)
+{
+	if (cmd->glyph_w == 0 || cmd->glyph_h == 0 || cmd->point || !gBilinearFiltering)
+		return -1;
+
+	return GetPsxGlyph(tpage, cmd->clut, cmd->v[0].u, cmd->v[0].v, cmd->glyph_w, cmd->glyph_h, gu, gv);
+}
+
+// [A]
+// The four corners (x, y a corner) of a glyph at gu, gv of its slot, half a texel out from its edges, where
+// the filter has faded them out; the texels are where the point sampled ones are.
+static void D2_GlyphCorners(D2_CMD *cmd, int gu, int gv, float *xy, float *u, float *t)
+{
+	float in[8];
+	float fx, fy;
+	int i;
+
+	memcpy(in, xy, sizeof(in));
+
+	for (i = 0; i < 4; i++)
+	{
+		fx = ((i & 1) ? cmd->glyph_w + 0.5f : -0.5f) / cmd->glyph_w;
+		fy = ((i & 2) ? cmd->glyph_h + 0.5f : -0.5f) / cmd->glyph_h;
+
+		xy[i * 2] = in[0] + (in[2] - in[0]) * fx + (in[4] - in[0]) * fy;
+		xy[i * 2 + 1] = in[1] + (in[3] - in[1]) * fx + (in[5] - in[1]) * fy;
+		u[i] = gu + cmd->glyph_w * fx;
+		t[i] = gv + cmd->glyph_h * fy;
+	}
+}
+
+// [A]
 // A polygon in the transparency trans with the part of its texture (PSX_TEX_*).
 static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int part)
 {
 	GrVertex gv[4];
+	float xy[8];
 	float u[4];
 	float t[4];
+	int glyph;
+	int tu, tv;
 	int i;
 
-	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point, part, cmd->image);
+	glyph = textured && cmd->count == 4 && cmd->image < 0 ? D2_FindGlyph(cmd, tpage, &tu, &tv) : -1;
+
+	D2_SetState(textured, trans, tpage, cmd->clut, cmd->point, part, glyph >= 0 ? glyph : cmd->image);
 
 	if (textured && cmd->image >= 0)
 		D2_ImageTexCoords(cmd->v, cmd->count, d2_filter == 1, u, t);
@@ -780,7 +843,16 @@ static void D2_DrawPolyPass(D2_CMD *cmd, int textured, int trans, int tpage, int
 
 	for (i = 0; i < cmd->count; i++)
 	{
-		D2_MakeVertex(&gv[i], cmd->subpixel ? cmd->xy[i * 2] : (float)cmd->v[i].x, D2_TextY(cmd, cmd->subpixel ? cmd->xy[i * 2 + 1] : (float)cmd->v[i].y), (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
+		xy[i * 2] = cmd->subpixel ? cmd->xy[i * 2] : (float)cmd->v[i].x;
+		xy[i * 2 + 1] = cmd->subpixel ? cmd->xy[i * 2 + 1] : (float)cmd->v[i].y;
+	}
+
+	if (glyph >= 0)
+		D2_GlyphCorners(cmd, tu, tv, xy, u, t);
+
+	for (i = 0; i < cmd->count; i++)
+	{
+		D2_MakeVertex(&gv[i], xy[i * 2], D2_TextY(cmd, xy[i * 2 + 1]), (cmd->flags & D2_GOURAUD) ? &cmd->v[i] : &cmd->v[0],
 			textured, cmd->flags & D2_SHADETEX, trans, textured ? u[i] : 0.0f, textured ? t[i] : 0.0f);
 	}
 
@@ -831,15 +903,20 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 	GrVertex gv[4];
 	float x, y;
 	float dw, dh;
+	float xy[8];
 	float u[4];
 	float t[4];
 	int w, h;
+	int glyph;
+	int tu, tv;
 	int i;
 
 	w = cmd->v[1].x;
 	h = cmd->v[1].y;
 
-	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part, -1);
+	glyph = sprite ? D2_FindGlyph(cmd, d2_tpage, &tu, &tv) : -1;
+
+	D2_SetState(sprite, trans, d2_tpage, cmd->clut, cmd->point, part, glyph);
 
 	x = cmd->subpixel ? cmd->xy[0] : (float)cmd->v[0].x;
 	y = cmd->subpixel ? cmd->xy[1] : (float)cmd->v[0].y;
@@ -853,12 +930,18 @@ static void D2_DrawRectPass(D2_CMD *cmd, int sprite, int trans, int part)
 	{
 		u[i] = (i & 1) ? cmd->v[0].u + w - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].u + (d2_filter == 1 ? 0.5f : 0.0f);
 		t[i] = (i & 2) ? cmd->v[0].v + h - (d2_filter == 1 ? 0.5f : 0.0f) : cmd->v[0].v + (d2_filter == 1 ? 0.5f : 0.0f);
+
+		xy[i * 2] = (i & 1) ? x + dw : x;
+		xy[i * 2 + 1] = (i & 2) ? y + dh : y;
 	}
+
+	if (glyph >= 0)
+		D2_GlyphCorners(cmd, tu, tv, xy, u, t);
 
 	// the corners as a POLY_FT4: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 	for (i = 0; i < 4; i++)
 	{
-		D2_MakeVertex(&gv[i], (i & 1) ? x + dw : x, D2_TextY(cmd, (i & 2) ? y + dh : y), &cmd->v[0], sprite, cmd->flags & D2_SHADETEX, trans,
+		D2_MakeVertex(&gv[i], xy[i * 2], D2_TextY(cmd, xy[i * 2 + 1]), &cmd->v[0], sprite, cmd->flags & D2_SHADETEX, trans,
 			sprite ? u[i] : 0.0f, sprite ? t[i] : 0.0f);
 	}
 
@@ -1101,18 +1184,27 @@ static void D2_Replay(unsigned int serial)
 
 // [A]
 // qsort order of the groups of a frame: the OT index from the highest (DrawOTag of a ClearOTagR
-// table), within one index the group added last first (addPrim links at the head).
+// table), within one index the group added last first (addPrim links at the head); those of
+// D2_SetOnTop after the others.
 static int D2_CompareGroups(const void *a, const void *b)
 {
 	unsigned int sa;
 	unsigned int sb;
 	int ota;
 	int otb;
+	int topa;
+	int topb;
 
 	sa = *(const unsigned int *)a;
 	sb = *(const unsigned int *)b;
 	ota = d2_groups[sa % D2_MAX_GROUPS].ot;
 	otb = d2_groups[sb % D2_MAX_GROUPS].ot;
+
+	topa = d2_groups[sa % D2_MAX_GROUPS].top;
+	topb = d2_groups[sb % D2_MAX_GROUPS].top;
+
+	if (topa != topb)
+		return topa - topb;
 
 	if (ota != otb)
 		return ota > otb ? -1 : 1;

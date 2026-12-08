@@ -100,6 +100,12 @@ extern float D2_HudViewWidth(void);
 extern void D2_AddFrame(int ot, int x, int y, int w, int h, unsigned int rgb);
 // [A] a sprite of the tw x th texels from u, v drawn x, y, w, h large
 extern void D2_AddSpriteF(int ot, int flags, float x, float y, float w, float h, int u, int v, int tw, int th, unsigned short clut, unsigned int rgb);
+// [A] the sprite or polygon (its corners in the PSX order) added last is a glyph of tw x th texels: filtered,
+// its texels keep their size and place and its edges are soft (D2_FindGlyph, draw2d.c)
+extern void D2_SetGlyph(int tw, int th);
+// [A] the primitives added from now on (1) are drawn over all the others of the frame but the D2_DRAWPRIM
+// ones, in the order of the OT among themselves: the menus over the HUD, as on the PC
+extern void D2_SetOnTop(int on);
 // the primitives added from now on are point sampled (1) or filtered as the 3D (0)
 extern void D2_SetPointSampled(int point);
 // the run of calls ends: the next call starts a new group

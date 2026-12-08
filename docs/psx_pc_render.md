@@ -112,6 +112,8 @@ The contracts wave 2 added:
 - `Engine/3dfx/gfxinit.h`: `gBilinearFiltering` (`[render] bilinearFiltering`).
 - With the bilinear filter the sky and the 2D take their texture coordinates half a texel in from
   the edges (the PSX texture pages hold many pictures).
+- A filtered glyph (`D2_SetGlyph`) is drawn from a copy with undrawn texels around it (`GetPsxGlyph`,
+  `tset.c`), as the glyphs of the PSX fonts touch each other: its edges are soft, its texels all of one size.
 
 Each package owns its files; nobody edits another package's files. Shared needs go into the report.
 
