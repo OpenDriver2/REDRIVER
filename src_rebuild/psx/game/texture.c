@@ -44,14 +44,16 @@ unsigned char tpageslots[15];			/* 0xBE4F8 */
 TEXINF *tpage_ids[128];					/* 0xBE508 */
 DVECTOR slot_tpagepos[15];				/* 0xBE708 */
 
-// [0x317b0] [D]
+// [0x317b0] [D] [A]
+// NOTE: [A] fills the textures the credits draw. The original writes 0x10000 bytes below them (0x1A3828,
+// 0x1A3836, 0x1A3850, inside credits_dct_vlc_table of CRED.BIN), so its credits have no logos.
 void InitTextureNames(void)
 {
 	if (gDoCredits == 1)
 	{
-		GetTextureDetails("DLOGO", &credits_dlogo_tex);
-		GetTextureDetails("GT", &credits_gt_tex);
-		GetTextureDetails("REFLEC", &credits_reflec_tex);
+		GetTextureDetails("DLOGO", &credits_background_texture);
+		GetTextureDetails("GT", &credits_logo_textures[1]);
+		GetTextureDetails("REFLEC", &credits_logo_textures[0]);
 	}
 }
 

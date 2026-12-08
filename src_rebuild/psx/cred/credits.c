@@ -22,6 +22,14 @@ struct CREDITS_INFO_PSX
 DR_SIZE(CREDITS_INFO_PSX, 8);
 /* ---- end of IDB types ---- */
 
+/* [A] the dfe bit of the SetDrawMode calls that have it 0: without interlace the PSX draws the same with
+   it, PsyCross takes 0 as drawing off the screen (the logos and the fade were not seen). */
+#ifdef PSX
+#define CREDITS_DFE		0
+#else
+#define CREDITS_DFE		1
+#endif
+
 /* Credit strings at 0x1A0000..0x1A1AB8, in address order. */
 static char asc_1A05C4[] = "...";
 static char credits_empty_text[] = "";
@@ -208,19 +216,14 @@ static int dword_1B3808 = 0;
 static int credits_texture_slots[2] = { 0, 0 };
 static unsigned char *credits_faces_data = 0;
 static int credits_scrollpos = 0;
-static TEXTURE_DETAILS credits_logo_textures[2];
+TEXTURE_DETAILS credits_logo_textures[2];	/* 0x1B3828, REFLEC, GT: see InitTextureNames */
 static int credits_screen_width = 0;
-static TEXTURE_DETAILS credits_background_texture;
+TEXTURE_DETAILS credits_background_texture;	/* 0x1B3850, DLOGO */
 static int credits_screen_width_step = 0;
 static int credits_mdec_slices_left = 0;
 static u_long *credits_mdec_output_buffer = 0;
 
 /* Local functions (forward declarations). */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-TEXTURE_DETAILS credits_reflec_tex;	/* 0x1A3828 */
-TEXTURE_DETAILS credits_gt_tex;	/* 0x1A3836 */
-TEXTURE_DETAILS credits_dlogo_tex;	/* 0x1A3850 */
 
 // [0x1A06B8] [D]
 void InitCredits(void)
@@ -448,7 +451,8 @@ void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fa
 	current->primptr = (char *)primptr + sizeof(DR_STP);
 }
 
-// [0x1A0D40] [D]
+// [0x1A0D40] [D] [A]
+// NOTE: [A] CREDITS_DFE.
 void DrawCreditsBackground(void)
 {
 	short width;
@@ -490,7 +494,7 @@ void DrawCreditsBackground(void)
 
 	/* the background texture page for the sprite, drawn before it */
 	mode = (DR_MODE *)(tile + 1);
-	SetDrawMode(mode, 0, 0, credits_background_texture.tpageid, 0);
+	SetDrawMode(mode, CREDITS_DFE, 0, credits_background_texture.tpageid, 0);
 	db3 = current;
 	addPrim(&db3->ot[1], mode);
 	db3->primptr = (char *)(mode + 1);
@@ -662,7 +666,8 @@ int DrawCreditsText(char *text, int y_pos, int pen)
 	return 1;
 }
 
-// [0x1A14D8] [D]
+// [0x1A14D8] [D] [A]
+// NOTE: [A] CREDITS_DFE.
 int DrawCreditsLogo(int logo, int y_pos)
 {
 	SPRT *primptr;
@@ -687,7 +692,7 @@ int DrawCreditsLogo(int logo, int y_pos)
 	primptr->h = texture->coords.v3 - texture->coords.v0;
 	primptr->clut = texture->clutid;
 	addPrim(&db->ot[5], primptr);
-	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, texture->tpageid, 0);
+	SetDrawMode((DR_MODE *)&primptr[1], CREDITS_DFE, 0, texture->tpageid, 0);
 	db2 = current;
 	addPrim(&db2->ot[5], &primptr[1]);
 	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
@@ -753,7 +758,8 @@ void ScrollCredits(void)
 	}
 }
 
-// [0x1A1830] [D]
+// [0x1A1830] [D] [A]
+// NOTE: [A] CREDITS_DFE.
 void DrawCreditsFade(int fade)
 {
 	int fade2;
@@ -798,7 +804,7 @@ void DrawCreditsFade(int fade)
 	primptr->x3 = 512;
 	primptr->y3 = 256;
 	addPrim(&db->ot[1], primptr);
-	SetDrawMode((DR_MODE *)&primptr[1], 0, 0, 64, 0);
+	SetDrawMode((DR_MODE *)&primptr[1], CREDITS_DFE, 0, 64, 0);
 	db2 = current;
 	addPrim(&db2->ot[1], &primptr[1]);
 	db2->primptr = (char *)((DR_MODE *)&primptr[1] + 1);
