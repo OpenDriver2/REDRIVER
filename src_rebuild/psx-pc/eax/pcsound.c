@@ -369,6 +369,11 @@ static void ListenerVelocity(float *x, float *y, float *z)
 // NOTE: [A] psx-pc: the camera is the PSX camera_position and the float inv_camera_matrix_f of the
 // drawing (game/testmath.h). Its view y points down (the PSX view space), so the top of the
 // listener is minus its y axis.
+// NOTE: [A] the changes are held back (StartFrame) only while this sends them: the original left
+// them held until the next frame (EndFrame, StartFrame at the end), and with OpenAL that holds the
+// whole context, the voices of the music too (eax/psxmusic.c, on the stream thread). While the
+// sound was paused (the fly-by, the pause, the window without focus) the notes started but their
+// volume and pitch did not change.
 void UpdateSound(void)
 {
 	CHANNEL_SAMPLE_DATA *info;
@@ -398,6 +403,8 @@ void UpdateSound(void)
 
 		SetEffectsVolume(FadeSoundCurrent);
 	}
+
+	SoundCalls.StartFrame();
 
 	Listener[1][0] = Listener[0][0];
 	Listener[1][1] = Listener[0][1];
@@ -487,7 +494,6 @@ void UpdateSound(void)
 	}
 
 	SoundCalls.EndFrame();
-	SoundCalls.StartFrame();
 }
 
 // [0x52615b] [D]
