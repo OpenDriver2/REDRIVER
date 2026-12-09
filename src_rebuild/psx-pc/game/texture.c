@@ -363,10 +363,8 @@ void ReloadIcons(void)
 {
 	RECT16 tp = MapRect;
 	RECT16 cluts = icons_clutpos;
-	ReportMode(0);
 	loadsectors(_primTab1, icons_sector, icons_nsectors);
 	LoadTPageAndCluts(&tp, &cluts, icons_tpage2send, _primTab1);
-	ReportMode(1);
 }
 
 // [0x52240] [D]

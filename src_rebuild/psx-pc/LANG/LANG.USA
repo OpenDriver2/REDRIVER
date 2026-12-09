@@ -175,10 +175,6 @@ CHECKPOINT
 SURVIVAL
 DIRT TRACK
 CARNAGE
-Hi-Score Options:
-View Tables
-Load Hi-Scores
-Save Hi-Scores
 flags
 Best Lap:
 Enter Name:
@@ -209,11 +205,6 @@ Easy
 Medium
 Hard
 Detail:
-Leaves
-Transparent Water
-Pedestrian Density
-Flat
-Full
 Stereo
 Quadraphonic
 Mono
@@ -266,11 +257,5 @@ Joystick Redefine
 Force feedback
 FMV
 Control
-Music Volume
-Sfx Volume
-Input device:
-Redefine
-Joystick
 YES
 NO
-NO MEMORY CARD

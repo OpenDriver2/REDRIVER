@@ -18,10 +18,8 @@ void SetGameTargetFromHighScore(unsigned int *target, int type, HISCORE_ENTRY *t
 {
 	unsigned int score;
 
-#ifndef PSX
 	if ( table == NULL )
 		return;
-#endif
 
 	score = table->score;
 	if ( type == 18 || type == GT_CARNAGE )	/* [A] Carnage */

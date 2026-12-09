@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "../hosttime.h"		/* [A] psx-pc: WaitFrame for VSync(0) in DrawGame */
+#include "../input.h"			/* [A] psx-pc: Input_ReadPad */
 #include "config.h"				/* [A] psx-pc: gDrawLensFlare */
 #include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
@@ -29,7 +30,6 @@ int num_active_cars;					/* 0x97030 */
 static unsigned int t0_18;				/* 0x9705C, static of StepSim */
 static char t1_19;						/* 0x97060, static of StepSim */
 static char t2_20;						/* 0x97061, static of StepSim */
-static void *oldsp_21;					/* 0x97064, static of StepSim */
 int gHudEnabled;						/* 0x97074 */
 int car_models_lump;					/* 0x97078 */
 int gPlayerSirenOn;						/* 0x97080 */
@@ -152,7 +152,7 @@ void ProcessLumps(char *lump_ptr)
 }
 
 // [0x2258c] [D] [A]
-// NOTE: [A] with USE_PC_FILESYSTEM the level file name is set first for loadsectorsPC, as
+// NOTE: [A] the level file name is set first for loadsectorsPC, as
 // REDRIVER2 does.
 void LoadGameLevel(void)
 {
@@ -161,9 +161,7 @@ void LoadGameLevel(void)
 	char *lump_ptr;
 
 	seated_pedestrian = 0;
-	ReportMode(0);
 
-#if USE_PC_FILESYSTEM
 	// [A] REDRIVER2: loadsectorsPC reads the sectors from this file
 	{
 		FILE *levFp;
@@ -177,7 +175,6 @@ void LoadGameLevel(void)
 		else
 			g_CurrentLevelFileName[0] = 0;
 	}
-#endif
 
 	sector = citylumps[GameLevel][0].x / CDSECTOR_SIZE;
 	nsectors = citylumps[GameLevel][0].y / CDSECTOR_SIZE;
@@ -201,7 +198,6 @@ void LoadGameLevel(void)
 		InitShadow();
 		InitTextureNames();
 	}
-	ReportMode(1);
 }
 
 // [0x230b0] [D] [A]
@@ -351,27 +347,28 @@ void nullsub_12(void)
 // [A]
 // NOTE: [A] waits SPLASH_FRAMES VSyncs as the original does, but a new press of cross ends
 // the wait, as REDRIVER2's ShowHiresScreens does.
+// NOTE: [A] psx-pc: the menu binds and the buttons that skip the videos (FMV/strplay.c), Enter and Esc too.
 static void WaitSplashScreen(void)
 {
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
+	PADRAW raw;
+	int buttons;
+	int held;
 	int i;
-	unsigned short held;
 
-	ReadControllers();
-	held = Pads[0].mapped;
+	held = -1;		// what is held already is no new press
 
 	for (i = 0; i < SPLASH_FRAMES; i++)
 	{
-		VSync(0);
-		ReadControllers();
+		ShowFrame2D(1, 1);
 
-		if ((Pads[0].mapped & ~held) & MPAD_CROSS)
+		Input_ReadPad(&raw, 1);
+		buttons = (unsigned short)~((raw.buttons[0] << 8) | raw.buttons[1]);
+
+		if (buttons & ~held & (MPAD_CROSS | MPAD_SELECT | MPAD_START | MPAD_TRIANGLE))
 			break;
 
-		held = Pads[0].mapped;
+		held = buttons;
 	}
-#endif
 }
 
 // [A] set by "-motel" on the command line (host_main.c): start straight in the motel room
@@ -386,10 +383,6 @@ int gStartLevel = -1;
 // [A] set by "-replay [n]" (host_main.c): play attract replay n, as REDRIVER2 -replay
 // plays a replay file (0: not set)
 int gStartReplay = 0;
-
-// [A] temporary: 1 skips the splash screens (CPRIGHT, GT, REF) for the step check runs
-// NOTE: temporary, for testing; set back to 0 or remove.
-#define TEMP_SKIP_SPLASH	1
 
 #define NUM_ATTRACT_REPLAYS	4	/* REPLAYS\ATTRACT1..4.R: the demo replays of the frontend (GT_DEMO 1..4) */
 
@@ -413,11 +406,13 @@ static int takearide_levels[8] = { 0, 0, 1, 1, 3, 5, 5, 7 };
 // "result" return value is uninitialized; main's result is unused.
 // NOTE: [A] the splash screens can be skipped with cross (WaitSplashScreen); the CPRIGHT wait
 // comes after the init calls instead of before them, so the controllers are read already.
+// NOTE: [A] psx-pc: no splash screens with -motel, -mission and -replay (the checks).
 // NOTE: [A] psx-pc: the PSX system, GPU, GTE, CD, SPU and memory card set-up calls are left out
 // (the PC platform, stages 3-6); the host main() is in host_main.c.
 // NOTE: psx-pc: the PSX stack calls (SetSp / GetSp) are left out.
 int driver_main(void)
 {
+	int splash;
 	int i;
 
 	__stacksize = 0x4000;
@@ -438,9 +433,11 @@ int driver_main(void)
 	// [A] psx-pc: SsSetSerialVol(0, 0, 0); left out
 	// [A] psx-pc: SpuInit(); left out
 
-#if !TEMP_SKIP_SPLASH
-	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
-#endif
+	splash = !gStartInMotel && gStartMission < 0 && gStartReplay == 0;
+	gLoadingScreenVSync = 1;
+
+	if (splash)
+		ShowLoadingScreen("GFX\\CPRIGHT.TIM", 1);
 
 	// [A] psx-pc: InitGeom(); left out
 	// [A] psx-pc: SetGeomOffset(256, 120); left out
@@ -451,22 +448,22 @@ int driver_main(void)
 	Init_FileSystem();
 	InitSound();
 
-#if !TEMP_SKIP_SPLASH
-	WaitSplashScreen();
-	ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
-	// [A] psx-pc: SetDispMask(0); left out
-	ShowLoadingScreen("GFX\\GT.TIM", 1);
-	WaitSplashScreen();
-	ShowLoadingScreen("GFX\\GT.TIM", 2);
-	// [A] psx-pc: SetDispMask(0); left out
-	ShowLoadingScreen("GFX\\REF.TIM", 1);
-	WaitSplashScreen();
-	ShowLoadingScreen("GFX\\REF.TIM", 2);
-	// [A] psx-pc: SetDispMask(0); left out
-#endif
+	if (splash)
+	{
+		WaitSplashScreen();
+		ShowLoadingScreen("GFX\\CPRIGHT.TIM", 2);
+		// [A] psx-pc: SetDispMask(0); left out
+		ShowLoadingScreen("GFX\\GT.TIM", 1);
+		WaitSplashScreen();
+		ShowLoadingScreen("GFX\\GT.TIM", 2);
+		// [A] psx-pc: SetDispMask(0); left out
+		ShowLoadingScreen("GFX\\REF.TIM", 1);
+		WaitSplashScreen();
+		ShowLoadingScreen("GFX\\REF.TIM", 2);
+		// [A] psx-pc: SetDispMask(0); left out
+	}
 
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-	CheckMemoryCards();
+	gLoadingScreenVSync = 0;
 
 	// NOTE: [A] -unlockall: all cities open (Take a Ride, the driving games) and all cheats open,
 	// as the end of the game does (GT_RENDER 70..73 in GameStart), like REDRIVER2's unlockAll;
@@ -487,10 +484,7 @@ int driver_main(void)
 		MLADDER_ROOM_PSX room;
 
 		memset(&room, 0, sizeof(room));
-		ReInitSystem();
 		GameLevel = 0;
-		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
-		LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 		DoFlat(&room);
 	}
 
@@ -503,7 +497,6 @@ int driver_main(void)
 	{
 		int takearide = gStartMission >= 120 && gStartMission <= 127;
 
-		ReInitSystem();
 		gCurrentMissionNumber = gStartMission;
 		GameType = gStartGameType >= 0 ? gStartGameType : (takearide ? GT_TAKEARIDE : GT_MISSION);
 		if (gStartLevel >= 0)
@@ -512,7 +505,6 @@ int driver_main(void)
 			GameLevel = takearide_levels[gStartMission - 120];
 		else if (IS_CARNAGE_MISSION(gStartMission))
 			GameLevel = GetCarnageLevel(gStartMission);
-		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 		if (IS_CARNAGE_MISSION(gStartMission))
 		{
 			GameType = GT_CARNAGE;
@@ -528,11 +520,9 @@ int driver_main(void)
 	// -replay (which takes a replay file); the frontend follows when it ends; for testing.
 	if (gStartReplay >= 1 && gStartReplay <= NUM_ATTRACT_REPLAYS)
 	{
-		ReInitSystem();
 		GameType = GT_DEMO;
 		GameLevel = 0;
 		gCurrentMissionNumber = gStartReplay;
-		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 		GameStart();
 	}
 
@@ -541,8 +531,6 @@ int driver_main(void)
 	PlayRender(0);
 	// [A] psx-pc: SetSp(sp); left out
 
-	ReInitSystem();
-	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 	DoFrontEnd();
 
 	return 0;
@@ -577,7 +565,6 @@ void RenderGame(void)
 	InitFrustrumMatrix();
 	SetFrustrumMatrix();
 	Set_Inv_CameraMatrix();
-	SetCameraVector();
 	DrawMap();
 	if (GameLevel == 5 && camera_position.vz < -445000 && camera_position.vx > -123000)
 		DrawLevel5FixedMesh();
@@ -713,15 +700,6 @@ int DrawGame(void)
 	WaitFrame(1);	/* VSync(0) */
 
 	return ++FrameCnt;
-#if 0 // the PSX code
-	SwapDrawBuffers();
-	ReadInput();
-	RenderGame();
-	FadeGameScreen(0, 8);
-	VSync(0);
-	DrawSync(0);
-	return ++FrameCnt;
-#endif
 }
 
 // [0x26040] [D]

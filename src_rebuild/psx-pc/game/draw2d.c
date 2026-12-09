@@ -34,7 +34,6 @@
 #define D2_CMD_SPRITE		3
 #define D2_CMD_DRAWMODE		4
 #define D2_CMD_DRAWAREA		5
-#define D2_CMD_CALLBACK		6
 #define D2_CMD_FRAME		7
 
 #define D2_HUD_W			640		// the PC HUD (D2_SetHud)
@@ -65,8 +64,6 @@ typedef struct D2_CMD
 	float text_aspect;			// 0: not a glyph
 	unsigned char glyph_w;		// D2_SetGlyph, 0: not a glyph
 	unsigned char glyph_h;
-	void (*func)(void *data);
-	void *data;
 } D2_CMD;
 
 typedef struct D2_GROUP
@@ -328,16 +325,6 @@ void D2_AddDrawArea(int ot, int x, int y, int w, int h)
 	cmd->v[0].y = (short)y;
 	cmd->v[1].x = (short)w;
 	cmd->v[1].y = (short)h;
-}
-
-// [A]
-void D2_AddCallback(int ot, void (*func)(void *data), void *data)
-{
-	D2_CMD *cmd;
-
-	cmd = D2_NewCommand(ot, D2_CMD_CALLBACK);
-	cmd->func = func;
-	cmd->data = data;
 }
 
 // [A]
@@ -1100,10 +1087,6 @@ static void D2_DrawCommand(D2_CMD *cmd)
 			break;
 		case D2_CMD_FRAME:
 			D2_DrawFrameRect(cmd);
-			break;
-		case D2_CMD_CALLBACK:
-			if (cmd->func)
-				cmd->func(cmd->data);
 			break;
 	}
 }

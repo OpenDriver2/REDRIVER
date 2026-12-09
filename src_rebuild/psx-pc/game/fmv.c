@@ -10,8 +10,6 @@
 #include "../config.h"	/* [A] psx-pc: gAllowFMV */
 #include "FMV/strplay.h"	/* [A] psx-pc: the STR player */
 
-#define NFMV_LOAD_ADDR		0xFF800					/* NFMV.EXE is loaded here (IDB nfmv_load_addr) ... */
-#define NFMV_EXEC_ADDR		(NFMV_LOAD_ADDR + 0x10)	/* ... its EXEC header follows (IDB nfmv_exec) */
 
 #define NUM_RENDERS			75
 #define RENDER_LINES_NTSC	240			/* the screen lines of the discs' players */
@@ -34,28 +32,6 @@ static const int render_frames[NUM_RENDERS] =
 	475, 4305, 475, 4305, 160, 660, 0, 0, 0, 0,
 	1500, 1500, 1500, 2284, 2500,
 };
-
-// [0x6D56C] [D]
-void ReInitSystem(void)
-{
-	// TODO: psx-pc stage 4 - the PC drawing / platform; the PSX code is kept below
-#if 0
-	StopCallback();
-	ResetCallback();
-	SetVideoMode(0);
-	InitGeom();
-	SetGeomOffset(256, 120);
-	scr_z = 256;
-	SetGeomScreen(256);
-	MemCardInit(1);
-	InitControllers();
-	CdInit();
-	InitSound();
-	SetMasterVolume(gMasterVolume);
-	SetXMVolume(gMusicVolume);
-	InitMissionLadder();
-#endif
-}
 
 // [0x6D610] [D] [A]
 // NOTE: D1 passes the render number itself as Exec's argv pointer (the PC
@@ -93,19 +69,4 @@ void PlayRender(int render)
 	FS_FixPathSlashes(filename);
 
 	PlaySTR(filename, RENDER_LINES_PAL, last, keep);
-#if 0 // the PSX code
-	StopAllChannels();
-	FreeXM();
-	SpuQuit();
-#ifdef PSX
-	Loadfile("NFMV\\NFMV.EXE", PSX_RAM(NFMV_LOAD_ADDR));
-	EnterCriticalSection();
-	FlushCache();
-	ExitCriticalSection();
-	Exec((struct EXEC *)PSX_RAM(NFMV_EXEC_ADDR), 1, (char **)render);
-#else
-	// [A] NFMV.EXE is a PlayStation program; the host build has no FMV player yet
-	(void)render;
-#endif
-#endif
 }

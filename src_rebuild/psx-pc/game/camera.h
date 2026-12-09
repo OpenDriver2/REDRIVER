@@ -54,20 +54,8 @@ extern int FBid;                                                                
 extern IMATRIX inv_camera_matrix;                                                /* 0xBBE84 */
 extern IMATRIX camera_matrix;                                                    /* 0xBBEA4 */
 extern IVECTOR flyby_positions[40];                                              /* 0xC71EC */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_F4 flyby_bar_bottom[2];                                             /* 0xC746C */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_F4 flyby_bar_top[2];                                                /* 0xC749C */
-#endif
 extern IVECTOR flyby_angles[41];                                                 /* 0xC74CC */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_GT4 flyby_fade_tpage[2];                                            /* 0xC775C */
-#endif
 extern IVECTOR flyby_angle;                                                      /* 0xC77C4 */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_G4 flyby_fade[2];                                                   /* 0xC77E4 */
-#endif
 
 void ModifyCamera(void);                                                        /* 0x22168 */
 int CameraCollisionCheck(void);                                                 /* 0x3C998 */

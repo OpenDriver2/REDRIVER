@@ -259,22 +259,6 @@ static int cityselect__losang_choosefunc(void)
 		gCurrentMissionNumber = 124;
 	}
 	return 1;
-#if 0 // the PSX code
-	if ( GameType == GT_SURVIVAL )
-	{
-		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
-	}
-	else
-	{
-		EndFrame();
-		DrawSync(0);
-		VSync(0);
-		FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
-		SetDispMask(0);
-		gCurrentMissionNumber = 124;
-	}
-	return 1;
-#endif
 }
 
 // [0x1C46FC] [D]
@@ -335,47 +319,6 @@ void SetupCityPictures(void)
 		FE_SetQuad(&cityselect_citypics[i], 160, cityselect_pic_y[i], &info, 0);
 	}
 	cityselect_curcitypic = cityselect_citypics;
-#if 0 // the PSX code
-	int i;
-	POLY_FT4 *poly;
-	char **name;
-	TEXTURE_DETAILS info;
-
-	i = 0;
-	poly = cityselect_citypics;
-	name = cityselect_picnames;
-	do
-	{
-		frontend__GetTextureDetails(*name, &info);
-		setPolyFT4(poly);
-		poly->r0 = 0x80;
-		poly->g0 = 0x80;
-		poly->b0 = 0x80;
-		poly->x0 = 160;
-		poly->y0 = cityselect_pic_y[i];
-		poly->x1 = info.coords.u1 - info.coords.u0 + 161;
-		poly->x2 = 160;
-		poly->y1 = cityselect_pic_y[i];
-		poly->y2 = cityselect_pic_y[i] + 1 + info.coords.v2 - info.coords.v0;
-		poly->x3 = info.coords.u1 - info.coords.u0 + 161;
-		poly->y3 = cityselect_pic_y[i] + 1 + info.coords.v2 - info.coords.v0;
-		poly->tpage = info.tpageid;
-		poly->clut = GetClut(960, info.clutid + 256);
-		poly->u0 = info.coords.u0;
-		poly->v0 = info.coords.v0;
-		poly->u1 = info.coords.u1;
-		poly->v1 = info.coords.v1;
-		poly->u2 = info.coords.u2;
-		poly->v2 = info.coords.v2;
-		poly->u3 = info.coords.u3;
-		poly->v3 = info.coords.v3;
-		++name;
-		++i;
-		++poly;
-	}
-	while ( i < 4 );
-	cityselect_curcitypic = cityselect_citypics;
-#endif
 }
 
 // [0x1C49C8] [D] [A]
@@ -384,7 +327,4 @@ void SetupCityPictures(void)
 void DrawCityPicture(void)
 {
 	FE_AddQuad(2, cityselect_curcitypic);
-#if 0 // the PSX code
-	addPrimOT(current->ot, 2, cityselect_curcitypic);
-#endif
 }

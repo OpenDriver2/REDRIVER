@@ -80,7 +80,6 @@ extern int saved_game_over;                                                     
 extern int lightning;                                                           /* 0x96980 */
 extern short gCameraYawOffset;                                                  /* 0x96A68 */
 extern int MaxPlayerDamage;                                                     /* 0x96E7C */
-extern unsigned int gSavedSp;                                                   /* 0x97068 */
 extern int gMissionCompleted;                                                   /* 0x970A8 */
 extern int gSinkingTimer;                                                       /* 0x970DC */
 extern int gTrainingDemoShown;                                                  /* 0x97110 */

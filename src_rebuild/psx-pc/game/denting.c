@@ -12,26 +12,11 @@
 
 
 /* The zone tables per level: all point into the denting overlay (DT?.BIN, game/system.h). */
-#ifdef PSX
-DENT_ZONE_VERTS *DentingPlayerZoneVerts[8] = {
-	PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts,
-	PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts, PlayerCarZoneVerts };	/* 0x8a6bc */
-DENT_ZONE_VERTS *DentingCarZoneVerts[8] = {
-	CarZoneVerts, CarZoneVerts, CarZoneVerts, CarZoneVerts,
-	CarZoneVerts, CarZoneVerts, CarZoneVerts, CarZoneVerts };							/* 0x8a6dc */
-DENT_ZONE_POLYS *DentingPlayerZonePolys[8] = {
-	PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys,
-	PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys, PlayerCarZonePolys };	/* 0x8a6fc */
-DENT_ZONE_POLYS *DentingCarZonePolys[8] = {
-	CarZonePolys, CarZonePolys, CarZonePolys, CarZonePolys,
-	CarZonePolys, CarZonePolys, CarZonePolys, CarZonePolys };							/* 0x8a71c */
-#else
 // NOTE: [A] the overlay is a runtime buffer on the PC; InitialiseDenting fills the tables.
 DENT_ZONE_VERTS *DentingPlayerZoneVerts[8];		/* 0x8a6bc */
 DENT_ZONE_VERTS *DentingCarZoneVerts[8];		/* 0x8a6dc */
 DENT_ZONE_POLYS *DentingPlayerZonePolys[8];		/* 0x8a6fc */
 DENT_ZONE_POLYS *DentingCarZonePolys[8];		/* 0x8a71c */
-#endif
 
 /* the spin of a lost hubcap; LoseHubcap copies 16 bytes, the words after it are not used */
 static SVECTOR hubcapSpinAngles = { 0, 0, 10, 0 };	/* 0x96A8C */
@@ -61,7 +46,6 @@ void InitialiseDenting(void)
 	int model;
 	int i;
 
-#ifndef PSX
 	for (i = 0; i < 8; i++)
 	{
 		DentingPlayerZoneVerts[i] = PlayerCarZoneVerts;
@@ -69,7 +53,6 @@ void InitialiseDenting(void)
 		DentingPlayerZonePolys[i] = PlayerCarZonePolys;
 		DentingCarZonePolys[i] = CarZonePolys;
 	}
-#endif
 
 	if (gInMotel == 1)
 		return;
@@ -229,13 +212,6 @@ void DentCar(int id)
 	}
 }
 
-// [0x3EAE0] [D]
-void ResetPlayerDenting(void)
-{
-	CreateDentableCar(0, 0);
-	ResetHubcaps();
-}
-
 // [0x3EB0C] [D]
 // NOTE: D1 takes the car id and the model; it clears the HD damage (the player's own dump for
 // id 0) and always resets the damage. The vertex copy keeps the old pad (damage) halfwords.
@@ -315,18 +291,6 @@ HUBCAP *InitHubcap(void)
 	gHubcap.Offset[3].vx = -205;
 	gHubcap.Offset[3].vy = 20;
 	gHubcap.Offset[3].vz = -275;
-
-	return &gHubcap;
-}
-
-// [0x3ED58] [D]
-// NOTE: the return value is a leftover register.
-HUBCAP *ResetHubcaps(void)
-{
-	gHubcap.Present[0] = 1;
-	gHubcap.Present[1] = 1;
-	gHubcap.Present[2] = 1;
-	gHubcap.Present[3] = 1;
 
 	return &gHubcap;
 }

@@ -15,7 +15,7 @@
 #include "testmath.h"
 
 /* [A] psx-pc: the GTE of the step is the integer current matrix of the I functions at the end
-   of this file; the GTE code of the drawing waits under #if 0 for stage 4. */
+   of this file. */
 
 // [0x24370] [D]
 // NOTE: psx-pc: I prefix, the name of the PC float version.
@@ -101,69 +101,6 @@ static void DrawLcir(int x, int y, int z, int *mac, int *ir)
 	}
 }
 
-// [0x26794] [D] [A]
-// NOTE: SetCameraVector keeps camera_position in the GTE far-colour registers RFC/GFC/BFC
-// and the colour matrix holds the inverse camera matrix, so gte_lcir turns pos - camera
-// into view space; the result is the translation, the matrix the rotation.
-// NOTE: [A] psx-pc: the GTE of the drawing: the far colour is camera_position and the colour matrix
-// inv_camera_matrix (DrawLcir) as SetCameraVector / Set_Inv_CameraMatrix load them each frame. The
-// rotation and translation are not loaded: the PC drawing takes its transform from its callers
-// (SetModelDrawObject, BeginGlideModel), so matrix is not used.
-int Apply_InvCameraMatrixAndSetMatrix(IVECTOR *pos, IMATRIX *matrix)
-{
-	int mac[3];
-	int ir[3];
-
-	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
-	(void)matrix;
-	return ir[2];
-#if 0
-	MTC2(pos->vx - CFC2(21), 9);
-	MTC2(pos->vy - CFC2(22), 10);
-	MTC2(pos->vz - CFC2(23), 11);
-	gte_lcir();
-	gte_SetRotMatrix(matrix);
-	CTC2(MFC2(9), 5);
-	CTC2(MFC2(10), 6);
-	CTC2(MFC2(11), 7);
-	return MFC2_S(11);
-#endif
-}
-
-// [0x2680C] [D] [A]
-// NOTE: as Apply_InvCameraMatrixAndSetMatrix without loading a rotation matrix.
-// NOTE: [A] psx-pc: see Apply_InvCameraMatrixAndSetMatrix.
-int Apply_InvCameraMatrixSetTrans(IVECTOR *pos)
-{
-	int mac[3];
-	int ir[3];
-
-	DrawLcir(pos->vx - camera_position.vx, pos->vy - camera_position.vy, pos->vz - camera_position.vz, mac, ir);
-	return ir[2];
-#if 0
-	MTC2(pos->vx - CFC2(21), 9);
-	MTC2(pos->vy - CFC2(22), 10);
-	MTC2(pos->vz - CFC2(23), 11);
-	gte_lcir();
-	CTC2(MFC2(9), 5);
-	CTC2(MFC2(10), 6);
-	CTC2(MFC2(11), 7);
-	return MFC2_S(11);
-#endif
-}
-
-// [0x2C53C] [D] [A]
-// NOTE: the original writes camera_position into the GTE far-colour registers
-// with ctc2 21/22/23 (gte_ldfc); FrustrumCheck reads them back with gte_stfc.
-// NOTE: [A] psx-pc: nothing to load; the drawing reads camera_position itself (it does not change
-// between SetCameraVector and the drawing of the frame).
-void SetCameraVector(void)
-{
-#if 0
-	gte_ldfc(&camera_position);
-#endif
-}
-
 // [0x2C564] [D] [A]
 // NOTE: [A] psx-pc: gte_ldlvl / gte_lcir / gte_stlvl with the drawing's colour matrix (DrawLcir):
 // the components are cut to shorts, the result is IR1..3 (limited to shorts).
@@ -177,11 +114,6 @@ void Apply_Inv_CameraMatrix(IVECTOR *v)
 	v->vx = ir[0];
 	v->vy = ir[1];
 	v->vz = ir[2];
-#if 0
-	gte_ldlvl(v);
-	gte_lcir();
-	gte_stlvl(v);
-#endif
 }
 
 // [0x4EA40] [D]
@@ -543,13 +475,6 @@ void ISetTransVector(int x, int y, int z)
 	gteTrans[0] = x;
 	gteTrans[1] = y;
 	gteTrans[2] = z;
-}
-
-// [A]
-// NOTE: PsyQ SetTransMatrix: the current translation from m->t.
-void ISetTransMatrix(IMATRIX *m)
-{
-	ISetTransVector(m->t[0], m->t[1], m->t[2]);
 }
 
 /* the GTE MVMVA sum of one row: (tr << 12) + row * v, 64-bit, then >> 12 when sf is set */

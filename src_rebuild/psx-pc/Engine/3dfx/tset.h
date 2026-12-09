@@ -1,7 +1,7 @@
 /*
  * Engine/3dfx/tset.h - globals and functions of Engine/3dfx/tset.c used by other files
  *
- * psx-pc: the PC texture sets are left out (tset.c keeps them under #if 0); [A] the PSX texture
+ * psx-pc: the PC texture sets are left out; [A] the PSX texture
  * pages and CLUTs.
  */
 
@@ -9,19 +9,6 @@
 #define ENGINE_3DFX_TSET_H
 
 #include "sdk_types.h"		// [A] psx-pc: RECT16
-
-#if 0 // [A] psx-pc: the PC texture sets
-// globals
-extern TextureSet TextureSlots[];
-extern char gUsedTSets[1024][70];
-
-// functions
-extern void AddTextureSet16(int tset, void *data);
-extern void AddTextureSet8(int Parent, char *ParentData, char *ChildData);
-extern void CheckUnpackRegionTSets(void);
-extern void InitTextureSpace(void);
-extern void ReplaceTextureSet(int num, void *tmem);
-#endif
 
 // [A] psx-pc: the PSX texture pages and CLUTs (tset.c)
 #define PSX_TPAGE_COUNT		32		// page areas of 64 x 256 halfwords: tpage & 0x1F

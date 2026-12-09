@@ -235,10 +235,6 @@ enum GameStrId
 	GTXT_TableSurvival,
 	GTXT_TableDirtTrack,
 	GTXT_TableCarnage,
-	GTXT_HiScoreOptionsTitle,
-	GTXT_ViewTables,
-	GTXT_LoadHiScores,
-	GTXT_SaveHiScores,
 	GTXT_NumFlags,
 	GTXT_BestLap,
 
@@ -281,11 +277,6 @@ enum GameStrId
 
 	// frontend/details.c
 	GTXT_DetailTitle,
-	GTXT_Leaves,
-	GTXT_TransparentWater,
-	GTXT_PedestrianDensity,
-	GTXT_Flat,
-	GTXT_Full,
 
 	// frontend/pcoptions.c
 	GTXT_Stereo,
@@ -347,19 +338,9 @@ enum GameStrId
 	GTXT_FMV,
 	GTXT_Control,
 
-	// flat/options.c
-	GTXT_MusicVolumePSX,
-	GTXT_SfxVolume,
-	GTXT_InputDeviceTitle,
-	GTXT_Redefine,
-	GTXT_Joystick,
-
 	// flat/exit.c
 	GTXT_ExitYes,
 	GTXT_ExitNo,
-
-	// overlay_mcard/card.c
-	GTXT_NoMemoryCard,
 
 	GTXT_COUNT
 };

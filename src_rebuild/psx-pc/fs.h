@@ -13,7 +13,7 @@ extern "C" {
 void FS_FixPathSlashes(char *pathbuff);
 
 /* Set by redriver2_psxpc.cpp from [fs] dataFolder in config.ini;
-   defined in game/system.c for the USE_PC_FILESYSTEM build. */
+   defined in game/system.c. */
 extern char gDataFolder[64];
 
 #ifdef __cplusplus

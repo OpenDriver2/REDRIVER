@@ -1101,7 +1101,6 @@ void InitPlayerCarPosition(void)
 		TempBuildHandlingMatrix(&car_data[0], 0);
 	}
 
-#ifndef PSX
 	// [A] as REDRIVER2: -startpos <x> <z> overrides the start position
 	if (gStartPosX != 0 || gStartPosZ != 0)
 	{
@@ -1112,7 +1111,6 @@ void InitPlayerCarPosition(void)
 		InitCarPhysics(&car_data[0], (LONGVECTOR *)&start);
 		TempBuildHandlingMatrix(&car_data[0], 0);
 	}
-#endif
 
 	camera_position.vx = car_data[0].location.vx;
 	camera_position.vy = -car_data[0].location.vy - START_CAMERA_HEIGHT;

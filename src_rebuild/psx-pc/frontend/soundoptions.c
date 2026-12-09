@@ -103,23 +103,6 @@ static int sound_saved_reverb;		/* [A] psx-pc */
 static int sound_saved_doppler;
 static int sound_saved_speakers;
 
-/* [0x6C020] [D]
-   NOTE: guessed name - pause menu item select/unselect handler (menu table 0x8c3bc..) */
-void musicvolume_selfunc(void)
-{
-	VolumeSlider = 2;
-}
-
-/* [0x6C030] [D]
-   NOTE: guessed name - pause menu item select/unselect handler (menu table 0x8c3bc..) */
-void musicvolume_unselfunc(void)
-{
-	VolumeSlider = 0;
-	ActiveMenuText[ActiveMenuItem].r = 255;
-	ActiveMenuText[ActiveMenuItem].g = 255;
-	ActiveMenuText[ActiveMenuItem].b = 255;
-}
-
 /* [0x1C35F4] [D]
    NOTE: frontend menu handler; name from Driver PC, matched through the PSX menu table item order. */
 void options__audio_selfunc(int flag)
@@ -405,53 +388,6 @@ int UpdateVolumeSliders(void)
 		return knob->v[2].v - knob->v[0].v + 200;
 	}
 	return result;
-#if 0 // the PSX code
-	int result = force_volume_slider_update;
-	int offset;
-
-	if (effectsSliderActive || result)
-	{
-		slider_bar[0].x0 = 226;
-		slider_bar[0].y0 = 225;
-		slider_bar[0].y1 = 225;
-		slider_bar[0].x2 = 226;
-		slider_knob[0].y0 = 225;
-		slider_knob[0].y1 = 225;
-		slider_bar[0].x1 = slider_bar[0].u1 - slider_bar[0].u0 + 226;
-		slider_bar[0].y2 = slider_bar[0].v2 - slider_bar[0].v0 + 225;
-		slider_bar[0].x3 = slider_bar[0].x1;
-		slider_bar[0].y3 = slider_bar[0].y2;
-		slider_knob[0].y2 = slider_knob[0].v2 - slider_knob[0].v0 + 225;
-		offset = ((gMasterVolume + 10000) * (((slider_bar[0].u1 - slider_bar[0].u0) << 12) / 10000)) >> 12;
-		slider_knob[0].x1 = offset + slider_knob[0].u1 - slider_knob[0].u0 + 227;
-		slider_knob[0].x0 = offset + 227;
-		slider_knob[0].x2 = offset + 227;
-		slider_knob[0].x3 = slider_knob[0].x1;
-		slider_knob[0].y3 = slider_knob[0].y2;
-	}
-	if (musicSliderActive || result)
-	{
-		slider_bar[1].x0 = 226;
-		slider_bar[1].y0 = 200;
-		slider_bar[1].y1 = 200;
-		slider_bar[1].x2 = 226;
-		slider_knob[1].y0 = 200;
-		slider_knob[1].y1 = 200;
-		slider_bar[1].x1 = slider_bar[1].u1 - slider_bar[1].u0 + 226;
-		slider_bar[1].y2 = slider_bar[1].v2 - slider_bar[1].v0 + 200;
-		slider_bar[1].x3 = slider_bar[1].x1;
-		slider_bar[1].y3 = slider_bar[1].y2;
-		slider_knob[1].y2 = slider_knob[1].v2 - slider_knob[1].v0 + 200;
-		offset = ((gMusicVolume + 10000) * (((slider_bar[1].u1 - slider_bar[1].u0) << 12) / 10000)) >> 12;
-		slider_knob[1].x0 = offset + 227;
-		slider_knob[1].x1 = offset + slider_knob[1].u1 - slider_knob[1].u0 + 227;
-		slider_knob[1].x2 = offset + 227;
-		slider_knob[1].x3 = slider_knob[1].x1;
-		slider_knob[1].y3 = slider_knob[1].y2;
-		return slider_knob[1].v2 - slider_knob[1].v0 + 200;
-	}
-	return result;
-#endif
 }
 
 /* [0x1C6C3C] [D]

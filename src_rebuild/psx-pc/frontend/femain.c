@@ -8,9 +8,7 @@
    is not rebuilt as data. */
 
 #include <stddef.h>
-#ifndef PSX
 // [A] psx-pc: no PsyCross (#include "PsyX/PsyX_public.h")
-#endif
 #include "frontend.h"
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
@@ -134,48 +132,11 @@ int InitFrontend(void)
 	gPracticeMode = 0;
 	StopPadVibration();
 	FreeXM();
-	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	SetFEDrawMode();
 	LoadFrontendScreens();
 	InitFrontendSound();
 	LoadedLevel = 255;
 	return 255;
-#if 0 // the PSX code
-	RECT16 rect;
-
-	EnableDisplay();
-	DrawSync(0);
-	VSync(0);
-	gInFrontend = 1;
-	gPracticeMode = 0;
-	SetDispMask(0);
-	StopPadVibration();
-	FreeXM();
-	/* NOTE: the IDA argument is shown as the string "Undercover" because
-	   0x1C0000 is also the first frontend string; the disassembly passes
-	   the raw address 0x1C0000 as the load destination. */
-	LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-	SetFEDrawMode();
-	DrawSync(0);
-	EnableDisplay();
-	rect.w = 320;
-	rect.x = 0;
-	rect.y = 0;
-	rect.h = 512;
-	ClearImage(&rect, 0, 0, 0);
-	DrawSync(0);
-	LoadFrontendScreens();
-	InitFrontendSound();
-	DrawSync(0);
-	VSync(0);
-	ClearOTagR((u_long *)MPBuff[0].ot, 4224);
-	ClearOTagR((u_long *)MPBuff[1].ot, 4224);
-	SetDispMask(1);
-	LoadedLevel = 255;
-	return 255;
-#endif
 }
 
 /* [0xE6F98] [D]
@@ -277,32 +238,10 @@ void StartDemoGame(void)
 /* [0x1C11E4] [D] [A] */
 // NOTE: [A] psx-pc: the frame is shown on the PC device (game/system.c ShowFrame2D: the 2D of the
 // frame by game/draw2d.c, after the vertical blank of VSync(0)); the PSX double buffer and
-// ordering table are kept below. fe_keep_frame: the frame is drawn over the last one shown.
+// ordering table are left out. fe_keep_frame: the frame is drawn over the last one shown.
 void EndFrame(void)
 {
 	ShowFrame2D(1, fe_keep_frame);
-#if 0 // the PSX code
-	DB *old;
-	DB *new_db;
-	OTTYPE *ot;
-
-	DrawSync(0);
-	VSync(0);
-	PutDispEnv(&current->disp);
-	PutDrawEnv(&current->draw);
-	old = last;
-	new_db = current;
-	last->primptr = last->primtab;
-	ot = new_db->ot;
-	current = old;
-	last = new_db;
-	DrawOTag((u_long *)(ot + 16));	/* ot[16] still points at ot[15] since the 4224-entry clear */
-	ClearOTagR(current->ot, 16);
-	/* NOTE: [A] PsyCross needs an explicit EndScene to present the OT primitives. */
-#ifndef PSX
-	PsyX_EndScene();
-#endif
-#endif
 }
 
 /* [0x1C1270] [D] [A]
@@ -342,73 +281,6 @@ void SetupBackgroundPolys(void)
 	/* MCARICO3 highlight */
 	frontend__GetTextureDetails("MCARICO3", &info);
 	FE_SetQuad(&main_bgpolys[6][2], polyitems[7].x, polyitems[7].y, &info, D2_SEMITRANS);
-#if 0 // the PSX code
-	TEXTURE_DETAILS info;
-	POLY_FT4 *p;
-	FE_POLY *item;
-	int i;
-
-	for (i = 0; i < 7; ++i)
-	{
-		item = &polyitems[i + 1];
-		frontend__GetTextureDetails(item->text, &info);
-		p = &main_bgpolys[i][0];
-		setPolyFT4(p);
-		setSemiTrans(p, 1);
-		setRGB0(p, 128, 128, 128);
-		setXYWH(p, item->x, item->y, info.coords.u1 - info.coords.u0 + 1, info.coords.v2 - info.coords.v0 + 1);
-		p->tpage = info.tpageid;
-		p->clut = GetClut(960, info.clutid + 256);
-		setUV4(p, info.coords.u0, info.coords.v0, info.coords.u1, info.coords.v1,
-			info.coords.u2, info.coords.v2, info.coords.u3, info.coords.v3);
-	}
-	for (i = 7; i < 11; ++i)
-	{
-		item = &polyitems[i + 1];
-		frontend__GetTextureDetails(item->text, &info);
-		p = &main_bgpolys[i][0];
-		setPolyFT4(p);
-		setShadeTex(p, 1);
-		setRGB0(p, 128, 128, 128);
-		setXYWH(p, item->x, item->y, info.coords.u1 - info.coords.u0 + 1, info.coords.v2 - info.coords.v0 + 1);
-		p->tpage = info.tpageid;
-		p->clut = GetClut(960, info.clutid + 256);
-		setUV4(p, info.coords.u0, info.coords.v0, info.coords.u1, info.coords.v1,
-			info.coords.u2, info.coords.v2, info.coords.u3, info.coords.v3);
-	}
-	/* Highlighted icon textures (0x1C00E4..0x1C012C), in address order. */
-	static char *main_icon2names[7] =
-	{
-		"FLAGICO2", "TANRICO2", "RUSHICO2", "CONEICO2",
-		"TYREICO2", "PCARICO2", "MCARICO2",
-	};
-	for (i = 0; i < 7; ++i)
-	{
-		frontend__GetTextureDetails(main_icon2names[i], &info);
-		p = &main_bgpolys[i][1];
-		item = &polyitems[i + 1];
-		setPolyFT4(p);
-		setSemiTrans(p, 1);
-		setRGB0(p, 128, 128, 128);
-		setXYWH(p, item->x, item->y, info.coords.u1 - info.coords.u0 + 1, info.coords.v2 - info.coords.v0 + 1);
-		p->tpage = info.tpageid;
-		p->clut = GetClut(960, info.clutid + 256);
-		setUV4(p, info.coords.u0, info.coords.v0, info.coords.u1, info.coords.v1,
-			info.coords.u2, info.coords.v2, info.coords.u3, info.coords.v3);
-	}
-
-	/* MCARICO3 highlight */
-	frontend__GetTextureDetails("MCARICO3", &info);
-	p = &main_bgpolys[6][2];
-	setPolyFT4(p);
-		setSemiTrans(p, 1);
-		setRGB0(p, 128, 128, 128);
-		setXYWH(p, polyitems[7].x, polyitems[7].y, info.coords.u1 - info.coords.u0 + 1, info.coords.v2 - info.coords.v0 + 1);
-		p->tpage = info.tpageid;
-		p->clut = GetClut(960, info.clutid + 256);
-		setUV4(p, info.coords.u0, info.coords.v0, info.coords.u1, info.coords.v1,
-			info.coords.u2, info.coords.v2, info.coords.u3, info.coords.v3);
-#endif
 }
 
 /* [0x1C18AC] [D] [A]
@@ -428,22 +300,6 @@ void DrawFrontendBackground(void)
 		FE_AddQuad(item->otz, &main_bgpolys[i][item->flags]);
 	}
 	FlatPoly(111, 140, rgb, 96, 142, 9);
-#if 0 // the PSX code
-	unsigned char rgb[8];
-	POLY_FT4 *poly;
-	FE_POLY *item;
-	int i;
-
-	memset(rgb, 0, 4);
-	DrawFrontend();
-	for (i = 0; i < 7; ++i)
-	{
-		item = &polyitems[i + 1];
-		poly = &main_bgpolys[i][item->flags];
-		addPrimOT(current->ot, item->otz, poly);
-	}
-	FlatPoly(111, 140, rgb, 96, 142, 9);
-#endif
 }
 
 /* [0x1C19C4] [D] [A]
@@ -463,22 +319,6 @@ void DrawFrontend(void)
 	}
 	FlatPoly(0, 0, rgb, 320, 48, 10);
 	FlatPoly(0, 432, rgb, 320, 80, 10);
-#if 0 // the PSX code
-	unsigned char rgb[8];
-	POLY_FT4 *poly;
-	FE_POLY *item;
-	int i;
-
-	memset(rgb, 0, 4);
-	for (i = 7; i < 11; ++i)
-	{
-		item = &polyitems[i + 1];
-		poly = &main_bgpolys[i][item->flags];
-		addPrimOT(current->ot, item->otz, poly);
-	}
-	FlatPoly(0, 0, rgb, 320, 48, 10);
-	FlatPoly(0, 432, rgb, 320, 80, 10);
-#endif
 }
 
 /* [0x1C1B4C] [D]
@@ -530,108 +370,6 @@ int SetupSliders(void)
 		FE_SetQuad(&slider_knob[i], 0, 0, &info, D2_SEMITRANS);
 
 	return slider_knob[1].clut;
-#if 0 // the PSX code
-	TEXTURE_DETAILS info;
-	int result;
-
-	frontend__GetTextureDetails("SLIDEPSX", &info);
-	setPolyFT4(&slider_bar[0]);
-	setSemiTrans(&slider_bar[0], 1);
-	setPolyFT4(&slider_bar[1]);
-	setSemiTrans(&slider_bar[1], 1);
-	slider_bar[0].r0 = 0x80;
-	slider_bar[0].g0 = 0x80;
-	slider_bar[0].b0 = 0x80;
-	slider_bar[1].r0 = 0x80;
-	slider_bar[1].g0 = 0x80;
-	slider_bar[1].b0 = 0x80;
-	slider_bar[0].x0 = 0;
-	slider_bar[0].y0 = 0;
-	slider_bar[0].y1 = 0;
-	slider_bar[0].x2 = 0;
-	slider_bar[1].x0 = 0;
-	slider_bar[1].y0 = 0;
-	slider_bar[1].y1 = 0;
-	slider_bar[1].x2 = 0;
-	slider_bar[0].x1 = info.coords.u1 - info.coords.u0 + 1;
-	slider_bar[0].x3 = slider_bar[0].x1;
-	slider_bar[0].y2 = info.coords.v2 - info.coords.v0 + 1;
-	slider_bar[0].y3 = slider_bar[0].y2;
-	slider_bar[1].x1 = slider_bar[0].x1;
-	slider_bar[1].y2 = slider_bar[0].y2;
-	slider_bar[1].x3 = slider_bar[0].x1;
-	slider_bar[1].y3 = slider_bar[0].y2;
-	slider_bar[0].tpage = info.tpageid;
-	slider_bar[1].tpage = info.tpageid;
-	slider_bar[0].clut = GetClut(960, info.clutid + 256);
-	slider_bar[1].clut = GetClut(960, info.clutid + 256);
-	slider_bar[0].u0 = info.coords.u0;
-	slider_bar[0].v0 = info.coords.v0;
-	slider_bar[0].u1 = info.coords.u1;
-	slider_bar[0].v1 = info.coords.v1;
-	slider_bar[0].u2 = info.coords.u2;
-	slider_bar[0].v2 = info.coords.v2;
-	slider_bar[0].u3 = info.coords.u3;
-	slider_bar[0].v3 = info.coords.v3;
-	slider_bar[1].u0 = info.coords.u0;
-	slider_bar[1].v0 = info.coords.v0;
-	slider_bar[1].u1 = info.coords.u1;
-	slider_bar[1].v1 = info.coords.v1;
-	slider_bar[1].u2 = info.coords.u2;
-	slider_bar[1].v2 = info.coords.v2;
-	slider_bar[1].u3 = info.coords.u3;
-	slider_bar[1].v3 = info.coords.v3;
-
-	frontend__GetTextureDetails("BUTTPSX", &info);
-	setPolyFT4(&slider_knob[0]);
-	setSemiTrans(&slider_knob[0], 1);
-	setPolyFT4(&slider_knob[1]);
-	setSemiTrans(&slider_knob[1], 1);
-	slider_knob[0].r0 = 0x80;
-	slider_knob[0].g0 = 0x80;
-	slider_knob[0].b0 = 0x80;
-	slider_knob[1].r0 = 0x80;
-	slider_knob[1].g0 = 0x80;
-	slider_knob[1].b0 = 0x80;
-	slider_knob[0].x0 = 0;
-	slider_knob[0].y0 = 0;
-	slider_knob[0].y1 = 0;
-	slider_knob[0].x2 = 0;
-	slider_knob[1].x0 = 0;
-	slider_knob[1].y0 = 0;
-	slider_knob[1].y1 = 0;
-	slider_knob[1].x2 = 0;
-	slider_knob[0].x1 = info.coords.u1 - info.coords.u0 + 1;
-	slider_knob[0].x3 = slider_knob[0].x1;
-	slider_knob[0].y2 = info.coords.v2 - info.coords.v0 + 1;
-	slider_knob[0].y3 = slider_knob[0].y2;
-	slider_knob[1].x1 = slider_knob[0].x1;
-	slider_knob[1].y2 = slider_knob[0].y2;
-	slider_knob[1].x3 = slider_knob[0].x1;
-	slider_knob[1].y3 = slider_knob[0].y2;
-	slider_knob[0].tpage = info.tpageid;
-	slider_knob[1].tpage = info.tpageid;
-	slider_knob[0].clut = GetClut(960, info.clutid + 256);
-	result = GetClut(960, info.clutid + 256);
-	slider_knob[1].clut = result;
-	slider_knob[0].u0 = info.coords.u0;
-	slider_knob[0].v0 = info.coords.v0;
-	slider_knob[0].u1 = info.coords.u1;
-	slider_knob[0].v1 = info.coords.v1;
-	slider_knob[0].u2 = info.coords.u2;
-	slider_knob[0].v2 = info.coords.v2;
-	slider_knob[0].u3 = info.coords.u3;
-	slider_knob[0].v3 = info.coords.v3;
-	slider_knob[1].u0 = info.coords.u0;
-	slider_knob[1].v0 = info.coords.v0;
-	slider_knob[1].u1 = info.coords.u1;
-	slider_knob[1].v1 = info.coords.v1;
-	slider_knob[1].u2 = info.coords.u2;
-	slider_knob[1].v2 = info.coords.v2;
-	slider_knob[1].u3 = info.coords.u3;
-	slider_knob[1].v3 = info.coords.v3;
-	return result;
-#endif
 }
 
 /* [0x1C1F40] [D] [A]
@@ -647,32 +385,6 @@ int DrawSliders(int sliderCount)
 		FE_AddQuad(4, &slider_knob[sliderIndex]);
 	}
 	return 0;
-#if 0 // the PSX code
-	int sliderIndex;
-	DB *db;
-	POLY_FT4 *knobPrim;
-	POLY_FT4 *barPrim;
-	int result;
-
-	sliderIndex = 0;
-	result = 0;
-	if (sliderCount > 0)
-	{
-		db = current;
-		knobPrim = slider_knob;
-		barPrim = slider_bar;
-		do
-		{
-			addPrimOT(db->ot, 5, barPrim);
-			++sliderIndex;
-			addPrimOT(db->ot, 4, knobPrim);
-			result = sliderIndex < sliderCount;
-			++barPrim;
-			++knobPrim;
-		} while (sliderIndex < sliderCount);
-	}
-	return result;
-#endif
 }
 
 /* [0x1C2014] [D] [A]
@@ -696,36 +408,6 @@ char *FlatPoly(int x, int y, unsigned char *rgb, int width, int height, int otIn
 	q.flags = D2_SHADETEX;
 	FE_AddQuad(otIndex - 1, &q);
 	return 0;
-#if 0 // the PSX code
-	POLY_F4 *poly;
-	short x0;
-	short y0;
-	short x1;
-	short y1;
-	DB *db;
-	char *result;
-
-	db = current;
-	poly = (POLY_F4 *)db->primptr;
-	x0 = x + fe_offset_x;
-	y0 = y + fe_offset_y;
-	x1 = x0 + width;
-	y1 = y0 + height;
-	setPolyF4(poly);
-	setShadeTex(poly, 1);
-	setRGB0(poly, rgb[0], rgb[1], rgb[2]);
-	setXY0(poly, x0, y0);
-	poly->x1 = x1;
-	poly->y1 = y0;
-	poly->x2 = x0;
-	poly->y2 = y1;
-	poly->x3 = x1;
-	poly->y3 = y1;
-	addPrimOT(db->ot, otIndex, poly);
-	result = db->primptr + sizeof(POLY_F4);
-	db->primptr = result;
-	return result;
-#endif
 }
 
 /* [0x1C2114] [D] [A]
@@ -816,147 +498,6 @@ void FEOpenCloseScreen(FE_POLY *polyitems, FE_TEXT *textitems, int open)
 		} while (done == 0);
 		fe_keep_frame = 0;
 	}
-#if 0 // the PSX code
-	CVECTOR black;
-	int done;
-	int height;
-	int frame;
-	POLY_F4 *poly;
-	POLY_F4 *poly2;
-	DB *db;
-	unsigned int *entry;
-	FE_TEXT *item;
-	int x;
-	int y;
-
-	memset(&black, 0, sizeof(black));
-	done = 0;
-	if (open != 0)
-	{
-		height = 256;
-		frame = 0;
-		SetDispMask(0);
-		do
-		{
-			if (frame == 2)
-				SetDispMask(1);
-			switch (gFrontendScreen)
-			{
-				case 1:
-					DrawFrontendBackground();
-					break;
-				case 2:
-					DrawFrontend();
-					DrawCityPicture();
-					break;
-				case 3:
-					DrawFrontend();
-					DrawTrainingPicture();
-					break;
-				case 4:
-				case 5:
-				case 6:
-					DrawFrontend();
-					break;
-				default:
-					break;
-			}
-			db = current;
-			poly = (POLY_F4 *)db->primptr;
-			db->primptr += sizeof(POLY_F4);
-			x = fe_offset_x;
-			y = fe_offset_y;
-			setPolyF4(poly);
-			setShadeTex(poly, 1);
-			setRGB0(poly, black.r, black.g, black.b);
-			setXY0(poly, x, y);
-			poly->x1 = x + 320;
-			poly->y1 = y;
-			poly->x2 = x;
-			poly->y2 = y + height;
-			poly->x3 = x + 320;
-			poly->y3 = y + height;
-			addPrimOT(db->ot, 1, poly);
-
-			poly2 = (POLY_F4 *)db->primptr;
-			db->primptr += sizeof(POLY_F4);
-			y = 512 - height + fe_offset_y;
-			setPolyF4(poly2);
-			setShadeTex(poly2, 1);
-			setRGB0(poly2, black.r, black.g, black.b);
-			setXY0(poly2, fe_offset_x, y);
-			poly2->x1 = fe_offset_x + 320;
-			poly2->y1 = y;
-			poly2->x2 = fe_offset_x;
-			poly2->y2 = y + height;
-			poly2->x3 = fe_offset_x + 320;
-			poly2->y3 = y + height;
-			addPrimOT(db->ot, 1, poly2);
-
-			if (textitems != 0)
-			{
-				FEResetTextParams();
-				if (textitems->text != 0)
-				{
-					for (item = textitems; item->text != 0; ++item)
-					{
-						FESetTextParams(item->x, item->y, item->font, item->justify, &item->color);
-						FEPrintString(item->text);
-					}
-				}
-			}
-			if (frame >= 3)
-				height -= 48;
-			++frame;
-			if (height <= 0)
-				done = 1;
-			EndFrame();
-		} while (done == 0);
-	}
-	else
-	{
-		height = 1;
-		do
-		{
-			db = current;
-			x = fe_offset_x;
-			poly = (POLY_F4 *)db->primptr;
-			db->primptr += sizeof(POLY_F4);
-			setPolyF4(poly);
-			setShadeTex(poly, 1);
-			setRGB0(poly, black.r, black.g, black.b);
-			setXY0(poly, x, fe_offset_y);
-			poly->x1 = x + 320;
-			poly->y1 = fe_offset_y;
-			poly->x2 = x;
-			poly->y2 = fe_offset_y + height;
-			poly->x3 = x + 320;
-			poly->y3 = fe_offset_y + height;
-			addPrimOT(db->ot, 1, poly);
-
-			poly2 = (POLY_F4 *)db->primptr;
-			db->primptr += sizeof(POLY_F4);
-			y = 512 - height + fe_offset_y;
-			setPolyF4(poly2);
-			setShadeTex(poly2, 1);
-			setRGB0(poly2, black.r, black.g, black.b);
-			setXY0(poly2, x, y);
-			poly2->x1 = x + 320;
-			poly2->y1 = y;
-			poly2->x2 = x;
-			poly2->y2 = y + height;
-			poly2->x3 = x + 320;
-			poly2->y3 = y + height;
-			addPrimOT(db->ot, 1, poly2);
-
-			height += 48;
-			if (height >= 256)
-				done = 1;
-			EndFrame();
-		} while (done == 0);
-		SetDispMask(0);
-	}
-#endif
 }
 
 /* [0x1C2644] [D]
@@ -1156,7 +697,7 @@ move:
    draw/disp envs. */
 // NOTE: [A] psx-pc: the frontend's screen (320 x 480 NTSC, 320 x 512 PAL) is that of the 2D drawing
 // (D2_SetScreenSize), 4:3 in the middle of the window as the PC frontend; the PSX video mode, draw
-// and display envs are kept below.
+// and display envs are left out.
 void SetFEDrawMode(void)
 {
 	DRAW_MODE *mode;
@@ -1176,60 +717,6 @@ void SetFEDrawMode(void)
 	fe_screen_w = mode->width;
 	fe_screen_h = mode->height;
 	D2_SetScreenSize(mode->width, mode->height, D2_OVER_WINDOW_4_3);
-#if 0 // the PSX code
-	DRAW_MODE *mode;
-	int video;
-	int line_count;
-	int width;
-	int height;
-
-	if (video_mode == 1)
-	{
-		mode = &fe_draw_mode_pal;
-		video = 1;
-		fe_frame_rate = 50;
-		line_count = 302;
-	}
-	else
-	{
-		mode = &fe_draw_mode_ntsc;
-		video = 0;
-		fe_frame_rate = 60;
-		line_count = 262;
-	}
-	fe_line_count = line_count;
-	SetVideoMode(video);
-	SetDefDrawEnv(&MPBuff[0].draw, mode->x1, mode->y1, mode->width, mode->height);
-	SetDefDispEnv(&MPBuff[0].disp, mode->x1, mode->y1, mode->width, mode->height);
-	SetDefDrawEnv(&MPBuff[1].draw, mode->x1, mode->y1, mode->width, mode->height);
-	SetDefDispEnv(&MPBuff[1].disp, mode->x1, mode->y1, mode->width, mode->height);
-	width = mode->width;
-	height = mode->height;
-	MPBuff[0].draw.isbg = 0;
-	MPBuff[0].disp.isinter = 1;
-	MPBuff[0].draw.dfe = 0;
-	MPBuff[0].disp.screen.x = mode->framex;
-	MPBuff[0].disp.screen.y = mode->framey;
-	current = MPBuff;
-	MPBuff[0].primtab = _primTab1;
-	MPBuff[0].primptr = _primTab1;
-	MPBuff[0].ot = _OT1;
-	MPBuff[1].draw.isbg = 0;
-	MPBuff[1].disp.isinter = 1;
-	MPBuff[1].draw.dfe = 0;
-	MPBuff[0].disp.screen.h = height;
-	last = &MPBuff[1];
-	MPBuff[1].disp.screen.x = mode->framex;
-	fe_screen_w = width;
-	MPBuff[1].disp.screen.y = mode->framey;
-	fe_screen_h = height;
-	MPBuff[1].primtab = _primTab2;
-	MPBuff[1].primptr = _primTab2;
-	MPBuff[1].ot = _OT2;
-	MPBuff[1].disp.screen.h = mode->height;
-	PutDispEnv(&MPBuff[0].disp);
-	PutDrawEnv(&current->draw);
-#endif
 }
 
 /* [0x1C2F78] [D] [A] */
@@ -1305,7 +792,6 @@ void LoadFrontendScreens(void)
 		ShowLoading();
 		++bank;
 	} while (bank < 3);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	ShowLoading();
 	Loadfile("frnt\\feclut.clt", _other_buffer);
 	src = (unsigned short *)&_other_buffer[4];
@@ -1331,221 +817,6 @@ void LoadFrontendScreens(void)
 	ShowLoading();
 	LoadFont2("gfx\\font3.bnk", "DRFONT4", 3, -2);
 	SetupBackgroundPolys();
-#if 0 // the PSX code
-	RECT16 rect;
-	int bank_pages[3];
-	char name[16];
-	FE_TPAGE *tp;
-	u_long *src;
-	int i;
-	int slot;
-	int bank;
-	int page;
-	int clut_y;
-	int clut_index;
-
-	bank_pages[0] = 8;
-	bank_pages[1] = 8;
-	bank_pages[2] = 5;
-	ResetGraph(1);
-	SetVideoMode(0);
-	SetDispMask(0);
-	if (gFirstFrontendLoad != 0)
-	{
-		ShowLoadingScreen("GFX\\MLOAD.TIM", 1);
-		ShowLoading();
-		gFirstFrontendLoad = 0;
-	}
-	else
-	{
-		ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
-		ShowLoading();
-	}
-	Loadfile("frnt\\tpdata.dat", (char *)fe_tpages);
-	for (i = 31; i >= 0; --i)
-		fe_tpages[i].loaded = 0;
-	ShowLoading();
-	rect.x = 960;
-	fontclutpos.x = 976;
-	rect.y = 256;
-	fontclutpos.y = 259;
-	fontclutpos.w = 16;
-	fontclutpos.h = 1;
-	LoadFont();
-	slot = 0;
-	bank = 0;
-	rect.w = 64;
-	rect.h = 256;
-	do
-	{
-		sprintf(name, "FRNT\\FRNT.B%d", bank + 1);
-		Loadfile(name, _primTab1);
-		page = 0;
-		/* NOTE: _primTab1[0] is the first word of the loaded TIM header. */
-		src = (u_long *)&_primTab1[(unsigned char)_primTab1[0]];
-		if (bank_pages[bank] > 0)
-		{
-			tp = &fe_tpages[slot];
-			do
-			{
-				++page;
-				rect.x = ((slot % 11) << 6) + 0x140;
-				rect.y = (slot / 11) << 8;
-				tp->tpageid = ((rect.y & 0x100) >> 4) | ((rect.x & 0x3FF) >> 6) | (4 * (rect.y & 0x200));
-				tp->vram_slot = slot;
-				tp->loaded = 1;
-				LoadImage(&rect, src);
-				DrawSync(0);
-				src += 0x2000;			/* one 64x256 16-bit page */
-				++tp;
-				++slot;
-			} while (page < bank_pages[bank]);
-		}
-		--slot;
-		ShowLoading();
-		++bank;
-	} while (bank < 3);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-	ShowLoading();
-	Loadfile("frnt\\feclut.clt", _other_buffer);
-	src = (u_long *)&_other_buffer[4];
-	clut_y = 256;
-	clut_index = 0;
-	for (i = *(u_long *)_other_buffer; clut_index < i; ++clut_y)
-	{
-		if (*(short *)src == 128)		/* the first colour (lh/sh) */
-			*(short *)src = -1;
-		LoadClut2(src, 960, clut_y);
-		DrawSync(0);
-		src += 8;
-		++clut_index;
-	}
-	LoadFont2("gfx\\font1.bnk", "DRFONT1", 0, -2);
-	ShowLoading();
-	LoadFont2("gfx\\font1.bnk", "DRFONT2", 1, -2);
-	ShowLoading();
-	LoadFont2("gfx\\font3.bnk", "DRFONT3", 2, -2);
-	ShowLoading();
-	LoadFont2("gfx\\font3.bnk", "DRFONT4", 3, -2);
-	SetupBackgroundPolys();
-#endif
-}
-
-/* [0x1C3FD0] [D] [A]
-   NOTE: frontend (guess): reloads FRNT\FRNT.B1/B2 image pages into VRAM. */
-// NOTE: [A] psx-pc: the pages go to the texture store (LoadTPageImage).
-int ReloadFrontendScreens(void)
-{
-	RECT16 rect;
-	int banks[3];
-	char buffer[16];
-	FE_TPAGE *tp;
-	int bank;
-	int page;
-	int idx;
-	int slot;
-	int offset;
-	int result;
-
-	banks[0] = 8;
-	banks[1] = 8;
-	banks[2] = 5;
-	slot = 0;
-	bank = 0;
-	idx = 0;
-	rect.w = 64;
-	rect.h = 256;
-	do
-	{
-		sprintf(buffer, "FRNT\\FRNT.B%d", bank + 1);
-		LoadfileSeg(buffer, _primTab1, 4, 0x8000);
-		offset = (unsigned char)_primTab1[0];	/* lbu */
-		page = 0;
-		if (banks[idx] - 1 > 0)
-		{
-			tp = &fe_tpages[slot];
-			do
-			{
-				if (bank == 1 && (page - 3) >= 4)
-				{
-					offset += 0x8000;
-				}
-				else
-				{
-					LoadfileSeg(buffer, _primTab1, offset, 0x8000);
-					offset += 0x8000;
-					rect.x = ((slot % 11) << 6) + 320;
-					rect.y = (slot / 11) << 8;
-					tp->tpageid = ((rect.y & 0x100) >> 4) | ((rect.x & 0x3FF) >> 6) | (4 * (rect.y & 0x200));
-					tp->vram_slot = slot;
-					tp->loaded = 1;
-					LoadTPageImage(&rect, _primTab1);
-				}
-				++tp;
-				++page;
-				++slot;
-			} while (page < banks[idx] - 1);
-		}
-		result = ++bank < 2;
-		++idx;
-	} while (bank < 2);
-	return result;
-#if 0 // the PSX code
-	RECT16 rect;
-	int banks[3];
-	char buffer[16];
-	FE_TPAGE *tp;
-	int bank;
-	int page;
-	int idx;
-	int slot;
-	int offset;
-	int result;
-
-	banks[0] = 8;
-	banks[1] = 8;
-	banks[2] = 5;
-	slot = 0;
-	bank = 0;
-	idx = 0;
-	rect.w = 64;
-	rect.h = 256;
-	do
-	{
-		sprintf(buffer, "FRNT\\FRNT.B%d", bank + 1);
-		LoadfileSeg(buffer, _primTab1, 4, 0x8000);
-		offset = (unsigned char)_primTab1[0];	/* lbu */
-		page = 0;
-		if (banks[idx] - 1 > 0)
-		{
-			tp = &fe_tpages[slot];
-			do
-			{
-				if (bank == 1 && (page - 3) >= 4)
-				{
-					offset += 0x8000;
-				}
-				else
-				{
-					LoadfileSeg(buffer, _primTab1, offset, 0x8000);
-					offset += 0x8000;
-					rect.x = ((slot % 11) << 6) + 320;
-					rect.y = (slot / 11) << 8;
-					tp->tpageid = ((rect.y & 0x100) >> 4) | ((rect.x & 0x3FF) >> 6) | (4 * (rect.y & 0x200));
-					tp->vram_slot = slot;
-					tp->loaded = 1;
-					LoadImage(&rect, (u_long *)_primTab1);
-				}
-				++tp;
-				++page;
-				++slot;
-			} while (page < banks[idx] - 1);
-		}
-		result = ++bank < 2;
-		++idx;
-	} while (bank < 2);
-	return result;
-#endif
 }
 
 /* [0x1C4BC8] [D] [A]

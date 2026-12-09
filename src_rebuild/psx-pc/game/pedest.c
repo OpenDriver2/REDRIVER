@@ -946,10 +946,8 @@ void BuildCarCollisionBox(void)
 		if (civilian_ai_data[i].ctrlState == 0)
 			continue;
 
-#ifndef PSX
 		if (i == 0)
 			continue;
-#endif
 
 		cp = &car_data[i - 1];
 

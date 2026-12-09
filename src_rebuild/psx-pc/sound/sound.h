@@ -8,9 +8,6 @@ typedef struct SAMPLE_DATA SAMPLE_DATA;
 
 struct CHANNEL_DATA
 {
-#if 0 // [A] psx-pc: the SPU voice attributes (stage 5)
-  SpuVoiceAttr attr;
-#endif
   unsigned char loop;
   unsigned char locked;
   unsigned short time;
@@ -26,7 +23,7 @@ struct CHANNEL_DATA
   int *srcvelocity;
   int velocity[4];
 };
-// DR_SIZE(CHANNEL_DATA, 132); // [A] psx-pc: without attr until stage 5
+// [A] psx-pc: without attr (the SPU voice attributes), 132 bytes on the PSX
 
 struct SAMPLE_DATA
 {
@@ -47,11 +44,7 @@ extern int gMasterVolume;                                                       
 extern int musicSliderActive;                                                   /* 0x96C98 */
 extern int effectsSliderActive;                                                 /* 0x96C9C */
 extern int vblcounter;                                                          /* 0x97540 */
-extern char banks[48];                                                          /* 0xBC9DC */
 extern unsigned int channel_lookup[16];                                         /* 0xBCA0C */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern SpuCommonAttr sound_attr;                                                /* 0xBCA4C */
-#endif
 extern SAMPLE_DATA samples[5][32];                                              /* 0xBCA74 */
 extern IVECTOR lis_vel;                                                          /* 0xBD474 */
 extern int bankaddr[5];                                                         /* 0xBD484 */
@@ -83,12 +76,10 @@ void LockChannel(int channel);                                                  
 int LoadSoundBank(char *address, int length, int bank);                         /* 0x4E214 */
 void FreeXM(void);                                                              /* 0x4E348 */
 void StartXM(int reverb);                                                       /* 0x4E398 */
-void StopXM(void);                                                              /* 0x4E40C */
 void PauseXM(void);                                                             /* 0x4E430 */
 void SetXMVolume(int volume);                                                   /* 0x4E454 */
 int GetFreeChannel(void);                                                       /* 0x4E4B0 */
 void UpdateVolumeAttributesM(int channel);                                      /* 0x4E5E4 */
-int CalculateVolume(int channel);                                               /* 0x4E67C */
 void AllocateReverb(int mode, int depth);                                       /* 0x4E840 */
 void VsyncProc(void);                                                           /* 0x4E8A8 */
 /* ---- hand-written, kept by gen_headers.py ---- */

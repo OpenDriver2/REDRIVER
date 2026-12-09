@@ -68,31 +68,6 @@ int DoMotelExit(void)
 	}
 	while ( areyousure_done == 0 );
 	return areyousure_answer;
-#if 0 // the PSX code
-	areyousure_selected = 1;
-	areyousure_textitems[1].color.r = 255;
-	areyousure_textitems[1].color.g = 255;
-	areyousure_textitems[1].color.b = 255;
-	areyousure_textitems[2].color.r = 255;
-	areyousure_textitems[2].color.g = 0;
-	areyousure_textitems[2].color.b = 0;
-	areyousure_done = 0;
-	on_slider = 0;
-	do
-	{
-		ReadInput();
-		areyousure_selected = MotelMenuKeyControl(areyousure_buttons, areyousure_selected);
-		if ( areyousure_selected == -1 )
-			areyousure_done = 1;
-		StartOfMotelFrame();
-		FadeTextToFadeColour();
-		DrawMotelMenu(areyousure_textitems);
-		DrawSync(0);
-		SwapDrawBuffers();
-	}
-	while ( areyousure_done == 0 );
-	return areyousure_answer;
-#endif
 }
 
 // [0x1CB054] [D]

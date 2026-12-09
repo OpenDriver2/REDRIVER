@@ -225,14 +225,6 @@ static int scores__carnage_choosefunc(void)
 	return ret;
 }
 
-// [0x1C832C] [D]
-// NOTE: frontend (guess): unreferenced jump to SetupEnterPlayerName (AddScore
-// calls the function directly); kept as the original one-instruction stub.
-int SetupEnterPlayerName_stub(char *nameBuffer)
-{
-	return SetupEnterPlayerName(nameBuffer);
-}
-
 // [0x1C84C0] [D] [A]
 // Draws the name entry characters with the Delete and Accept keys on a dark box.
 // NOTE: [A] psx-pc: the POLY_F4 through the 2D drawing (FE_AddQuad); the primptr is not returned (no
@@ -259,27 +251,4 @@ char *DrawEnterNameKeys(int selectedChar)
 	q.flags = D2_SEMITRANS;
 	FE_AddQuad(NAME_KEYS_BOX_OT, &q);
 	return 0;
-#if 0 // the PSX code
-	POLY_F4 *poly;
-
-	DrawNameEntryChars(NAME_KEYS_X, NAME_KEYS_Y, NAME_KEYS_MAX_X, selectedChar, NAME_KEYS_FLAGS);
-	if (selectedChar == NAME_KEY_DELETE)
-		SetTextColour(255, 0, 0);
-	PrintString("Delete", NAME_KEYS_X, NAME_KEYS_TEXT_Y);
-	SetTextColour(255, 255, 255);
-	if (selectedChar == NAME_KEY_ACCEPT)
-		SetTextColour(255, 0, 0);
-	PrintStringRightAligned("Accept", NAME_KEYS_ACCEPT_X, NAME_KEYS_TEXT_Y);
-	SetTextColour(255, 255, 255);
-
-	poly = (POLY_F4 *)current->primptr;
-	setPolyF4(poly);
-	setSemiTrans(poly, 1);
-	setRGB0(poly, NAME_KEYS_BOX_GREY, NAME_KEYS_BOX_GREY, NAME_KEYS_BOX_GREY);
-	setXY4(poly, NAME_KEYS_BOX_X0, NAME_KEYS_BOX_Y0, NAME_KEYS_BOX_X1, NAME_KEYS_BOX_Y0,
-		NAME_KEYS_BOX_X0, NAME_KEYS_BOX_Y1, NAME_KEYS_BOX_X1, NAME_KEYS_BOX_Y1);
-	addPrimOT(current->ot, NAME_KEYS_BOX_OT, poly);
-	current->primptr += sizeof(POLY_F4);
-	return current->primptr;
-#endif
 }

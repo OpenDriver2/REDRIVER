@@ -21,7 +21,6 @@ DR_SIZE(TYRE_TRACK, 52);
 
 extern IVECTOR tyreGrassSmokePos;                                                /* 0x10420 */
 extern UV shadowuv;                                                             /* 0x97174 */
-extern POLY_F3 *spolys;                                                         /* 0x9717C */
 extern int gShadowTexturePage;                                                  /* 0x97184 */
 extern int gShadowTextureNum;                                                   /* 0x97188 */
 extern short light_col;                                                         /* 0x97484 */
@@ -30,9 +29,6 @@ extern SVECTOR cv[12];                                                          
 extern int num_tyre_tracks[4];                                                  /* 0xA1CCC */
 extern IVECTOR tyre_save_positions[4];                                           /* 0xA20DC */
 extern IVECTOR tyre_new_positions[4];                                            /* 0xA211C */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern POLY_FT4 shadowPolys[2][25];                                             /* 0xA216C */
-#endif
 extern int smoke_count[4];                                                      /* 0xA294C */
 extern TYRE_TRACK track_buffer[4][64];                                          /* 0xA295C */
 extern int tyre_track_offset[4];                                                /* 0xA5D7C */
@@ -44,7 +40,6 @@ void SetTyreTrackOldPositions(int player_id);                                   
 void AddTyreTrack(int wheel);                                                   /* 0x29C00 */
 void DrawTyreTracks(void);                                                      /* 0x2A084 */
 void InitShadow(void);                                                          /* 0x2A5CC */
-unsigned int SubdivShadow(int z0, int z1, int z2, int z3, POLY_FT4 *sps);       /* 0x2A808 */
 void PlaceShadowForCar(int id);                                                 /* 0x2ADEC */
 int clipAgainstZ(void);                                                         /* 0x2B20C */
 void clippedPoly(void);                                                         /* 0x2B560 */

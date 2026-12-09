@@ -85,7 +85,6 @@ int saved_game_over;	/* 0x96928 */
 int lightning;	/* 0x96980 */
 short gCameraYawOffset;	/* 0x96A68 */
 int MaxPlayerDamage = 8000;	/* 0x96E7C */
-unsigned int gSavedSp;	/* 0x97068 */
 int gMissionCompleted;	/* 0x970A8 */
 int gSinkingTimer;	/* 0x970DC */
 /* NOTE: 0x9710C is never read; placed here as the word before gTrainingDemoShown (guess, it may
@@ -190,15 +189,8 @@ void GameInit(void)
 		InitMusic(gMusicType);
 	if ( NewLevel != 0 )
 	{
-		if ( GameLevel == 2 || GameLevel == 6 )
-		{
-			LOAD_OVERLAY("IVIEW.BIN", iview_overlay_load_addr);
-		}
-		else if ( gDoCredits == 1 )
-		{
-			LOAD_OVERLAY("CRED.BIN", cred_overlay_load_addr);
+		if ( GameLevel != 2 && GameLevel != 6 && gDoCredits == 1 )
 			InitCredits();
-		}
 		Loadfile(DentingFiles[GameLevel], denting_overlay_load_addr);
 		LoadGameLevel();
 		IconsLoaded = 1;
@@ -306,17 +298,6 @@ void GameInit(void)
 	gPlayerSirenOn = 0;
 	gSirenSoundTimer = 0;
 	gHudEnabled = 1;
-
-	// [A] as REDRIVER2: the host heap is its own buffer; report whether the level fits the PSX one
-	if (NewLevel != 0)
-	{
-		printInfo("malloctab 0x%08x to 0x%08x (%d bytes) (Final: 0x%08x)\n", malloctab, mallocptr, (int)(mallocptr - malloctab), mallocptr);
-
-		if (mallocptr < malloctab + PSX_MALLOC_SIZE)
-			printInfo("COOL: Level fits on blue station by %d bytes!\n", (int)(malloctab + PSX_MALLOC_SIZE - mallocptr));
-		else
-			printWarning("WARNING: Level too big to fit on blue station by %d bytes!\n", (int)(mallocptr - (malloctab + PSX_MALLOC_SIZE)));
-	}
 }
 
 // [A]
@@ -334,18 +315,6 @@ static void FadeOutWithDrawGame(int *oldPause)
 	// [A] psx-pc: SetDispMask(0); left out
 	pauseflag = *oldPause;
 	FrameCnt = 0;
-#if 0 // the PSX code
-	*oldPause = pauseflag;
-	pauseflag = 1;
-	SetupScreenFade(0, 255, 8);
-	FadingScreen = 1;
-	do
-		DrawGame();
-	while ( FadingScreen == 1 );
-	SetDispMask(0);
-	pauseflag = *oldPause;
-	FrameCnt = 0;
-#endif
 }
 
 // [0x2360C] [D] [A]
@@ -371,11 +340,8 @@ void GameLoop(void)
 	/* [A] psx-pc: speed 16, as the non-PSX build: the PSX drew the shutters without waiting for
 	   the vertical blank, here each step is a frame (128 frames at speed 2) */
 	CloseShutters(16, 320, 512);
-	FEInitCdIcon();
 	DentCar(23);
-	DisableDisplay();
 	SetupDrawBuffer();
-	EnableDisplay();
 	srand(0x1234u);
 	cameraview = 0;
 	FrameCnt = 0;
@@ -400,10 +366,6 @@ void GameLoop(void)
 			PreLampStreak();
 		SwapDrawBuffers();
 		ReadInput();
-#if 0 // TODO: psx-pc stage 4 - the PC display
-		if ( FrameCnt == 3 )
-			SetDispMask(1);
-#endif
 		if ( (padd & 0x2000) != 0 && padd < 0 )
 			padd &= 0x5FFF;
 		controller_bits = padd;
@@ -530,11 +492,6 @@ frameSetup:
 		}
 		if ( GameLevel == 3 )
 			gLightsOn = 1;
-#if 0 // TODO: psx-pc stage 4 - the PC clear colour
-		clear_tile.r0 = NightAmbient;
-		clear_tile.g0 = NightAmbient;
-		clear_tile.b0 = NightAmbient;
-#endif
 		combointensity = NightAmbient | (NightAmbient << 8) | (NightAmbient << 16);
 		if ( FastForward != 0 )
 			SetupDrawMap();
@@ -610,8 +567,6 @@ frameSetup:
 				if ( gRunDebugCommand != 0 )
 				{
 					gKeepReplayCameras = 1;
-					if ( NoPlayerControl == 0 && AttractMode == 0 )
-						DoDebugCommand();
 					gRunDebugCommand = 0;
 				}
 simulation:
@@ -728,7 +683,6 @@ void GameStart(void)
 				// [A] psx-pc: gSavedSp = GetSp(); left out
 				PlayRender(2);
 				// [A] psx-pc: SetSp(gSavedSp); left out
-				ReInitSystem();
 				gDoInterview = 1;
 				gCurrentMissionNumber = 174;
 				GameType = GT_MISSION;
@@ -737,7 +691,6 @@ void GameStart(void)
 				GameLevel = 2;
 				LaunchGame();
 				GameType = GT_NEWGAME;
-				LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 				gDoInterview = 0;
 				game_over = 0;
 			}
@@ -896,7 +849,6 @@ void GameStart(void)
 			NoPlayerControl = 0;
 			ReplayMode = 0;
 			LaunchGame();
-			LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
 			ReplayMode = 0;
 			InitMissionLadder();
 			// [A] psx-pc: SetDispMask(1); left out
@@ -962,7 +914,6 @@ void GameStart(void)
 			PlayRender(gRenderToPlay);
 			// [A] psx-pc: SetSp(sp); left out
 			// [A] psx-pc: SetDispMask(0); left out
-			ReInitSystem();
 			if ( (unsigned)(gRenderToPlay - 70) < 4 )
 			{
 				numCheats = NumCheats;
@@ -1240,7 +1191,6 @@ void LaunchGame(void)
 		TheRecordingCar = 0;
 		NoPlayerControl = 0;
 		// [A] psx-pc: SetDispMask(0); left out
-		EnableDisplay();
 		// [A] psx-pc: ClearImage of the 512x512 VRAM area left out (stage 4)
 		// [A] psx-pc: DrawSync(0); left out
 		// [A] psx-pc: SetDispMask(1); left out
@@ -1258,7 +1208,6 @@ int ReInitFrontend(void)
 	InitFrontendSound();
 	fe_offset_x = 0;
 	fe_offset_y = 0;
-	EnableDisplay();
 	return 1;
 }
 
@@ -1274,15 +1223,12 @@ void FlatInit(void)
 	// [A] psx-pc: ResetGraph(1); left out
 	// [A] psx-pc: SetVideoMode(0); left out
 	ShowLoadingScreen("GFX\\GLOAD.TIM", 1);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
 	saved_level = GameLevel;
 	GameLevel = 4;
 	GameInit();
 	GameLevel = saved_level;
 	LoadMotelAnswerphoneIcons();
-	DisableDisplay();
 	SetupDrawBuffer();
-	EnableDisplay();
 	srand(0x1234u);
 	cameraview = 0;
 	FrameCnt = 0;

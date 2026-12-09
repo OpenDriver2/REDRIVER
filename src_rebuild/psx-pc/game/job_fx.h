@@ -13,7 +13,6 @@ extern int crateOffsetZ;                                                        
 extern int crateOffsetY;                                                        /* 0x8BC6C */
 extern IVECTOR Drift;                                                            /* 0x8BC70 */
 extern IMATRIX explosionMatrix;                                                  /* 0x8BCC4 */
-extern int modelOtOffset;                                                       /* 0x96E6C */
 extern int explosionInitialised;                                                /* 0x96E74 */
 extern int ExBoxDamage;                                                         /* 0x97768 */
 extern int TriggerBomb;                                                         /* 0x9776C */

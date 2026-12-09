@@ -16,11 +16,7 @@
 #include "eax/xmplay.h"
 
 /* Data in address order. */
-char banks[48];					/* 0xBC9DC */
 unsigned int channel_lookup[16];		/* 0xBCA0C */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-SpuCommonAttr sound_attr;			/* 0xBCA4C */
-#endif
 SAMPLE_DATA samples[5][32];			/* 0xBCA74 */
 IVECTOR lis_vel;						/* 0xBD474 */
 int bankaddr[5];					/* 0xBD484 */
@@ -136,26 +132,6 @@ void InitSound(void)
 	XM_OnceOffInit(XM_NTSC);
 	PSXMusic_Unlock();
 	SetMasterVolume(gMasterVolume);
-#if 0 // the PSX code
-	SpuInit();
-	SpuInitMalloc(5, banks);
-	SpuSetMute(1);
-	AllocateReverb(5, 0x4000);
-	for (i = 0; i < 5; i++)
-	{
-		bankaddr[i] = SpuMalloc(banksize[i]);
-		if (bankaddr[i] == -1)
-			exit(-1);
-	}
-	lookup = channel_lookup;
-	for (i = 0; i < 16; i++)
-		*lookup++ = 1U << i;
-	ResetSound();
-	XM_OnceOffInit(GetVideoMode());	// [A] PAL or NTSC here
-	SetMasterVolume(gMasterVolume);
-	VSyncCallback(VsyncProc);
-	SpuSetMute(0);
-#endif
 }
 
 /* [0x4D4D4] [D] */
@@ -201,25 +177,6 @@ void ResetSound(void)
 		ClearChannelFields(i);
 	}
 	stop_sound_handler = 0;
-#if 0 // the PSX code
-	stop_sound_handler = 1;
-	sound_attr.mvol.left = 0x3FFF;
-	sound_attr.mvol.right = 0x3FFF;
-	sound_paused = 0;
-	music_paused = 0;
-	sound_attr.mask = 3;
-	SpuSetCommonAttr(&sound_attr);
-	ch = channels;
-	for (i = 0; i < 16; i++, ch++)
-	{
-		memset(ch, 0, sizeof(CHANNEL_DATA));
-		ch->attr.volmode.left = 0;
-		ch->attr.volmode.right = 0;
-		ch->attr.voice = channel_lookup[i];
-		ClearChannelFields(i);
-	}
-	stop_sound_handler = 0;
-#endif
 }
 
 // [A]
@@ -245,21 +202,6 @@ void SetReverbEnvironment(int environment)
 void SetReverbState(int on)
 {
 	SetReverbEnvironment(on ? SOUND_ENVIRONMENT_GARAGE : SOUND_ENVIRONMENT_NONE);
-#if 0 // the PSX code
-	int v;
-
-	if (on != 0)
-	{
-		SpuSetReverbVoice(1, 0xFFFDFFu);
-		v = 1;
-	}
-	else
-	{
-		SpuSetReverbVoice(0, 0xFFFFFFu);
-		v = 0;
-	}
-	SpuSetReverb(v);
-#endif
 }
 
 /* [0x4D648] [D] [A] */
@@ -399,39 +341,6 @@ int CompleteSoundSetup(int channel, int bank, int sample, int pitch)
 
 	stop_sound_handler = 0;
 	return channel;
-#if 0 // the PSX code
-	SAMPLE_DATA *s = &samples[bank][sample];
-	int v6 = s->samplerate * pitch;	/* 32 bit (mflo) */
-	int v7 = v6 / 44100;
-	int v8;
-	int v10;
-	CHANNEL_DATA *ch;
-
-	if (v7 >= 0x4000)
-		v7 = 0x3FFF;
-	v8 = (v6 >> 12) / 60;
-	if (v8 == 0)
-		return -1;	/* too low a pitch: no sound */
-	v10 = (int)((unsigned int)s->length / (unsigned int)v8);	/* divu */
-	UpdateVolumeAttributesM(channel);
-	ch = &channels[channel];
-	ch->attr.mask = 159;
-	stop_sound_handler = 1;
-	ch->attr.pitch = (unsigned short)v7;
-	ch->attr.addr = s->address;
-	ch->loop = (unsigned char)s->loop;
-	ch->time = (unsigned short)(2 * v10);
-	ch->samplerate = (int)s->samplerate;
-	if (sound_paused != 0)
-	{
-		ch->attr.volume.left = 0;
-		ch->attr.volume.right = 0;
-	}
-	SpuSetVoiceAttr(&ch->attr);
-	SpuSetKey(1, ch->attr.voice);
-	stop_sound_handler = 0;
-	return channel;
-#endif
 }
 
 /* [0x4DACC] [D] [A] */
@@ -452,14 +361,6 @@ void SetChannelPitch(int channel, int pitch)
 	if (v4 >= 0x4000)
 		v4 = 0x3FFF;
 	SetSoundFreq(channel, SpuPitchToFreq(v4));
-#if 0 // the PSX code
-	v4 = ch->samplerate * ((ch->dopplerScale * pitch) >> 12) / 44100;
-	if (v4 >= 0x4000)
-		v4 = 0x3FFF;
-	ch->attr.mask = 16;
-	ch->attr.pitch = (unsigned short)v4;
-	SpuSetVoiceAttr(&ch->attr);
-#endif
 }
 
 /* [0x4DB84] [D] [A] */
@@ -475,10 +376,6 @@ void SetChannelVolume(int channel, int volume)
 	{
 		ch->srcvolume = volume;
 		UpdateVolumeAttributesM(channel);
-#if 0 // the PSX code
-		ch->attr.mask = 15;
-		SpuSetVoiceAttr(&ch->attr);
-#endif
 	}
 }
 
@@ -531,13 +428,6 @@ void SetChannelPosition3(int channel, IVECTOR *position, int *velocity, int volu
 	SetTrackingSound(channel, position);
 	ComputeDoppler(ch);
 	SetChannelPitch(channel, pitch);
-#if 0 // the PSX code
-	UpdateVolumeAttributesM(channel);
-	ch->attr.mask = 15;
-	SpuSetVoiceAttr(&ch->attr);
-	ComputeDoppler(ch);
-	SetChannelPitch(channel, pitch);
-#endif
 }
 
 /* [0x4DE58] [D] [A] */
@@ -548,21 +438,6 @@ void PauseSFX(void)
 		return;
 	sound_paused = 1;
 	PauseSounds();
-#if 0 // the PSX code
-	SpuVoiceAttr arg;
-	int i;
-
-	if (sound_paused != 0)
-		return;
-	sound_paused = 1;
-	arg.voice = 0xFFFFFF;
-	arg.mask = 3;
-	arg.volume.left = 0;
-	arg.volume.right = 0;
-	SpuSetVoiceAttr(&arg);
-	for (i = 0; i < 16; i++)
-		MuteChannel(i);	/* a copy of the channel attributes with the volume 0 */
-#endif
 }
 
 /* [0x4DF28] [D] [A] */
@@ -583,28 +458,6 @@ void PauseSound(void)
 		sound_paused = 1;
 		PauseSounds();
 	}
-#if 0 // the PSX code
-	SpuVoiceAttr arg;
-	int i;
-
-	if (music_paused == 0)
-	{
-		XM_Pause(Song_ID);
-		music_paused = 1;
-		SpuSetMute(1);
-	}
-	if (sound_paused == 0)
-	{
-		sound_paused = 1;
-		arg.voice = 0xFFFFFF;
-		arg.mask = 3;
-		arg.volume.left = 0;
-		arg.volume.right = 0;
-		SpuSetVoiceAttr(&arg);
-		for (i = 0; i < 16; i++)
-			MuteChannel(i);	/* a copy of the channel attributes with the volume 0 */
-	}
-#endif
 }
 
 /* [0x4E024] [D] [A] */
@@ -615,16 +468,6 @@ void UnPauseSFX(void)
 		return;
 	UnPauseSounds();
 	sound_paused = 0;
-#if 0 // the PSX code
-	int i;
-
-	for (i = 0; i < 16; i++)
-	{
-		channels[i].attr.mask = 15;
-		SpuSetVoiceAttr(&channels[i].attr);
-	}
-	sound_paused = 0;
-#endif
 }
 
 /* [0x4E08C] [D] [A] */
@@ -645,25 +488,6 @@ void UnPauseSound(void)
 		UnPauseSounds();
 		sound_paused = 0;
 	}
-#if 0 // the PSX code
-	int i;
-
-	if (music_paused != 0)
-	{
-		SpuSetMute(0);
-		XM_Restart(Song_ID);
-		music_paused = 0;
-	}
-	if (sound_paused != 0)
-	{
-		for (i = 0; i < 16; i++)
-		{
-			channels[i].attr.mask = 15;
-			SpuSetVoiceAttr(&channels[i].attr);
-		}
-		sound_paused = 0;
-	}
-#endif
 }
 
 /* [0x4E118] [D] [A] */
@@ -776,22 +600,6 @@ int LoadSoundBank(char *address, int length, int bank)
 		PSXMusic_LoadBank((const PSXMUSIC_SAMPLE *)samples[2], numSamples, data, dataLength, (unsigned int)base);
 	PSXMusic_Unlock();
 	return numSamples;
-#if 0 // the PSX code
-	memcpy(samples[bank], address + 4, 16 * numSamples);
-	SpuSetTransferMode(0);
-	SpuSetTransferStartAddr((unsigned int)base);
-	SpuWrite((unsigned char *)address + 16 * numSamples + 4, length - (16 * numSamples + 4));
-	SpuIsTransferCompleted(1);
-	if (numSamples <= 0)
-		return numSamples;
-	for (i = 0; i < numSamples; i++)
-	{
-		((unsigned int *)samples[0])[(v6 >> 2) + 4 * i] += (unsigned int)base;
-		if (bank == 2)
-			XM_SetVAGAddress(VABID, i, samples[2][i].address);
-	}
-	return numSamples;
-#endif
 }
 
 /* [0x4E348] [D] [A] */
@@ -818,24 +626,6 @@ void StartXM(int reverb)
 	PSXMusic_Lock();
 	if (Song_ID != -1)
 		XM_PlayStart(Song_ID, -1);
-	PSXMusic_Unlock();
-#if 0 // the PSX code
-	int v;
-
-	XM_PlayStart(Song_ID, -1);
-	SpuSetReverb(1);
-	for (v = 16; v < 24; v++)
-		SpuSetReverbVoice(reverb != 0, 1U << v);
-#endif
-}
-
-/* [0x4E40C] [D] [A] */
-// NOTE: [A] psx-pc: with the lock and only with a song set up
-void StopXM(void)
-{
-	PSXMusic_Lock();
-	if (Song_ID != -1)
-		XM_PlayStop(Song_ID);
 	PSXMusic_Unlock();
 }
 
@@ -908,85 +698,12 @@ int GetFreeChannel(void)
 void UpdateVolumeAttributesM(int channel)
 {
 	SetSoundVol(channel, channels[channel].srcvolume);
-#if 0 // the PSX code
-	int v = CalculateVolume(channel) + 10000;
-	int clamped;
-	int v4;
-	CHANNEL_DATA *ch;
-
-	if (v >= 0 && v < 10001)
-		clamped = v;
-	else if (v >= 10001)
-		clamped = 10000;
-	else
-		clamped = 0;
-	v4 = (clamped + (clamped >> 1) + (clamped >> 3) + (clamped >> 7)) * master_volume;
-	ch = &channels[channel];
-	ch->attr.volume.left = (short)(v4 >> 14);
-	ch->attr.volume.right = (short)(v4 >> 14);
-#endif
-}
-
-/* [0x4E67C] [D] [A] */
-// NOTE: the squares are taken by the GTE (gte_sqr0), see ComputeDoppler.
-// NOTE: [A] psx-pc: the GTE squares in C (GteSqrSum); not called (UpdateVolumeAttributesM)
-int CalculateVolume(int channel)
-{
-	CHANNEL_DATA *ch = &channels[channel];
-	IVECTOR *src = ch->srcposition;
-	int v3 = ch->srcvolume + 10000;
-	int v5, v6, v7, v8;
-	IVECTOR d;
-
-	if (src != 0)
-	{
-		d.vx = src->vx - lis_pos.vx;
-		d.vy = src->vy + lis_pos.vy;
-		d.vz = src->vz - lis_pos.vz;
-		v5 = ISquareRoot0(GteSqrSum(&d));
-		if (v5 < 1024)
-			v5 = 1024;
-		v6 = v5 - 9000;
-		if (GameLevel == 2)
-		{
-			v7 = 5734400 / (v5 + 1300) * v3;
-		}
-		else
-		{
-			if (v6 < 0)
-				v6 = 0;
-			else if (v6 >= 4097)
-				v6 = 4096;
-			v8 = 9519104 / (v5 + 1300);
-			if (v6 != 0)
-				v8 = (v8 * (4096 - v6)) >> 12;
-			v7 = v8 * v3;
-		}
-		v3 = v7 >> 12;
-		if (v7 < 0)
-			v3 = (v7 + 4095) >> 12;
-	}
-	return v3 - 10000;
 }
 
 /* [0x4E840] [D] [A] */
 // NOTE: [A] psx-pc: left out, the music has the EFX reverb of eax/psxmusic.c
 void AllocateReverb(int mode, int depth)
 {
-#if 0 // the PSX code
-	SpuReverbAttr attr;
-	short d = (short)depth;
-
-	if (SpuReserveReverbWorkArea(1) == 1)
-	{
-		attr.mask = 7;
-		attr.mode = mode | 0x100;
-		attr.depth.left = d;
-		attr.depth.right = d;
-		SpuSetReverbModeParam(&attr);
-		SpuSetReverbDepth(&attr);
-	}
-#endif
 }
 
 /* [0x4E8A8] [D] [A] */
@@ -1008,18 +725,4 @@ void VsyncProc(void)
 				--ch->time;
 		}
 	}
-#if 0 // the PSX code
-	++vblcounter;
-	if (Song_ID != -1)
-		XM_Update();
-	if (stop_sound_handler == 0 && sound_paused == 0)
-	{
-		ch = channels;
-		for (i = 0; i < 16; i++, ch++)
-		{
-			if (ch->loop == 0 && ch->time != 0)
-				--ch->time;
-		}
-	}
-#endif
 }

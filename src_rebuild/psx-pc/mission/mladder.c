@@ -66,7 +66,6 @@ static MLADDER_RENDER mladder_msg_renders[7] =
 static void PlayLadderRender(MLADDER_RENDER *r)
 {
 	PlayRender(r->render);
-	ReInitSystem();
 	PrepareXA();
 
 	if (r->xa >= MLADDER_XA_CUTS)
@@ -81,27 +80,6 @@ static void PlayLadderRender(MLADDER_RENDER *r)
 			StopXA();
 		ShowFrame2D(1, 1);
 	}
-#if 0 // the PSX code
-	unsigned int sp;
-
-	sp = GetSp();
-	PlayRender(r->render);
-	SetSp(sp);
-	ReInitSystem();
-	PrepareXA();
-
-	if (r->xa >= MLADDER_XA_CUTS)
-		PlayXA(XA_PLAY_CUTS, 0, r->xa - MLADDER_XA_CUTS);
-	else
-		PlayXA(XA_PLAY_MISSION, r->xa / XA_CHANNELS, r->xa % XA_CHANNELS);
-
-	while (XAPrepared() != 0)
-	{
-		ReadInput();
-		if (paddp != 0)
-			StopXA();
-	}
-#endif
 }
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
@@ -447,96 +425,9 @@ MLADDER_CMD *RunLadderRoom(MLADDER_ROOM_PSX *room)
 	if (room->messages[choice].data == MLADDER_MSG_EXTRA_RENDER)
 	{
 		PlayRender(MLADDER_EXTRA_RENDER);
-		ReInitSystem();
 	}
 
 	Loadfile("data\\mladder.psx", mladder_file);	/* redundant in the original */
 
 	return &mladder_commands[room->messages[choice].command];
-#if 0 // the PSX code
-	MLADDER_ROOM_PSX copy;
-	MLADDER_RENDER *r;
-	int choice;
-	int oldState;
-	unsigned int sp;
-
-	copy = *room;
-	StopAllChannels();
-	FreeXM();
-	GameLevel = mladder_level;
-
-	/* a room that is only a render: play it and go on with its first message */
-	for (r = mladder_renders; r->mission != MLADDER_TABLE_END; r++)
-	{
-		if (copy.messages[0].data == r->mission)
-		{
-			PlayLadderRender(r);
-			SetDispMask(0);
-			Loadfile("data\\mladder.psx", mladder_file);
-			return &mladder_commands[room->messages[0].command];
-		}
-	}
-
-	while (1)
-	{
-		GameLevel = mladder_level;
-		LOAD_OVERLAY("FRONTEND.BIN", frontend_overlay_load_addr);
-		LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-
-		choice = DoFlat(&copy);
-		if (choice >= 0)
-			break;
-		if (choice == FLAT_QUIT)
-			return NULL;
-
-		/* Take A Ride */
-		oldState = gLadderState;
-		GameType = GT_TAKEARIDE;
-		gLadderState = 3;
-
-		switch (mladder_level)
-		{
-			case 0:
-				gCurrentMissionNumber = TAKEARIDE_MIAMI;
-				break;
-			case 1:
-				gCurrentMissionNumber = TAKEARIDE_FRISCO;
-				break;
-			case 2:
-				gCurrentMissionNumber = TAKEARIDE_LA;
-				break;
-			case 3:
-				gCurrentMissionNumber = TAKEARIDE_NEWYORK;
-				break;
-		}
-
-		GameStart();
-		gLadderState = oldState;
-		GameType = GT_AFTERMISSION;
-		PauseSound();
-		FreeXM();
-	}
-
-	for (r = mladder_msg_renders; r->mission != MLADDER_TABLE_END; r++)
-	{
-		if (room->messages[choice].data == r->mission)
-		{
-			PlayLadderRender(r);
-			Loadfile("data\\mladder.psx", mladder_file);
-			break;
-		}
-	}
-
-	if (room->messages[choice].data == MLADDER_MSG_EXTRA_RENDER)
-	{
-		sp = GetSp();
-		PlayRender(MLADDER_EXTRA_RENDER);
-		SetSp(sp);
-		ReInitSystem();
-	}
-
-	Loadfile("data\\mladder.psx", mladder_file);	/* redundant in the original */
-
-	return &mladder_commands[room->messages[choice].command];
-#endif
 }

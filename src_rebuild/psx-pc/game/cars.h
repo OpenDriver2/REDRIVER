@@ -58,9 +58,7 @@ extern int transparent;                                                         
 extern int trayoffset;                                                          /* 0x96A3C */
 extern int gDoSmoke;                                                            /* 0x96A44 */
 extern SVECTOR carDisplayOffset;                                                /* 0x96A4C */
-extern int shinyCarsOption;                                                     /* 0x96A88 */
 extern DENTUVS *gTempCarUVPtr;                                                  /* 0x972F0 */
-extern unsigned int savedSP;                                                    /* 0x973AC */
 extern int whichCP;                                                             /* 0x973B0 */
 extern char LeftLight;                                                          /* 0x97458 */
 extern char RightLight;                                                         /* 0x97460 */
@@ -87,7 +85,7 @@ void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *
 void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny);/* 0x3E244 */
 void InitCarCosmetics(void);                                                    /* 0x52620 */
 /* ---- hand-written, kept by gen_headers.py ---- */
-void SetDrawCarMatrix(int id);	/* [A] the draw matrix of DrawCar (psx-pc stage 3: DrawAllTheCars) */
+void SetDrawCarMatrix(int id);	/* [A] the draw matrix of DrawCar (DrawAllTheCars) */
 /* ---- end of hand-written ---- */
 
 #endif

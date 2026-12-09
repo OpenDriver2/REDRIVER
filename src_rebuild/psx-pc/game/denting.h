@@ -39,10 +39,8 @@ extern HUBCAP gHubcap;                                                          
 
 void InitialiseDenting(void);                                                   /* 0x3E540 */
 void DentCar(int id);                                                           /* 0x3E6A0 */
-void ResetPlayerDenting(void);                                                  /* 0x3EAE0 */
 void CreateDentableCar(int id, int model);                                      /* 0x3EB0C */
 HUBCAP *InitHubcap(void);                                                       /* 0x3ECD4 */
-HUBCAP *ResetHubcaps(void);                                                     /* 0x3ED58 */
 void LoseHubcap(int hubcap);                                                    /* 0x3ED78 */
 void MoveHubcap(void);                                                          /* 0x3F01C */
 /* ---- hand-written, kept by gen_headers.py ---- */

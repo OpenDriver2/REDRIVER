@@ -86,9 +86,6 @@ IMATRIX *RotMatrixXYZ(IMATRIX *matrix, SVECTOR *rotation)
 	matrix->m[2][2] = (c1 * c0) >> 12;
 
 	return matrix;
-#if 0 // the PSX call
-	return RotMatrix(rotation, matrix);
-#endif
 }
 
 // [0x4FA7C] [D] [A]
@@ -96,7 +93,7 @@ IMATRIX *RotMatrixXYZ(IMATRIX *matrix, SVECTOR *rotation)
 // NOTE: [A] psx-pc: the matrix (inv_camera_matrix, no translation) is not loaded: the GTE of the
 // step is not touched (rule 5) and the PC drawing after it (the sky, sky.c) takes the float camera
 // of BuildWorldMatrix (testmath.c). m (RotMatrixYXZ of the camera angle) is not used by the
-// original either and is left out. The PSX code is kept below.
+// original either and is left out.
 void ScaleCamera(void)
 {
 	IMATRIX m2;
@@ -108,29 +105,6 @@ void ScaleCamera(void)
 	m2.t[1] = 0;
 	m2.t[2] = 0;
 	(void)m2;
-#if 0
-	IMATRIX m;
-	IMATRIX m0;
-	IMATRIX m2;
-	IVECTOR v;
-	SVECTOR r;
-
-	r.vx = 0;
-	r.vz = 0;
-	memset(&v, 0, 12);
-	r.vy = camera_angle.vy;
-	RotMatrixYXZ(&r, &m);
-
-	memset(&m0, 0, sizeof(m0));
-	m0.m[0][0] = 4096;
-	m0.m[1][1] = 4096;
-	m0.m[2][2] = 4096;
-
-	MulMatrix0(&m0, &inv_camera_matrix, &m2);
-	TransMatrix(&m2, &v);
-	ISetRotMatrix(&m2);
-	ISetTransMatrix(&m2);
-#endif
 }
 
 // [0x4FF4C] [D]

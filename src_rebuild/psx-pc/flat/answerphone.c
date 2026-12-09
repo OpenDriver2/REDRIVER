@@ -119,56 +119,6 @@ int DoMotelAnswerphone(void)
 	if ( ret != -1 )
 		FadeMotel(0, 32);
 	return ret;
-#if 0 // the PSX code
-	int camera_frames;
-	int music_step;
-	int ret;
-
-	SetFade(0, 0, 0, 64);
-	camera_frames = DoMotelCamera(9);
-	music_step = (gMusicVolume - 10000) / camera_frames;
-	if ( answerphone_initialized == 0 )
-		SetupMotelAnswerphone();
-	answerphone_highlighted_icon = 1;
-	answerphone_current_message = 0;
-	answerphone_wait_frames = 0;
-	answerphone_fade_music = 1;
-	for ( ;; )
-	{
-		ReadInput();
-		ret = CheckMotelAnswerphoneKeys();
-		if ( ret != 0 )
-			break;
-		if ( answerphone_wait_frames == 2 )
-		{
-			gMusicVolume = -10000;
-			SetXMVolume(gMusicVolume);
-			answerphone_fade_music = 0;
-			if ( answerphone_unplayed_messages > 0 )
-				PlayCurrentMessage(1);
-		}
-		StartOfMotelFrame();
-		FadeTextToFadeColour();
-		if ( answerphone_fade_music != 0 )
-		{
-			gMusicVolume += music_step;
-			SetXMVolume(gMusicVolume);
-		}
-		if ( motel_camera_moving == 0 )
-		{
-			DrawMotelMenu(answerphone_textitems);
-			DrawMotelAnswerphone();
-			++answerphone_wait_frames;
-		}
-		DrawSync(0);
-		SwapDrawBuffers();
-	}
-	SetTextColour(0, 0, 0);
-	SetFade(0, 0, 0, 64);
-	if ( ret != -1 )
-		FadeMotel(0, 32);
-	return ret;
-#endif
 }
 
 // [0x1CA7EC] [D]
@@ -307,7 +257,7 @@ void SetOptionsMotelAnswerphone(void)
 
 // [0x1CACE0] [D] [A]
 // NOTE: [A] psx-pc: the frames of the wait for the message end with MotelEndFrame (DrawSync,
-// SwapDrawBuffers); the PSX code is kept below.
+// SwapDrawBuffers).
 void PlayCurrentMessage(int type)
 {
 	int selected_icon;
@@ -358,57 +308,6 @@ wait_for_xa:
 		MotelEndFrame();
 	}
 	answerphone_highlighted_icon = selected_icon;
-#if 0 // the PSX code
-	int selected_icon;
-	ANSWERPHONE_MESSAGE *message;
-	int xa_file;
-	int xa_channel;
-	int play_type;
-
-	selected_icon = answerphone_highlighted_icon;
-	if ( type == 4 )
-	{
-		play_type = 4;
-		xa_channel = answerphone_messages[answerphone_current_message].xa_channel;
-		xa_file = 0;
-		PlayXA(play_type, xa_file, xa_channel);
-		--answerphone_unplayed_messages;
-		goto wait_for_xa;
-	}
-	if ( type >= 5 )
-	{
-		if ( type != 8 )
-			return;
-		message = &answerphone_messages[answerphone_current_message];
-		xa_file = message->xa_file;
-		xa_channel = message->xa_channel;
-		play_type = 8;
-		PlayXA(play_type, xa_file, xa_channel);
-		--answerphone_unplayed_messages;
-		goto wait_for_xa;
-	}
-	if ( type != 1 )
-		return;
-	PlayXA(1, answerphone_unplayed_messages - 1, 0);
-wait_for_xa:
-	answerphone_highlighted_icon = -1;
-	while ( XAPrepared() != 0 )
-	{
-		ReadInput();
-		if ( paddp != 0 )
-			StopXA();
-		StartOfMotelFrame();
-		if ( motel_camera_moving == 0 )
-		{
-			DrawMotelMenu(answerphone_textitems);
-			DrawMotelAnswerphone();
-			++answerphone_wait_frames;
-		}
-		DrawSync(0);
-		SwapDrawBuffers();
-	}
-	answerphone_highlighted_icon = selected_icon;
-#endif
 }
 
 // [0x1CAE64] [D]

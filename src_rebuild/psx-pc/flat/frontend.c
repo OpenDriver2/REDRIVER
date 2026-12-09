@@ -28,7 +28,6 @@ int motel_geom_screen = 255;
 /* Textures at 0x1D30F0..0x1D310C, filled in flat/flat.c. */
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
-unsigned char *motel_subquad = (unsigned char *)((char *)&scratchpad + 32);	/* 0x1CF310 */
 int motel_camera_basis[9];	/* 0x1D3120 */
 int motel_camera_basis_9;	/* 0x1D3144 */
 int motel_camera_basis_10;	/* 0x1D3148 */
@@ -53,14 +52,6 @@ void DrawMotelArrows(void)
 		motel_arrow_flash_value, motel_arrow_flash_value, motel_arrow_flash_value, 0, 1);
 	MyDrawIcon(580, 420, &motel_right_arrow_texture,
 		motel_arrow_flash_value, motel_arrow_flash_value, motel_arrow_flash_value, 0, 1);
-}
-
-// [0x1CB18C] [D]
-// NOTE: not a real function - a four-byte alignment NOP that falls through into
-// InitFlat (IDA keeps it as a function entry); nothing calls it.
-void motel_alignment_nop(void)
-{
-	InitFlat();
 }
 
 // [0x1CB190] [D]
@@ -107,33 +98,12 @@ void StartOfMotelFrame(void)
 		MulMatrix0(&motel_base_matrix, &matrix, &inv_camera_matrix);
 	}
 	Set_Inv_CameraMatrix();
-	SetCameraVector();
 	InitFrustrumMatrix();
 	SetFrustrumMatrix();
 	DrawMap();
 	DrawMotelFade();
 	nullsub_12();
 	++FrameCnt;
-#if 0 // the PSX code
-	IMATRIX matrix;
-
-	SetGeomScreen(motel_geom_screen);
-	FollowCameraPath();
-	if ( inv_camera_matrix.m[0][0] * inv_camera_matrix.m[0][0]
-	   + inv_camera_matrix.m[0][1] * inv_camera_matrix.m[0][1]
-	   + inv_camera_matrix.m[0][2] * inv_camera_matrix.m[0][2] <= 17639999 )
-	{
-		matrix = inv_camera_matrix;
-		MulMatrix0(&motel_base_matrix, &matrix, &inv_camera_matrix);
-	}
-	Set_Inv_CameraMatrix();
-	SetCameraVector();
-	InitFrustrumMatrix();
-	SetFrustrumMatrix();
-	DrawMap();
-	nullsub_12();
-	++FrameCnt;
-#endif
 }
 
 // [0x1CB790] [D]

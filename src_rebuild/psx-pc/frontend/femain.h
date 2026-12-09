@@ -33,7 +33,6 @@ void FESetMenu(FE_BUTTON *buttons, int count, int selection);                   
 int HandleMenu(FE_BUTTON *buttons, int *selection);                             /* 0x1C26E4 */
 void SetFEDrawMode(void);                                                       /* 0x1C2DAC */
 void LoadFrontendScreens(void);                                                 /* 0x1C2F78 */
-BOOL ReloadFrontendScreens(void);                                               /* 0x1C3FD0 */
 int StartGameFromFrontend(int index);                                           /* 0x1C4BC8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 extern int frontend_move_sound;

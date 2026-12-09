@@ -75,6 +75,5 @@
 /* tyre tracks and car shadows (shadow.c) */
 #define MAX_TYRE_TRACKS			64	/* track_buffer[4][64]: a ring of quads per wheel */
 #define NUM_TRACK_WHEELS		4	/* 2 rear wheels of the player, 2 of the tracked civilian car */
-#define MAX_SHADOW_CARS			25	/* shadowPolys[2][25]: one shadow quad per car per draw buffer */
 
 #endif // DR1LIMITS_H

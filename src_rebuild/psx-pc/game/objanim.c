@@ -514,46 +514,6 @@ void draw_garage_door(void)
 	SetModelDrawObject(&m, CurrentGarage.pos.vx + offset.vx, CurrentGarage.pos.vy, CurrentGarage.pos.vz + offset.vz);
 
 	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
-#if 0 // the PSX primitives
-	IVECTOR pos, offset;
-	SVECTOR angles;
-	IMATRIX m;
-
-	if (CurrentGarage.cop == NULL || PositionVisible((IVECTOR *)&CurrentGarage.pos) != 1)
-		return;
-
-	angles.vx = 0;
-	angles.vz = 0;
-	offset.vx = 0;
-	offset.vy = 0;
-
-	pos.vx = CurrentGarage.pos.vx - camera_position.vx;
-	pos.vy = CurrentGarage.pos.vy - camera_position.vy;
-	pos.vz = CurrentGarage.pos.vz - camera_position.vz;
-
-	// the door hinge: move back by a quarter of the rotation along the door direction
-	angles.vy = CurrentGarage.yang;
-	offset.vz = -(CurrentGarage.rotation >> 2);
-
-	Calc_Object_MatrixYZX(&m, &angles);
-	ISetRotMatrix(&m);
-	IMatrixRotate(&offset);
-
-	pos.vx += offset.vx;
-	pos.vz += offset.vz;
-
-	angles.vx = CurrentGarage.rotation;
-	Calc_Object_MatrixYZX(&m, &angles);
-
-	ISetRotMatrix(&inv_camera_matrix);
-	IMatrixRotate(&pos);
-	MulMatrix0(&inv_camera_matrix, &m, &m);
-
-	gte_ldtr(pos.vx, pos.vy, pos.vz);
-	ISetRotMatrix(&m);
-
-	PlotMDL_less_than_128(modelpointers[CurrentGarage.cop->type]);
-#endif
 }
 
 // [0x53600] [D]
@@ -592,34 +552,6 @@ void draw_guitar(void)
 	SetModelDrawObject(&m2, GuitarPos.vx, GuitarPos.vy, GuitarPos.vz);
 
 	PlotMDL_less_than_128(modelpointers[GuitarModel]);
-#if 0 // the PSX primitives
-	IVECTOR pos;
-	SVECTOR angles;
-	IMATRIX m2;
-
-	if (GuitarModel == 0 || PositionVisible(&GuitarPos) != 1)
-		return;
-
-	angles.vx = 0;
-	angles.vz = 0;
-
-	pos.vx = GuitarPos.vx - camera_position.vx;
-	pos.vy = GuitarPos.vy - camera_position.vy;
-	pos.vz = GuitarPos.vz - camera_position.vz;
-
-	angles.vy = (CameraCnt * 4) & (ANGLE_CIRCLE - 1);
-
-	ISetRotMatrix(&inv_camera_matrix);
-	IMatrixRotate(&pos);
-
-	Calc_Object_MatrixYZX(&m2, &angles);
-	MulMatrix0(&inv_camera_matrix, &m2, &m2);
-
-	gte_ldtr(pos.vx, pos.vy, pos.vz);
-	ISetRotMatrix(&m2);
-
-	PlotMDL_less_than_128(modelpointers[GuitarModel]);
-#endif
 }
 
 // [0x53764] [D]

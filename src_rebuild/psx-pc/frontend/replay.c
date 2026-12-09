@@ -146,26 +146,4 @@ int LoadReplayFromMemCard(void)
 	}
 
 	return 0;
-#if 0 // the PSX code
-	SetupMemCardScreen(0);
-	LoadFont2("frontend\\font3.bnk", "DRFONT3", 1, -2);
-	ClearOTagR(MPBuff[0].ot, 4224);
-	ClearOTagR(MPBuff[1].ot, 4224);
-	UnprepareXA();
-	CallMemoryCard(1, replay_buffer, 0x3E00u);
-	SetDispMask(0);
-	if ( gCardLoadOk != 0 )
-	{
-		SetDispMask(0);
-		gKeepReplayCameras = 1;
-		quick_replay = 0;
-		return 1;
-	}
-	SetFEDrawMode();
-	LoadFrontendScreens();
-	ClearOTagR(MPBuff[0].ot, 4224);
-	ClearOTagR(MPBuff[1].ot, 4224);
-	SetDispMask(1);
-	return 0;
-#endif
 }

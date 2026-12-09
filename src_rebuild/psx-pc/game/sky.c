@@ -38,12 +38,7 @@ extern void PcScreenQuad(GrVertex *v);
 #define SKY_MAX_QUADS			64		/* 4 x 4 dome quads, 4 x 12 lower sky quads */
 
 /* the sun and its flare (DisplaySun) */
-#define SUN_OT					(OTSIZE - 7)
 #define FLARE_OT				(OTSIZE - 8)
-#define SUN_HALF_W				12
-#define SUN_HALF_H				10
-#define SUN_GREY				128
-#define FLARE_RADIUS			35
 #define TPAGE_SEMITRANS_ADD		0x20	/* tpage abr 1 */
 
 /* SKY.BIN: per sky an index of 13 offsets (12 images + the end), each image a 4-bit BMP */
@@ -53,7 +48,6 @@ extern void PcScreenQuad(GrVertex *v);
 #define SKY_VRAM_X				512		/* the images go to VRAM 512,0, four 16-word columns */
 #define SKY_VRAM_COLUMNS_END	576
 #define SKY_IMAGE_VRAM_W		16		/* 64 4-bit pixels */
-#define SKY_DOME_FIRST_IMAGE	8		/* sky_dome_textures index the images 8..11 */
 #define BMP_WIDTH				18
 #define BMP_HEIGHT				22
 #define BMP_PALETTE				54		/* 16 entries B, G, R, 0; the pixels follow */
@@ -65,8 +59,6 @@ extern void PcScreenQuad(GrVertex *v);
 #define SKY_MIN_BRIGHTNESS		26
 #define SKY_RAIN_BRIGHTNESS		60
 
-#define SKY_OT					(OTSIZE - 1)
-#define SKY_SCREEN_W			512
 #define SKY_SCREEN_H			256
 
 /* PlotLowerSky: the five vertices of a lower-sky face on the horizon edge (19, 15, 11, 7, 3),
@@ -388,69 +380,6 @@ void DisplaySun(DVECTOR *pos, CVECTOR *col, int size, int flare_col)
 	Sky_SunQuad(cx, cy, fdx, fdy, &flare_texture.coords, fr, fr, fb);
 
 	SetFarFade(1);
-#if 0 // the PSX primitives
-	POLY_FT3 *null;
-	POLY_FT4 *sun;
-	POLY_FT4 *flare;
-	DB *db;
-	int dx, dy;
-	int sn, cs;
-
-	// an off-screen POLY_FT3 that only resets the texture page
-	null = (POLY_FT3 *)current->primptr;
-	setPolyFT3(null);
-	null->x0 = -1; null->y0 = -1;
-	null->x1 = -1; null->y1 = -1;
-	null->x2 = -1; null->y2 = -1;
-	null->tpage = 0;
-	db = current;
-	addPrim(&db->ot[SUN_OT], null);
-	db->primptr += sizeof(POLY_FT3);
-
-	sun = (POLY_FT4 *)db->primptr;
-	setPolyFT4(sun);
-	sun->r0 = SUN_GREY; sun->g0 = SUN_GREY; sun->b0 = SUN_GREY;
-	sun->x0 = pos->vx - SUN_HALF_W; sun->y0 = pos->vy - SUN_HALF_H;
-	sun->x1 = pos->vx + SUN_HALF_W; sun->y1 = pos->vy - SUN_HALF_H;
-	sun->x2 = pos->vx - SUN_HALF_W; sun->y2 = pos->vy + SUN_HALF_H;
-	sun->x3 = pos->vx + SUN_HALF_W; sun->y3 = pos->vy + SUN_HALF_H;
-	sun->u0 = sun_texture.coords.u0; sun->v0 = sun_texture.coords.v0;
-	sun->u1 = sun_texture.coords.u1; sun->v1 = sun_texture.coords.v1;
-	sun->u2 = sun_texture.coords.u2; sun->v2 = sun_texture.coords.v2 - 1;
-	sun->u3 = sun_texture.coords.u3; sun->v3 = sun_texture.coords.v3 - 1;
-	sun->clut = sun_texture.clutid;
-	db = current;
-	sun->tpage = sun_texture.tpageid | TPAGE_SEMITRANS_ADD;
-	addPrim(&db->ot[SUN_OT], sun);
-	db->primptr += sizeof(POLY_FT4);
-
-	flare = (POLY_FT4 *)db->primptr;
-	setPolyFT4(flare);
-	setSemiTrans(flare, 1);
-	flare->r0 = flare_col >> 1;
-	flare->g0 = flare_col >> 1;
-	flare->b0 = flare_col >> 2;
-
-	sn = RSIN(camera_angle.vy >> 1);
-	cs = RCOS(camera_angle.vy >> 1);
-	dx = (-FLARE_RADIUS * (cs - sn)) >> 12;
-	dy = (-FLARE_RADIUS * (cs + sn)) >> 12;
-	flare->x0 = pos->vx + ((3 * dx) >> 1); flare->y0 = pos->vy + dy;
-	flare->x1 = pos->vx - ((3 * dy) >> 1); flare->y1 = pos->vy + dx;
-	flare->x2 = pos->vx + ((3 * dy) >> 1); flare->y2 = pos->vy - dx;
-	flare->x3 = pos->vx - ((3 * dx) >> 1); flare->y3 = pos->vy - dy;
-	flare->u0 = flare_texture.coords.u0; flare->v0 = flare_texture.coords.v0;
-	flare->u1 = flare_texture.coords.u1; flare->v1 = flare_texture.coords.v1;
-	flare->u2 = flare_texture.coords.u2; flare->v2 = flare_texture.coords.v2 - 1;
-	flare->u3 = flare_texture.coords.u3; flare->v3 = flare_texture.coords.v3 - 1;
-	flare->clut = flare_texture.clutid;
-	db = current;
-	flare->tpage = flare_texture.tpageid | TPAGE_SEMITRANS_ADD;
-	addPrim(&db->ot[FLARE_OT], flare);
-	db->primptr += sizeof(POLY_FT4);
-
-	(void)col; (void)size;
-#endif
 }
 
 // [0x4ED34] [D] [A]
@@ -668,46 +597,6 @@ void PlotSkyPoly(int skytexnum)
 		s[3] = uv->u2; t[3] = uv->v2;
 		Sky_AddQuad(idx, s, t, skyred, skygreen, skyblue, skyclut[skytexnum]);
 	}
-#if 0 // the PSX primitive
-	unsigned char *poly;
-	DVECTOR *verts;
-	POLY_FT4 *prim;
-	UV *uv;
-	DB *db;
-
-	poly = scratchpad.model.poly;
-	verts = scratchpad.model.verts;
-	prim = (POLY_FT4 *)current->primptr;
-
-	if ((verts[poly[4]].vy >= 0 || verts[poly[5]].vy >= 0 || verts[poly[6]].vy >= 0 || verts[poly[7]].vy >= 0) &&
-		(verts[poly[4]].vx >= 0 || verts[poly[5]].vx >= 0 || verts[poly[6]].vx >= 0 || verts[poly[7]].vx >= 0) &&
-		(verts[poly[4]].vx <= SKY_SCREEN_W || verts[poly[5]].vx <= SKY_SCREEN_W ||
-		 verts[poly[6]].vx <= SKY_SCREEN_W || verts[poly[7]].vx <= SKY_SCREEN_W))
-	{
-		setPolyFT4(prim);
-		prim->r0 = skyred;
-		prim->g0 = skygreen;
-		prim->b0 = skyblue;
-
-		*(DVECTOR *)&prim->x0 = verts[poly[4]];
-		*(DVECTOR *)&prim->x1 = verts[poly[5]];
-		*(DVECTOR *)&prim->x2 = verts[poly[7]];
-		*(DVECTOR *)&prim->x3 = verts[poly[6]];
-
-		// the image is mapped upside down
-		uv = &skytexuv[skytexnum];
-		prim->u0 = uv->u2; prim->v0 = uv->v2;
-		prim->u1 = uv->u3; prim->v1 = uv->v3;
-		prim->u2 = uv->u0; prim->v2 = uv->v0;
-		prim->u3 = uv->u1; prim->v3 = uv->v1;
-
-		db = current;
-		prim->clut = skyclut[skytexnum];
-		prim->tpage = skytpage;
-		addPrim(&db->ot[SKY_OT], prim);
-		db->primptr += sizeof(POLY_FT4);
-	}
-#endif
 }
 
 // [0x4F7C8] [D] [A]
@@ -845,84 +734,6 @@ void PlotHorizonMDL(MODEL *model, int texture_offset)
 		polyIdx += 20;
 		++texture_indices;
 	}
-#if 0 // the PSX primitives
-	unsigned int *texture_indices;
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	int red, green, blue;
-	int i;
-	unsigned char *polyIdx;
-	unsigned int textureId;
-	POLY_FT4 *prim;
-	UV *uv;
-	DB *db;
-
-	texture_indices = sky_dome_textures[texture_offset];
-	vertices = (SVECTOR *)model->vertices;
-	verts = scratchpad.model.verts;
-
-	for (i = 0; i < model->num_vertices; i += 3, verts += 3)
-	{
-		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
-		gte_rtpt();
-		gte_stsxy3(&verts[0], &verts[1], &verts[2]);
-	}
-
-	red = skyred - 20;
-	green = skygreen - 20;
-	blue = skyblue - 10;
-
-	prim = (POLY_FT4 *)current->primptr;
-
-	if (red < 0)
-		red = 0;
-
-	if (green < 0)
-		green = 0;
-
-	if (blue < 0)
-		blue = 0;
-
-	// the polygon records are 20 bytes long, their vertex indices at 4..7
-	polyIdx = (unsigned char *)model->poly_block + 4;
-	verts = scratchpad.model.verts;
-
-	for (i = 0; i < model->num_polys; i++, polyIdx += 20, texture_indices++)
-	{
-		if ((verts[polyIdx[0]].vx < 0x200u || verts[polyIdx[1]].vx < 0x200u ||
-			 verts[polyIdx[2]].vx < 0x200u || verts[polyIdx[3]].vx < 0x200u) &&
-			(verts[polyIdx[0]].vy < 0x100u || verts[polyIdx[1]].vy < 0x100u ||
-			 verts[polyIdx[2]].vy < 0x100u || verts[polyIdx[3]].vy < 0x100u))
-		{
-			textureId = *texture_indices + SKY_DOME_FIRST_IMAGE;
-			uv = &skytexuv[textureId];
-
-			setPolyFT4(prim);
-			prim->r0 = red;
-			prim->g0 = green;
-			prim->b0 = blue;
-
-			*(DVECTOR *)&prim->x0 = verts[polyIdx[3]];
-			*(DVECTOR *)&prim->x1 = verts[polyIdx[0]];
-			*(DVECTOR *)&prim->x2 = verts[polyIdx[2]];
-			*(DVECTOR *)&prim->x3 = verts[polyIdx[1]];
-
-			// the image is mapped mirrored
-			prim->u0 = uv->u3; prim->v0 = uv->v3;
-			prim->clut = skyclut[textureId];
-			prim->u1 = uv->u2; prim->v1 = uv->v2;
-			prim->tpage = skytpage;
-			prim->u2 = uv->u1; prim->v2 = uv->v1;
-			prim->u3 = uv->u0; prim->v3 = uv->v0;
-
-			db = current;
-			addPrim(&db->ot[SKY_OT], prim);
-			prim++;
-		}
-	}
-
-	current->primptr = (char *)prim;
-#endif
 }
 
 // [A]
@@ -1061,27 +872,4 @@ void DrawSkyDome(void)
 	gl_SetFullFog(0);
 	grDepthBiasLevel(0);
 	EnableDepthMask(depth_mask);
-#if 0 // the PSX primitive
-	if (minY != maxY)
-	{
-		prim = (TILE *)current->primptr;
-		setTile(prim);
-		if (gDoDawn || gDoDusk || gRainCount)
-		{
-			unsigned char *lookup = (unsigned char *)&HorizonLookup[skynum];
-			colourBytes[0] = (skyred * lookup[0]) >> 7;
-			colourBytes[1] = (skygreen * lookup[1]) >> 7;
-			colourBytes[2] = (skyblue * lookup[2]) >> 7;
-		}
-		/* only r, g, b: the code byte stays */
-		prim->r0 = colourBytes[0];
-		prim->g0 = colourBytes[1];
-		prim->b0 = colourBytes[2];
-		prim->h = maxY;
-		db = current;
-		prim->x0 = 0; prim->y0 = minY; prim->w = 512;
-		addPrim(&db->ot[4223], prim);
-		db->primptr += sizeof(TILE);
-	}
-#endif
 }

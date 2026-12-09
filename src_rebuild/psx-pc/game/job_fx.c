@@ -54,7 +54,6 @@ static unsigned char job_fx_unused_8BC80[68] = {	/* 0x8BC80 */
 	181
 };
 IMATRIX explosionMatrix;					/* 0x8BCC4 */
-int modelOtOffset = 14;					/* 0x96E6C */
 static int job_fx_unused_96E70 = 0;		/* 0x96E70 */
 int explosionInitialised;				/* 0x96E74 */
 int ExBoxDamage;						/* 0x97768 */
@@ -357,63 +356,6 @@ void DrawCrate(void)
 		if (gBoxModelPtr != NULL || (gBoxModelPtr = gHubcapModelPtr) != NULL)
 			PlotMDL_less_than_128(gBoxModelPtr);
 	}
-#if 0 // the PSX primitives
-	IVECTOR pos;
-	IMATRIX m2;
-	int i;
-
-	pos.vx = (littleBoxWidth - crateWidth) / 2 - crateLocation.vx;
-	pos.vy = crateOffsetY;
-	pos.vz = crateOffsetZ + crateLocation.vz;
-	ISetRotMatrix(&drawCarMat[0]);
-	IMatrixRotate(&pos);
-	pos.vx += car_data[0].location.vx;
-	pos.vy -= car_data[0].location.vy;
-	pos.vz += car_data[0].location.vz;
-
-	x.vx = pos.vx;
-	x.vz = pos.vz;
-	x.pad = pos.pad;
-	x.vy = pos.vy - crateWidth / 2;
-
-	if (ExBoxDamage >= CRATE_EXPLODE_DAMAGE)
-	{
-		if (ex_time < EXPLOSION_FRAMES)
-		{
-			if (ex_time == 0)
-				ex_centre = x;
-
-			DrawExplosion((ex_time << 7) & 0xFFF);
-
-			if (ex_time < EXPLOSION_HAZE_FRAMES)
-				add_haze(EXPLOSION_HAZE_STEP * (9 - ex_time), EXPLOSION_HAZE_STEP * (9 - ex_time), EXPLOSION_HAZE_OT);
-		}
-	}
-	else if (cameraview != 2 || CameraCar != 0)
-	{
-		pos.vx -= camera_position.vx;
-		pos.vy -= camera_position.vy;
-		pos.vz -= camera_position.vz;
-		ISetRotMatrix(&inv_camera_matrix);
-		IMatrixRotate(&pos);
-
-		MulMatrix0(&inv_camera_matrix, &drawCarMat[0], &m2);
-
-		/* scaled by crateScale (the original walks the 9 shorts back from m[2][2]) */
-		for (i = 8; i >= 0; i--)
-			(&m2.m[0][0])[i] = FIXED_ROUND(crateScale * (&m2.m[0][0])[i]);
-
-		ISetRotMatrix(&m2);
-		gte_ldtr(pos.vx, pos.vy, pos.vz);
-
-		current->ot += modelOtOffset;
-
-		if (gBoxModelPtr != NULL || (gBoxModelPtr = gHubcapModelPtr) != NULL)
-			PlotMDL_less_than_128(gBoxModelPtr);
-
-		current->ot -= modelOtOffset;
-	}
-#endif
 }
 
 // [A] a point of an explosion ring
@@ -543,72 +485,6 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS, tpage, clut, a, va);
 		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS, tpage, clut, b, vb);
 	}
-#if 0 // the PSX primitives
-	/* the original takes (..., unsigned int colour, unsigned int uvClut, unsigned int uvTpage,
-	   unsigned int uv2, unsigned int uv3): the uv words with the clut and tpage halves */
-	IMATRIX m;
-	SVECTOR *v;
-	POLY_FT4 *a, *b;
-	int i, z;
-
-	explosionMatrix.m[1][1] = size / ydiv;
-	explosionMatrix.m[0][0] = explosionMatrix.m[2][2] = FIXED_ROUND(size * RCOS(rot));
-	explosionMatrix.m[2][0] = FIXED_ROUND(size * RSIN(rot));
-	explosionMatrix.m[0][2] = -explosionMatrix.m[2][0];
-
-	MulMatrix0(&inv_camera_matrix, &explosionMatrix, &m);
-	gte_SetRotMatrix(&m);
-
-	v = explosion_verts;
-
-	for (i = 0; i < count; i++)
-	{
-		a = (POLY_FT4 *)current->primptr;
-		b = a + 1;
-
-		/* points 0-2 -> a x0-x2, b x0 */
-		gte_ldv3(&v[0], &v[1], &v[2]);
-		gte_rtpt();
-
-		*(unsigned int *)&a->r0 = colour;
-		*(unsigned int *)&b->r0 = colour;
-		gte_stsxy3(&a->x0, &a->x1, &a->x2);
-		gte_stsxy(&b->x0);
-		gte_stsz(&z);
-
-		/* points 3-5 -> a x3, b x1-x3 */
-		gte_ldv3(&v[3], &v[4], &v[5]);
-		gte_rtpt();
-
-		v += 4;
-
-		/* the last step of a band: the next band */
-		if ((i & 3) == 3)
-			v += 2;
-
-		if (z < EXPLOSION_MIN_Z)
-			continue;
-
-		setlen(a, 9);
-		setlen(b, 9);
-		*(unsigned int *)&a->u0 = uvClut;
-		*(unsigned int *)&a->u1 = uvTpage;
-		*(unsigned int *)&a->u2 = uv2;
-		*(unsigned int *)&a->u3 = uv3;
-		*(unsigned int *)&b->u0 = uvClut;
-		*(unsigned int *)&b->u1 = uvTpage;
-		*(unsigned int *)&b->u2 = uv2;
-		*(unsigned int *)&b->u3 = uv3;
-
-		addPrim(current->ot + (z >> 3), a);
-		addPrim(current->ot + (z >> 3), b);
-
-		gte_stsxy3(&b->x1, &b->x2, &b->x3);
-		gte_stsxy0(&a->x3);
-
-		current->primptr += 2 * sizeof(POLY_FT4);
-	}
-#endif
 }
 
 // [0x66FF0] [D] [A]
@@ -682,63 +558,6 @@ BOOL DrawExplosion(int angle)
 		DrawExplosionLayer(size, 16, rot, 8, colour, uv0, clut, uv1, tpage, uv2, uv3);
 	}
 
-	return 0;
-#if 0 // the PSX primitives
-	IVECTOR v;
-	unsigned short uv0, uv1, uv2, uv3;
-	unsigned int uvClut, uvTpage;
-	unsigned int colour;
-	int age, fade, size;
-	int pass, rot;
-
-	uv0 = *(unsigned short *)&smoke_texture.coords.u0;
-	uv1 = *(unsigned short *)&smoke_texture.coords.u1;
-	uv2 = *(unsigned short *)&smoke_texture.coords.u2 - 0x800;
-	uv3 = *(unsigned short *)&smoke_texture.coords.u3 - 0x800;
-
-	if (explosionInitialised == 0)
-	{
-		initExplosion();
-		explosionInitialised = 1;
-	}
-
-	uvClut = (uv0 + 0x200) | ((unsigned int)smoke_texture.clutid << 16);
-	uvTpage = (uv1 + 0x200) | ((unsigned int)(smoke_texture.tpageid | TPAGE_SEMITRANS_ADD) << 16);
-
-	age = angle >> 4;
-	fade = 255 - age;
-
-	v.vx = (x.vx + ex_centre.vx) / 2 - camera_position.vx;
-	v.vy = (x.vy + ex_centre.vy) / 2 - camera_position.vy;
-	v.vz = (x.vz + ex_centre.vz) / 2 - camera_position.vz;
-
-	/* the outer layer */
-	colour = 0x2E000000 | ((fade * fade) >> 10) << 16 |
-		((age * (fade >> 2) + fade * (fade >> 1)) >> 8) << 8 | (fade >> 1);
-
-	Apply_Inv_CameraMatrix(&v);
-	gte_ldtr(v.vx, v.vy, v.vz);
-
-	for (pass = 0; pass < 2; pass++)
-	{
-		rot = CameraCnt * (64 - pass * 90);
-		size = FIXED_ROUND(angle * (14240 - angle)) + 12;
-		DrawExplosionLayer(size, 1, rot, 12, colour, uvClut, uvTpage, uv2, uv3);
-	}
-
-	/* the inner layer: halfway to white */
-	colour = 0x2E000000 | (((fade >> 1) + ((fade * fade) >> 10)) >> 1) << 16 |
-		(((fade >> 1) + ((age * (fade >> 2) + fade * (fade >> 1)) >> 8)) >> 1) << 8 | (fade >> 1);
-
-	for (pass = 0; pass < 2; pass++)
-	{
-		rot = CameraCnt * (64 - pass * 90);
-		size = FIXED_ROUND(angle * (26240 - angle)) + 12;
-		DrawExplosionLayer(size, 16, rot, 8, colour, uvClut, uvTpage, uv2, uv3);
-	}
-
-	return 0;
-#endif
 	return 0;
 }
 

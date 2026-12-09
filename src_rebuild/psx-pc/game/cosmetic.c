@@ -457,64 +457,6 @@ void AddExhaustSmoke(int id, int WheelSpeed, int damaged)
 		smokeType = 2;
 	}
 	Setup_Smoke(&exhaust, 20, finalWidth, smokeType, WheelSpeed, &drift, 1);
-#if 0 // the PSX code
-	char damagedCopy;
-	CAR_COSMETICS *carCos;
-	CAR_DATA *cp;
-	IMATRIX *carMatrix;
-	int exhaustVZ;
-	int finalWidth;
-	int smokeType;
-	IVECTOR exhaust;
-	SVECTOR svec;
-	IVECTOR drift;
-	SVECTOR svecCopy;
-
-	damagedCopy = damaged;
-	if ((CameraCnt & 3) != (id & 3))
-		return;
-
-	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
-	if (gSmokeDetail == 0 || pauseflag != 0)
-		return;
-
-	cp = &car_data[id];
-	exhaust.vx = cp->location.vx;
-	exhaust.vy = -cp->location.vy;
-	exhaust.vz = cp->location.vz;
-	exhaust.pad = cp->location.pad;
-	carMatrix = &drawCarMat[id];
-	ISetRotMatrix(carMatrix);
-
-	exhaustVZ = carCos->policeLight.vz;
-	svec.vx = carCos->policeLight.vx;
-	svec.vy = carCos->policeLight.vy;
-	svec.vz = exhaustVZ - (cp->damage[3] >> 6);
-	svec.pad = carCos->policeLight.pad;
-	/* NOTE: svec with the damage offset is never used: the original turns the plain offset */
-	svecCopy = carCos->policeLight;
-	gte_ldtr(exhaust.vx, exhaust.vy, exhaust.vz);
-	gte_ldv0(&svecCopy);
-	gte_rt();
-	gte_stlvnl(&exhaust);
-
-	drift.vy = -1;
-	drift.vx = 0;
-	drift.vz = 2;
-	drift.pad = 0;
-	IMatrixRotate(&drift);
-	if (damagedCopy != 0)
-	{
-		finalWidth = 200;
-		smokeType = 1;
-	}
-	else
-	{
-		finalWidth = 100;
-		smokeType = 2;
-	}
-	Setup_Smoke(&exhaust, 20, finalWidth, smokeType, WheelSpeed, &drift, 1);
-#endif
 }
 
 // [0x46a1c] [D] [A]
@@ -570,60 +512,6 @@ void AddSmokingEngine(int id, int blackSmoke, int WheelSpeed)
 		smokeType = 2;
 	}
 	Setup_Smoke(&smokePos, 100, finalWidth, smokeType, WheelSpeed, &drift, 0);
-#if 0 // the PSX code
-	CAR_COSMETICS *carCos;
-	int smokeVZ;
-	CAR_DATA *cp;
-	IMATRIX *carMatrix;
-	int finalWidth;
-	int smokeType;
-	IVECTOR smokePos;
-	IVECTOR drift;
-	SVECTOR svec;
-	SVECTOR svecCopy;
-
-	if ((CameraCnt & 3) != (id & 3))
-		return;
-
-	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
-	if (gSmokeDetail == 0 || pauseflag != 0)
-		return;
-
-	smokeVZ = carCos->smoke.vz;
-	svec.vx = carCos->smoke.vx;
-	svec.vy = carCos->smoke.vy;
-	svec.vz = smokeVZ;
-	svec.pad = carCos->smoke.pad;
-	svec.vx = (rand() & 0x7F) - 64;
-	cp = &car_data[id];
-	smokePos.vx = cp->location.vx;
-	smokePos.vy = -cp->location.vy;
-	smokePos.vz = cp->location.vz;
-	smokePos.pad = cp->location.pad;
-	if (blackSmoke != 0)
-		smokePos.vy = -cp->location.vy - 50;
-
-	carMatrix = &drawCarMat[id];
-	ISetRotMatrix(carMatrix);
-	svecCopy = svec;
-	gte_ldtr(smokePos.vx, smokePos.vy, smokePos.vz);
-	gte_ldv0(&svecCopy);
-	gte_rt();
-	gte_stlvnl(&smokePos);
-
-	GetSmokeDrift(&drift);
-	if (blackSmoke != 0)
-	{
-		finalWidth = 500;
-		smokeType = 1;
-	}
-	else
-	{
-		finalWidth = 400;
-		smokeType = 2;
-	}
-	Setup_Smoke(&smokePos, 100, finalWidth, smokeType, WheelSpeed, &drift, 0);
-#endif
 }
 
 // [0x46c58] [D] [A]
@@ -663,42 +551,4 @@ void AddFlamingEngine(int id)
 
 	memset(&drift, 0, sizeof(drift));
 	Setup_Smoke(&smokePos, 50, 100, 4, 0, &drift, 0);
-#if 0 // the PSX code
-	CAR_COSMETICS *carCos;
-	int fireVZ;
-	CAR_DATA *cp;
-	IVECTOR smokePos;
-	SVECTOR svec;
-	IVECTOR drift;
-	SVECTOR svecCopy;
-
-	if ((CameraCnt & 1) != (id & 1))
-		return;
-
-	carCos = (id != 0) ? &car_cosmetics[car_data[id].model] : &car_cosmetics[0];
-	if (gSmokeDetail == 0 || pauseflag != 0)
-		return;
-
-	fireVZ = carCos->fire.vz;
-	svec.vx = carCos->fire.vx;
-	svec.vy = carCos->fire.vy;
-	svec.vz = fireVZ;
-	svec.pad = carCos->fire.pad;
-	svec.vx += rand() & 0x3F;
-	svec.vz += rand() & 0x3F;
-	cp = &car_data[id];
-	smokePos.vx = cp->location.vx;
-	smokePos.vy = -cp->location.vy;
-	smokePos.vz = cp->location.vz;
-	smokePos.pad = cp->location.pad;
-	ISetRotMatrix(&drawCarMat[id]);
-	svecCopy = svec;
-	gte_ldtr(smokePos.vx, smokePos.vy, smokePos.vz);
-	gte_ldv0(&svecCopy);
-	gte_rt();
-	gte_stlvnl(&smokePos);
-
-	memset(&drift, 0, sizeof(drift));
-	Setup_Smoke(&smokePos, 50, 100, 4, 0, &drift, 0);
-#endif
 }

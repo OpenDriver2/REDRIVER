@@ -4,7 +4,6 @@
 
 extern int name_length;                                                         /* 0x1CEE30 */
 extern char name_invalid_chars[3];                                              /* 0x1CEE34 */
-extern char name_cursor_blink;                                                  /* 0x1CEE37 */
 extern char name_keyboard_layout[31];                                           /* 0x1CEE38 */
 extern unsigned char name_navigation_pairs[5][2];                               /* 0x1CEE58 */
 extern int name_entry_char;                                                     /* 0x1D30D8 */

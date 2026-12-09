@@ -6,13 +6,11 @@ extern int motel_arrow_flash_value;                                             
 extern int motel_arrow_flash_direction;                                         /* 0x1CEF68 */
 extern IVECTOR motel_start_positions[4];                                         /* 0x1CF290 */
 extern int motel_geom_screen;                                                   /* 0x1CF2D4 */
-extern unsigned char *motel_subquad;                                            /* 0x1CF310 */
 extern int motel_camera_basis[9];                                               /* 0x1D3120 */
 extern int motel_camera_basis_9;                                                /* 0x1D3144 */
 extern int motel_camera_basis_10;                                               /* 0x1D3148 */
 
 void DrawMotelArrows(void);                                                     /* 0x1C977C */
-void motel_alignment_nop(void);                                                 /* 0x1CB18C */
 void InitFlat(void);                                                            /* 0x1CB190 */
 void StartOfMotelFrame(void);                                                   /* 0x1CB380 */
 int MotelMenuKeyControl(FE_BUTTON *buttons, int selection);                     /* 0x1CB790 */

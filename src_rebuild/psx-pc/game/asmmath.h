@@ -4,9 +4,6 @@
 
 BOOL IPointInTri2d(int x, int z, XYPAIR *verts);                                 /* 0x24370 */
 BOOL IPointInQuad2d(int x, int z, XYPAIR *verts);                                /* 0x24418 */
-int Apply_InvCameraMatrixAndSetMatrix(IVECTOR *pos, IMATRIX *matrix);             /* 0x26794 */
-int Apply_InvCameraMatrixSetTrans(IVECTOR *pos);                                 /* 0x2680C */
-void SetCameraVector(void);                                                     /* 0x2C53C */
 void Apply_Inv_CameraMatrix(IVECTOR *v);                                         /* 0x2C564 */
 IMATRIX *_RotMatrixX(IMATRIX *m, short angle);                                    /* 0x4EA40 */
 IMATRIX *_RotMatrixY(IMATRIX *m, short angle);                                    /* 0x4EA6C */
@@ -33,7 +30,6 @@ void ISetRotMatrix(IMATRIX *m);
 void ISaveGteMatrix(IMATRIX *m);
 void IRestoreGteMatrix(const IMATRIX *m);
 void ISetTransVector(int x, int y, int z);
-void ISetTransMatrix(IMATRIX *m);
 void IRotTrans(SVECTOR *v, IVECTOR *out);
 IMATRIX *MulMatrix0(IMATRIX *m0, IMATRIX *m1, IMATRIX *m2);
 IVECTOR *ApplyRotMatrixLV(IVECTOR *v0, IVECTOR *v1);

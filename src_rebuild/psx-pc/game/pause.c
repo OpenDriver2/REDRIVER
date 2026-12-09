@@ -19,9 +19,6 @@
 #define PI(self, unself, handler, l, r, u, d) { (self), (unself), (handler), (l), (r), (u), (d) }
 
 #define VOLUME_MIN				(-10000)	/* gMasterVolume / gMusicVolume: -10000..0 ... */
-#define VOLUME_STEP				100			/* ... changed by this per frame, shown as 0..100 */
-#define VOLUME_SLIDER_SFX		1			/* VolumeSlider: the Sfx Volume row is selected */
-#define VOLUME_SLIDER_MUSIC		2			/* VolumeSlider: the Music Volume row is selected */
 #define PAUSE_RETURN_NONE		(-1)		/* PauseReturnValue */
 #define PAUSE_RETURN_RESTART	1
 #define PAUSE_RETURN_QUIT		2
@@ -42,7 +39,6 @@
 #define PAUSE_GREY				127			/* Show Map without a map, as the PC bGrayShowMap */
 
 #define REPLAY_BUFFER_SIZE		0x3E00		/* SaveReplay: the replay buffer passed to the memory card */
-#define SAVE_GAME_SIZE			0x1E00		/* SaveGame: the size passed with gSaveData (SAVE_DATA is smaller) */
 
 // [A] psx-pc: 0: Exit was chosen instead of Enter Score, the score is not entered (the PC want_score)
 int gWantScore = 1;
@@ -156,25 +152,6 @@ PAUSE_TEXT gameover_text[7] =			/* 0x8C784 */
 	PT(-1, -1, 0, 0, 255, 255, 255, 255),
 };
 PAUSE_ITEM gameover_items[6] =			/* 0x8C7F4 */
-{
-	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
-	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
-	PI(default_selfunc, default_unselfunc, quickreplay_func, 2, 2, 1, 3),
-	PI(default_selfunc, default_unselfunc, SaveReplay, 3, 3, 2, 4),
-	PI(default_selfunc, default_unselfunc, restart_func, 4, 4, 3, 5),
-	PI(default_selfunc, default_unselfunc, exit_func, 5, 5, 4, 1),
-};
-PAUSE_TEXT gameoverscore_text[7] =		/* 0x8C854 */
-{
-	PT(320, PAUSE_TITLE_Y, 1, GTXT_GameOver, 255, 255, 64, 255),
-	PT(320, PAUSE_ROW_Y(0), 1, GTXT_FilmDirector, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(1), 1, GTXT_QuickReplay, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(2), 1, GTXT_SaveReplay, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(3), 1, GTXT_PlayAgain, 255, 255, 255, 255),
-	PT(320, PAUSE_ROW_Y(4), 1, GTXT_EnterScore, 255, 255, 255, 255),
-	PT(-1, -1, 0, 0, 255, 255, 255, 255),
-};
-PAUSE_ITEM gameoverscore_items[6] =		/* 0x8C8C4 */
 {
 	PI(title_selfunc, title_unselfunc, title_func, 1, 1, 1, 1),
 	PI(default_selfunc, default_unselfunc, filmdirector_func, 1, 1, 5, 2),
@@ -401,8 +378,6 @@ char NoSaveGameMissions[12] =				/* 0x8D0A0 */
 {
 	4, 7, 55, 15, 16, 22, 59, 60, 30, 34, 51, -1
 };
-unsigned char SfxVolumeItem = 4;			/* 0x96EFC */
-unsigned char MusicVolumeItem = 6;			/* 0x96EFD */
 int allownameentry = 0;						/* 0x96F00 */
 int PauseMenuDone = 0;						/* 0x96F04 */
 int ActiveMenuItem = 1;						/* 0x96F08 */
@@ -413,9 +388,6 @@ int PauseMode = 0;							/* 0x96F18 */
 char gNoReplaySaveAllowed = 0;				/* 0x96F1C */
 char gNoSaveGameAllowed[3] = { 0, 0, 0 };	/* 0x96F1D */
 int MenuChanged = 0;						/* 0x96F68 */
-char EmptyText[4] = { 0, 0, 0, 0 };			/* 0x96F70 */
-char SfxVolumeText[4];						/* 0x977B4 */
-char MusicVolumeText[4];					/* 0x977B8 */
 unsigned char gRaceIndex;					/* 0x977BC */
 PAUSE_TEXT *ActiveMenuText;					/* 0x977C0 */
 PAUSE_TEXT *BaseMenuText;					/* 0x977C4 */
@@ -659,14 +631,6 @@ void default_unselfunc(void)
 	ActiveMenuText[ActiveMenuItem].b = 255;
 }
 
-// [0x6BDA4] [D]
-// NOTE: the original is an empty function: the caller (HandlePauseMenu) takes whatever $v0
-// holds as the new row. It is never called: the volume rows do not act on Cross or Start.
-int default_func(void)
-{
-	return 0;
-}
-
 // [0x6BDAC] [D]
 int viewagain_func(void)
 {
@@ -756,21 +720,6 @@ int exit_func(void)
 	return ActiveMenuItem;
 }
 
-// [0x6BFC8] [D]
-void sfxvolume_selfunc(void)
-{
-	VolumeSlider = VOLUME_SLIDER_SFX;
-}
-
-// [0x6BFD8] [D]
-void sfxvolume_unselfunc(void)
-{
-	VolumeSlider = 0;
-	ActiveMenuText[ActiveMenuItem].r = 255;
-	ActiveMenuText[ActiveMenuItem].g = 255;
-	ActiveMenuText[ActiveMenuItem].b = 255;
-}
-
 // [0x6C078] [D]
 int filmdirector_func(void)
 {
@@ -820,26 +769,6 @@ int SaveReplay(void)
 {
 	Saves_SelectSaveSlot(SAVE_KIND_REPLAY, replayBuffer, REPLAY_BUFFER_SIZE, Saves_GameFrameStart, NULL);
 	return ActiveMenuItem;
-#if 0 // the PSX code
-	SetDispMask(0);
-	SpoolSYNC();
-	SwapDrawBuffers();
-	SwapDrawBuffers();
-	DrawSync(0);
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-	SetupMemCardScreen(1);
-	current = MPBuff;
-	last = &MPBuff[1];
-	MPBuff[0].primptr = MPBuff[0].primtab;
-	MPBuff[1].primptr = MPBuff[1].primtab;
-	CallMemoryCard(5, replayBuffer, REPLAY_BUFFER_SIZE);
-	current = MPBuff;
-	last = &MPBuff[1];
-	InitMap();
-	SpoolSYNC();
-	SetDispMask(1);
-	return ActiveMenuItem;
-#endif
 }
 
 // [0x6C2BC] [D] [A]
@@ -861,32 +790,6 @@ int SaveGame(void)
 
 	Saves_SelectSaveSlot(SAVE_KIND_GAME, NULL, 0, Saves_GameFrameStart, NULL);
 	return ActiveMenuItem;
-#if 0 // the PSX code
-	SetDispMask(0);
-	SpoolSYNC();
-	SwapDrawBuffers();
-	SwapDrawBuffers();
-	DrawSync(0);
-	InitMissionLadder();
-	if ( GameLevel == 2 )
-		gSaveData.mladder_index = 0;
-	else
-		gSaveData.mladder_index = (16 * mladder_command->next_cmd) >> 4;
-	gSaveData.numCitiesOpen = gNumCitiesOpen;
-	gSaveData.mladder_flags = mladder_flags;
-	gSaveData.mladder_level = mladder_level;
-	LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-	SetupMemCardScreen(1);
-	current->primptr = current->primtab;
-	last->primptr = last->primtab;
-	CallMemoryCard(4, &gSaveData, SAVE_GAME_SIZE);
-	current = MPBuff;
-	last = &MPBuff[1];
-	InitMap();
-	SpoolSYNC();
-	SetDispMask(1);
-	return ActiveMenuItem;
-#endif
 }
 
 // [0x6C3FC] [D]
@@ -1001,55 +904,6 @@ int HandlePauseMenu(PAUSE_ITEM *menu, int selection)
 		DoNotSwap = 1;
 		return PAUSE_SHOWMAP_RESULT;
 	}
-#if 0 // the PSX code: the volume rows
-	if ( VolumeSlider != 0 )
-	{
-		if ( VolumeSlider == VOLUME_SLIDER_SFX )
-		{
-			if ( (padd & MPAD_D_RIGHT) != 0 )
-			{
-				if ( gMasterVolume < 0 )
-				{
-					gMasterVolume += VOLUME_STEP;
-					SetMasterVolume(gMasterVolume);
-					sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
-					ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
-				}
-			}
-			else if ( (padd & MPAD_D_LEFT) != 0 )
-			{
-				if ( gMasterVolume > VOLUME_MIN )
-				{
-					gMasterVolume -= VOLUME_STEP;
-					SetMasterVolume(gMasterVolume);
-					sprintf(SfxVolumeText, "%d", gMasterVolume / VOLUME_STEP + 100);
-					ActiveMenuText[SfxVolumeItem].text = SfxVolumeText;
-				}
-			}
-		}
-		else if ( VolumeSlider == VOLUME_SLIDER_MUSIC )
-		{
-			value = gMusicVolume;
-			if ( (padd & MPAD_D_RIGHT) != 0 )
-			{
-				if ( gMusicVolume < 0 )
-					value = gMusicVolume + VOLUME_STEP;
-			}
-			else if ( (padd & MPAD_D_LEFT) != 0 )
-			{
-				if ( gMusicVolume > VOLUME_MIN )
-					value = gMusicVolume - VOLUME_STEP;
-			}
-			if ( value != gMusicVolume )
-			{
-				gMusicVolume = value;
-				SetXMVolume(value);
-				sprintf(MusicVolumeText, "%d", gMusicVolume / VOLUME_STEP + 100);
-				ActiveMenuText[MusicVolumeItem].text = MusicVolumeText;
-			}
-		}
-	}
-#endif
 	// [A] psx-pc: the keyboard's Esc is both Start and triangle of the menus (input.c menuKeys), and
 	// Start acts on the row: Esc goes back from a submenu, continues a menu with a Continue row and
 	// does nothing in another

@@ -52,14 +52,12 @@ int gForceLowDetailCars;	/* 0x973B8 */
 int first_paletised_page;	/* 0x975CC */
 // NOTE: the word before car_distance: the original's sort in DrawAllTheCars reads
 // car_distance[j - 1] through it; not read by the C.
-int carDistanceBuffer[1];	/* 0x97848 */
 int car_distance[MAX_CIV_AI_DATA];	/* 0x9784C */
 IMATRIX frustrum_matrix;	/* 0xA5E1C */
 MATRIX2 CompoundMatrix[64];	/* 0xA5E3C */
 CELL_OBJECT *anim_obj_buffer[20];	/* 0xA663C */
 IMATRIX inv_matrixtable[64];	/* 0xA668C */
 IMATRIX matrixtable[64];	/* 0xA6E8C */
-CELL_OBJECT *model_object_ptrs[256];	/* 0xA76AC */
 IMATRIX face_camera;	/* 0xAF9C0 */
 
 /* [A] psx-pc: the GTE state the PSX drawing code of this file keeps between its functions. It is
@@ -123,34 +121,6 @@ static void Draw_MulMatrix0(const IMATRIX *m0, const IMATRIX *m1, IMATRIX *m2)
 	memcpy(m2->m, r, sizeof(r));
 }
 
-// [0x2C598] [D]
-// Copies size bytes in 32-byte blocks (at least one block).
-void CopyBlocks32(void *dst, void *src, int size)
-{
-	int *d;
-	int *s;
-
-	d = (int *)dst;
-	s = (int *)src;
-
-	do
-	{
-		d[0] = s[0];
-		d[1] = s[1];
-		d[2] = s[2];
-		d[3] = s[3];
-		d[4] = s[4];
-		d[5] = s[5];
-		d[6] = s[6];
-		d[7] = s[7];
-
-		d += 8;
-		s += 8;
-		size -= 32;
-	}
-	while (size > 0);
-}
-
 // [0x2C5F0] [D] [A]
 // The object's position relative to the camera (in the GTE far colour, SetCameraVector)
 // through the frustum planes (the light matrix, SetFrustrumMatrix): -1 outside, 0 inside.
@@ -187,32 +157,6 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 		return 0;
 
 	return -1;
-#if 0
-	IVECTOR camera;
-	SVECTOR local;
-	IVECTOR result;
-	int limit;
-
-	gte_stfc(&camera);
-
-	frustrum_delta.vx = cop->pos.vx - camera.vx;
-	frustrum_delta.vy = cop->pos.vy - camera.vy;
-	frustrum_delta.vz = cop->pos.vz - camera.vz;
-	local.vx = frustrum_delta.vx >> 1;
-	local.vy = frustrum_delta.vy >> 1;
-	local.vz = frustrum_delta.vz >> 1;
-
-	gte_ldsv(&local);
-	gte_llir();
-	gte_stlvnl(&result);
-
-	limit = frustrum_matrix.t[0] - (bounding_sphere >> 1);
-
-	if (result.vx >= limit && result.vy >= limit && result.vz >= limit)
-		return 0;
-
-	return -1;
-#endif
 }
 
 /* [A] psx-pc: DrawMap is the PC's (map.c DrawMap 0x4f0a14) on the PSX content:
@@ -625,72 +569,6 @@ void DrawCellObject(CELL_OBJECT *cop)
 		DrawObjectOSReuseMatrices(model, cop->yang & 0x3F, &pos, MapClipMode(clip));
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
-#if 0
-	VECTOR4 pos;
-	MODEL *model;
-	int flags;
-	int clip;
-
-	model = model_pointers[cop->type];
-	flags = model->shape_flags;
-
-	clip = FrustrumCheckFar(&cop->pos, model->bounding_sphere);
-
-	if (!clip)
-		return;
-
-	if (flags & SHAPE_FLAGS_ANIMOBJ)
-	{
-		DrawAnimatingObject(model, cop, clip);
-		CurrentRotationMatrix = &inv_camera_matrix;
-		return;
-	}
-
-	// every 16th tree and alley tile gets ground debris (leaves, litter)
-	if ((flags & SHAPE_FLAG_SPRITE) && (model->flags2 & MODEL_FLAG_TREE))
-	{
-		if ((gTreeCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
-			*ground_debris_ptr++ = cop;
-	}
-	else if ((flags & SHAPE_FLAG_TILE) && (model->flags2 & MODEL_FLAG_ALLEY))
-	{
-		if ((gAlleyCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
-			*ground_debris_ptr++ = cop;
-	}
-
-	pos.vx = cop->pos.vx - camera_position.vx;
-	pos.vy = cop->pos.vy - camera_position.vy;
-	pos.vz = cop->pos.vz - camera_position.vz;
-
-	MatrixRotate(&pos);
-
-	flags = model->shape_flags;
-
-	if (flags & SHAPE_FLAG_WATER)
-	{
-		DrawBoatModel(model, cop->yang, &pos, clip == 2);
-	}
-	else if (!(flags & SHAPE_FLAG_SPRITE) && (cop->yang & 0x3FF) == 0 && (flags & (SHAPE_FLAG_AXIS2 | SHAPE_FLAG_AXIS1)))
-	{
-		if (clip == 2)
-			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 1);
-		else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
-			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 2);
-		else
-			DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 0);
-	}
-	else
-	{
-		if (clip == 2)
-			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 1);
-		else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
-			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 2);
-		else
-			DrawObjectOSReuseMatrices(model, cop->yang, &pos, 0);
-	}
-
-	CurrentRotationMatrix = &inv_camera_matrix;
-#endif
 }
 
 // [0x4f05d7] [D] [A]
@@ -740,77 +618,6 @@ void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
 
 	if (flags & SHAPE_FLAG_SPRITE)
 		DrawSpriteShadows(cop, model);
-#if 0
-	VECTOR4 pos;
-	MODEL *model;
-	int flags;
-	int clip;
-
-	model = model_pointers[cop->type];
-
-	clip = FrustrumCheckFar(&cop->pos, model->bounding_sphere);
-
-	if (!clip)
-		return;
-
-	flags = model->shape_flags;
-
-	if (flags & SHAPE_FLAGS_ANIMOBJ)
-	{
-		DrawAnimatingObject(model, cop, clip);
-		CurrentRotationMatrix = &inv_camera_matrix;
-		return;
-	}
-
-	if ((flags & SHAPE_FLAG_SPRITE) && (model->flags2 & MODEL_FLAG_TREE))
-	{
-		if ((gTreeCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
-			*ground_debris_ptr++ = cop;
-	}
-	else if ((flags & SHAPE_FLAG_TILE) && (model->flags2 & MODEL_FLAG_ALLEY))
-	{
-		if ((gAlleyCount++ & 0xF) == 0 && ground_debris_ptr < &ground_debris[16])
-			*ground_debris_ptr++ = cop;
-	}
-
-	pos.vx = cop->pos.vx - camera_position.vx;
-	pos.vy = cop->pos.vy - camera_position.vy;
-	pos.vz = cop->pos.vz - camera_position.vz;
-
-	MatrixRotate(&pos);
-
-	if (!(flags & SHAPE_FLAG_SPRITE))
-	{
-		if ((flags & (SHAPE_FLAG_ROAD | SHAPE_FLAG_TILE)) && model->num_polys == 1)
-		{
-			DrawObjectOS(model, cop->yang, &pos, clip == 2);
-			CurrentRotationMatrix = &inv_camera_matrix;
-			return;
-		}
-
-		if ((cop->yang & 0x3FF) == 0 && (flags & (SHAPE_FLAG_AXIS2 | SHAPE_FLAG_AXIS1)))
-		{
-			if (clip == 2)
-				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 1);
-			else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
-				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 2);
-			else
-				DrawObjectOSUseAxisChecks(model, cop->yang, &pos, 0);
-
-			CurrentRotationMatrix = &inv_camera_matrix;
-			return;
-		}
-	}
-
-	if (clip == 2)
-		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 1);
-	else if (clip != 1 && model_bounding_box[cop->type].iTheta >= 200)
-		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 2);
-	else
-		DrawObjectOSReuseMatrices(model, cop->yang, &pos, 0);
-
-	CurrentRotationMatrix = &inv_camera_matrix;
-#endif
 }
 
 // [A]
@@ -1135,87 +942,6 @@ void DrawMap(void)
 
 		DrawAnimatingObject(modelpointers[cop->type], cop);
 	}
-#if 0
-	/* the PC DrawMap, normal view (the lists of the PC draw types) */
-	for (vloop = vpos; vloop < vcount; vloop++)
-	{
-		hpos = arc[2 * vloop + 2];
-
-		if (hpos != -1)
-		{
-			cellx = cellxpos + hpos;
-			hcount = arc[2 * vloop + 3] + hpos;
-
-			camera.barrel_region_x = (cellxpos + hpos) / region_size;
-			camx = cellxpos + hpos - region_size * camera.barrel_region_x;
-
-			for (hloop = hpos; hloop < hcount; hloop++)
-			{
-				if (cellx >= 0 && cellz >= 0 && cellx < cells_across && cellz < cells_down && PVS_ptr[hloop])
-				{
-					camera.current_barrel_region = (camera.barrel_region_x & 1) + 2 * (camera.barrel_region_z & 1);
-
-					for (i = cell_ptrs[region_size * camz + camx + cell_region_size * camera.current_barrel_region]; i != -1; i = cdp->next)
-					{
-						cdp = &cells[i];
-						cop = &cell_objects[cdp->num];
-
-						if (cop->computed == current_object_computed_value || cop->ghost)
-							continue;
-
-						if (ModelActive[cop->type])
-						{
-							switch (draw_type[cop->type])
-							{
-								case DRAW_NORMAL:
-									DrawCellObjectCheckIfRoad(cop);
-									break;
-								case DRAW_WATER:
-									water_objects[water_count++] = cop;
-									break;
-								case DRAW_SHADOW:
-									shadow_objects[shadow_count++] = cop;
-									break;
-								case DRAW_ALPHA:
-									alpha_objects[alpha_count++] = cop;
-									break;
-								case DRAW_SUBMERGED:
-									if (DrawSubmergedObjects)
-										DrawCellObjectCheckIfRoad(cop);
-									break;
-								case DRAW_TRANS:
-									trans_objects[trans_count++] = cop;
-									break;
-								case DRAW_NEON:
-									neon_objects[neon_count++] = cop;
-									break;
-							}
-						}
-
-						cop->computed = current_object_computed_value;
-					}
-				}
-
-				if (++camx == region_size)
-				{
-					camx = 0;
-					camera.barrel_region_x++;
-				}
-
-				cellx++;
-			}
-		}
-
-		if (++camz == region_size)
-		{
-			camz = 0;
-			camera.barrel_region_z++;
-		}
-
-		PVS_ptr += pvs_square;
-		cellz++;
-	}
-#endif
 }
 
 // [0x4f1429] [D] [A]
@@ -1253,25 +979,6 @@ void DrawTransparentObjects(void)
 		DrawShinyObjects(trans_count);
 		transparent_buffer = save_list;
 	}
-#if 0
-	CELL_OBJECT **list;
-	int count;
-
-	if (trans_count)
-	{
-		CurrentRotationMatrix = &inv_camera_matrix;
-
-		count = trans_count;
-		list = trans_objects;
-
-		force_transparency = 2;
-
-		while (count--)
-			DrawCellObject(*list++);
-
-		force_transparency = 0;
-	}
-#endif
 }
 
 // [0x2D79C] [D]
@@ -1331,20 +1038,6 @@ void SetupDrawMapPSX(int *cellx, int *cellz, int *ambient)
 	SetFrustrumMatrix();
 
 	scratchpad.plot.matrix = face_camera;
-#if 0
-	for (i = 0; i < 64; i += 16)
-		MulMatrix0(&inv_camera_matrix, &matrixtable[i], (IMATRIX *)&CompoundMatrix[i]);
-
-	if (gRainCount != 0 || gNight != 0)
-		scratchpad.plot.colours[0] = *ambient | 0x2C000000;
-	else
-		scratchpad.plot.colours[0] = 0x2C808080;
-
-	SetFrustrumMatrix();
-
-	scratchpad.plot.matrix = face_camera;
-	gte_SetRotMatrix(&face_camera);
-#endif
 }
 
 // [0x2DADC] [D]
@@ -1376,9 +1069,6 @@ void InitFrustrumMatrix(void)
 void SetFrustrumMatrix(void)
 {
 	draw_light_matrix = frustrum_matrix;
-#if 0
-	gte_SetLightMatrix(&frustrum_matrix);
-#endif
 }
 
 // [0x2DBEC] [D] [A]
@@ -1388,9 +1078,6 @@ void SetFrustrumMatrix(void)
 void Set_Inv_CameraMatrix(void)
 {
 	/* the colour matrix of the drawing is inv_camera_matrix itself (asmmath.c, Apply_*) */
-#if 0
-	gte_SetColorMatrix(&inv_camera_matrix);
-#endif
 }
 
 // [0x2DC24] [D]
@@ -1411,22 +1098,6 @@ void CalcObjectRotationMatrices(void)
 		IRotMatrixY(i * 64, &matrixtable[i]);
 		IInvertMatrix(&matrixtable[i], &inv_matrixtable[i]);
 	}
-#if 0
-	int i;
-	SVECTOR r;
-
-	r.vx = 0;
-	r.vy = 0;
-	r.vz = 0;
-
-	for (i = 0; i < 64; i++)
-	{
-		RotMatrix(&r, &matrixtable[i]);
-		IInvertMatrix(&matrixtable[i], &inv_matrixtable[i]);
-
-		r.vy += 64;
-	}
-#endif
 }
 
 // [0x35B5C] [D]
@@ -2041,9 +1712,7 @@ void SetModelDrawView(const IMATRIX *view, int wx, int wy, int wz)
 	plot_set = 1;
 }
 
-/* Sprite shadows: the sprite quad laid flat on the ground (x = vz - vy, z = vx), drawn black
-   and additive-semitransparent behind the near part of the OT. */
-#define SPRITE_SHADOW_OT		256		/* the OT index offset (0x400 bytes) */
+/* Sprite shadows: the sprite quad laid flat on the ground (x = vz - vy, z = vx), drawn black. */
 
 // [A] a sprite vertex flattened onto the ground
 static void Spr_ShadowVertex(SVECTOR *out, SVECTOR *v)
@@ -2093,33 +1762,6 @@ static void Spr_ShadowGlide(POLYFT4LIT *poly, SVECTOR *verts)
 }
 
 
-#if 0
-// the PSX prim of the shadow (Spr_ShadowPoly of the PSX code below)
-static void Spr_ShadowPoly(POLY_FT4 *p, unsigned short uv0, unsigned short uv1, unsigned short uv2,
-	unsigned short uv3, unsigned short clut, unsigned short tpage)
-{
-	setPolyFT4(p);
-	setSemiTrans(p, 1);
-	setRGB0(p, 0, 0, 0);
-	*(unsigned short *)&p->u0 = uv0;
-	p->clut = clut;
-	*(unsigned short *)&p->u1 = uv1;
-	p->tpage = tpage;
-	*(unsigned short *)&p->u2 = uv2;
-	p->pad1 = 0;
-	*(unsigned short *)&p->u3 = uv3;
-	p->pad2 = 0;
-}
-#endif
-
-/* addSubdivSpriteShadow: the two halves of the quad, by the screen points
-   A B C D, mid(A, B), mid(C, D) */
-static const int spr_shadow_quads[2][4] =	/* 0x890DC */
-{
-	{ 0, 3, 4, 5 },
-	{ 4, 5, 1, 2 }
-};
-
 // [0x2BDB0] [D] [A]
 // A near sprite's shadow, split in two quads across the middle (less affine warping). Draws to
 // current; returns 0.
@@ -2134,75 +1776,6 @@ BOOL addSubdivSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
 	Spr_ShadowGlide(poly, verts);
 	return 0;
-#if 0
-	SVECTOR v[6];
-	unsigned int xy[6];
-	int z[6];
-	unsigned short uv[6];
-	unsigned char *uvb;
-	unsigned char *src;
-	unsigned short clut, tpage;
-	const int *idx;
-	POLY_FT4 *p;
-	int i, otz;
-
-	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
-	tpage = texture_pages[poly->texture_set];
-
-	Spr_ShadowVertex(&v[0], &verts[poly->v0]);
-	Spr_ShadowVertex(&v[1], &verts[poly->v1]);
-	Spr_ShadowVertex(&v[2], &verts[poly->v2]);
-	Spr_ShadowVertex(&v[3], &verts[poly->v3]);
-
-	gte_ldv3(&v[0], &v[1], &v[2]);
-	gte_rtpt();
-
-	v[4].vx = (v[0].vx + v[1].vx) >> 1;
-	v[4].vy = 0;
-	v[4].vz = 0;
-	v[5].vx = (v[2].vx + v[3].vx) >> 1;
-	v[5].vy = 0;
-	v[5].vz = 0;
-
-	gte_stsxy3(&xy[0], &xy[1], &xy[2]);
-	gte_stsz3(&z[0], &z[1], &z[2]);
-
-	gte_ldv3(&v[3], &v[4], &v[5]);
-	gte_rtpt();
-
-	/* the uvs, and the per-byte averages of uv0/uv1 and uv2/uv3 */
-	src = (unsigned char *)&poly->uv0;
-	uvb = (unsigned char *)uv;
-
-	for (i = 0; i < 8; i++)
-		uvb[i] = src[i];
-
-	uvb[8] = (uvb[0] + uvb[2]) >> 1;
-	uvb[9] = (uvb[1] + uvb[3]) >> 1;
-	uvb[10] = (uvb[4] + uvb[6]) >> 1;
-	uvb[11] = (uvb[5] + uvb[7]) >> 1;
-
-	gte_stsxy3(&xy[3], &xy[4], &xy[5]);
-	gte_stsz3(&z[3], &z[4], &z[5]);
-
-	for (i = 0; i < 2; i++)
-	{
-		idx = spr_shadow_quads[i];
-		p = (POLY_FT4 *)current->primptr;
-
-		Spr_ShadowPoly(p, uv[idx[0]], uv[idx[1]], uv[idx[2]], uv[idx[3]], clut, tpage);
-		*(unsigned int *)&p->x0 = xy[idx[0]];
-		*(unsigned int *)&p->x1 = xy[idx[1]];
-		*(unsigned int *)&p->x2 = xy[idx[2]];
-		*(unsigned int *)&p->x3 = xy[idx[3]];
-
-		otz = (z[idx[0]] + z[idx[1]] + z[idx[2]] + z[idx[3]]) >> 5;
-		addPrim(current->ot + otz + SPRITE_SHADOW_OT, p);
-		current->primptr += sizeof(POLY_FT4);
-	}
-
-	return 0;
-#endif
 }
 
 // [0x2C29C] [D] [A]
@@ -2217,52 +1790,7 @@ char *addSpriteShadow(POLYFT4LIT *poly, SVECTOR *verts)
 {
 	Spr_ShadowGlide(poly, verts);
 	return NULL;
-#if 0
-	SVECTOR a, b, c, d;
-	POLY_FT4 *p;
-	unsigned short clut, tpage;
-	int z;
-
-	Spr_ShadowVertex(&a, &verts[poly->v0]);
-	Spr_ShadowVertex(&b, &verts[poly->v1]);
-	Spr_ShadowVertex(&c, &verts[poly->v2]);
-	Spr_ShadowVertex(&d, &verts[poly->v3]);
-
-	gte_ldv0(&a);
-	gte_rtps();
-
-	p = (POLY_FT4 *)current->primptr;
-	gte_stsxy(&p->x3);
-
-	gte_ldv3(&c, &d, &b);
-	gte_rtpt();
-
-	clut = texture_cluts[poly->texture_set][*(unsigned short *)&poly->texture_id];
-	tpage = texture_pages[poly->texture_set];
-	Spr_ShadowPoly(p, *(unsigned short *)&poly->uv2, *(unsigned short *)&poly->uv3,
-		*(unsigned short *)&poly->uv1, *(unsigned short *)&poly->uv0, clut, tpage);
-
-	gte_stsz(&z);
-	addPrim(current->ot + (z >> 3) + SPRITE_SHADOW_OT, p);
-	current->primptr += sizeof(POLY_FT4);
-
-	gte_stsxy3(&p->x0, &p->x1, &p->x2);
-
-	return (char *)&p->x1;
-#endif
 }
-
-// [0x2C688] [D]
-// NOTE: asm fragment of Asm_PlotSprite: SXY0-SXY2 stored to 3 words at $v0; inline there.
-
-// [0x2C694] [D]
-// NOTE: asm fragment of Asm_PlotSprite: V0-V2 from the 3 vertices at $v1; inline there.
-
-// [0x2C6B0] [D]
-// NOTE: asm fragment of Asm_PlotSprite: tpage and clut of a poly's first word (the same as
-// Tile_GetPolyTPage); inline there (SPR_TPAGE, SPR_CLUT).
-#define SPR_TPAGE(w0)	texture_pages[((w0) >> 8) & 0xFF]
-#define SPR_CLUT(w0)	texture_cluts[0][(((w0) >> 8) & 0xFF) * 32 + (((w0) >> 16) & 0x7F)]	/* flat, as the original */
 
 // [0x2C6DC] [D] [A]
 // NOTE: a sprite: the model's 4 (or 8: two quads) vertices through the face-camera rotation set
@@ -2307,93 +1835,6 @@ char *Asm_PlotSprite(MODEL *model, char *prim, unsigned int *ot, int yang)
 	}
 
 	return prim;
-#if 0
-	SVECTOR *verts;
-	unsigned int *poly;
-	OTTYPE *entry;
-	POLY_FT4 *p;
-	unsigned int sxy0, sxy1, sxy2;
-	unsigned int sxy4, sxy5, sxy6;
-	unsigned short tpage, clut;
-	int z;
-	int otz;
-
-	MTC2(frustrum_delta.vx, 9);
-	MTC2(frustrum_delta.vy, 10);
-	MTC2(frustrum_delta.vz, 11);
-	gte_lcir();
-	verts = (SVECTOR *)model->vertices;
-	CTC2(MFC2(9), 5);
-	CTC2(MFC2(10), 6);
-	z = MFC2_S(11);
-	CTC2(z, 7);
-	if (z - 100 <= 0)
-		return prim;
-
-	gte_ldv3(&verts[0], &verts[1], &verts[2]);
-	gte_rtpt();
-	otz = yang == 48 ? 0x3E68 : z >> 1;
-	entry = (OTTYPE *)ot + ((otz & 0xFFFC) >> 2);
-	poly = (unsigned int *)model->poly_block;
-	sxy0 = MFC2(12);
-	sxy1 = MFC2(13);
-	sxy2 = MFC2(14);
-
-	if ((model->num_vertices & 4) == 0)
-	{
-		/* two quads: vertices 4-7 (poly words 5, 7, 8) first, under vertices 0-3 */
-		gte_ldv3(&verts[4], &verts[5], &verts[6]);
-		gte_rtpt();
-		tpage = SPR_TPAGE(poly[5]);
-		clut = SPR_CLUT(poly[5]);
-		sxy4 = MFC2(12);
-		sxy5 = MFC2(13);
-		sxy6 = MFC2(14);
-		/* V1 keeps vertex 5: SXY0 is vertex 7 */
-		gte_ldv0(&verts[7]);
-		gte_ldv2(&verts[3]);
-		gte_rtpt();
-
-		p = (POLY_FT4 *)prim;
-		setPolyFT4(p);
-		*(unsigned int *)&p->r0 = scratchpad.plot.colours[0];
-		*(unsigned int *)&p->x0 = sxy5;
-		*(unsigned int *)&p->x1 = sxy4;
-		*(unsigned int *)&p->x2 = sxy6;
-		*(unsigned int *)&p->x3 = MFC2(12);
-		*(unsigned short *)&p->u0 = poly[7] >> 16;
-		*(unsigned short *)&p->u1 = poly[7];
-		*(unsigned int *)&p->u2 = poly[8];		/* pad1 = the high half, as the original */
-		*(unsigned int *)&p->u3 = poly[8] >> 16;
-		p->clut = clut;
-		p->tpage = tpage;
-		addPrim(entry, p);
-		prim += sizeof(POLY_FT4);
-	}
-	else
-	{
-		gte_ldv0(&verts[3]);
-		gte_rtps();
-	}
-
-	tpage = SPR_TPAGE(poly[0]);
-	clut = SPR_CLUT(poly[0]);
-	p = (POLY_FT4 *)prim;
-	setPolyFT4(p);
-	*(unsigned int *)&p->r0 = scratchpad.plot.colours[0];
-	*(unsigned int *)&p->x0 = MFC2(14);
-	*(unsigned int *)&p->x1 = sxy2;
-	*(unsigned int *)&p->x2 = sxy0;
-	*(unsigned int *)&p->x3 = sxy1;
-	*(unsigned short *)&p->u0 = poly[3] >> 16;
-	*(unsigned short *)&p->u1 = poly[3];
-	*(unsigned int *)&p->u2 = poly[2];		/* pad1 = the high half, as the original */
-	*(unsigned int *)&p->u3 = poly[2] >> 16;
-	p->clut = clut;
-	p->tpage = tpage;
-	addPrim(entry, p);
-	return prim + sizeof(POLY_FT4);
-#endif
 }
 
 // [0x2DCAC] [D] [A]
@@ -2412,53 +1853,6 @@ void PlotMDL_less_than_128(MODEL *model)
 
 	plot_set = 0;
 	Draw_GenericModel(model, &plot_matrix, &plot_view, 0x1F);
-#if 0
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
-	int i, n, type;
-	int z0, z1, z2;
-
-	vertices = (SVECTOR *)model->vertices;
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
-	n = model->num_vertices;
-
-	/* three vertices at a time */
-	for ( i = 0; i + 3 <= n; i += 3 )
-	{
-		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
-		gte_rtpt();
-		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
-		gte_stsz3(&z0, &z1, &z2);
-		depth[i] = z0 >> 3;
-		depth[i + 1] = z1 >> 3;
-		depth[i + 2] = z2 >> 3;
-	}
-
-	/* the last one or two */
-	for ( ; i < n; i++ )
-	{
-		gte_ldv0(&vertices[i]);
-		gte_rtps();
-		gte_stsxy(&verts[i]);
-		gte_stsz(&z0);
-		depth[i] = z0 >> 3;
-	}
-
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
-
-	for ( i = 0; i < model->num_polys; i++ )
-	{
-		type = *poly_block & 0x1F;
-		scratchpad.model.poly = poly_block;
-		PolygonDrawFunction[type]();
-		poly_block += PolySizes[type];
-	}
-#endif
 }
 
 // [0x2E230] [D] [A]
@@ -2496,101 +1890,10 @@ void RenderModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos, int zBias)
 	gTempCarUVPtr += model->num_polys;
 	/* NOTE: the original clears only the low byte (sb) of the int; the flag is 0 or 1 */
 	transparent = 0;
-#if 0
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
-	IMATRIX combined;
-	int i, n;
-	int z0, z1, z2;
-
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
-
-	gte_ldtr(pos->vx, pos->vy, pos->vz);
-	MulMatrix0(&inv_camera_matrix, matrix, &combined);
-	ISetRotMatrix(&combined);
-
-	vertices = (SVECTOR *)model->vertices;
-	n = model->num_vertices;
-
-	/* three vertices at a time */
-	for (i = 0; i + 3 <= n; i += 3)
-	{
-		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
-		gte_rtpt();
-		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
-		gte_stsz3(&z0, &z1, &z2);
-		depth[i] = (z0 >> 3) + zBias;
-		depth[i + 1] = (z1 >> 3) + zBias;
-		depth[i + 2] = (z2 >> 3) + zBias;
-	}
-
-	/* the last one or two */
-	if (n - i == 1)
-	{
-		gte_ldv0(&vertices[i]);
-		gte_rtps();
-		gte_stsxy(&verts[i]);
-		gte_stsz(&z0);
-		depth[i] = z0 >> 3;
-	}
-	else if (n - i == 2)
-	{
-		gte_ldv0(&vertices[i]);
-		gte_rtps();
-		gte_stsxy(&verts[i]);
-		gte_stsz(&z0);
-		depth[i] = (z0 >> 3) + zBias;
-
-		gte_ldv0(&vertices[i + 1]);
-		gte_rtps();
-		gte_stsxy(&verts[i + 1]);
-		gte_stsz(&z0);
-		depth[i + 1] = (z0 >> 3) + zBias;
-	}
-
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
-
-	if (gCarPalette != 0)
-	{
-		for (i = 0; i < model->num_polys; i++)
-		{
-			scratchpad.model.poly = poly_block;
-
-			if (modelPolyDrawFuncs[*poly_block & 7] != NULL)
-				modelPolyDrawFuncs[*poly_block & 7]();
-
-			gTempCarUVPtr++;
-			poly_block += PolySizes[*poly_block];
-		}
-	}
-	else
-	{
-		for (i = 0; i < model->num_polys; i++)
-		{
-			scratchpad.model.poly = poly_block;
-
-			if (PolygonDrawFunction[*poly_block] != NULL)
-				PolygonDrawFunction[*poly_block]();
-
-			gTempCarUVPtr++;
-			poly_block += PolySizes[*poly_block];
-		}
-	}
-
-	/* NOTE: the original clears only the low byte (sb) of the int; the flag is 0 or 1 */
-	transparent = 0;
-#endif
 }
 
-/* DrawEventModel: the average depth from which an event model is not drawn, and from which its
-   depths are pulled in to stay inside the OT */
+/* DrawEventModel: the average depth from which an event model is not drawn */
 #define EVENT_MODEL_MAX_DEPTH	4825
-#define EVENT_MODEL_FAR_DEPTH	3525
 
 // [0x2E6B8] [D] [A]
 // Draws an event model (the bridges, the rotor) at pos with matrix (relative to the camera), like
@@ -2663,116 +1966,6 @@ int DrawEventModel(MODEL *model, IMATRIX *matrix, IVECTOR *pos)
 	gTempCarUVPtr += model->num_polys;
 
 	return 1;
-#if 0
-	SVECTOR *vertices;
-	DVECTOR *verts;
-	short *depth;
-	unsigned char *poly_block;
-	IMATRIX combined;
-	int i, n;
-	int z0, z1, z2;
-	int sum;
-
-	verts = scratchpad.model.verts;
-	depth = scratchpad.model.depth;
-	sum = 0;
-
-	gte_ldtr(pos->vx, pos->vy, pos->vz);
-	MulMatrix0(&inv_camera_matrix, matrix, &combined);
-	ISetRotMatrix(&combined);
-
-	vertices = (SVECTOR *)model->vertices;
-	n = model->num_vertices;
-
-	/* three vertices at a time */
-	for (i = 0; i + 3 <= n; i += 3)
-	{
-		gte_ldv3(&vertices[i], &vertices[i + 1], &vertices[i + 2]);
-		gte_rtpt();
-		gte_stsxy3(&verts[i], &verts[i + 1], &verts[i + 2]);
-		gte_stsz3(&z0, &z1, &z2);
-		depth[i] = z0 >> 3;
-		depth[i + 1] = z1 >> 3;
-		depth[i + 2] = z2 >> 3;
-		sum += depth[i] + depth[i + 1] + depth[i + 2];
-	}
-
-	/* the last one or two */
-	if (n - i == 1)
-	{
-		gte_ldv0(&vertices[i]);
-		gte_rtps();
-		gte_stsxy(&verts[i]);
-		gte_stsz(&z0);
-		depth[i] = z0 >> 3;
-	}
-	else if (n - i == 2)
-	{
-		gte_ldv0(&vertices[i]);
-		gte_rtps();
-		gte_stsxy(&verts[i]);
-		gte_stsz(&z0);
-		depth[i] = z0 >> 3;
-		sum += depth[i];
-
-		gte_ldv0(&vertices[i + 1]);
-		gte_rtps();
-		gte_stsxy(&verts[i + 1]);
-		gte_stsz(&z0);
-		depth[i + 1] = z0 >> 3;
-		sum += depth[i + 1];
-	}
-
-	sum /= model->num_vertices;
-
-	if (sum >= EVENT_MODEL_MAX_DEPTH)
-		return 0;
-
-	if (sum >= EVENT_MODEL_FAR_DEPTH)
-	{
-		for (i = 0; i < model->num_vertices; i++)
-			depth[i] += EVENT_MODEL_FAR_DEPTH - 1 - sum;
-	}
-
-	poly_block = (unsigned char *)model->poly_block;
-	scratchpad.model.model = model;
-	scratchpad.model.depth_ptr = scratchpad.model.depth;
-
-	for (i = 0; i < model->num_polys; i++)
-	{
-		scratchpad.model.poly = poly_block;
-
-		if (PolygonDrawFunction[*poly_block] != NULL)
-			PolygonDrawFunction[*poly_block]();
-
-		gTempCarUVPtr++;
-		poly_block += PolySizes[*poly_block];
-	}
-
-	return 1;
-#endif
-}
-
-// [A]
-// NOTE: [A] psx-pc: RenderModel with the float translation from the world: pos is the view-space
-// position the PSX code passes (kept for the integer results), world the model's world position. For the callers that have it (low-detail cars, hubcaps, heads).
-void RenderModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECTOR *world, int zBias)
-{
-	draw_model_world = world;
-	RenderModel(model, matrix, pos, zBias);
-	draw_model_world = NULL;
-}
-
-// [A]
-// NOTE: [A] psx-pc: DrawEventModel with the world position, as RenderModelWorld.
-int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECTOR *world)
-{
-	int drawn;
-
-	draw_model_world = world;
-	drawn = DrawEventModel(model, matrix, pos);
-	draw_model_world = NULL;
-	return drawn;
 }
 
 /* DrawShinyObjects: the window reflections */
@@ -2781,9 +1974,6 @@ int DrawEventModelWorld(MODEL *model, IMATRIX *matrix, IVECTOR *pos, const IVECT
 #define SHINY_V_ORIGIN		800		/* model y -> v: (y + 800) / 32 */
 #define SHINY_V_SHIFT		5
 #define SHINY_SCROLL_MASK	0x3F	/* the camera scroll of the uvs, 0..63 */
-#define SHINY_SCREEN_RIGHT	512		/* drawn when a corner is at x <= 512 */
-#define SHINY_OT_BIAS		20		/* added to OTZ / 2 */
-#define SHINY_OT_MIN		10		/* not drawn nearer */
 #define SHINY_UNDERLAY		20		/* the subtracted grey under the reflection */
 #define SHINY_TINT_RG		30		/* the reflection colour */
 #define SHINY_TINT_B		34
@@ -2866,171 +2056,6 @@ void DrawShinyObjects(int count)
 
 		EndGlideModel();
 	}
-#if 0
-	CELL_OBJECT **list;
-	CELL_OBJECT *cop;
-	MODEL *model;
-	SVECTOR *verts;
-	unsigned char *poly_block;
-	DVECTOR sxy[4];
-	unsigned char uv[4][2];
-	int u_offset, v_offset;
-	unsigned short clut, tpage;
-	POLY_FT3 *ft3;
-	POLY_F3 *f3;
-	POLY_FT4 *ft4;
-	POLY_F4 *f4;
-	DR_MODE *mode;
-	OTTYPE *ot;
-	int index, otz;
-
-	list = transparent_buffer;
-	u_offset = v_offset = 0;
-	clut = tpage = 0;
-
-	for (index = 0; index < count; index++)
-	{
-		cop = list[index];
-		model = modelpointers[cop->type];
-		poly_block = (unsigned char *)model->poly_block;
-		verts = (SVECTOR *)model->vertices;
-
-		if (index == 0)
-		{
-			if (cop->yang & SHINY_YANG_X)
-				u_offset = (camera_position.vx >> 7) & SHINY_SCROLL_MASK;
-			else
-				u_offset = (camera_position.vz >> 7) & SHINY_SCROLL_MASK;
-
-			v_offset = (camera_position.vy >> 5) & SHINY_SCROLL_MASK;
-
-			Apply_InvCameraMatrixSetTrans((IVECTOR *)&cop->pos);
-			gte_SetRotMatrix((IMATRIX *)&CompoundMatrix[cop->yang]);
-
-			clut = texture_cluts[ShinyTexturePage][0];
-			tpage = texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD;
-		}
-
-		gte_ldv3(&verts[0], &verts[1], &verts[2]);
-		gte_rtpt();
-
-		uv[0][0] = SHINY_U(verts[0].vx, u_offset);
-		uv[1][0] = SHINY_U(verts[1].vx, u_offset);
-		uv[2][0] = SHINY_U(verts[2].vx, u_offset);
-		uv[0][1] = SHINY_V(verts[0].vy, v_offset);
-		uv[1][1] = SHINY_V(verts[1].vy, v_offset);
-		uv[2][1] = SHINY_V(verts[2].vy, v_offset);
-
-		gte_stsxy3(&sxy[0], &sxy[1], &sxy[2]);
-
-		if (*poly_block & 1)
-		{
-			/* a quad: the fourth vertex */
-			gte_ldv0(&verts[3]);
-			gte_rtps();
-
-			uv[3][0] = SHINY_U(verts[3].vx, u_offset);
-			uv[3][1] = SHINY_V(verts[3].vy, v_offset);
-
-			gte_avsz4();
-			gte_stsxy(&sxy[3]);
-
-			if (sxy[0].vx < 0 && sxy[1].vx < 0 && sxy[2].vx < 0 && sxy[3].vx < 0)
-				continue;
-
-			if (sxy[0].vx > SHINY_SCREEN_RIGHT && sxy[1].vx > SHINY_SCREEN_RIGHT &&
-				sxy[2].vx > SHINY_SCREEN_RIGHT && sxy[3].vx > SHINY_SCREEN_RIGHT)
-				continue;
-		}
-		else
-		{
-			gte_avsz3();
-
-			if (sxy[0].vx < 0 && sxy[1].vx < 0 && sxy[2].vx < 0)
-				continue;
-
-			if (sxy[0].vx > SHINY_SCREEN_RIGHT && sxy[1].vx > SHINY_SCREEN_RIGHT &&
-				sxy[2].vx > SHINY_SCREEN_RIGHT)
-				continue;
-		}
-
-		gte_stotz(&otz);
-		otz = (otz >> 1) + SHINY_OT_BIAS;
-
-		if (otz < SHINY_OT_MIN)
-			continue;
-
-		ot = current->ot + otz;
-
-		if (*poly_block & 1)
-		{
-			ft4 = (POLY_FT4 *)current->primptr;
-			f4 = (POLY_F4 *)(ft4 + 1);
-			mode = (DR_MODE *)(f4 + 1);
-
-			setPolyF4(f4);
-			setPolyFT4(ft4);
-			setSemiTrans(f4, 1);
-			setSemiTrans(ft4, 1);
-			setRGB0(f4, SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
-			setRGB0(ft4, SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
-
-			*(DVECTOR *)&ft4->x0 = sxy[0];
-			*(DVECTOR *)&ft4->x1 = sxy[1];
-			*(DVECTOR *)&ft4->x2 = sxy[3];
-			*(DVECTOR *)&ft4->x3 = sxy[2];
-			*(DVECTOR *)&f4->x0 = sxy[0];
-			*(DVECTOR *)&f4->x1 = sxy[1];
-			*(DVECTOR *)&f4->x2 = sxy[3];
-			*(DVECTOR *)&f4->x3 = sxy[2];
-
-			setUV4(ft4, uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[3][0], uv[3][1], uv[2][0], uv[2][1]);
-			ft4->clut = clut;
-			ft4->tpage = tpage;
-			ft4->pad1 = 0;
-			ft4->pad2 = 0;
-
-			SetDrawMode(mode, 1, 1, SHINY_MODE_TPAGE, NULL);
-
-			addPrim(ot, ft4);
-			addPrim(ot, f4);
-			addPrim(ot, mode);
-			current->primptr = (char *)(mode + 1);
-		}
-		else
-		{
-			ft3 = (POLY_FT3 *)current->primptr;
-			f3 = (POLY_F3 *)(ft3 + 1);
-			mode = (DR_MODE *)(f3 + 1);
-
-			setPolyF3(f3);
-			setPolyFT3(ft3);
-			setSemiTrans(f3, 1);
-			setSemiTrans(ft3, 1);
-			setRGB0(f3, SHINY_UNDERLAY, SHINY_UNDERLAY, SHINY_UNDERLAY);
-			setRGB0(ft3, SHINY_TINT_RG, SHINY_TINT_RG, SHINY_TINT_B);
-
-			*(DVECTOR *)&ft3->x0 = sxy[0];
-			*(DVECTOR *)&ft3->x1 = sxy[1];
-			*(DVECTOR *)&ft3->x2 = sxy[2];
-			*(DVECTOR *)&f3->x0 = sxy[0];
-			*(DVECTOR *)&f3->x1 = sxy[1];
-			*(DVECTOR *)&f3->x2 = sxy[2];
-
-			setUV3(ft3, uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1]);
-			ft3->clut = clut;
-			ft3->tpage = tpage;
-			ft3->pad1 = 0;
-
-			SetDrawMode(mode, 1, 1, SHINY_MODE_TPAGE, NULL);
-
-			addPrim(ot, ft3);
-			addPrim(ot, f3);
-			addPrim(ot, mode);
-			current->primptr = (char *)(mode + 1);
-		}
-	}
-#endif
 }
 
 /* DrawLevel5FixedMesh: a long box of flat quads on level 5 (x -110250..192750, z near -447750),
@@ -3093,35 +2118,6 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 	dp.rgb[0] = colour & 0xFFFFFF;
 
 	DrawGlidePoly(&dp, 0, GLIDEPOLY_TWOSIDED | GLIDEPOLY_BACKDROP);
-#if 0
-	POLY_F4 *poly;
-	int colour;
-
-	colour = q[4] == 0 ? lvl5MeshColour0 : q[4] == 1 ? lvl5MeshColour1 : lvl5MeshColour2;
-
-	if (gNight != 0)
-		colour >>= 2;
-
-	if (p[q[0]].vz < LVL5_MESH_MIN_Z || p[q[1]].vz < LVL5_MESH_MIN_Z ||
-		p[q[2]].vz < LVL5_MESH_MIN_Z || p[q[3]].vz < LVL5_MESH_MIN_Z)
-		return;
-
-	poly = (POLY_F4 *)current->primptr;
-
-	gte_ldv3(&p[q[0]], &p[q[1]], &p[q[2]]);
-	gte_rtpt();
-
-	setPolyF4(poly);
-	setRGB0(poly, colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
-	gte_stsxy3(&poly->x0, &poly->x1, &poly->x2);
-
-	gte_ldv0(&p[q[3]]);
-	gte_rtps();
-
-	addPrim(current->ot + OTSIZE - 1, poly);
-	gte_stsxy(&poly->x3);
-	current->primptr += sizeof(POLY_F4);
-#endif
 }
 
 // [0x2F444] [D] [A]
@@ -3135,7 +2131,7 @@ static void Lvl5MeshQuad(SVECTOR *p, const unsigned char *q)
 // fixedMeshMatrix (a rotation in view space, Draw_ViewMatrix) and the translation dummy (a PSX
 // view position) of Draw_BeginModel over the points (already in PSX view space); no frustum check
 // (the PSX has none), the screen clipping on.
-DB *DrawLevel5FixedMesh(void)
+void DrawLevel5FixedMesh(void)
 {
 	SVECTOR p[LVL5_MESH_POINTS];
 	MATRIX drawmat;
@@ -3192,60 +2188,6 @@ DB *DrawLevel5FixedMesh(void)
 
 		Draw_EndModel();
 	}
-
-	return current;
-#if 0
-	SVECTOR p[LVL5_MESH_POINTS];
-	IVECTOR v;
-	const unsigned char (*end)[5];
-	int i;
-
-	for (i = 0; i < LVL5_MESH_POINTS; i++)
-	{
-		v.vx = lvl5_mesh_points[i].vx - camera_position.vx;
-		v.vy = lvl5_mesh_points[i].vy - camera_position.vy;
-		v.vz = lvl5_mesh_points[i].vz - camera_position.vz;
-
-		if (inv_camera_matrix.m[2][0] > 0)
-		{
-			if (v.vx > LVL5_MESH_X_FAR)
-				v.vx = LVL5_MESH_X_FAR;
-
-			if (v.vx < LVL5_MESH_X_NEAR)
-				v.vx = LVL5_MESH_X_NEAR;
-		}
-		else
-		{
-			if (v.vx > -LVL5_MESH_X_NEAR)
-				v.vx = -LVL5_MESH_X_NEAR;
-
-			if (v.vx < -LVL5_MESH_X_FAR)
-				v.vx = -LVL5_MESH_X_FAR;
-		}
-
-		v.vx >>= LVL5_MESH_SHIFT;
-		v.vz >>= LVL5_MESH_SHIFT;
-		v.vy >>= LVL5_MESH_SHIFT;
-		Apply_Inv_CameraMatrix(&v);
-
-		p[i].vx = v.vx;
-		p[i].vy = v.vy;
-		p[i].vz = v.vz;
-	}
-
-	ISetRotMatrix(&fixedMeshMatrix);
-	gte_ldtr(dummy.vx, dummy.vy, dummy.vz);
-
-	for (i = 0; i < 4; i++)
-		Lvl5MeshQuad(p, lvl5_mesh_sides[i]);
-
-	end = inv_camera_matrix.m[2][0] <= 0 ? lvl5_mesh_end_west : lvl5_mesh_end_east;
-
-	for (i = 0; i < 3; i++)
-		Lvl5MeshQuad(p, end[i]);
-
-	return current;
-#endif
 }
 
 // [0x3837C] DrawPOLYGT3_nolight

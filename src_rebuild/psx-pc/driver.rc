@@ -1,2 +1,2 @@
-// [A] the icon of Driver.exe and of its window: the memory card icon of the saved games (GameIconTim, overlay_mcard/card.c)
+// [A] the icon of Driver.exe and of its window: the memory card icon of the saved games (GameIconTim, psx/overlay_mcard/card.c)
 1 ICON "icons/mcard_game.ico"

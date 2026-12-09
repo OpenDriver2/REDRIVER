@@ -94,20 +94,7 @@ DR_SIZE(SCRATCHPAD, 1024);
 /* ---- end of IDB types ---- */
 
 extern char *LevelFiles[8];                                                     /* 0x86EC0 */
-extern char *PaletteFiles[8];                                                   /* 0x86EE0 */
-extern char *DataFiles[4];                                                      /* 0x8AAFC */
-extern DRAW_MODE draw_mode_pal;                                                 /* 0x8AB8C */
-extern DRAW_MODE draw_mode_ntsc;                                                /* 0x8AB9C */
 extern int DoNotSwap;                                                           /* 0x96CB0 */
-extern RECT16 frame_copy_rect;                                                  /* 0x96E28 */
-extern DB *last;                                                                /* 0x97524 */
-extern DB *current;                                                             /* 0x97530 */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern TILE clear_tile;                                                         /* 0xBDF94 */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-extern DB MPBuff[2];                                                            /* 0xBDFA4 */
-#endif
 extern XYPAIR citylumps[8][4];                                                  /* 0xBE0A4 */
 
 BOOL ClearMem(void *mem, int size);                                             /* 0x12498 */
@@ -116,25 +103,19 @@ void Unpack(const char *src, char *dst);                                        
 void Init_FileSystem(void);                                                     /* 0x503F4 */
 int Loadfile(char *name, char *addr);                                           /* 0x50E28 */
 int LoadfileSeg(char *name, char *addr, int offset, int loadsize);              /* 0x50EC4 */
-void ReportMode(int on);                                                        /* 0x511EC */
-void sector_ready(unsigned char intr, unsigned char *result);                   /* 0x5122C */
 void loadsectors(char *addr, int sector, int nsectors);                         /* 0x512FC */
-void EnableDisplay(void);                                                       /* 0x51374 */
-void DisableDisplay(void);                                                      /* 0x513B4 */
 void SwapDrawBuffers(void);                                                     /* 0x513D4 */
 void SetupDrawBuffer(void);                                                     /* 0x51540 */
-void data_ready(void);                                                          /* 0x5167C */
 void CopyFrameBuffer(void);                                                     /* 0x5B70C */
 /* ---- hand-written, kept by gen_headers.py ---- */
 int loadsectorsPC(char *addr, int sector, int nsectors);	/* [A] loadsectors without ShowLoading */
 void ShowFrame2D(int vsync, int keep);	/* [A] psx-pc: a frame of the 2D only (the frontend, the loading screens) */
 
 /* Shared buffers: fixed PSX RAM areas (see the IDB comment at 0xD0200).
-   PSX: the pointers hold the original addresses (game/main.c).
-   PC:  [A] the data buffers point into one 2 MiB block with the PSX layout, so the
-        areas overlap exactly as on the PlayStation; the OTs and prim tables are
-        separate arrays, because host primitives are bigger (extended prim pointers).
-        Set up by InitMemoryMap() in redriver2_psxpc.cpp. */
+   [A] the data buffers point into one 2 MiB block with the PSX layout, so the areas overlap
+   exactly as on the PlayStation; the heap and the prim tables are separate arrays. The areas of
+   the code overlays (FRONTEND, MCARD, CRED, IVIEW.BIN) are left out: their code is compiled in.
+   Set up by InitMemoryMap() (game/system.c). */
 #define OTSIZE				4224
 #define CDSECTOR_SIZE		2048
 
@@ -161,37 +142,20 @@ extern const short rcossin_tbl[8192];	/* [A] psx-pc: const, game/asmmath_tbl.c *
 
 #define TPAGE_SEMITRANS_ADD	0x20		/* tpage abr 1: additive blending */
 
-#ifdef PSX
-#define PRIMTAB_SIZE		0x1E000
-#else
 #define PRIMTAB_SIZE		0x50000		/* [A] host primitives are bigger */
-#endif
 
 /* PSX address of a buffer -> pointer (PC: into the emulated block) */
-#ifdef PSX
-#define PSX_RAM(addr)		((char *)(0x80000000 | (addr)))
-#else
 extern char *psx_ram;
 #define PSX_RAM(addr)		(psx_ram + ((addr) & 0x1FFFFF))
-#endif
 
 extern char *_other_buffer;					/* 0xD0200, IDB __other_buffer */
-extern OTTYPE *_OT1;						/* 0xD0200, same area as _other_buffer */
-extern OTTYPE *_OT2;						/* 0xD4400, IDB __OT2 */
 extern char *_primTab1;						/* 0xD8600, IDB __primTab1 */
 extern char *_primTab2;						/* 0xF6600, IDB __primTab2 */
-extern char *mcard_overlay_load_addr;		/* 0xE6600, MCARD.BIN */
 extern char *font_buffer;					/* 0xF8600 */
-extern char *CardVerifyBuffer;				/* 0x10E600 */
-extern char *CardVerifyReplayBuffer;		/* 0x110600 */
 extern char *scratch_buffer_4k;				/* 0x114600 */
 extern char *malloctab;						/* 0x115600, the game heap (host: its own buffer) */
-#define PSX_MALLOC_SIZE		(0x1AABBC - 0x115600)	/* [A] the PSX heap: malloctab up to replay_buffer */
 #define HOST_MALLOC_SIZE	0x200000				/* [A] as REDRIVER2: the host heap */
-extern char *cred_overlay_load_addr;		/* 0x1A0000, CRED.BIN */
 extern char *replay_buffer;				/* 0x1AABBC, replay streams and the memory card replay */
-extern char *frontend_overlay_load_addr;	/* 0x1C0000, FRONTEND.BIN */
-extern char *iview_overlay_load_addr;		/* 0x1E0000, IVIEW.BIN */
 extern char *denting_overlay_load_addr;		/* 0x1F8BBC, DT?.BIN (DentingFiles) */
 /* the damage zone tables of the denting overlay (IDB segment DENTING) */
 #define PlayerCarZoneVerts	((unsigned char (*)[6][50])PSX_RAM(0x1F8BC0))	/* [5][6][50] */
@@ -205,21 +169,12 @@ extern unsigned int __stacksize;			/* 0x943E8 */
 extern unsigned int __ramsize;				/* 0x943EC */
 
 /* 0x1F800000 */
-#ifdef PSX
-#define scratchpad			(*(SCRATCHPAD *)0x1F800000)
-#else
 extern SCRATCHPAD scratchpad;
-#endif
 
-#if USE_PC_FILESYSTEM
 extern char g_CurrentLevelFileName[64];	/* [A] */
-#endif
 
 void InitMemoryMap(void);					/* [A] sets the pointers above */
 
-#ifndef PSX
-extern int gSkipPresent;					/* [A] SwapDrawBuffers does not present (Fast Forward) */
-#endif
 
 /* [A] psx-pc: -screenshot <file> <frame> (host_main.c), saved by SwapDrawBuffers */
 extern char gScreenshotFile[128];

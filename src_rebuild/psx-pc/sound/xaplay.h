@@ -10,7 +10,6 @@ void PlayXA(int type, int num, int channel);                                    
 int XAPrepared(void);                                                           /* 0x6F6DC */
 int UnprepareXA(void);                                                          /* 0x6F6E8 */
 int StopXA(void);                                                               /* 0x6F728 */
-void cbready(int intr);                                                         /* 0x6F760 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 /* ---- end of hand-written ---- */
 

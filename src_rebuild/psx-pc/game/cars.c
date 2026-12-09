@@ -106,8 +106,6 @@ DR_SIZE(POLYGT4, 24);
 
 #define CAR_ARCH_OT			28		/* the OT entry of the wheel arch (F3) polygons */
 #define CAR_BODY_OT			8		/* the OT offset of the body polygons */
-#define WHEEL_OT			9		/* the OT offset of the wheel polygons */
-#define CAR_STACK_SCRATCH	776		/* DrawCarObject runs plotNewCarModel with the stack in the scratchpad (0x308) */
 
 #define CAR_INTENSITY_LEVEL3	0x282828	/* combointensity of the cars on GameLevel 3 */
 #define CAR_FRUSTUM_RADIUS	800
@@ -136,7 +134,6 @@ DR_SIZE(POLYGT4, 24);
 #define FAST_WHEEL_SPEED	500		/* the fast (blurred) wheel model beyond this rotation step */
 #define WHEEL_TRACK_OFFSET	25		/* the wheels sit this much outside wheelDisp */
 #define WHEEL_SUSPENSION	50		/* the wheel height below wheelDisp before susCompression */
-#define PSX_RAM_SIZE		0x800000
 
 // NOTE: [A] helper (the inline copy at the three places of DrawCar): the draw matrix of the car
 // is its body matrix with rows 0 and 2 bit-inverted (~m, as REDRIVER2), the translation is not
@@ -896,9 +893,7 @@ int transparent;	/* 0x96978 */
 int trayoffset = 24;	/* 0x96A3C */
 int gDoSmoke;	/* 0x96A44 */
 SVECTOR carDisplayOffset = { 0, 18, -25 };	/* 0x96A4C */
-int shinyCarsOption = 1;	/* 0x96A88 */
 DENTUVS *gTempCarUVPtr;	/* 0x972F0 */
-unsigned int savedSP;	/* 0x973AC */
 int whichCP;	/* 0x973B0 */
 char LeftLight;	/* 0x97458 */
 char RightLight;	/* 0x97460 */
@@ -957,50 +952,6 @@ void plotNewCarModel(CAR_MODEL *car, int ghost)
 	// shiny polygons
 	plotCarPolyFT3(car->numGT3ref, car->pGT3ref, car->vlist, &_pg, 0, 1);
 	plotCarPolyFT4(car->numGT4ref, car->pGT4ref, car->vlist, &_pg, 0, 1);
-#if 0 // the PSX primitives
-	plotCarGlobals _pg;
-
-	_pg.primptr = (unsigned char *)current->primptr;
-	_pg.pciv_clut = civ_clut;
-	_pg.intensity = 0;
-	_pg.ShineyTPageASL16 = (texture_pages[ShinyTexturePage] | TPAGE_SEMITRANS_ADD) << 16;
-	_pg.ShineyClutASL16 = texture_cluts[ShinyTexturePage][0] << 16;
-	_pg.ghost = ghost;
-	_pg.damageLevel = (unsigned char *)gTempCarUVPtr;
-	_pg.shineyTable = Car0_ShinyTable;
-
-	if (ghost != 0)
-		_pg.shineyTable = VeryShinyTable;
-
-	// NOTE: [A] plotCarGlobals.ot is an int * in the IDB; it carries an OTTYPE * here (wider on
-	// the PC) and the plotters cast it back.
-
-	// draw wheel arches
-	_pg.ot = (int *)(current->ot + CAR_ARCH_OT);
-	plotCarPolyFT3(car->numF3, car->pF3, car->vlist, &_pg, 0, 0);
-
-	// draw car body
-	_pg.intensity = combointensity & 0xffffff;
-	_pg.ot = (int *)(current->ot + CAR_BODY_OT);
-
-	if (gDoCrates != 0 && car == NewCarModel)
-		_pg.ot = (int *)(current->ot + trayoffset);
-
-	plotCarPolyFT3(car->numFT3, car->pFT3, car->vlist, &_pg, 0, 0);
-	plotCarPolyFT4(car->numFT4, car->pFT4, car->vlist, &_pg, 0, 0);
-
-	_pg.ot = (int *)(current->ot + CAR_BODY_OT);
-
-	// paletted (civilian) polygons
-	plotCarPolyFT3(car->numGT3, car->pGT3, car->vlist, &_pg, gCarPalette, 0);
-	plotCarPolyFT4(car->numGT4, car->pGT4, car->vlist, &_pg, gCarPalette, 0);
-
-	// shiny polygons
-	plotCarPolyFT3(car->numGT3ref, car->pGT3ref, car->vlist, &_pg, 0, 1);
-	plotCarPolyFT4(car->numGT4ref, car->pGT4ref, car->vlist, &_pg, 0, 1);
-
-	current->primptr = (char *)_pg.primptr;
-#endif
 }
 
 // [A]
@@ -1326,18 +1277,6 @@ void DrawCarObject(CAR_MODEL *car, IMATRIX *matrix, IVECTOR *pos)
 	Car_ViewPos(car_draw_pos.vx, car_draw_pos.vy, car_draw_pos.vz, &carPos);
 
 	DrawCarModel(car, &carMat, &carPos, car_draw_clip, transparent);
-#if 0 // the PSX code
-	gte_SetTransVector(pos);
-	ISetRotMatrix(matrix);
-
-	if (GameLevel != 3)
-		savedSP = SetSp((unsigned int)&scratchpad.raw[CAR_STACK_SCRATCH]);
-
-	plotNewCarModel(car, transparent);
-
-	if (GameLevel != 3)
-		SetSp(savedSP);
-#endif
 }
 
 // [0x3B208] [D] [A]
@@ -1499,162 +1438,6 @@ void DrawCarWheels(int id, IMATRIX *matrix, IVECTOR *pos, int zclip, int cosmeti
 
 		wheelnum++;
 	} while (wheelnum < 4);
-#if 0 // the PSX code
-	int FW1z, FW2z;
-	int BW1z, BW2z;
-	int FrontWheelIncrement, BackWheelIncrement;
-	int wheelnum;
-	SVECTOR *VertPtr;
-	CAR_DATA *cp;
-	CAR_COSMETICS *carCos;
-	MODEL *WheelModelFront;
-	MODEL *WheelModelBack;
-	MODEL *model;
-	IMATRIX FrontMatrix;
-	IMATRIX SteerMatrix;
-	IVECTOR WheelPos;
-	SVECTOR sWheelPos;
-
-	cp = &car_data[id];
-
-	BackWheelIncrement = FrontWheelIncrement = cp->wheel_speed / 256;
-
-	if (id != 0)
-		carCos = &car_cosmetics[cosmeticsIndex];
-	else
-		carCos = &car_cosmetics[0];
-
-	if (cp->wheelspin != 0)
-		BackWheelIncrement = -WHEELSPIN_ROTATION;
-
-	if (cp->wheel[0].locked != 0)
-		FrontWheelIncrement = 0;
-
-	if (cp->wheel[3].locked != 0)
-		BackWheelIncrement = 0;
-
-	if (pauseflag == 0)
-	{
-		FrontWheelRotation[id] = (FrontWheelRotation[id] + FrontWheelIncrement) & 0xfff;
-		BackWheelRotation[id] = (BackWheelRotation[id] + BackWheelIncrement) & 0xfff;
-	}
-
-	if (FrontWheelIncrement + FAST_WHEEL_SPEED < 2U * FAST_WHEEL_SPEED + 1)
-		WheelModelFront = gCleanWheelModelPtr;
-	else
-		WheelModelFront = gFastWheelModelPtr;
-
-	if (BackWheelIncrement + FAST_WHEEL_SPEED < 2U * FAST_WHEEL_SPEED + 1)
-		WheelModelBack = gCleanWheelModelPtr;
-	else
-		WheelModelBack = gFastWheelModelPtr;
-
-	// rotate wheel verts
-	FW1z = (RCOS(FrontWheelRotation[id]) * WHEEL_RADIUS) >> 12;
-	FW2z = (RSIN(FrontWheelRotation[id]) * WHEEL_RADIUS) >> 12;
-
-	VertPtr = (SVECTOR *)WheelModelFront->vertices;
-
-	VertPtr[8].vy = FW1z;
-	VertPtr[15].vy = FW1z;
-	VertPtr[8].vz = FW2z;
-	VertPtr[15].vz = FW2z;
-
-	VertPtr[9].vy = -FW2z;
-	VertPtr[14].vy = -FW2z;
-	VertPtr[9].vz = FW1z;
-	VertPtr[14].vz = FW1z;
-
-	VertPtr[10].vy = -FW1z;
-	VertPtr[13].vy = -FW1z;
-	VertPtr[10].vz = -FW2z;
-	VertPtr[13].vz = -FW2z;
-
-	VertPtr[11].vy = FW2z;
-	VertPtr[12].vy = FW2z;
-	VertPtr[11].vz = -FW1z;
-	VertPtr[12].vz = -FW1z;
-
-	BW1z = (RCOS(BackWheelRotation[id]) * WHEEL_RADIUS) >> 12;
-	BW2z = (RSIN(BackWheelRotation[id]) * WHEEL_RADIUS) >> 12;
-
-	VertPtr = (SVECTOR *)WheelModelBack->vertices;
-
-	VertPtr[8].vy = BW1z;
-	VertPtr[15].vy = BW1z;
-	VertPtr[8].vz = BW2z;
-	VertPtr[15].vz = BW2z;
-
-	VertPtr[9].vy = -BW2z;
-	VertPtr[14].vy = -BW2z;
-	VertPtr[9].vz = BW1z;
-	VertPtr[14].vz = BW1z;
-
-	VertPtr[10].vy = -BW1z;
-	VertPtr[13].vy = -BW1z;
-	VertPtr[10].vz = -BW2z;
-	VertPtr[13].vz = -BW2z;
-
-	VertPtr[11].vy = BW2z;
-	VertPtr[12].vy = BW2z;
-	VertPtr[11].vz = -BW1z;
-	VertPtr[12].vz = -BW1z;
-
-	SteerMatrix.m[0][0] = RCOS(cp->wheel_angle);
-	SteerMatrix.m[0][2] = RSIN(cp->wheel_angle);
-	SteerMatrix.m[1][1] = ONE;
-	SteerMatrix.m[2][1] = 0;
-	SteerMatrix.m[1][2] = 0;
-	SteerMatrix.m[1][0] = 0;
-	SteerMatrix.m[0][1] = 0;
-	SteerMatrix.m[2][0] = -SteerMatrix.m[0][2];
-	SteerMatrix.m[2][2] = SteerMatrix.m[0][0];
-
-	MulMatrix0(matrix, &SteerMatrix, &FrontMatrix);
-
-	wheelnum = 0;
-
-	do {
-		if ((wheelnum & 1) != 0)
-			model = WheelModelBack;
-		else
-			model = WheelModelFront;
-
-		VertPtr = (SVECTOR *)model->vertices;
-
-		if (id == 0 && gHubcap.Present[3 - wheelnum] == 0)
-			model = gDamWheelModelPtr;
-
-		if ((wheelnum & 2) == 0)
-			sWheelPos.vx = WHEEL_TRACK_OFFSET - carCos->wheelDisp[wheelnum].vx;
-		else
-			sWheelPos.vx = -WHEEL_TRACK_OFFSET - carCos->wheelDisp[wheelnum].vx;
-
-		sWheelPos.vy = -carCos->wheelDisp[wheelnum].vy - ((unsigned char)cp->wheel[wheelnum].susCompression + WHEEL_SUSPENSION);
-		sWheelPos.vz = -carCos->wheelDisp[wheelnum].vz;
-
-		gte_SetRotMatrix(matrix);
-		gte_ldv0(&sWheelPos);
-
-		gte_rtv0();
-
-		// NOTE: the original stores IR1-IR3 as shorts before adding the position.
-		gte_stsv(&sWheelPos);
-
-		WheelPos.vx = sWheelPos.vx + pos->vx;
-		WheelPos.vy = sWheelPos.vy + pos->vy;
-		WheelPos.vz = sWheelPos.vz + pos->vz;
-
-		gte_SetTransVector(&WheelPos);
-
-		if ((wheelnum & 1) == 0)
-			ISetRotMatrix(&FrontMatrix);
-
-		DrawWheelObject(model, VertPtr, transparent);
-
-		wheelnum++;
-	} while (wheelnum < 4);
-#endif
 }
 
 // [0x3B748] [D] [A]
@@ -1671,67 +1454,6 @@ void DrawWheelObject(MODEL *model, SVECTOR *verts, int transparent)
 		return;
 
 	DrawWheelModel(model, verts, &wheel_draw_mat, &wheel_draw_pos, car_draw_clip, transparent);
-#if 0 // the PSX primitives
-	u_int clut;
-	u_int tpage;
-	int i;
-	int Z;
-	int otZ;
-	POLY_FT4 *poly;
-	POLYFT4 *src;
-
-	src = (POLYFT4 *)model->poly_block;
-	poly = (POLY_FT4 *)current->primptr;
-
-	i = model->num_polys - 1;
-
-	tpage = (texture_pages[src->texture_set] | TPAGE_SEMITRANS_ADD) << 16;
-	clut = texture_cluts[src->texture_set][*(u_short *)&src->texture_id] << 16;
-
-	while (i != -1)
-	{
-		gte_ldv3(&verts[src->v0], &verts[src->v1], &verts[src->v2]);
-
-		gte_rtpt();
-		gte_nclip();
-
-		gte_stopz(&Z);
-		gte_stsxy0(&poly->x0);
-
-		gte_ldv0(&verts[src->v3]);
-
-		gte_rtps();
-		gte_avsz4();
-
-		gte_stotz(&otZ);
-
-		if (otZ > 2)
-		{
-			if (i < 2 || Z < 0)
-				*(u_int *)&poly->r0 = 0x2c000000;
-			else
-				*(u_int *)&poly->r0 = combointensity & 0xffffff | 0x2c000000;
-
-			setPolyFT4(poly);
-			setSemiTrans(poly, transparent);
-			addPrim(current->ot + (otZ >> 1) + WHEEL_OT, poly);
-
-			gte_stsxy3(&poly->x1, &poly->x3, &poly->x2);
-
-			*(u_int *)&poly->u0 = *(u_short *)&src->uv0 | clut;
-			*(u_int *)&poly->u1 = *(u_short *)&src->uv1 | tpage;
-			*(u_int *)&poly->u2 = *(u_short *)&src->uv3;
-			*(u_int *)&poly->u3 = *(u_short *)&src->uv2;
-
-			poly++;
-		}
-
-		i--;
-		src++;
-	}
-
-	current->primptr = (char *)poly;
-#endif
 }
 
 // [0x3B994] [D]
@@ -1801,43 +1523,6 @@ void ComputeCarLightingLevels(int id, unsigned char *normal_out)
 	}
 
 	scratchpad.model.lighting = normal_out;
-#if 0 // the PSX code
-	int i;
-	int orX, orZ;
-	CAR_DATA *cp;
-	MODEL *model;
-	SVECTOR *norms;
-	SVECTOR lightNorm;
-	unsigned char *out;
-
-	cp = &car_data[id];
-
-	orX = (cp->location.vx >> 8) & 0x3f;
-	orZ = -(cp->location.vz >> 8) & 0x3f;
-
-	model = gCarCleanModelPtr[0];
-	norms = (SVECTOR *)model->point_normals;
-
-	IInvertMatrix(&car_data[id].where, &scratchpad.model.light_matrix);
-	ISetRotMatrix(&scratchpad.model.light_matrix);
-
-	out = normal_out;
-
-	for (i = 0; i < gCarCleanModelPtr[0]->num_point_normals; i++)
-	{
-		gte_ldv0(norms);
-		gte_rtv0();
-		gte_stsv(&lightNorm);
-
-		out[0] = (ONE - lightNorm.vx) / 128 + orX;
-		out[1] = (ONE - lightNorm.vz) / 128 + orZ;
-
-		out += 2;
-		norms++;
-	}
-
-	scratchpad.model.lighting = normal_out;
-#endif
 }
 
 // [0x3BBF8] [D]
@@ -1916,11 +1601,7 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 	if (first != 0)
 		whichCP = 0;
 
-#ifdef PSX
-	if (model == NULL || ((u_int)model & 0xfffffff) > PSX_RAM_SIZE)
-#else
 	if (model == NULL)
-#endif
 	{
 		car->numGT3 = 0;
 		car->numGT4 = 0;
@@ -2032,11 +1713,9 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 					{
 						palIndex = (pgt3->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt3->texture_id * 10;
 
-#ifndef PSX
 						if (pgt3->texture_set >= MAX_TPAGES)
 							palIndex = 0;
 						else
-#endif
 						civ_clut[palIndex + 8] = texture_cluts[pgt3->texture_set][*(u_short *)&pgt3->texture_id];
 
 						cp->vindices = pgt3->v0 | pgt3->v1 << 8 | pgt3->v2 << 16;
@@ -2069,11 +1748,9 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 					{
 						palIndex = (pgt4->texture_set - first_paletised_page) * 300 + *(u_short *)&pgt4->texture_id * 10;
 
-#ifndef PSX
 						if (pgt4->texture_set >= MAX_TPAGES)
 							palIndex = 0;
 						else
-#endif
 						civ_clut[palIndex + 8] = texture_cluts[pgt4->texture_set][*(u_short *)&pgt4->texture_id];
 
 						cp->vindices = pgt4->v0 | pgt4->v1 << 8 | pgt4->v3 << 16 | pgt4->v2 << 24;
@@ -2240,107 +1917,6 @@ int MangleWheelModels(void)
 void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny)
 {
 	DrawCarPolys(numTris, src, vlist, pg, palette, shiny, 0);
-#if 0 // the PSX primitives
-	int Z;
-	int otz;
-	int indices;
-	int ofse;
-	u_int FT3rgb;
-	u_int clut_uv0, tpage_uv1, uv3_uv2;
-	u_int shine;
-	u_short *palClut;
-	u_char *normalUVs;
-	SVECTOR *v2;
-	SVECTOR *v1;
-	SVECTOR *v0;
-	POLY_FT3 *prim;
-	OTTYPE *ot;
-	OTTYPE *otEntry;
-
-	prim = (POLY_FT3 *)pg->primptr;
-	ot = (OTTYPE *)pg->ot;
-	FT3rgb = pg->intensity | 0x24000000;
-
-	if (palette == 1)
-		palClut = pg->pciv_clut + 8;
-	else
-		palClut = pg->pciv_clut + (palette - 2) * 2;
-
-	normalUVs = scratchpad.model.lighting;
-
-	while (numTris > 0)
-	{
-		indices = src->vindices;
-		v0 = vlist + (indices & 0xff);
-		v1 = vlist + (indices >> 8 & 0xff);
-		v2 = vlist + (indices >> 16 & 0xff);
-
-		gte_ldv3(v0, v1, v2);
-
-		gte_rtpt();
-
-		clut_uv0 = src->clut_uv0;
-		tpage_uv1 = src->tpage_uv1;
-		uv3_uv2 = src->uv3_uv2;
-
-		if (palette != 0)
-			clut_uv0 = palClut[(clut_uv0 >> 16) * 2] << 16 | (clut_uv0 & 0xffff);
-
-		gte_nclip();
-
-		ofse = pg->damageLevel[src->originalindex];
-		clut_uv0 += ofse;
-		tpage_uv1 += ofse;
-		uv3_uv2 += ofse;
-
-		gte_stopz(&Z);
-		gte_avsz3();
-
-		if (Z > -1)
-		{
-			gte_stsxy3(&prim->x0, &prim->x1, &prim->x2);
-
-			gte_stotz(&otz);
-			otEntry = ot + (otz >> 1);
-
-			if (shiny != 0)
-			{
-				gte_stsxy3(&prim[1].x0, &prim[1].x1, &prim[1].x2);
-
-				shine = pg->shineyTable[src->originalindex];
-				indices = src->nindices;
-
-				*(u_int *)&prim->r0 = shine << 16 | shine << 8 | shine;
-				*(u_int *)&prim->u0 = *(u_short *)&normalUVs[(indices & 0xff) * 2] | pg->ShineyClutASL16;
-				*(u_int *)&prim->u1 = *(u_short *)&normalUVs[(indices >> 8 & 0xff) * 2] | pg->ShineyTPageASL16;
-				*(u_int *)&prim->u2 = *(u_short *)&normalUVs[(indices >> 16 & 0xff) * 2];
-
-				setPolyFT3(prim);
-				setSemiTrans(prim, 1);
-				addPrim(otEntry, prim);
-
-				prim++;
-			}
-
-			*(u_int *)&prim->r0 = FT3rgb;
-			*(u_int *)&prim->u0 = clut_uv0;
-			*(u_int *)&prim->u1 = tpage_uv1;
-			*(u_int *)&prim->u2 = uv3_uv2;
-
-			setPolyFT3(prim);
-
-			if (pg->ghost == 0)
-				addPrim(otEntry, prim);
-
-			prim++;
-		}
-
-		numTris--;
-		src++;
-	}
-
-	pg->primptr = (unsigned char *)prim;
-#endif
 }
 
 // [0x3E244] [D] [A]
@@ -2351,122 +1927,6 @@ void plotCarPolyFT3(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *
 void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, int palette, int shiny)
 {
 	DrawCarPolys(numTris, src, vlist, pg, palette, shiny, 1);
-#if 0 // the PSX primitives
-	int Z;
-	int otz;
-	int indices;
-	int ofse;
-	u_int FT4rgb;
-	u_int clut_uv0, tpage_uv1, uv3_uv2;
-	u_int shine;
-	u_short *palClut;
-	u_char *normalUVs;
-	SVECTOR *v3;
-	SVECTOR *v2;
-	SVECTOR *v1;
-	SVECTOR *v0;
-	POLY_FT4 *prim;
-	OTTYPE *ot;
-	OTTYPE *otEntry;
-
-	prim = (POLY_FT4 *)pg->primptr;
-	ot = (OTTYPE *)pg->ot;
-	FT4rgb = pg->intensity | 0x2c000000;
-
-	if (palette == 1)
-		palClut = pg->pciv_clut + 8;
-	else
-		palClut = pg->pciv_clut + (palette - 2) * 2;
-
-	if (palette == 0)
-		palClut = NULL;
-
-	normalUVs = scratchpad.model.lighting;
-
-	while (numTris > 0)
-	{
-		indices = src->vindices;
-		v0 = vlist + (indices & 0xff);
-		v1 = vlist + (indices >> 8 & 0xff);
-		v2 = vlist + (indices >> 16 & 0xff);
-		v3 = vlist + (indices >> 24 & 0xff);
-
-		gte_ldv3(v0, v1, v2);
-
-		gte_rtpt();
-
-		clut_uv0 = src->clut_uv0;
-		tpage_uv1 = src->tpage_uv1;
-		uv3_uv2 = src->uv3_uv2;
-
-		gte_nclip();
-
-		gte_stsxy3(&prim->x0, &prim->x1, &prim->x2);
-		gte_stopz(&Z);
-
-		if (shiny != 0)
-			gte_stsxy3(&prim[1].x0, &prim[1].x1, &prim[1].x2);
-
-		if (Z > -1)
-		{
-			gte_ldv0(v3);
-
-			gte_rtps();
-
-			if (palClut != NULL)
-				clut_uv0 = palClut[(clut_uv0 >> 16) * 2] << 16 | (clut_uv0 & 0xffff);
-
-			ofse = pg->damageLevel[src->originalindex];
-			clut_uv0 += ofse;
-			tpage_uv1 += ofse;
-			uv3_uv2 += ofse | ofse << 16;
-
-			gte_avsz4();
-
-			gte_stsxy2(&prim->x3);
-			gte_stotz(&otz);
-			otEntry = ot + (otz >> 1);
-
-			if (shiny != 0)
-			{
-				gte_stsxy2(&prim[1].x3);
-
-				shine = pg->shineyTable[src->originalindex];
-				indices = src->nindices;
-
-				*(u_int *)&prim->r0 = shine << 16 | shine << 8 | shine;
-				*(u_int *)&prim->u0 = *(u_short *)&normalUVs[(indices & 0xff) * 2] | pg->ShineyClutASL16;
-				*(u_int *)&prim->u1 = *(u_short *)&normalUVs[(indices >> 8 & 0xff) * 2] | pg->ShineyTPageASL16;
-				*(u_int *)&prim->u2 = *(u_short *)&normalUVs[(indices >> 16 & 0xff) * 2];
-				*(u_int *)&prim->u3 = *(u_short *)&normalUVs[((u_int)indices >> 24) * 2];
-
-				setPolyFT4(prim);
-				setSemiTrans(prim, 1);
-				addPrim(otEntry, prim);
-
-				prim++;
-			}
-
-			*(u_int *)&prim->r0 = FT4rgb;
-			*(u_int *)&prim->u0 = clut_uv0;
-			*(u_int *)&prim->u1 = tpage_uv1;
-			*(u_int *)&prim->u2 = uv3_uv2;
-			*(u_int *)&prim->u3 = uv3_uv2 >> 16;
-
-			setPolyFT4(prim);
-
-			if (pg->ghost == 0)
-				addPrim(otEntry, prim);
-
-			prim++;
-		}
-
-		numTris--;
-		src++;
-	}
-
-	pg->primptr = (unsigned char *)prim;
-#endif
 }
 
 // [0x52620] [D]

@@ -315,55 +315,6 @@ static int selectrace__city_choosefunc(void)
 		gFrontendScreen = 6;
 	}
 	return 1;
-#if 0 // the PSX code
-	int enabled;
-
-	/* NOTE: IDA reads selectrace_typeenabled[drivinggames_selection] beyond its
-	   4 entries for the dirt track item (5): that word is the x/y of
-	   timetrial_textitems[0] (320, 200), non-zero. Survival (4) never comes
-	   here (it uses SelectCity); [4] would be timetrial_prev_selection. */
-	if ( drivinggames_selection < 4 )
-		enabled = selectrace_typeenabled[drivinggames_selection];
-	else
-		enabled = 1;
-
-	FEOpenCloseScreen(0, 0, 0);
-	SetDispMask(0);
-	if ( enabled != 0 )
-	{
-		gCityMenuTitle = 0;
-		if ( drivinggames_selection != 0 )
-			gCurrentMissionNumber = 10 * drivinggames_selection + selectrace_selection + 60;
-		else
-			gCurrentMissionNumber = selectrace_selection + 110;
-		switch ( drivinggames_selection )
-		{
-			case 0:
-				GameType = GT_PURSUIT;
-				gCurrentMissionNumber = selectrace_selection + 110;
-				break;
-			case 1:
-				GameType = GT_GETAWAY;
-				gCurrentMissionNumber = selectrace_selection + 70;
-				break;
-			case 2:
-				GameType = GT_CHECKPOINT;
-				break;
-			case 3:
-				GameType = GT_TRAILBLAZER;
-				break;
-			case 5:
-				GameType = GT_DIRTTRACK;
-				gCurrentMissionNumber = selectrace_selection + (gPracticeMode != 0 ? 155 : 151);
-				break;
-			default:
-				break;
-		}
-		StartGameFromFrontend(selectrace_selection);
-		gFrontendScreen = 6;
-	}
-	return 1;
-#endif
 }
 
 // [0x1C57FC] [D]

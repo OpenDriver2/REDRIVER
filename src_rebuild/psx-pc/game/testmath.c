@@ -172,10 +172,6 @@ void BuildWorldMatrix(void)
 	camera_position_f.vw = 0.0f;
 
 	DIST = (float)scr_z * (PC_VIEW_WIDTH / PSX_VIEW_WIDTH);
-#if 0
-	CalcMatrixXYZ(&camera_matrix, &camera_angle);
-	InvertMatrix(&camera_matrix, &inv_camera_matrix);
-#endif
 }
 
 // [0x528277] [D]

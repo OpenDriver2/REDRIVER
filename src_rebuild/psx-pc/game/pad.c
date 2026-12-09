@@ -25,8 +25,6 @@ int gVibration = 1;						/* 0x967EC */
 static int pad_unused_96A00 = 9;		/* 0x96A00 */
 int gDualShockMax = 255;				/* 0x96A04 */
 int pad_connected = 1;					/* 0x96A08 */
-static unsigned char dummymotors[4] = { 0, 0, 0, 0 };	/* 0x96A0C */
-static unsigned char align_data[6] = { 0, 1, 0xFF, 0xFF, 0xFF, 0xFF };	/* 0x96A10, IDA name: align */
 /* the unread words 0x96A18..0x96A20 before cells_across are kept in map.c */
 /* shake_request (0x972DC) is defined in handling.c. */
 static unsigned char shake_type;		/* 0x972E0 */
@@ -86,7 +84,7 @@ void ReadControllers(void)
 
 // [0x35818] [D] [A]
 // NOTE: [A] psx-pc: the pad is always connected and there is no vibration yet; the libpad state
-// and actuator part of the original is kept under #if 0
+// and actuator part of the original is left out
 int MapPad(int pad, PADRAW *pData)
 {
 	int id;
@@ -109,66 +107,6 @@ int MapPad(int pad, PADRAW *pData)
 	}
 	pad_connected = 1;
 	return 1;
-
-#if 0
-	int id;
-	int state;
-	int result;
-	unsigned char *motors;
-	unsigned short buttons;
-
-	id = pData->id >> 4;
-	buttons = (unsigned short)((pData->buttons[0] << 8) | pData->buttons[1]);
-	Pads[0].mapped = ~buttons;
-	if ( id == 4 )
-	{
-		Pads[0].type = 1;
-	}
-	else
-	{
-		Pads[0].type = 2;
-		if ( id == 7 )
-			Pads[0].analog = pData->analog[2];
-		else
-			id = 16;
-	}
-	state = PadGetState(pad);
-	result = 16;
-	if ( state != 0 )
-	{
-		if ( id == 16 )
-		{
-			pad_connected = -1;
-			return -1;
-		}
-		pad_connected = 1;
-		if ( PadInfoMode(pad, 2, 0) != 0 )
-			Pads[0].type |= 4;
-		if ( state == 1 || state == 6 )
-			Pads[0].dsactive = 0;
-		result = Pads[0].dsactive;
-		if ( Pads[0].dsactive == 0 )
-		{
-			result = 1;
-			if ( (Pads[0].type & 4) != 0 )
-			{
-				motors = (gVibration == 1) ? Pads[0].motors : dummymotors;
-				PadSetAct(pad, motors, 2);
-				result = 6;
-				if ( state == 2 || (state == 6 && (result = PadSetActAlign(pad, align_data)) != 0) )
-				{
-					Pads[0].dsactive = 1;
-					return 1;
-				}
-			}
-		}
-	}
-	else
-	{
-		pad_connected = 0;
-	}
-	return result;
-#endif
 }
 
 // [0x359BC] [D]

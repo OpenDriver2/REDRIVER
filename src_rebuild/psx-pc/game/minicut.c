@@ -22,7 +22,7 @@ MCS_POINT *mcsCameraParts[4] =
 };
 
 // [0x3D6C0] [D] [A]
-// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z (stage 4).
+// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z.
 void PlaceCameraMiniCutScene(MCS_DATA *mcs)
 {
 	int dx, dy, dz;
@@ -37,7 +37,7 @@ void PlaceCameraMiniCutScene(MCS_DATA *mcs)
 	camera_angle.vy = -ratan2(dx, dz) & 0xFFF;
 	camera_angle.vz = 0;
 
-	// [A] psx-pc: SetGeomScreen(MCS_SCREEN_Z) left out - the PC drawing takes the projection from scr_z (stage 4)
+	// [A] psx-pc: SetGeomScreen(MCS_SCREEN_Z) left out - the PC drawing takes the projection from scr_z
 	scr_z = MCS_SCREEN_Z;
 	switch_detail_distance = MCS_DETAIL_DISTANCE;
 	IBuildWorldMatrix();

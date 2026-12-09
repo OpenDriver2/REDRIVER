@@ -18,7 +18,6 @@ struct OVERMAP
 DR_SIZE(OVERMAP, 24);
 /* ---- end of IDB types ---- */
 
-extern IVECTOR map_translate;                                                    /* 0x10C84 */
 extern int carTpages[8][8];                                                     /* 0x8ABAC */
 extern OVERMAP overlaidmaps[8];                                                 /* 0x8B080 */
 extern SXYPAIR MapSegmentPos[16];                                               /* 0x8B140 */
@@ -41,7 +40,6 @@ extern char *MapBitMaps;                                                        
 extern char MapBuffer[520];                                                     /* 0xBE790 */
 extern unsigned char maptile[4][4];                                             /* 0xBEEAC */
 
-void WorldToOverheadMapPositions(IVECTOR *pGlobalPosition, IVECTOR *pOverheadMapPosition, int count, char inputRelative, int outputRelative);/* 0x539C8 */
 void ProcessOverlayLump(char *lump_ptr, int lump_size);                         /* 0x54140 */
 void InitOverheadMap(void);                                                     /* 0x541C8 */
 void DrawOverheadMap(void);                                                     /* 0x5474C */
@@ -52,7 +50,6 @@ void SetMapPos(void);                                                           
 void draw_box(void);                                                            /* 0x564A4 */
 void ProcessPalletLump(char *lump_ptr, int lump_size);                          /* 0x56610 */
 void load_civ_palettes(RECT16 *clutRect);                                       /* 0x5674C */
-void DrawBlip(IVECTOR *position, int count, char *colour, unsigned char size, char flash, short tpageFlags);/* 0x5717C */
 void DrawTargetBlip(IVECTOR *positions, int count, char *colour, unsigned char size, char flash, unsigned short tpageFlags);/* 0x573AC */
 void DrawFullscreenBlip(char *colour, IVECTOR *position);                        /* 0x5813C */
 void WorldToFullscreenMap(IVECTOR *position);                                    /* 0x58278 */

@@ -90,16 +90,6 @@ static int newgame__newgame_choosefunc(void)
 	FEOpenCloseScreen(0, newgame_textitems, 0);
 	GameStart();
 	return 1;
-#if 0 // the PSX code
-	DrawSync(0);
-	VSync(0);
-	EndFrame();
-	GameType = GT_NEWGAME;
-	FEOpenCloseScreen(0, newgame_textitems, 0);
-	SetDispMask(0);
-	GameStart();
-	return 1;
-#endif
 }
 
 // [0x1C6F24] [D]
@@ -146,44 +136,4 @@ static int newgame__loadgame_choosefunc(void)
 
 	FEOpenCloseScreen(0, newgame_textitems, 1);
 	return 0;
-#if 0 // the PSX code
-	int mask;
-
-	FEOpenCloseScreen(0, newgame_textitems, 0);
-	SetupMemCardScreen(0);
-	LoadFont2("frontend\\font3.bnk", "DRFONT3", 1, -2);
-	UnprepareXA();
-	CallMemoryCard(0, &gCardBuffer, 0x1E00u);
-	SetDispMask(0);
-	if ( gCardLoadOk != 0 )
-	{
-		mask = 0;
-	}
-	else
-	{
-		SetFEDrawMode();
-		LoadFrontendScreens();
-		InitFrontendSound();
-		ClearOTagR(MPBuff[0].ot, 4224);
-		ClearOTagR(MPBuff[1].ot, 4224);
-		mask = 1;
-	}
-	SetDispMask(mask);
-	FESetMenu(newgame_menufunc, 2, newgame_selection);
-	if ( gCardLoadOk != 0 )
-	{
-		if ( gCardBuffer.numCitiesOpen == -1 )
-			gCardLoadOk = 0;
-		DrawSync(0);
-		VSync(0);
-		EndFrame();
-		GameType = GT_NEWGAME;
-		FEOpenCloseScreen(0, newgame_textitems, 0);
-		SetDispMask(0);
-		GameStart();
-		return 1;
-	}
-	FEOpenCloseScreen(0, newgame_textitems, 1);
-	return 0;
-#endif
 }

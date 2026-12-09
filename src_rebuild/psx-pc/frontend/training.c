@@ -120,23 +120,6 @@ static int training__carpark_choosefunc(void)
 	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
 	gDoTraining = 0;
 	return 0;
-#if 0 // the PSX code
-	GameLevel = 2;
-	gDoTraining = 1;
-	GameType = GT_TRAINING;
-	FEOpenCloseScreen(training_polyitems, training_textitems, 0);
-	SetDispMask(0);
-	GameStart();
-	training_selection = 1;
-	SetupTrainingPictures();
-	FESetMenu(training_menufunc, 2, 0);
-	gFrontendScreen = 3;
-	training_selection = 0;
-	training_polyitems[0].text = "GARAGE";
-	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
-	gDoTraining = 0;
-	return 0;
-#endif
 }
 
 // [0x1C5C10] [D]
@@ -173,22 +156,6 @@ static int training__desert_choosefunc(void)
 	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
 	gDoTraining = 0;
 	return 0;
-#if 0 // the PSX code
-	GameLevel = 6;
-	GameType = GT_TRAINING;
-	FEOpenCloseScreen(training_polyitems, training_textitems, 0);
-	SetDispMask(0);
-	GameStart();
-	training_selection = 1;
-	SetupTrainingPictures();
-	FESetMenu(training_menufunc, 2, 1);
-	training_polyitems[0].text = "DESERT";
-	training_selection = 1;
-	gFrontendScreen = 3;
-	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
-	gDoTraining = 0;
-	return 0;
-#endif
 }
 
 // [0x1C5D28] [D] [A]
@@ -206,47 +173,6 @@ void SetupTrainingPictures(void)
 		FE_SetQuad(&training_pics[i], 160, training_pic_y[i], &info, 0);
 	}
 	training_curpic = training_pics;
-#if 0 // the PSX code
-	int i;
-	POLY_FT4 *poly;
-	char **name;
-	TEXTURE_DETAILS info;
-
-	i = 0;
-	poly = training_pics;
-	name = training_picnames;
-	do
-	{
-		frontend__GetTextureDetails(*name, &info);
-		setPolyFT4(poly);
-		poly->r0 = 0x80;
-		poly->g0 = 0x80;
-		poly->b0 = 0x80;
-		poly->x0 = 160;
-		poly->y0 = training_pic_y[i];
-		poly->x1 = info.coords.u1 - info.coords.u0 + 161;
-		poly->x2 = 160;
-		poly->y1 = training_pic_y[i];
-		poly->y2 = training_pic_y[i] + 1 + info.coords.v2 - info.coords.v0;
-		poly->x3 = info.coords.u1 - info.coords.u0 + 161;
-		poly->y3 = training_pic_y[i] + 1 + info.coords.v2 - info.coords.v0;
-		poly->tpage = info.tpageid;
-		poly->clut = GetClut(960, info.clutid + 256);
-		poly->u0 = info.coords.u0;
-		poly->v0 = info.coords.v0;
-		poly->u1 = info.coords.u1;
-		poly->v1 = info.coords.v1;
-		poly->u2 = info.coords.u2;
-		poly->v2 = info.coords.v2;
-		poly->u3 = info.coords.u3;
-		poly->v3 = info.coords.v3;
-		++name;
-		++i;
-		++poly;
-	}
-	while ( i < 2 );
-	training_curpic = training_pics;
-#endif
 }
 
 // [0x1C5EE0] [D] [A]
@@ -255,7 +181,4 @@ void SetupTrainingPictures(void)
 void DrawTrainingPicture(void)
 {
 	FE_AddQuad(2, training_curpic);
-#if 0 // the PSX code
-	addPrimOT(current->ot, 2, training_curpic);
-#endif
 }

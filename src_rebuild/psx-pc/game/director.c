@@ -135,34 +135,6 @@ REPLAY_ICON replay_icons[23] =
 	{ ICON_AT(5, 4), &clock, GTXT_MoveCameraStart, TEXT_BESIDE(5, 4) },
 	{ ICON_AT(5, 6), &ok, GTXT_Accept, TEXT_BESIDE(5, 6) },
 };										/* 0x8B528 */
-#if 0 // the PSX data
-REPLAY_ICON replay_icons[23] =
-{
-	{ 40, 10, &pause, "Pause", 40, 55 },
-	{ 40, 10, &playpause, "Play", 40, 55 },
-	{ 120, 10, &playcam, "Fast Forward", 120, 55 },
-	{ 160, 10, &frameadv, "Frame Advance", 160, 55 },
-	{ 240, 10, &addcam, "Add Camera", 240, 55 },
-	{ 280, 10, &editcam, "Change Camera", 280, 55 },
-	{ 240, 150, &delcam, "Delete Camera", 280, 170 },
-	{ 320, 10, &save2card, "Save Replay", 320, 55 },
-	{ 80, 10, &autocam, "Auto Director", 80, 55 },
-	{ 360, 10, &ok, "Exit Director", 360, 55 },
-	{ 240, 38, &incar, "In Car", 280, 58 },
-	{ 240, 66, &chasecar, "Chase Camera", 280, 86 },
-	{ 240, 94, &fixedcam, "Tripod Camera", 280, 114 },
-	{ 240, 122, &ok, "OK to Add Camera", 280, 142 },
-	{ 280, 38, &choosecar, "You or pursuer", 280, 83 },
-	{ 280, 94, &movecampos, "Move Camera", 280, 139 },
-	{ 320, 94, &lookcar, "Lock to Car", 320, 139 },
-	{ 360, 94, &movecam, "Rotate", 360, 139 },
-	{ 400, 94, &lenschan, "Zoom", 400, 139 },
-	{ 280, 66, &movecampos, "Move Camera", 280, 111 },
-	{ 200, 10, &restart, "Rewind to the beginning", 200, 55 },
-	{ 240, 122, &clock, "Move Camera Start", 280, 142 },
-	{ 240, 178, &ok, "Accept", 280, 198 },
-};										/* 0x8B528 */
-#endif
 
 /* The icon rows, replay_icons indices ended by 255. */
 unsigned char menu0[4] = { 0, 255 };								/* 0x8B698: paused */
@@ -325,16 +297,6 @@ static void CameraBarLine(int x, int y0, int y1)
 	xy[1] = y0 + 1.0f;
 	xy[3] = y1 - 1.0f;
 	D2_AddLineF(0, 0, &v[0], &v[1], xy);
-#if 0 // the PSX code
-	LINE_F2 *bar;
-
-	bar = (LINE_F2 *)current->primptr;
-	setLineF2(bar);
-	setRGB0(bar, 0, 0, 0);
-	setXY2(bar, x, y0, x, y1);
-	addPrim(current->ot, bar);
-	current->primptr += sizeof(LINE_F2);
-#endif
 }
 
 // [0x58FCC] [D] [A]
@@ -463,111 +425,6 @@ unsigned int CameraBar(int cameraCnt)
 
 	// NOTE: the original returns its last compare; no caller uses it.
 	return idx < MAX_REPLAY_CAMERAS;
-#if 0 // the PSX code
-	PLAYBACKCAMERA *cam;
-	POLY_G4 *camera;
-	int red, green, blue;
-	int first, last;
-	int min_x, max_x, bar_x;
-	int frame;
-	int idx;
-	int x;
-
-	red = 0;
-	green = 0;
-	blue = 0;
-	first = 1;
-	last = 1;
-	idx = 0;
-
-	CameraBarLine(CAMERA_BAR_CENTRE, 12, 22);
-	if (PlaybackCamera->FrameCnt == CAMERA_FREE)
-		return CAMERA_FREE;
-
-	do
-	{
-		cam = &PlaybackCamera[idx];
-		if (cam->next < MAX_REPLAY_CAMERAS)
-			frame = PlaybackCamera[cam->next].FrameCnt;
-		else
-			frame = CAMERA_BAR_NO_END;
-		if (*ReplayParameterPtr + 1 < frame)
-		{
-			last = 2;
-			frame = *ReplayParameterPtr + 1;
-		}
-
-		min_x = cam->FrameCnt + CAMERA_BAR_CENTRE - cameraCnt;
-		bar_x = cam->FrameCnt + CAMERA_BAR_CENTRE - (cam->FrameCnt & (CAMERA_BAR_TICK - 1)) - cameraCnt;
-		max_x = frame + CAMERA_BAR_CENTRE - cameraCnt;
-
-		if (first && min_x >= CAMERA_BAR_LEFT && min_x < CAMERA_BAR_MAX_X)
-			CameraBarLine(min_x, 15, 19);
-
-		for (x = 0; x < last; x++)
-		{
-			if ((unsigned)(max_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
-				CameraBarLine(max_x + x, 15, 19);
-		}
-
-		for (; bar_x < max_x; bar_x += CAMERA_BAR_TICK)
-		{
-			if ((unsigned)(bar_x - CAMERA_BAR_LEFT) < CAMERA_BAR_WIDTH)
-				CameraBarLine(bar_x, 17, 19);
-		}
-
-		switch (cam->cameraview & 7)
-		{
-			case CAMERA_VIEW_TRIPOD:
-				red = 0;
-				green = 255;
-				blue = 0;
-				break;
-			case CAMERA_VIEW_CHASE:
-				red = 255;
-				green = 0;
-				blue = 0;
-				break;
-			case CAMERA_VIEW_IN_CAR:
-				red = 70;
-				green = (cam->angle.pad != 0) ? 255 : 70;
-				blue = 255;
-				break;
-			case CAMERA_VIEW_ZOOM:
-				red = 255;
-				green = 255;
-				blue = 0;
-				break;
-		}
-
-		camera = (POLY_G4 *)current->primptr;
-		setPolyG4(camera);
-		setRGB0(camera, red, green, blue);
-		setRGB1(camera, red >> 1, green >> 1, blue >> 1);
-		setRGB2(camera, red >> 2, green >> 2, blue >> 2);
-		setRGB3(camera, red >> 2, green >> 2, blue >> 2);
-
-		idx = cam->next;
-
-		if (min_x > CAMERA_BAR_MAX_X)
-			return max_x <= CAMERA_BAR_MAX_X;
-		if (max_x > CAMERA_BAR_MAX_X)
-			max_x = CAMERA_BAR_MAX_X;
-		if (max_x >= CAMERA_BAR_MIN_X)
-		{
-			if (min_x < CAMERA_BAR_MIN_X)
-				min_x = CAMERA_BAR_MIN_X;
-			setXY4(camera, min_x, 15, max_x, 15, min_x, 20, max_x, 20);
-			addPrim(current->ot, camera);
-			current->primptr += sizeof(POLY_G4);
-			first = 0;
-		}
-	}
-	while (idx < MAX_REPLAY_CAMERAS && PlaybackCamera[idx].FrameCnt != CAMERA_FREE);
-
-	// NOTE: the original returns its last compare; no caller uses it.
-	return idx < MAX_REPLAY_CAMERAS;
-#endif
 }
 
 // [0x59658] [D]
@@ -702,108 +559,6 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		if (SetFastForward == 0)
 			FastForward = 1;
 	}
-#if 0 // the PSX code
-	static int FlashCnt = 0;			/* 0x97604, IDB FlashCnt$42 */
-	REPLAY_ICON *icon;
-	TEXTURE_DETAILS *Icon_texture;
-	SPRT *sprite;
-	POLY_FT3 *null;
-	int count;
-	int ramp;
-
-	count = 0;
-	if (CameraCnt < *ReplayParameterPtr)
-	{
-		GreyIcons[8] = 0;
-		GreyIcons[5] = 0;
-		GreyIcons[3] = 0;
-		GreyIcons[2] = 0;
-		GreyIcons[1] = 0;
-		GreyIcons[4] = NoMoreCamerasErrorMessage() != 0;
-	}
-	else
-	{
-		if (time_taken == 0)
-			time_taken = vblcounter;
-		SetFastForward = 0;
-		FastForward = 0;
-		GreyIcons[8] = 1;
-		GreyIcons[5] = 1;
-		GreyIcons[4] = 1;
-		GreyIcons[3] = 1;
-		GreyIcons[2] = 1;
-		GreyIcons[1] = 1;
-	}
-	GreyIcons[7] = gNoReplaySaveAllowed != 0;
-	GreyIcons[18] = tracking_car == 0 || OK_To_Zoom() == 0;
-	GreyIcons[21] = FirstCamera() != 0;
-	GreyIcons[6] = GreyIcons[21];
-
-	for (; *menu != 255; menu++, count++)
-	{
-		icon = &replay_icons[*menu];
-		Icon_texture = icon->texture;
-		if (selected == count)
-		{
-			SetTextColour(255, 255, 64);
-			PrintString(gLanguageStrings[icon->text], icon->tx + x_offset + 1, icon->ty);
-		}
-
-		sprite = (SPRT *)current->primptr;
-		setSprt(sprite);
-		if (GreyIcons[*menu] != 0)
-		{
-			setSemiTrans(sprite, 1);
-			setRGB0(sprite, 32, 32, 32);
-		}
-		else if (selected == count)
-		{
-			ramp = FlashCnt & 0xF;
-			if (ramp < 8)
-				ramp = 7 - ramp;
-			else
-				ramp -= 7;
-			if (EditMode != 0)
-			{
-				setRGB0(sprite, ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
-				FlashCnt++;
-			}
-			else
-			{
-				setRGB0(sprite, 255, 255, 255);
-				FlashCnt = 0;
-			}
-		}
-		else
-		{
-			setRGB0(sprite, 100, 100, 100);
-		}
-		sprite->clut = Icon_texture->clutid;
-		sprite->u0 = Icon_texture->coords.u0;
-		sprite->v0 = Icon_texture->coords.v0;
-		sprite->x0 = icon->x + x_offset + 1;
-		sprite->y0 = icon->y + 16;
-		sprite->w = Icon_texture->coords.u1 - Icon_texture->coords.u0 + 1;
-		sprite->h = Icon_texture->coords.v2 - Icon_texture->coords.v0 + 1;
-		addPrim(current->ot, sprite);
-		// NOTE: the original steps 40 bytes past the 20 byte SPRT before the tpage poly.
-		current->primptr += 2 * sizeof(SPRT);
-
-		null = (POLY_FT3 *)current->primptr;
-		setPolyFT3(null);
-		setXY3(null, -1, -1, -1, -1, -1, -1);
-		null->tpage = Icon_texture->tpageid;
-		addPrim(current->ot, null);
-		current->primptr += sizeof(POLY_FT3);
-	}
-
-	if (SetFastForward != 0)
-	{
-		SetFastForward--;
-		if (SetFastForward == 0)
-			FastForward = 1;
-	}
-#endif
 }
 
 // [0x59B84] [D] [A]
@@ -966,7 +721,7 @@ static void SaveEditedCamera(void)
 // [0x59D94] [D] [A]
 // The Film Director: the pad edits the camera (EditMode) and moves the menu cursors; the menu
 // runs while the replay is paused.
-// NOTE: psx-pc: the replay save to the memory card waits for the PC save (stage 6, #if 0).
+// NOTE: psx-pc: the replay is saved by Saves_SelectSaveSlot (saves.c) in place of the memory card.
 void ControlReplay(void)
 {
 	static int debounce = 0;			/* 0x96E18 */
@@ -1271,24 +1026,6 @@ void ControlReplay(void)
 							Saves_SelectSaveSlot(SAVE_KIND_REPLAY, replayBuffer, REPLAY_SAVE_SIZE, Saves_GameFrameStart, NULL);
 							pauseflag = saved_pauseflag;
 						}
-#if 0 // the PSX code
-						SetDispMask(0);
-						SpoolSYNC();
-						SwapDrawBuffers();
-						SwapDrawBuffers();
-						DrawSync(0);
-						LOAD_OVERLAY("MCARD.BIN", mcard_overlay_load_addr);
-						SetupMemCardScreen(1);
-						current = &MPBuff[0];
-						last = &MPBuff[1];
-						MPBuff[0].primptr = MPBuff[0].primtab;
-						MPBuff[1].primptr = MPBuff[1].primtab;
-						CallMemoryCard(5, replayBuffer, REPLAY_SAVE_SIZE);
-						current = &MPBuff[0];
-						last = &MPBuff[1];
-						InitMap();
-						SpoolSYNC();
-#endif
 					}
 					break;
 				case CURSOR_EXIT:

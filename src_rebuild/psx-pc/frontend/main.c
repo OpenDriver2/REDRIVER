@@ -267,61 +267,6 @@ void DoFrontEnd(void)
 			++frame_count;
 		}
 	}
-#if 0 // the PSX code
-	int selection;
-
-	gInFrontend = 1;
-	ResetGraph(0);
-	demo_timer_count = 0;
-	SetDispMask(0);
-	if ( ReInitFrontend() != 0 )
-	{
-		FESetMenu(menufunc, 8, main__selection);
-		SetDispMask(0);
-		for ( ;; )
-		{
-			if ( frame_count == 2 )
-			{
-				PlayXA(8, 4, 7);
-				SetXAVolume(gMusicVolume);
-				SetDispMask(1);
-			}
-			ReadInput();
-			selection = HandleMenu(menufunc, &main__selection);
-			if ( selection == -1 )
-			{
-				demo_timer_count = 0;
-				FESetMenu(menufunc, 8, main__selection);
-			}
-			else if ( selection <= 0 )
-			{
-				if ( selection == -2 )
-				{
-					demo_timer_count = 0;
-					frame_count = 0;
-				}
-			}
-			else
-			{
-				main__selection = selection - 1;
-				FESetMenu(menufunc, 8, selection - 1);
-				FEOpenCloseScreen(polyitems, 0, 1);
-				PlayXA(8, 4, 7);
-				SetXAVolume(gMusicVolume);
-			}
-			DrawFrontendBackground();
-			DrawMenu(textitems);
-			EndFrame();
-			DrawFrontendBackground();
-			DrawMenu(textitems);
-			EndFrame();
-			if ( demo_timer_count >= 1500 )
-				StartDemoGame();
-			++demo_timer_count;
-			++frame_count;
-		}
-	}
-#endif
 }
 
 /* [0x1C0CCC] [D]
@@ -356,23 +301,6 @@ static int replay_choosefunc(void)
 	}
 	gFrontendScreen = 1;
 	return 2;
-#if 0 // the PSX code
-	FEOpenCloseScreen(polyitems, 0, 0);
-	gFrontendScreen = 6;
-	SelectReplay();
-	if ( gCardLoadOk != 0 )
-	{
-		DrawSync(0);
-		VSync(0);
-		EndFrame();
-		GameType = GT_LOADEDREPLAY;
-		FEOpenCloseScreen(0, textitems, 0);
-		SetDispMask(0);
-		GameStart();
-	}
-	gFrontendScreen = 1;
-	return 2;
-#endif
 }
 
 /* [0x1C0DA4] [D]
@@ -570,13 +498,6 @@ static int scores_choosefunc(void)
 	SelectScores();
 	gFrontendScreen = 1;
 	return 8;
-#if 0 // the PSX code
-	FEOpenCloseScreen(polyitems, 0, 0);
-	gFrontendScreen = 6;
-	SelectHiScoreOptions();
-	gFrontendScreen = 1;
-	return 8;
-#endif
 }
 
 /* NOTE: the PSX IDB places these options handlers in FRONTEND\MAIN.C; they are

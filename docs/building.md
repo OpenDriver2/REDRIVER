@@ -77,8 +77,8 @@ msbuild build_psxpc/OpenDriver1PSXPC.sln /p:Configuration=Debug /p:Platform=Win3
 - Stage 2 state: the game step builds without PsyCross. The PSX GTE / libgte math of the step is
   integer, PC style, in `game/asmmath.c` (`I` functions, `ratan2`, `MulMatrix0`,
   `ApplyRotMatrixLV`, `psx_rand`; the tables in `asmmath_tbl.c`).
-- The drawing and platform functions wait for stages 4-6: their PSX bodies stay under `#if 0`
-  with `// TODO: psx-pc stage 4`, the PSX primitive types are memberless (`psx_prim_types.h`).
+- The PSX bodies of the replaced drawing and platform functions are not in psx-pc: read them in
+  `src_rebuild/psx/`, and the whole PC files in `src_rebuild/game6.4g/`.
 - `host_main.c` reads the command line of the psx-port build and `[fs] dataFolder` of
   `config.ini`; `hosttime.c` gives the 60 Hz blank count for `VSync(-1)`.
 - The texts are in `LANG\LANG.USA` and `LANG\MISSION.USA` next to the exe; the build copies them from

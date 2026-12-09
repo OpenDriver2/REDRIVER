@@ -105,69 +105,6 @@ void DrawSmashable_sprites(void)
 			}
 		}
 	}
-#if 0
-	DAMAGED_OBJECT *dam;
-	int count;
-	CELL_OBJECT *cop;
-	MODEL *model;
-	IVECTOR v;
-	IMATRIX m;
-
-	dam = damaged_object;
-
-	for ( count = 0; count < 8; count++, dam++ )
-	{
-		cop = dam->cop;
-
-		if ( cop == NULL )
-			continue;
-
-		m = smashableFaceCamera;
-		model = modelpointers[cop->type];
-
-		if ( (model->shape_flags & SHAPE_FLAG_SPRITE) == 0 )
-			IRotMatrixY((3 * (short)dam->rot_speed * dam->damage) & 0xFFF, &m);
-
-		IRotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
-
-		model_draw_flag = 0;
-		v.vx = dam->vx - camera_position.vx;
-		v.vy = cop->pos.vy - camera_position.vy;
-		v.vz = cop->pos.vz - camera_position.vz;
-
-		/* 1.5 times wider */
-		m.m[0][0] = (3 * m.m[0][0]) >> 1;
-		m.m[0][1] = (3 * m.m[0][1]) >> 1;
-		m.m[0][2] = (3 * m.m[0][2]) >> 1;
-
-		Apply_Inv_CameraMatrix(&v);
-		ISetRotMatrix(&m);
-		gte_ldtr(v.vx, v.vy, v.vz);
-
-		v.vx = dam->vx;
-		v.vy = cop->pos.vy;
-		v.vz = cop->pos.vz;
-		SetFrustrumMatrix();
-
-		/* FrustrumCheck only reads the position, at the start of both */
-		if (FrustrumCheck((CELL_OBJECT *)&v, model->bounding_sphere) != -1)
-		{
-			if ((model->shape_flags & SHAPE_FLAG_SPRITE) != 0)
-			{
-				if (gRainCount != 0 || gNight != 0)
-					scratchpad.plot.colours[0] = (NightAmbient << 16) | (NightAmbient << 8) | NightAmbient | SPRITE_CODE_FT4;
-				else
-					scratchpad.plot.colours[0] = SPRITE_COLOUR_DAY;
-
-				current->primptr = Asm_PlotSprite(model, current->primptr, (unsigned int *)current->ot, 0);
-			}
-			else
-			{
-				PlotMDL_less_than_128(model);
-			}
-		}
-	}
-#endif
 }
 
 // [0x42BD0] [D] [A]

@@ -54,7 +54,6 @@ typedef struct ADJACENT_ROAD_INFO ADJACENT_ROAD_INFO;
 typedef struct __188fake __188fake;
 typedef struct FELONY_DELAY FELONY_DELAY;
 typedef struct FELONY_VALUE FELONY_VALUE;
-typedef struct DB DB;
 typedef struct PEDESTRIAN PEDESTRIAN;
 typedef struct PED_PART PED_PART;
 typedef struct __127fake __127fake;
@@ -70,10 +69,6 @@ typedef struct CELL_DATA CELL_DATA;
 typedef struct _CARD _CARD;
 typedef struct TIMSTRUCT TIMSTRUCT;
 typedef struct SLICEHEADER SLICEHEADER;
-typedef struct BLOCKINFO BLOCKINFO;
-typedef struct CARDINFO CARDINFO;
-typedef struct MCSLOT MCSLOT;
-typedef struct MPAD MPAD;
 typedef struct __161fake __161fake;
 typedef struct __234fake __234fake;
 typedef struct __137fake __137fake;
@@ -112,7 +107,6 @@ typedef struct MultiTapData MultiTapData;
 typedef struct FONTTABSTRUCT FONTTABSTRUCT;
 typedef struct KANJILOOKUP KANJILOOKUP;
 typedef struct POINT POINT;
-typedef struct DISPMAN DISPMAN;
 typedef struct ControllerPacket ControllerPacket;
 typedef struct XMFileHeader XMFileHeader;
 typedef struct MCS_POINT MCS_POINT;
@@ -525,18 +519,6 @@ struct FELONY_VALUE
   short angry;
 };
 
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct DB
-{
-  char *primptr;
-  OTTYPE *ot;
-  char *primtab;
-  int id;
-  DRAWENV draw;
-  DISPENV disp;
-};
-#endif
-
 struct PEDESTRIAN
 {
   IVECTOR position;
@@ -693,83 +675,6 @@ struct SLICEHEADER
   short checksum;
   short pad;
 };
-
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct BLOCKINFO
-{
-  unsigned int infoOK;
-  int id;
-  int size;
-  int freeBytes;
-  DIRENTRY dirEntry;
-  _CARD header;
-  TIMSTRUCT iconTim;
-  unsigned int gremBlock;
-  int sliceCount;
-  int usedSlices;
-  SLICEHEADER sliceHeader[16];
-};
-#endif
-
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct CARDINFO
-{
-  int usedBlocks;
-  BLOCKINFO blockInfo[15];
-  unsigned int dirOK;
-  unsigned int infoOK;
-};
-#endif
-
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct MCSLOT
-{
-  CARDINFO m_cardInfo;
-  int m_port;
-  int m_card;
-  int m_chan;
-  char m_device[6];
-  int m_blocksRead;
-  int m_readFilePtr;
-  int m_readBytes;
-  int m_fromReadBytes;
-  int m_toReadBytes;
-  int m_writeFilePtr;
-  int m_writeBytes;
-  int m_fromWriteBytes;
-  int m_toWriteBytes;
-  int m_iconX;
-  int m_iconY;
-  int m_clutX;
-  int m_clutY;
-  unsigned int m_doCheckSum;
-  short m_checkSumWork;
-  short m_checkSum;
-};
-#endif
-
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct MPAD
-{
-  MCSLOT m_mcSlot0;
-  MCSLOT m_mcSlot1;
-  int m_mouseX;
-  int m_mouseY;
-  int m_scanPort;
-  unsigned int m_cardChanged[2];
-  unsigned int m_bControllerChanged;
-  unsigned int m_bMouseTested;
-  unsigned int m_bUsingMouse;
-  unsigned int m_bUsingNegCon;
-  unsigned int m_bControllerInserted;
-  int m_nLastControllerType;
-  char slotString[3];
-  MCSLOT *m_slotObjPtrs[2];
-  int m_slotObjPorts[2];
-  int m_currSlotObj;
-  int m_portStatus[8];
-};
-#endif
 
 struct __161fake
 {
@@ -1134,82 +1039,6 @@ struct POINT
   int y;
 };
 
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-struct DISPMAN
-{
-  unsigned int m_displayingMessage;
-  int m_language;
-  char m_textBuffer[256];
-  DR_AREA m_sliceClipArea;
-  DR_AREA m_screenClipArea;
-  RECT16 m_backRect[7];
-  RECT16 m_srcRect[7];
-  int s_screenMode;
-  int dispWidth;
-  int dispHeight;
-  int dispXOffset;
-  int dispYOffset;
-  DRAWENV m_drawEnv;
-  DISPENV m_dispEnv;
-  DRAWENV m_oldDrawEnv;
-  DISPENV m_oldDispEnv;
-  int spriteCount;
-  int polyCountFT4;
-  int polyCountG3;
-  int polyCountF4;
-  int moveCount;
-  int m_dirtyMouseX;
-  int m_dirtyMouseY;
-  unsigned short m_dirtyMouseBuffer[256];
-  char m_kanjiTimBuffer[350];
-  SPRT sprites[200];
-  DR_TPAGE tpages[200];
-  POLY_FT4 polysFT4[25];
-  /* POLY_F4 polysF4[0]; zero-sized */
-  POLY_G3 polysG3[20];
-  DR_MOVE moves[2];
-  int m_dispX;
-  int m_dispY;
-  int m_flashCount;
-  int m_flash;
-  unsigned int m_flashOn;
-  unsigned int m_invalidArea[7];
-  int m_addingBlock;
-  int m_deletingBlock;
-  FONTTABSTRUCT m_fontTable[3][76];
-  KANJILOOKUP m_kanjiFontTable[256];
-  TIMSTRUCT m_darkTimStruct;
-  TIMSTRUCT m_pointerTimStruct;
-  TIMSTRUCT m_lightTimStruct;
-  TIMSTRUCT m_cardTimStruct;
-  TIMSTRUCT m_buttonTimStructs[4];
-  TIMSTRUCT m_arrowTimStruct[2];
-  TIMSTRUCT m_sliceIconTimStructs[16];
-  TIMSTRUCT m_createBlockTimStruct;
-  MPAD *m_padPtr;
-  int *m_backImagePtr;
-  int m_updateQueue[7];
-  int m_kanjiChars;
-  int m_activeArea;
-  int m_menuSelect;
-  int m_blockSelect;
-  int m_sliceSelect;
-  int m_sliceMenuOffset;
-  int m_sliceMenuRem;
-  int m_sliceMenuInc;
-  int m_activeFunction;
-  int m_mainFunction;
-  int m_maxKanji;
-  unsigned int m_menuActive[4];
-  char *m_menuText[4];
-  char *m_infoText[3];
-  char *m_titleText;
-  char *m_blockNameText;
-  char m_saveFilename[32];
-  FILEFORMAT *m_fileFormatPtr;
-};
-#endif
-
 struct ControllerPacket
 {
   unsigned char transStatus;
@@ -1233,8 +1062,6 @@ typedef short SHORTVECTOR[4];
 typedef PADRAW *LPPADRAW;
 
 typedef MAPPING *LPMAPPING;
-
-typedef MPAD *LPPAD;
 
 typedef char schar;
 
@@ -1696,7 +1523,6 @@ struct MOTEL_VERTEX
   unsigned char v;
 };
 
-typedef void (*MOTEL_SLIDERFUNC)();
 
 struct SURFACEINFO
 {
@@ -1773,10 +1599,6 @@ DR_SIZE(CELL_DATA, 4);
 DR_SIZE(_CARD, 512);
 DR_SIZE(TIMSTRUCT, 12);
 DR_SIZE(SLICEHEADER, 32);
-// DR_SIZE(BLOCKINFO, 1104); // [A] psx-pc: wrapped (stage 4)
-// DR_SIZE(CARDINFO, 16572); // [A] psx-pc: wrapped (stage 4)
-// DR_SIZE(MCSLOT, 16652); // [A] psx-pc: wrapped (stage 4)
-// DR_SIZE(MPAD, 33404); // [A] psx-pc: wrapped (stage 4)
 DR_SIZE(__161fake, 52);
 DR_SIZE(__234fake, 40);
 DR_SIZE(__137fake, 52);

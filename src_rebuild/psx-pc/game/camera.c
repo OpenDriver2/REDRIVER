@@ -60,20 +60,8 @@ int FBid;								/* 0x977D8 */
 IMATRIX inv_camera_matrix;				/* 0xBBE84 */
 IMATRIX camera_matrix;					/* 0xBBEA4 */
 IVECTOR flyby_positions[40];				/* 0xC71EC */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_F4 flyby_bar_bottom[2];			/* 0xC746C */
-#endif
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_F4 flyby_bar_top[2];				/* 0xC749C */
-#endif
 IVECTOR flyby_angles[41];				/* 0xC74CC */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_GT4 flyby_fade_tpage[2];			/* 0xC775C */
-#endif
 IVECTOR flyby_angle;						/* 0xC77C4 */
-#if 0 // [A] psx-pc: a PSX platform type (stage 4)
-POLY_G4 flyby_fade[2];					/* 0xC77E4 */
-#endif
 
 // [A]
 // NOTE: inline in PlaceCameraFollowCar, PlaceCameraInCar and PlaceCameraBumper (D2 TurnHead):
@@ -249,7 +237,7 @@ int CameraCollisionCheck(void)
 // unless that differs 900 from under the car (the pitch goes down by half the lift). jcam
 // (car 25, a copy of car 0) at half the distance goes through CheckScenaryCollisions, which pulls
 // gCameraDistance in.
-// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z (stage 4).
+// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z.
 void PlaceCameraFollowCar(int id)
 {
 	CAR_DATA *cp;
@@ -308,7 +296,7 @@ void PlaceCameraFollowCar(int id)
 	camera_position.vz = cp->where.t[2] + ((gCameraDistance * rcossin_tbl[2 * (jcam->direction & 0xFFF) + 1] + 2048) >> 12);
 	camera_angle.vy = -ratan2(cp->where.t[0] - camera_position.vx, cp->where.t[2] - camera_position.vz) & 0xFFF;
 	camera_angle.vz = 0;
-	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z (stage 4)
+	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z
 	scr_z = 256;
 	switch_detail_distance = 10000;
 	IBuildWorldMatrix();
@@ -317,7 +305,7 @@ void PlaceCameraFollowCar(int id)
 // [0x3d4d0] [D] [A]
 // NOTE: the tripod camera looks at the car (when tracking_car); past 27000 it gives up
 // (cameraview 0). zoom: scr_z grows with the distance up to 800.
-// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z (stage 4).
+// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z.
 void PlaceCameraAtLocation(int id, int zoom)
 {
 	CAR_DATA *cp;
@@ -351,7 +339,7 @@ void PlaceCameraAtLocation(int id, int zoom)
 	}
 	if (scr_z < 256)
 		scr_z = 256;
-	// [A] psx-pc: SetGeomScreen(scr_z) left out - the PC drawing takes the projection from scr_z (stage 4)
+	// [A] psx-pc: SetGeomScreen(scr_z) left out - the PC drawing takes the projection from scr_z
 	switch_detail_distance = 4 * d + 10000;
 	IBuildWorldMatrix();
 }
@@ -377,7 +365,7 @@ int PointAtTarget(IVECTOR *position, IVECTOR *target, SVECTOR *angles)
 // [0x3d810] [D] [A]
 // NOTE: in the car (bumper: 70 lower) at incar_camera_dist along rotation.vy; L1+R1 looks back.
 // The view matrix is the car's draw matrix inverted, turned by the head and the aspect.
-// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z (stage 4).
+// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z.
 void PlaceCameraInCar(int id, int BumperCam)
 {
 	CAR_DATA *cp;
@@ -407,7 +395,7 @@ void PlaceCameraInCar(int id, int BumperCam)
 		camera_angle.vy = ((gHeadTurn >> 16) - cp->rotation.vy) & 0xFFF;
 	camera_angle.vx = cp->rotation.vx & 0xFFF;
 	camera_angle.vz = cp->rotation.vz & 0xFFF;
-	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z (stage 4)
+	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z
 	scr_z = 256;
 
 	IInvertMatrix(&drawCarMat[id], &inv_camera_matrix);
@@ -459,7 +447,7 @@ void PlaceCameraInCar(int id, int BumperCam)
 // NOTE: PC/D2 name, but in D1 cameraview 8 is a camera circling mission_target_pos at
 // gCameraDistance (L1+R1: fixed in +z), looking at it; it turns to gCameraAngle by an eighth a
 // frame (cameraAngle).
-// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z (stage 4).
+// NOTE: psx-pc: SetGeomScreen is left out, the PC drawing takes the projection from scr_z.
 void PlaceCameraBumper(void)
 {
 	int angle;
@@ -496,7 +484,7 @@ void PlaceCameraBumper(void)
 		camera_angle.vy = -ratan2(dx, dz) & 0xFFF;
 		camera_angle.vz = 0;
 	}
-	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z (stage 4)
+	// [A] psx-pc: SetGeomScreen(256) left out - the PC drawing takes the projection from scr_z
 	scr_z = 256;
 	switch_detail_distance = 10000;
 	IBuildWorldMatrix();
@@ -633,45 +621,11 @@ void InitialiseFlyBy(int mission)
 
 // [0x6DEC0] [D] [A]
 // NOTE: [A] psx-pc: the primitives are made in DrawFlyByBars each frame (PD), only the state is set
-// here; the PSX set up of flyby_bar_top / flyby_bar_bottom / flyby_fade is kept under #if 0
+// here
 void InitFlyByBars(void)
 {
 	flyby_fade_level = 255;
 	flyby_bar_height = 0;
-#if 0 // the PSX code
-	POLY_F4 *top;
-	POLY_F4 *bottom;
-	POLY_G4 *fade;
-	POLY_GT4 *fadeTpage;
-	int i;
-
-	top = flyby_bar_top;
-	fade = flyby_fade;
-	fadeTpage = flyby_fade_tpage;
-	for ( i = 0; i < 2; i++ )
-	{
-		setPolyGT4(fadeTpage);
-		setSemiTrans(fadeTpage, 1);
-		setXY4(fadeTpage, -1, -1, 0, -1, -1, 0, 0, 0);
-		fadeTpage->tpage = GetTPage(0, 2, 0, 0);
-
-		setPolyG4(fade);
-
-		bottom = &flyby_bar_bottom[i];
-		setPolyF4(top);
-		setPolyF4(bottom);
-		setXY4(top, 0, 0, 512, 0, 0, 42, 512, 42);
-		setXY4(bottom, 0, 214, 512, 214, 0, 256, 512, 256);
-		setRGB0(top, 0, 0, 0);
-		setRGB0(bottom, 0, 0, 0);
-
-		top++;
-		fade++;
-		fadeTpage++;
-	}
-	flyby_fade_level = 255;
-	flyby_bar_height = 0;
-#endif
 }
 
 // [A]
@@ -698,7 +652,7 @@ static void SetFlyByQuad(D2_VERT *v, int y0, int y1, int level)
 // NOTE: [A] psx-pc: the primitives through the 2D drawing (game/draw2d.c) at OT index 0, added in the original addPrim order:
 // the fade (POLY_G4 with the tpage POLY_GT4 that sets subtraction, abr 2) in modes 1-3, then the
 // black bars (POLY_F4). The bars are 42 - flyby_bar_height high, as the PSX primitives hold them
-// (flyby_bar_height is 0 until mode 4). The PSX code is kept under #if 0.
+// (flyby_bar_height is 0 until mode 4).
 void DrawFlyByBars(void)
 {
 	D2_VERT v[4];
@@ -732,50 +686,4 @@ void DrawFlyByBars(void)
 		flyby_fade_level -= 4;
 	if ( flyby_fade_level <= 0 )
 		flyby_fade_level = 0;
-#if 0 // the PSX code
-	int id;
-	int height;
-	POLY_G4 *fade;
-	POLY_F4 *top;
-	POLY_F4 *bottom;
-
-	id = current->id;
-	fade = &flyby_fade[id];
-	top = &flyby_bar_top[id];
-	bottom = &flyby_bar_bottom[id];
-
-	if ( (unsigned int)(CurrentGameMode - 1) < 3 )
-	{
-		setRGB0(fade, flyby_fade_level, flyby_fade_level, flyby_fade_level);
-		setRGB1(fade, flyby_fade_level, flyby_fade_level, flyby_fade_level);
-		setRGB2(fade, flyby_fade_level, flyby_fade_level, flyby_fade_level);
-		setRGB3(fade, flyby_fade_level, flyby_fade_level, flyby_fade_level);
-		setXY4(fade, 0, 0, 512, 0, 0, 256, 512, 256);
-		setSemiTrans(fade, 1);
-
-		addPrim(current->ot, fade);
-		addPrim(current->ot, &flyby_fade_tpage[current->id]);
-	}
-	else if ( CurrentGameMode == 4 )
-	{
-		flyby_bar_height += 4;
-		if ( flyby_bar_height >= 42 )
-		{
-			flyby_bar_height = 42;
-			cameraview = 0;
-			CurrentGameMode = 5;
-		}
-		height = flyby_bar_height;
-		setXY4(top, 0, 0, 512, 0, 0, 42 - height, 512, 42 - height);
-		setXY4(bottom, 0, height + 214, 512, height + 214, 0, 256, 512, 256);
-	}
-
-	addPrim(current->ot, top);
-	addPrim(current->ot, bottom);
-
-	if ( CurrentGameMode == 3 )
-		flyby_fade_level -= 4;
-	if ( flyby_fade_level <= 0 )
-		flyby_fade_level = 0;
-#endif
 }

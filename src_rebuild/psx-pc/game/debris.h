@@ -185,12 +185,10 @@ extern int NoRainIndoors;                                                       
 extern int LightSortCorrect;                                                    /* 0x97480 */
 extern int main_cop_light_pos;                                                  /* 0x97488 */
 extern CELL_OBJECT *ground_debris[16];                                          /* 0xA5DCC */
-extern short lensflare_buffer[160];                                             /* 0xB722C */
 extern TEXTURE_DETAILS ok;                                                      /* 0xB736C */
 extern TEXTURE_DETAILS playcam;                                                 /* 0xB737C */
 extern LAMP_STREAK Known_Lamps[21];                                             /* 0xB738C */
 extern LEAF leaf[50];                                                           /* 0xB7584 */
-extern BIRD birds[4];                                                           /* 0xB7E1C */
 extern TEXTURE_DETAILS restart;                                                 /* 0xB7EA8 */
 extern TEXTURE_DETAILS movecampos;                                              /* 0xB7EB8 */
 extern unsigned short leaf_alloc[50];                                           /* 0xB7EC8 */

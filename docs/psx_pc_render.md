@@ -213,8 +213,8 @@ the integrator after the wave, with PD and the OT.
   the psx-pc files themselves (`game/draw.c`, `game/tile.c`). Never edit `psx/`, `game6.4g/` or the
   reference repositories; never touch the IDB.
 - A PC function adapted keeps its PC address mark: `// [0xADDR] [D] [A]` with a `// NOTE: [A]
-  psx-pc: ...` saying what reads the PSX data; the PC original stays under `#if 0` in the function
-  or in the file's `#if 0` part while it is not adapted. New functions are `// [A]`. Guesses are
+  psx-pc: ...` saying what reads the PSX data; the PC original is not
+  kept in the file (it is in `game6.4g/`). New functions are `// [A]`. Guesses are
   `// NOTE:` and go into the report.
 - Build with `T:\Temp\claude\s\063762965906\scratchpad\build_lock.ps1` (PowerShell; `-Premake`
   when you add a file); keep your files compiling whenever you build. An error in a file you do

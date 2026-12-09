@@ -43,11 +43,7 @@ extern IVECTOR leadcar_pos;                                                     
 void ProcessLumps(char *lump_ptr);                                              /* 0x22344 */
 void LoadGameLevel(void);                                                       /* 0x2258C */
 void StepSim(void);                                                             /* 0x230B0 */
-#ifdef PSX
-int main(void);                                                                 /* 0x2452C */
-#else
 int driver_main(void);                                                          /* 0x2452C, [A] */
-#endif
 void RenderGame(void);                                                          /* 0x25748 */
 int DrawGame(void);                                                             /* 0x25C04 */
 void InitGameVariables(void);                                                   /* 0x26040 */

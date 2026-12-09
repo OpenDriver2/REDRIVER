@@ -9,7 +9,6 @@ extern HISCORE_ENTRY *highscore_table;                                          
 
 int SelectShowHighscore(void);                                                  /* 0x1C7730 */
 void SetOptionsHighScore(void);                                                 /* 0x1C7900 */
-int SelectHiScoreOptions(void);                                                 /* 0x1C7CA8 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 int ShowHighscoreTable(int index);		/* [A] SelectShowHighscore from a table */
 /* ---- end of hand-written ---- */

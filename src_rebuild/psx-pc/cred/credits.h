@@ -7,7 +7,6 @@ extern TEXTURE_DETAILS credits_gt_tex;                                          
 extern TEXTURE_DETAILS credits_dlogo_tex;                                       /* 0x1A3850 */
 
 void InitCredits(void);                                                         /* 0x1A06B8 */
-void CreditsDCTOutCallback(void);                                               /* 0x1A088C */
 int GetCreditsTexture(int photo_index, int texture_slot);                       /* 0x1A0974 */
 void DrawBorderBox(short x, short y);                                           /* 0x1A0B0C */
 void DrawCreditsPhotoOverlay(short x, short y, int textureSlot, unsigned char fade);/* 0x1A0BE8 */

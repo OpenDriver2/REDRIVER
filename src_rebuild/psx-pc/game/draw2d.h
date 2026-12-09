@@ -69,8 +69,6 @@ extern void D2_AddSprite(int ot, int flags, int x, int y, int w, int h, int u, i
 extern void D2_AddDrawMode(int ot, unsigned short tpage);
 // DR_AREA: x, y, w, h of the PSX screen
 extern void D2_AddDrawArea(int ot, int x, int y, int w, int h);
-// a function called at this place of the order (a texture load between the primitives)
-extern void D2_AddCallback(int ot, void (*func)(void *data), void *data);
 // [A] the positions of the polygons and lines added from now on are x * sx + ox, y * sy + oy (a
 // part of the screen drawn in another scale), until D2_ResetTransform
 extern void D2_SetTransform(float sx, float sy, float ox, float oy);

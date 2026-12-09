@@ -49,8 +49,6 @@ extern PAUSE_TEXT pausenomap_text[11];                                          
 extern PAUSE_ITEM pausenomap_items[10];                                         /* 0x8C6E4 */
 extern PAUSE_TEXT gameover_text[7];                                             /* 0x8C784 */
 extern PAUSE_ITEM gameover_items[6];                                            /* 0x8C7F4 */
-extern PAUSE_TEXT gameoverscore_text[7];                                        /* 0x8C854 */
-extern PAUSE_ITEM gameoverscore_items[6];                                       /* 0x8C8C4 */
 extern PAUSE_TEXT practiceover_text[4];                                         /* 0x8C924 */
 extern PAUSE_ITEM practiceover_items[3];                                        /* 0x8C964 */
 extern PAUSE_TEXT missionover_text[8];                                          /* 0x8C994 */
@@ -75,8 +73,6 @@ extern PAUSE_TEXT areyousure_text[4];                                           
 extern PAUSE_ITEM areyousure_items[3];                                          /* 0x8D064 */
 extern char NoReplaySaveMissions[12];                                           /* 0x8D094 */
 extern char NoSaveGameMissions[12];                                             /* 0x8D0A0 */
-extern unsigned char SfxVolumeItem;                                             /* 0x96EFC */
-extern unsigned char MusicVolumeItem;                                           /* 0x96EFD */
 extern int allownameentry;                                                      /* 0x96F00 */
 extern int PauseMenuDone;                                                       /* 0x96F04 */
 extern int ActiveMenuItem;                                                      /* 0x96F08 */
@@ -87,9 +83,6 @@ extern int PauseMode;                                                           
 extern char gNoReplaySaveAllowed;                                               /* 0x96F1C */
 extern char gNoSaveGameAllowed[3];                                              /* 0x96F1D */
 extern int MenuChanged;                                                         /* 0x96F68 */
-extern char EmptyText[4];                                                       /* 0x96F70 */
-extern char SfxVolumeText[4];                                                   /* 0x977B4 */
-extern char MusicVolumeText[4];                                                 /* 0x977B8 */
 extern unsigned char gRaceIndex;                                                /* 0x977BC */
 extern PAUSE_TEXT *ActiveMenuText;                                              /* 0x977C0 */
 extern PAUSE_TEXT *BaseMenuText;                                                /* 0x977C4 */
@@ -99,15 +92,12 @@ extern PAUSE_ITEM *BaseMenu;                                                    
 
 void default_selfunc(void);                                                     /* 0x6BD58 */
 void default_unselfunc(void);                                                   /* 0x6BD60 */
-int default_func(void);                                                         /* 0x6BDA4 */
 int viewagain_func(void);                                                       /* 0x6BDAC */
 int tryit_func(void);                                                           /* 0x6BDD8 */
 int next_func(void);                                                            /* 0x6BE14 */
 int continue_func(void);                                                        /* 0x6BE3C */
 int restart_func(void);                                                         /* 0x6BE58 */
 int exit_func(void);                                                            /* 0x6BF24 */
-void sfxvolume_selfunc(void);                                                   /* 0x6BFC8 */
-void sfxvolume_unselfunc(void);                                                 /* 0x6BFD8 */
 int filmdirector_func(void);                                                    /* 0x6C078 */
 int quickreplay_func(void);                                                     /* 0x6C12C */
 int SaveReplay(void);                                                           /* 0x6C1E4 */

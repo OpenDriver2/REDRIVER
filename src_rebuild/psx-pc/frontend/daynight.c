@@ -55,15 +55,6 @@ int daynight__daynight_choosefunc(void)
 	FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
 	gCurrentMissionNumber += daynight_selection;
 	return daynight_selection + 1;
-#if 0 // the PSX code
-	EndFrame();
-	DrawSync(0);
-	VSync(0);
-	FEOpenCloseScreen(cityselect_polyitems, cityselect_textitems, 0);
-	SetDispMask(0);
-	gCurrentMissionNumber += daynight_selection;
-	return daynight_selection + 1;
-#endif
 }
 
 // [A]

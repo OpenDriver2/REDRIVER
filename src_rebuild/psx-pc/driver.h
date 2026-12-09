@@ -14,7 +14,6 @@
 #include <stdbool.h>
 
 #include "sdk_types.h"
-#include "psx_prim_types.h"	/* [A] stages 2-4: the PSX drawing types without members */
 
 /* [A] the PSX BIOS rand / srand (game/asmmath.c); after stdlib.h so its own declarations stay */
 #define rand	psx_rand
@@ -22,7 +21,6 @@
 int psx_rand(void);
 void psx_srand(unsigned int seed);
 
-#define USE_PC_FILESYSTEM		1	/* the host files (gDataFolder) */
 #define USE_CRT_MALLOC			0
 #define USE_CD_FILESYSTEM		0	/* [A] psx-pc: no CD */
 #define ENABLE_GAME_FIXES		1	/* [A] as REDRIVER2: the intentional changes of the original game behaviour (0: as the original) */
@@ -41,8 +39,6 @@ void psx_srand(unsigned int seed);
 #else
 #define trap(ode) {_asm int 0x03}
 #endif
-
-#define LOAD_OVERLAY(filename, addr) 1
 
 #define D_CHECK_ERROR(expr, message) if(expr){ printError("%s - %s\n", FUNCNAME, message); while (FrameCnt != 0x78654321) trap(0x400); }
 

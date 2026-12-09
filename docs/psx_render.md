@@ -11,7 +11,7 @@ ordering table in memory. How each part was ported: [psx_pc_render.md](psx_pc_re
 
 | File | Owner | Contents |
 |---|---|---|
-| `psx-pc/Engine/3dfx/tset.c/.h` | PC copy + `[A]` | The texture store (`InitTextureStore`, `LoadTPageImage`, `LoadClutImage`) and the Glide textures made of it (`SetPsxTexture`). The PC texture sets are kept under `#if 0`. |
+| `psx-pc/Engine/3dfx/tset.c/.h` | PC copy + `[A]` | The texture store (`InitTextureStore`, `LoadTPageImage`, `LoadClutImage`) and the Glide textures made of it (`SetPsxTexture`). The PC texture sets are left out. |
 | `psx-pc/Engine/3dfx/gfxinit.c/.h` | PC copy, `[D] [A]` | Device init, `StartOfFrame`/`EndOfFrame` (clear, swap), `gBilinearFiltering`. |
 | `psx-pc/Engine/3dfx/polydraw.*`, `object.*` | PC copy, `[D] [A]` | The PC model and tile drawing on the PSX models. |
 | `psx-pc/D3DGlide/*` | PC copy + `[A]` | Glide on OpenGL 3.1 (glad, SDL); `gl_CopyFrontToBack`, the PSX page textures. |
@@ -98,7 +98,7 @@ The PC function the PSX one stands for is adapted (see [psx_pc_render.md](psx_pc
 2. Draw through the PC code: `DrawObject` / `BeginGlideModel` + `DrawGlidePoly` for models,
    `EfxAddPoly` for effects, `PcViewPoly` / `PcScreenQuad` for shadows and the sky, `D2_Add*` for
    the 2D.
-3. Keep the PSX code under `#if 0`; mark the function `[D] [A]` with a `// NOTE:` saying what draws
+3. Do not keep the PSX code (it is in `src_rebuild/psx/`); mark the function `[D] [A]` with a `// NOTE:` saying what draws
    now.
 
 The drawing code must not call the step's integer GTE functions (`ISetRotMatrix`, `MulMatrix0`,

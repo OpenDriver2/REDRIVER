@@ -5,7 +5,7 @@
  *
  * psx-pc: a copy of game6.4g/Engine/3dfx/gfxinit.c. What reads PC game data psx-pc does not have
  * (the frontend and night flags, the fog switches, the polygon tables of polydraw.c) is left out,
- * [D] [A] with a NOTE each; the PC code of those parts stays under #if 0.
+ * [D] [A] with a NOTE each.
  */
 
 #include <stdio.h>
@@ -25,7 +25,7 @@
 #define VIEWPORT_CLEAR_FULL		1	// clear the whole screen, then clip to the viewport
 #define VIEWPORT_CLEAR			2	// clip to the viewport and clear it
 
-// [A] psx-pc: the value of polydraw.c (not compiled in psx-pc)
+// [A] psx-pc: the value of the PC polydraw.c
 #define VERTEX_SNAPPER			1048576.0f
 
 // [A] psx-pc: the PC asmmath.c float_to_int (fistp under the chop rounding of FPUInit); psx-pc
@@ -55,13 +55,6 @@ char glide_active;
 
 // NOTE: moved here from the generated stubs; no IDA mark, the owner is a guess from the users
 // and the neighbouring data
-// NOTE: [A] always 0: the OpenGL device is on the _D3D polygon tables and its vertices
-int using_glide;
-#if 0 // [A] psx-pc: the polygon tables of polydraw.c (not compiled); PolygonDrawFunction is a PSX name too
-void (**PolygonDrawFunction)(int);
-void (**ClipFarPolygonDrawFunction)(int);
-void (**ClipNearPolygonDrawFunction)(int);
-#endif
 float d3d_screen_xmid;
 float DIST;
 float ambient_light_level;
@@ -71,7 +64,6 @@ float clipxmax;
 float clipymin;
 float clipymax;
 float true_screen_xmid;
-int gPalettePresent[50];
 int gCurrentPalette;
 float screen_ymid;
 float d3d_screen_ymid;
@@ -80,7 +72,6 @@ int gPreviousAlpha;
 float screen_xmid;
 char shitfog[64];
 int last_filter_state;
-char gPalette[50][1024];
 float screen_scale;
 char last_trans_on;
 float cell_recip;
@@ -93,9 +84,6 @@ float true_screen_scale;
 int current_vertex_computed_value;
 float far_clip;
 int display_width;
-#if 0 // [A] psx-pc: a PSX global of the same name (draw.c 0x9707C) is the one of the game
-int current_object_computed_value;
-#endif
 int last_state;
 int gBilinearFiltering = 1;	// [A] psx-pc: see gfxinit.h
 int viewport_reset;
@@ -121,10 +109,6 @@ void InitEngineGlobals(void)
 
 	if (far_clip < FAR_CLIP_MIN || far_clip > FAR_CLIP_MAX)
 		far_clip = FAR_CLIP_DEFAULT;
-#if 0
-	if (!gDoFrontend)
-		far_clip = 42000.0f;
-#endif
 
 	true_screen_scale = 54321.0f;		// forces ResetViewport to recalculate
 	ooz_far_clip = OOZ_TABLE_SIZE;
@@ -205,35 +189,6 @@ void SetViewCentreX(float x)
 	screen_xmid = d3d_screen_xmid + VERTEX_SNAPPER;
 }
 
-// [0x42640e] [D]
-// Shrinks the 3D view by 5 % (down to 20 %).
-void ReduceViewport(void)
-{
-	if (screen_scale > 0.2)
-	{
-		screen_scale = screen_scale - 0.05f;
-
-		ResetViewport(0, 0, 1);
-		viewport_reset = 2;
-	}
-}
-
-// [0x426450] [D]
-// Grows the 3D view by 5 % (up to the full screen).
-void ExpandViewport(void)
-{
-	if (screen_scale < 1.0f)
-	{
-		screen_scale = screen_scale + 0.05f;
-
-		if (screen_scale > 0.99f && screen_scale < 1.01)
-			screen_scale = 1.0f;
-
-		ResetViewport(0, 0, 1);
-		viewport_reset = 2;
-	}
-}
-
 // [0x4264c2] [D]
 int Detect3dfx(void)
 {
@@ -255,7 +210,7 @@ static void SetWideAspect(void)
 // Opens the 3D window (fullscreen at display_width or windowed) and sets the default render state.
 // NOTE: [A] no window handle, the OpenGL device has the SDL window
 // NOTE: [A] psx-pc: never upside down (gDoAussie is a PC switch); no FPUInit (the PSX step is
-// integer); no polygon tables (polydraw.c is not compiled)
+// integer); no polygon tables (polydraw.c has none here)
 int InitDrawingSystem(int fullscreen, int keepViewport)
 {
 	int flipped;
@@ -309,21 +264,6 @@ int InitDrawingSystem(int fullscreen, int keepViewport)
 			return 0;
 	}
 
-#if 0 // [A] psx-pc: the polygon tables of polydraw.c
-	if (using_glide)
-	{
-		PolygonDrawFunction = PolygonDrawFunction_Glide;
-		ClipNearPolygonDrawFunction = ClipNearPolygonDrawFunction_Glide;
-		ClipFarPolygonDrawFunction = ClipFarPolygonDrawFunction_Glide;
-	}
-	else
-	{
-		PolygonDrawFunction = PolygonDrawFunction_D3D;
-		ClipNearPolygonDrawFunction = ClipNearPolygonDrawFunction_D3D;
-		ClipFarPolygonDrawFunction = ClipFarPolygonDrawFunction_D3D;
-	}
-#endif
-
 	grDepthBufferMode(GR_DEPTHBUFFER_WBUFFER);
 	EnableDepthMask(1);
 	grDepthBufferFunction(GR_CMP_LEQUAL);
@@ -335,9 +275,6 @@ int InitDrawingSystem(int fullscreen, int keepViewport)
 		ResetViewport(0, 0, VIEWPORT_CLEAR_FULL);
 
 		current_vertex_computed_value = 28011972;	// January 28th, 1972 - someone's birthday?!
-#if 0 // [A] psx-pc: the PSX current_object_computed_value is the game's (draw.c)
-		current_object_computed_value = 2504;
-#endif
 	}
 
 	last_tset = -1;
@@ -364,88 +301,8 @@ void SetFogType(void)
 	grFogColorValue(0xAAAAAA);
 	guFogGenerateExp(shitfog, 0.00012f);
 
-#if 0 // [A] psx-pc: the PC night fog
-	if (!gDarkNight || do_fogging)
-	{
-		grFogColorValue(0xAAAAAA);
-		guFogGenerateExp(shitfog, 0.00012f);
-	}
-	else
-	{
-		grFogColorValue(0);
-		guFogGenerateExp(shitfog, 0.0001f);
-		do_fogging = 1;
-	}
-#endif
-
 	grFogTable(shitfog);
 }
-
-#if 0 // [A] psx-pc: the PC line of the interview (DrawScaledLine is a PSX interview function too)
-// [0x42683e] [D]
-// Draws a flat line from x1 y1 to x2 y2 of the 640x480 screen (scaled by screen_scale about the
-// centre) in colour 0xRRGGBB.
-// NOTE: z, ooz and a of the vertices are left unset, as in the original
-void DrawScaledLine(float x1, float y1, float x2, float y2, int colour)
-{
-	GrVertex v2;
-	GrVertex v1;
-	float width;
-	float height;
-
-	if (last_state != FLAT3)
-	{
-		grColorCombine(GR_COMBINE_FUNCTION_LOCAL, GR_COMBINE_FACTOR_ZERO, GR_COMBINE_LOCAL_ITERATED, GR_COMBINE_OTHER_CONSTANT, FXFALSE);
-		last_state = FLAT3;
-	}
-
-	if (last_trans_on)
-	{
-		grAlphaBlendFunction(GR_BLEND_ONE, GR_BLEND_ZERO, GR_BLEND_ONE, GR_BLEND_ZERO);
-		last_trans_on = 0;
-	}
-
-	x2 = x2 / 640.0f;
-	y2 = y2 / 480.0f;
-	x1 = x1 / 640.0f;
-	y1 = y1 / 480.0f;
-
-	width = (float)display_width;
-	x2 = ((x2 - 0.5f) * screen_scale + 0.5f) * width;
-	height = (float)display_height;
-	y2 = ((y2 - 0.5f) * screen_scale + 0.5f) * height;
-	x1 = ((x1 - 0.5f) * screen_scale + 0.5f) * width;
-	y1 = ((y1 - 0.5f) * screen_scale + 0.5f) * height;
-
-	v2.r = (float)((colour >> 16) & 0xFF);
-	v1.r = v2.r;
-	v2.g = (float)((colour >> 8) & 0xFF);
-	v1.g = v2.g;
-	v2.b = (float)(colour & 0xFF);
-	v1.b = v2.b;
-
-	if (using_glide)
-	{
-		v1.oow = 1.0f;
-		v2.oow = 1.0f;
-	}
-	else
-	{
-		v1.oow = 0.015625f;
-		v2.oow = 0.015625f;
-	}
-
-	v1.x = x1;
-	v1.y = y1;
-	v2.x = x2;
-	v2.y = y2;
-
-	grDrawLine(&v1, &v2);
-
-	last_state = -1;
-	last_trans_on = -1;
-}
-#endif
 
 // [0x426a17] [D] [A]
 // NOTE: [A] psx-pc: no FPURestore (no FPUInit)
@@ -490,19 +347,4 @@ int EnableDepthMask(int enabled)
 	grDepthMask(enabled);
 
 	return old_status;
-}
-
-// [0x426af0] [D]
-// Downloads a texture palette (-1 forgets the current one).
-void SwapPalette(int PaletteNo)
-{
-	if (PaletteNo == -1)
-	{
-		LastPaletteNo = -1;
-	}
-	else if (PaletteNo != LastPaletteNo && gPalettePresent[PaletteNo])
-	{
-		grTexDownloadTable2(GR_TMU0, GR_TEXTABLE_PALETTE, gPalette[PaletteNo], PaletteNo);
-		LastPaletteNo = PaletteNo;
-	}
 }

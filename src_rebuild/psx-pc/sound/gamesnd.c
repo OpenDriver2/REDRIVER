@@ -696,22 +696,4 @@ void InitMusic(int musicnum)
 	if (music_paused != 0)
 		XM_Pause(Song_ID);
 	PSXMusic_Unlock();
-#if 0 // the PSX code
-		if (Song_ID == -1)
-		{
-			VABID = XM_GetFreeVAB();
-			LoadSoundBank(address, sample_len, 2);
-			FileHeaderSize = XM_GetFileHeaderSize();
-			XM_SetFileHeaderAddress((unsigned char *)mallocptr);
-			mallocptr += FileHeaderSize;
-			SongSize = XM_GetSongSize();
-			XM_SetSongAddress((unsigned char *)mallocptr);
-			mallocptr += SongSize;
-		}
-	}
-	InitXMData(music_pt, 0, 0);
-	Song_ID = XM_Init(VABID, 0, 0, 16, 1, -1, 0, 0);
-	if (music_paused != 0)
-		XM_Pause(Song_ID);
-#endif
 }
