@@ -88,7 +88,6 @@ void plotCarPolyFT4(int numTris, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *
 void InitCarCosmetics(void);                                                    /* 0x52620 */
 /* ---- hand-written, kept by gen_headers.py ---- */
 void SetDrawCarMatrix(int id);	/* [A] the draw matrix of DrawCar (psx-pc stage 3: DrawAllTheCars) */
-void DrawMirrorCars(void);		/* [A] psx-pc: the cars of the rear view mirror (game/mirror.c) */
 /* ---- end of hand-written ---- */
 
 #endif

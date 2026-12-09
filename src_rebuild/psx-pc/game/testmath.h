@@ -12,6 +12,7 @@
 #define OOZ_TABLE_SIZE		56250
 
 extern float ooz_table[OOZ_TABLE_SIZE];
+float GetOOZ(float z);		/* [A] psx-pc: ooz_table without the cut to a whole z */
 
 // [A] psx-pc: the float camera of the PC drawing (game6.4g camera_matrix, inv_camera_matrix,
 // camera_position): the PSX step has integer globals of these names (camera.c), so the PC ones

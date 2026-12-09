@@ -434,7 +434,7 @@ int DamageCar3D(CAR_DATA *cp, LONGVECTOR *delta, int strikeVel, CAR_DATA *pOther
 	return 1;
 }
 
-// [0x3ff0c] [D]
+// [0x3ff0c] [D] [A]
 BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop)
 {
 	MODEL *model;
@@ -634,15 +634,19 @@ BOOL CarBuildingCollision(CAR_DATA *cp, BUILDING_BOX *building, CELL_OBJECT *cop
 				rnd = rand();
 
 				LeafPosition.vx = collisionResult.hit.vx;
-				LeafPosition.vy = -collisionResult.hit.vy - ((rnd & 0xFE) + 600);
+				// NOTE: [A] psx-pc: hit.vy is turned to the drawing's y (down) above; the original turns it
+				// again, so on a hill the leaves and the birds came out under the ground
+				LeafPosition.vy = collisionResult.hit.vy - ((rnd & 0xFE) + 600);
 				LeafPosition.vz = collisionResult.hit.vz;
 
 				AddLeaf(&LeafPosition, 3, 1);
 
-				if ((rnd & 0xF) == 0)
+				// NOTE: [A] psx-pc: as in REDRIVER2 every second hit (the PSX: 1 of 16), up to 8 birds. The PSX
+				// height is kept (below the leaves): the tops of the trees are above the picture
+				if ((rnd & 1) == 0)
 				{
 					LeafPosition.vy += 100;
-					CreateBirds(&LeafPosition, (rnd >> 8) & 3);
+					CreateBirds(&LeafPosition, (rnd >> 8) & 7);
 				}
 			}
 			else

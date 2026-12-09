@@ -34,6 +34,10 @@ extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
 #define SMOKE_MAX_W				800		/* smoke and water stop growing at this width */
 #define BIRD_MIN_Z				150
 #define BIRD_FRAMES				8		/* the wing flap cycle */
+#define BIRD_LIFE				120		/* [A] psx-pc: frames, as REDRIVER2 (the PSX: 60) */
+#define BIRD_NEAR_Z				225		/* nearer birds are not drawn */
+#define BIRD_FAR				13500	/* farther birds go */
+#define MAX_FLOCK				8		/* [A] psx-pc: birds in a flock (the PSX: MAX_BIRDS, the PC: 7) */
 #define FLARE_SCREEN_CX			256		/* the lens flare axis: the screen centre */
 #define FLARE_SCREEN_CY			120
 #define FLARE_OT				10		/* the lens flare sprites' OT index */
@@ -143,7 +147,7 @@ TEXTURE_DETAILS ok;	/* 0xB736C */
 TEXTURE_DETAILS playcam;	/* 0xB737C */
 LAMP_STREAK Known_Lamps[21];	/* 0xB738C */
 LEAF leaf[50];	/* 0xB7584 */
-BIRD birds[4];	/* 0xB7E1C */
+BIRD birds[4];	/* 0xB7E1C, [A] psx-pc: not used, see flock */
 TEXTURE_DETAILS restart;	/* 0xB7EA8 */
 TEXTURE_DETAILS movecampos;	/* 0xB7EB8 */
 unsigned short leaf_alloc[50];	/* 0xB7EC8 */
@@ -688,16 +692,8 @@ static void EfxScreenPoint(float px, float py, float *x, float *y)
 static void EfxProjectVertex(GrVertex *out, EFX_POINT *p, int textured)
 {
 	float scale;
-	int iz;
 
-	iz = (int)p->z;
-
-	if (iz < 0)
-		iz = 0;
-	else if (iz >= OOZ_TABLE_SIZE)
-		iz = OOZ_TABLE_SIZE - 1;
-
-	out->oow = ooz_table[iz];
+	out->oow = GetOOZ(p->z);
 	scale = DIST * out->oow;
 
 	out->x = p->x * scale + screen_xmid - VERTEX_SNAPPER;
@@ -1733,33 +1729,42 @@ int AddWater(int id, short height, int lastSplash)
 	return -1;
 }
 
-// [0x4157C] [D]
+// [A]
+// NOTE: psx-pc: the birds of the flock (the PSX birds[4], larger)
+static BIRD flock[MAX_FLOCK];
+
+// [0x4157C] [D] [A]
 // NOTE: the return value is a leftover register (callers ignore it).
+// NOTE: [A] psx-pc: as in REDRIVER2: up to 8 birds, they rise faster, live longer and do not flap together. No
+// new flock while a bird of the last one is there (the PSX looked at the first bird only).
 int CreateBirds(IVECTOR *position, int count)
 {
 	BIRD *bird;
 	int i;
 
 	count++;
-	if (count >= MAX_BIRDS)
-		count = MAX_BIRDS;
+	if (count >= MAX_FLOCK)
+		count = MAX_FLOCK;
 
-	if (birds[0].life != 0)
-		return birds[0].life;
+	for (i = 0; i < numBirds; i++)
+	{
+		if (flock[i].life > 0)
+			return flock[i].life;
+	}
 
 	numBirds = count;
 
-	bird = birds;
+	bird = flock;
 	for (i = count - 1; i != -1; i--, bird++)
 	{
 		bird->position.vx = position->vx - 32 + (rand() & 0x3F);
 		bird->position.vy = position->vy - 32 + (rand() & 0x3F);
 		bird->position.vz = position->vz - 32 + (rand() & 0x3F);
 		bird->direction.vx = (rand() & 0x3F) - 32;
-		bird->direction.vy = -5 - (rand() & 0xF);
+		bird->direction.vy = -10 - (rand() & 0xF);
 		bird->direction.vz = (rand() & 0x3F) - 32;
-		bird->life = 60;
-		bird->step = BIRD_FRAMES;
+		bird->life = BIRD_LIFE;
+		bird->step = rand() & 7;
 	}
 
 	return (count != 0) ? -1 : 0;
@@ -1770,6 +1775,10 @@ int CreateBirds(IVECTOR *position, int count)
 // projection (EfxRtps: the culling and the OT index); the POLY_FT4 is a quad of the effects list
 // (EfxAddPoly, DisplayEffects) at the same OT index, around the bird's position in view space
 // with the float camera (EfxCamView, EfxLocalView).
+// NOTE: [A] psx-pc: the PSX ended the flock when a bird was nearer than BIRD_NEAR_Z or behind the camera (so at
+// once in the in-car view), and a bird not drawn did not move. Here they fly on unseen, and each one goes
+// alone when it is far. They do not move or go in a pause (the PSX did not test it) and in the rear view
+// mirror (drawn paused), and are darker at night, as in REDRIVER2.
 void DisplayBirds(void)
 {
 	BIRD *bird;
@@ -1784,13 +1793,11 @@ void DisplayBirds(void)
 	VECTOR4 view[4];
 	int k;
 	int z;
-
-	if (birds[0].life == 0)
-		return;
+	int step;
 
 	EfxReadCamera();
 
-	bird = birds;
+	bird = flock;
 	for (i = numBirds - 1; i != -1; i--, bird++)
 	{
 		if (bird->life <= 0)
@@ -1799,20 +1806,40 @@ void DisplayBirds(void)
 		v.vx = bird->position.vx - camera_position.vx;
 		v.vy = bird->position.vy - camera_position.vy;
 		v.vz = bird->position.vz - camera_position.vz;
+
+		if (ABS(v.vx) > BIRD_FAR || ABS(v.vz) > BIRD_FAR)
+		{
+			if (pauseflag == 0)
+				bird->life = 0;
+
+			continue;
+		}
+
+		step = bird->step;
+
 		EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c);
 		FxApplyInvCamera(&v);
 
 		EfxSetTransVector(v.vx, v.vy, v.vz);
 		EfxSetRotMatrix(&norot);
 
-		/* out of the 225..13499 depth range: all the birds go */
-		if ((unsigned int)(v.vz - 225) >= 13275)
+		if (pauseflag == 0)
 		{
-			bird->life = 0;
-			return;
+			bird->position.vx += bird->direction.vx;
+			bird->position.vy += bird->direction.vy;
+			bird->position.vz += bird->direction.vz;
+
+			bird->step--;
+			if (bird->step == -1)
+				bird->step = BIRD_FRAMES;
+
+			bird->life--;
 		}
 
-		if (bird->step < 4)
+		if (v.vz < BIRD_NEAR_Z)
+			continue;
+
+		if (step < 4)
 		{
 			w = 40;
 			h = 19;
@@ -1840,15 +1867,13 @@ void DisplayBirds(void)
 		EfxRtps(&verts[1], &p[1]);
 		z = EfxRtps(&verts[2], &p[2]);
 
-		tex = (bird->step < 4) ? &bird_texture2 : &bird_texture1;
+		tex = (step < 4) ? &bird_texture2 : &bird_texture1;
 		EfxSetQuadUV(p, tex);
 
-		p[0].r = 128;
-		p[0].g = 128;
-		p[0].b = 128;
+		p[0].r = p[0].g = p[0].b = (gNight != 0) ? 64 : 128;
 
 		if (z < BIRD_MIN_Z)
-			return;
+			continue;
 
 		EfxRtps(&verts[3], &p[3]);
 
@@ -1856,16 +1881,6 @@ void DisplayBirds(void)
 			EfxLocalView(&c, NULL, &verts[k], &view[k]);
 
 		EfxAddPoly(z >> 3, 4, EFX_TEXTURED, tex->tpageid, tex->clutid, p, view);
-
-		bird->position.vx += bird->direction.vx;
-		bird->position.vy += bird->direction.vy;
-		bird->position.vz += bird->direction.vz;
-
-		bird->step--;
-		if (bird->step == -1)
-			bird->step = BIRD_FRAMES;
-
-		bird->life--;
 	}
 #if 0 // the PSX primitives
 	BIRD *bird;
@@ -2267,7 +2282,7 @@ void InitDebris(void)
 	}
 
 	next_leaf = 0;
-	birds[0].life = 0;
+	numBirds = 0;		/* [A] psx-pc: the flock */
 	damagedLampIndex = 0;
 
 	for (i = 0; i < DAMAGED_LAMP_SLOTS; i++)
@@ -2391,8 +2406,9 @@ void AddCellStreetLamp(CELL_OBJECT *cop, int y, int range, int r, int g, int b, 
 	AddStreetLampCandidate((float)cop->pos.vx, (float)(cop->pos.vy + y), (float)cop->pos.vz, range, &colour);
 }
 
-// [0x42C8C] [D]
+// [0x42C8C] [D] [A]
 // NOTE: the reflection height is MapHeight of the camera-relative lamp position, as in the original.
+// NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) a damaged lamp does not flicker: no rand() of the game.
 int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type)
 {
 	short size;
@@ -2423,7 +2439,7 @@ int AddSmallStreetLight(CELL_OBJECT *cop, int x, int y, int z, int type)
 		if (damage >= 3)
 			return 0;
 
-		colour.r = colour.g = colour.b = (rand() & 0x3F) - (damage * 32 - 90);
+		colour.r = colour.g = colour.b = (poly_mirror_view ? STREET_LAMP_FLICKER - 90 : rand() & 0x3F) - (damage * 32 - 90);
 		colour1.r = colour1.g = colour1.b = colour.b >> 1;
 		break;
 	}
@@ -2528,10 +2544,15 @@ void PreLampStreak(void)
 	StreakCount1 = 0;
 }
 
-// [0x4315C] [D]
+// [0x4315C] [D] [A]
+// NOTE: [A] psx-pc: none in the rear view mirror (poly_mirror_view): its lights have no streaks, and the lamps
+// known are those of the main view
 int find_lamp_streak(int LampId)
 {
 	int count;
+
+	if (poly_mirror_view)
+		return -1;
 
 	for (count = 0; count < MAX_LAMP_STREAKS; count++)
 	{
@@ -3169,6 +3190,8 @@ static void ResetLightTrails(EFX_VERT *light, SXYPAIR *trails, short *clock)
 // The light quads of ShowLight, ShowLight1 and ShowFlare take the PC light bias (efx_bias
 // EFX_BIAS_LIGHT, -200; the ground light EFX_BIAS_GROUND, -250), as the 3dfx w-buffer took it (a
 // share of the distance, EfxDrawPrim), so the lamp model around them does not cut them.
+// NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) the light only, no streak, as the PC with FlipX: the
+// trails are screen positions of the main view.
 int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
@@ -3231,6 +3254,9 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	efx_bias = EFX_BIAS_LIGHT;	/* [A] psx-pc: the PC light bias */
 	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
 	efx_bias = 0;
+
+	if (poly_mirror_view)
+		return 0;
 
 	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
 	{
@@ -4792,8 +4818,8 @@ void Setup_Sparks(IVECTOR *ipos, IVECTOR *ispeed, int num_sparks, char SparkType
 // NOTE: [A] psx-pc: the PC effects drawing: the integer projection HandleDebris set (EfxRtps: the
 // culling and the OT index); the POLY_FT3 / POLY_GT4 are primitives of the effects list
 // (EfxAddPoly) at the same OT index, their vertices in view space with the float camera
-// HandleDebris read (EfxReadCamera, EfxRtpsCam); the life write of far debris is kept. Nothing is
-// drawn with gDrawDebris off (the motel options).
+// HandleDebris read (EfxReadCamera, EfxRtpsCam); the life write of far debris is kept (but in the
+// rear view mirror, poly_mirror_view). Nothing is drawn with gDrawDebris off (the motel options).
 void DisplayDebris(DEBRIS *debris, char type)
 {
 	int pos;
@@ -4815,7 +4841,9 @@ void DisplayDebris(DEBRIS *debris, char type)
 
 	if (debrisvec.vx < -DEBRIS_VIEW_DIST || debrisvec.vz < -DEBRIS_VIEW_DIST || debrisvec.vx > DEBRIS_VIEW_DIST || debrisvec.vz > DEBRIS_VIEW_DIST)
 	{
-		debris->life = 1;
+		if (!poly_mirror_view)
+			debris->life = 1;
+
 		return;
 	}
 
@@ -5020,6 +5048,8 @@ void DisplayDebris(DEBRIS *debris, char type)
 // NOTE: [A] psx-pc: also moves and draws the front wheel tyre smoke (PcSmoke_Handle).
 // NOTE: [A] psx-pc: at its end the effects list of the frame is drawn (DisplayEffects, the PC
 // function): the PSX drew it with the OT at the next SwapDrawBuffers, after this.
+// NOTE: [A] psx-pc: the pause menu (DrawGame) and the rear view mirror call it too, paused (pauseflag):
+// everything is drawn, nothing moves, the cop light pattern neither.
 void HandleDebris(void)
 {
 	int count;
@@ -5246,7 +5276,8 @@ void HandleDebris(void)
 
 	PcSmoke_Handle();	/* [A] psx-pc */
 
-	main_cop_light_pos = (main_cop_light_pos + 1) & 7;
+	if (pauseflag == 0)
+		main_cop_light_pos = (main_cop_light_pos + 1) & 7;
 
 	if (variable_weather != 0)
 	{

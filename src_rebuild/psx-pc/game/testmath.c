@@ -192,3 +192,18 @@ void PreCalculateOOZ(void)
 			ooz_table[0] = 0.0f;
 	}
 }
+
+// [A]
+// NOTE: psx-pc: ooz_table at a z that is not whole. The table (the z cut to a whole number) moved the vertices
+// near the camera by up to 1 / z: 2% at the near plane, many pixels on a large polygon,
+// another way for each vertex and each frame.
+float GetOOZ(float z)
+{
+	if (z < 1.0f)
+		return ooz_table[0];
+
+	if (z >= (float)(OOZ_TABLE_SIZE - 1))
+		return ooz_table[OOZ_TABLE_SIZE - 1];
+
+	return ooz_table[1] / z;
+}

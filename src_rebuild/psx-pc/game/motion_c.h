@@ -9,8 +9,6 @@ extern char *MotionCaptureData[8];                                              
 char *ProcessMotionLump(char *lumpPtr, int lumpSize);                           /* 0x5D89C */
 void DrawCiv(PEDESTRIAN *pPed, int index);                                      /* 0x5DBDC */
 /* ---- hand-written, kept by gen_headers.py ---- */
-#define PED_MIRROR_RADIUS	300.0f		/* [A] psx-pc: DrawAllPedestrians's FrustrumCheck radius */
-void DrawMirrorPedestrians(void);	/* [A] psx-pc: the pedestrians of the rear view mirror (game/mirror.c) */
 /* ---- end of hand-written ---- */
 
 #endif

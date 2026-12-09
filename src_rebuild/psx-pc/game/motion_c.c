@@ -214,8 +214,6 @@ static void Ped_Corner(VECTOR4 *out, const VECTOR4 *e, float ox, float oy)
 // NOTE: psx-pc: all bones are projected before the parts; the PSX projects three per part, one
 // batch ahead, so a part could only use bones up to 3 * part index + 2 (a later one would read
 // the previous pedestrian's values). The part lists are assumed not to do that.
-// NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view, DrawMirrorPedestrians) no round
-// shadow is added (the effects list of the frame is drawn already).
 // NOTE: [A] psx-pc: all the parts and the head model up to DETAIL_DISTANCE, as the PC; the PSX had
 // the head model up to a quarter of switch_detail_distance, a sprite from there.
 void DrawCiv(PEDESTRIAN *pPed, int index)
@@ -248,7 +246,7 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	position.vy = relativePos.vy - PED_SHADOW_Y;
 	position.vz = relativePos.vz;
 
-	if (gNight == 0 && (pPed->flags & PED_FLAG_KNOCKED) == 0 && !poly_mirror_view)
+	if (gNight == 0 && (pPed->flags & PED_FLAG_KNOCKED) == 0)
 	{
 		int phase;
 
@@ -821,55 +819,4 @@ void DrawCiv(PEDESTRIAN *pPed, int index)
 	*(unsigned char *)&model_draw_flag = 0;		// the low byte only
 	RenderModel(headModel, &headRotation, &position, 0);
 #endif
-}
-
-// [A]
-// NOTE: [A] psx-pc: the pedestrians of the rear view mirror (game/mirror.c; the PC mirror called
-// DisplayPedestrians): those pedest.c DrawAllPedestrians draws (active, in the PSX PVS, the PSX
-// FrustrumCheck radius 300 here the PC frustum of the mirror's camera), drawn by DrawCiv; the
-// globals DrawCiv writes (the scratchpad bones, gTempCarUVPtr, transparent, model_draw_flag) put
-// back.
-void DrawMirrorPedestrians(void)
-{
-	PEDESTRIAN *pPed;
-	VECTOR4 w;
-	int i;
-	DENTUVS *save_uvs;
-	int save_transparent;
-	int save_flag;
-	static SVECTOR save_bones[sizeof(scratchpad.ped.bones) / sizeof(SVECTOR)];
-	static int save_depth[sizeof(scratchpad.ped.depth) / sizeof(scratchpad.ped.depth[0])];
-
-	if (!gLoadedMotionCapture)
-		return;
-
-	save_uvs = gTempCarUVPtr;
-	save_transparent = transparent;
-	save_flag = model_draw_flag;
-	memcpy(save_bones, scratchpad.ped.bones, sizeof(save_bones));
-	memcpy(save_depth, scratchpad.ped.depth, sizeof(save_depth));
-
-	for (i = 0, pPed = pedestrians; i < MAX_PEDESTRIANS; i++, pPed++)
-	{
-		if ((pPed->flags & PED_FLAG_ACTIVE) == 0 || !PositionVisible(&pPed->position))
-			continue;
-
-		w.vx = (float)pPed->position.vx;
-		w.vy = (float)pPed->position.vy;
-		w.vz = (float)pPed->position.vz;
-		w.vw = 0.0f;
-
-		if (FrustrumCheckFar(&w, PED_MIRROR_RADIUS) == 0)
-			continue;
-
-		DrawCiv(pPed, i);
-	}
-
-	gTempCarUVPtr = save_uvs;
-	transparent = save_transparent;
-	model_draw_flag = save_flag;
-	memcpy(scratchpad.ped.bones, save_bones, sizeof(save_bones));
-	memcpy(scratchpad.ped.depth, save_depth, sizeof(save_depth));
-
-	CurrentRotationMatrix = &inv_camera_matrix_f;
 }

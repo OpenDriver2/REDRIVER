@@ -260,7 +260,6 @@ void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const f
 	float scale;
 	int in_i, in_j;
 	int count;
-	int iz;
 	int i, j, k;
 
 	count = 0;
@@ -313,14 +312,7 @@ void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const f
 
 	for (i = 0; i < count; i++)
 	{
-		iz = (int)cp[i].vz;
-
-		if (iz < 0)
-			iz = 0;
-		else if (iz >= OOZ_TABLE_SIZE)
-			iz = OOZ_TABLE_SIZE - 1;
-
-		gv[i].oow = ooz_table[iz];
+		gv[i].oow = GetOOZ(cp[i].vz);
 
 		scale = gv[i].oow * DIST;
 

@@ -27,6 +27,10 @@ The PSX drawing code named below is in `src_rebuild/psx/` (psx-pc no longer has 
 | Sprites | `SHAPE_FLAG_SPRITE` | `game/draw.c` Asm_PlotSprite: camera-facing quads, `SPR_TPAGE` / `SPR_CLUT`; shadows by day (addSpriteShadow) |
 | Generic | cars, smashables, events, ... | `game/draw.c` PlotMDL_less_than_128 / RenderModel: the type byte `& 0x1F`, `PolySizes` (draw.c), the handlers DrawPOLY*_1/_2 (draw.c 0x89FFC table) |
 
+The tiles are drawn from the polygons of the model at any distance. The 3x3 grids of
+`SubDivisionArrays`, which the PSX drew past 2000, are not used: they are smaller than the model and left
+a gap at the kerbs.
+
 The detail distances are the PC's: the tiles have no low detail (`building_near_dist` /
 `building_far_dist`, set in `game/glaunch.c`), the low detail cars and pedestrians start at view
 depth 15000 (`DETAIL_DISTANCE`, `game/camera.h`; the PSX 10000). The smoke, fire and water of a car
@@ -125,6 +129,12 @@ The contracts wave 2 added:
   textures above their own colours (`lamps_on_night_textures`, `gl_SetBrightColours`).
 - The tyre tracks are drawn with the PSX blend B - F (`gl_SetSubtract`): the PC blend does not show on
   the dark roads of LA.
+- The rear view mirror is drawn as on the PC: `DrawRearViewMirror` calls the drawing functions of the main
+  view again with its camera. Meanwhile `pauseflag` is 1, so the PSX functions move nothing, and
+  `poly_mirror_view` is 1 (the PC `FlipX`): a drawing function that changes the game in a pause too (`rand()`, the
+  light streaks, `cop->pad`) has to test it, or `KeepMirrorState` (`game/mirror.c`) has to put the value back.
+- `DrawGame` (the pause menu, the fades) calls `HandleDebris` paused, so the smoke, the debris and the
+  birds stay in the picture; the PSX left them out.
 
 Each package owns its files; nobody edits another package's files. Shared needs go into the report.
 
@@ -146,7 +156,7 @@ Each package owns its files; nobody edits another package's files. Shared needs 
   1 B+F, 2 B-F, 3 B+F/4, from the polygon's code and tpage), near and far clipping
   (`ClipTestScale*`, `FarClipTestScale*`, `ProjectClipPoly`, `DrawClipFan`), textures by
   `SetPsxTexture`. Draw functions for every PSX layout of the table above: generic (the 56-entry
-  tables), buildings, tiles (with the subdivision grids and the LOD tables), sprites.
+  tables), buildings, tiles (with the LOD tables), sprites.
 - object.c: `DrawObjectOS*`, `DrawBoatModel` on the PSX models (the kind dispatch, the plane
   groups of the buildings as the PC's "first polygon of the normal" back-face test, PC lighting
   from the plane normals and `ambient_light_level`, the axis precalcs), `FrustrumCheckFar` /

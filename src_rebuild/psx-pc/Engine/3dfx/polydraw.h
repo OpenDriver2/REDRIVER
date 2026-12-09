@@ -25,14 +25,11 @@ extern void (*ClipFarPolygonDrawFunction_Glide[56])(int trans);
 
 // [A] psx-pc: the light of the polygons drawn (1.0 none; object.c sets a building plane group's)
 extern float poly_light_intensity;
-// [A] psx-pc: the next subdivision word of the tile being drawn (mode 5)
-extern unsigned int *poly_tile_subdiv;
 
 // [A] psx-pc: the draw functions of the other PSX layouts; clip 0, 1 near, 2 far (clip_mode)
 void DrawBuildingPoly(int clip);						// a DrawTile polygon at polyblock
 void DrawMotelModelPolys(MODEL *model, int clip);		// [A] the polygons of a motel model
 void DrawTilePoly(int mode, int near_tile, int clip);	// a tile polygon at polyblock by its mode
-void DrawTileFlatModel(MODEL *model, int clip);		// the 3x3 grid of a flat tile
 void DrawTileFlatModelFT4(MODEL *model, int clip);		// a flat tile as one quad
 void DrawSpriteModel(MODEL *model, int clip);			// a sprite under the camera-facing matrix
 // [A] psx-pc (package A): the cars, wheels, low detail cars, the car shine and the polygons
@@ -50,6 +47,8 @@ void FarClipTestScaleRGBUV(VERTEX *from, VERTEX *to, float r0, float g0, float b
 // [A] psx-pc: the camera is a mirror image (the rear view mirror, game/mirror.c): the polygons
 // facing the camera turn the other way round in view space
 extern char poly_mirror_view;
+// [A] psx-pc: set for the sprites and the trees (object.c DrawPsxObject): see DrawSmoothPsxQuad
+extern char poly_smooth_quads;
 
 #endif // ENGINE_3DFX_POLYDRAW_PSX_H
 

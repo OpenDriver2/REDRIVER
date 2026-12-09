@@ -207,7 +207,9 @@ void AddBrakeLight(int id)
 	}
 }
 
-// [0x46000] [D]
+// [0x46000] [D] [A]
+// NOTE: [A] psx-pc: the rear view mirror (poly_mirror_view) is drawn paused (pauseflag), but the lights of a car run
+// in it too (mirror.c puts coplife back)
 void AddCopCarLight(int id)
 {
 	int sideSign;
@@ -240,7 +242,7 @@ void AddCopCarLight(int id)
 				position.vx = offsetX;
 				if (gNight != 0)
 					intensity = 50;
-				if (pauseflag == 0 && (CameraCnt & 1) != 0)
+				if ((pauseflag == 0 || poly_mirror_view) && (CameraCnt & 1) != 0)
 					patternPos = (patternPos + 1) & 7;
 				position.vz = 15;
 				position.pad = 0;
@@ -262,10 +264,10 @@ void AddCopCarLight(int id)
 					col.b = -1;
 				}
 				col.cd = 0;
-				if (pauseflag == 0)
+				if (pauseflag == 0 || poly_mirror_view)
 					*copLife += 16;
 				ShowCarlight(&position, id, &col, lightSize >> 1, &cop_texture, 255);
-				if (pauseflag == 0 && (CameraCnt & 1) != 0)
+				if ((pauseflag == 0 || poly_mirror_view) && (CameraCnt & 1) != 0)
 					patternPos++;
 				patternPos &= 7;
 			}

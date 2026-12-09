@@ -384,9 +384,10 @@ void LoseHubcap(int Hubcap)
 	gHubcap.Duration = 100;
 }
 
-// [0x3F01C] [D]
+// [0x3F01C] [D] [A]
 // NOTE: D1 also does the player's hubcap loss here (D2 HandlePlayerHubcaps) when no hubcap is
 // flying and the timer ran out; ShadowPos is a global.
+// NOTE: [A] psx-pc: no hubcap is lost in a pause: the pause menu and the rear view mirror only draw it
 void MoveHubcap(void)
 {
 	int CurrentMapHeight;
@@ -401,6 +402,9 @@ void MoveHubcap(void)
 
 	if (gHubcap.Duration < 1 && gHubcapTime == 0)
 	{
+		if (pauseflag != 0)
+			return;
+
 		VelocityMagnitude = car_data[0].st.n.angularVelocity[0] + car_data[0].st.n.angularVelocity[1] + car_data[0].st.n.angularVelocity[2];
 
 		if (VelocityMagnitude < -1000000)

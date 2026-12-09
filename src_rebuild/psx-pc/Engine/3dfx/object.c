@@ -14,7 +14,7 @@
  *   quads of Asm_PlotSprite (DrawSpriteModel);
  * - tiles (SHAPE_FLAG_WATER / SHAPE_FLAG_TILE, MODEL_FLAG_PATH / MODEL_FLAG_GRASS): the LOD of
  *   DrawTILES (Low2HighDetailTable / Low2LowerDetailTable, building_near_dist / far_dist), then
- *   Tile1x1, TileNxN, PlotBuildingModel or the flat models (DrawTilePoly ...);
+ *   the polygons of the model at any distance, no 3x3 grids (DrawTileModel, DrawTilePoly);
  * - buildings (the rest with a plane group table in point_normals): the plane groups of DrawTile
  *   as the PC's "first polygon of the normal" back-face test, each group lit as the PC lights a
  *   polygon (light_source in model space . the plane normal + ambient_light_level);
@@ -610,15 +610,15 @@ static int ModelType(MODEL *model)
 }
 
 // [A]
-// NOTE: [A] psx-pc: the polygons of a tile model by their 3-bit modes: the first one's mode first,
+// NOTE: [A] psx-pc: the polygons of a tile model by their 3-bit modes: the first one's mode 0,
 // then 3 bits each of modes
-static void DrawTileModes(MODEL *model, unsigned int modes, int first, int near_tile, int clip)
+static void DrawTileModes(MODEL *model, unsigned int modes, int near_tile, int clip)
 {
 	int mode;
 	int i;
 
 	polyblock = model->poly_block;
-	mode = first;
+	mode = 0;
 
 	for (i = 0; i < model->num_polys; i++)
 	{
@@ -632,9 +632,11 @@ static void DrawTileModes(MODEL *model, unsigned int modes, int first, int near_
 // [A]
 // NOTE: [A] psx-pc: a tile (tile.c DrawTILES): the LOD by the view depth z (building_near_dist,
 // building_far_dist, Low2LowerDetailTable / Low2HighDetailTable), then far: a flat model as one
-// quad or Tile1x1 (modes of word 0x24); near: PlotBuildingModel below 2000, else a flat model as
-// its 3x3 grid or TileNxN (modes of word 0x28, the subdivision words from 0x2C). The distances are
-// set so that the far ones are not used (glaunch.c TILE_DETAIL_DISTANCE)
+// quad or Tile1x1 (modes of word 0x24); near: the polygons of the model (PlotBuildingModel). The
+// distances are set so that the far ones are not used (glaunch.c TILE_DETAIL_DISTANCE)
+// NOTE: [A] psx-pc: the PSX drew the near model past 2000 as 3x3 grids of SubDivisionArrays (TileNxN,
+// Tiles_DrawFlatModel), against its affine textures. The grids end up to 45 units inside the model's
+// vertices, which the kerbs keep: a gap between the pavement and its kerb.
 static void DrawTileModel(MODEL *model, float depth, int clip)
 {
 	unsigned int *words;
@@ -655,7 +657,7 @@ static void DrawTileModel(MODEL *model, float depth, int clip)
 		if (model->shape_flags & 0x20)
 			DrawTileFlatModelFT4(model, clip);
 		else
-			DrawTileModes(model, words[0] >> 2, 0, 0, clip);
+			DrawTileModes(model, words[0] >> 2, 0, clip);
 	}
 	else
 	{
@@ -665,19 +667,7 @@ static void DrawTileModel(MODEL *model, float depth, int clip)
 		input_vertices_ptr = (SVECTOR *)model->vertices;
 		words = (unsigned int *)(model + 1);
 
-		if (z < 2000)
-		{
-			DrawTileModes(model, words[0] >> 2, 0, 1, clip);
-		}
-		else if (model->shape_flags & 0x20)
-		{
-			DrawTileFlatModel(model, clip);
-		}
-		else
-		{
-			poly_tile_subdiv = words + 2;
-			DrawTileModes(model, words[1] >> 2, 5, 0, clip);
-		}
+		DrawTileModes(model, words[0] >> 2, 1, clip);
 	}
 }
 
@@ -721,10 +711,39 @@ static int IsTileModel(MODEL *model)
 #define KIND_AUTO			0
 #define KIND_GENERIC		1
 
+// the distance past the bounding sphere the vertices are tested at: the highest model (17000) at a camera
+// pitch of about 30 degrees
+#define NEAR_TEST_DIST		8500.0f
+#define NEAR_PLANE_Z		50.0f		// polydraw.c NEAR_CLIP_Z
+
+// [A]
+// NOTE: psx-pc: whether a vertex of the model is nearer than the near plane, with the rotation
+// (CurrentRotationMatrix) and z_trans set for the drawing
+static int ModelCrossesNear(MODEL *model)
+{
+	MATRIX *m;
+	SVECTOR *v;
+	int i;
+
+	m = CurrentRotationMatrix;
+	v = (SVECTOR *)model->vertices;
+
+	for (i = 0; i < model->num_vertices; i++, v++)
+	{
+		if (v->vx * m->m[0][2] + v->vy * m->m[1][2] + v->vz * m->m[2][2] + z_trans < NEAR_PLANE_Z)
+			return 1;
+	}
+
+	return 0;
+}
+
 // [A]
 // NOTE: [A] psx-pc: the body of the DrawObjectOS* functions (the PC set up each the same way):
 // the model, the draw matrix of yang (or the sprite's), the translation (FlipX), the camera
 // position and the light in model space, then the drawing by the model kind
+// NOTE: [A] psx-pc: the bounding sphere of most PSX models is their radius on the ground (no height), so
+// FrustrumCheckFar can miss that a high vertex is behind the camera: near the camera the vertices are tested
+// (ModelCrossesNear), else such a polygon was drawn over the screen
 static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int kind)
 {
 	MATRIX flipmat;
@@ -780,6 +799,11 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 		CurrentRotationMatrix = &flipmat;
 	}
 
+	if (clip == 0 && pos->vz < (float)model->bounding_sphere + NEAR_TEST_DIST && ModelCrossesNear(model))
+		clip = 1;
+
+	poly_smooth_quads = sprite || (model->flags2 & MODEL_FLAG_TREE) != 0;
+
 	if (sprite)
 		DrawSpriteModel(model, clip);
 	else if (kind == KIND_AUTO && gInMotel == 1 && !IsTileModel(model))
@@ -790,6 +814,8 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 		DrawTileModel(model, pos->vz, clip);
 	else
 		DrawBuildingGroups(model, &cpos, yang, clip);
+
+	poly_smooth_quads = 0;
 
 	current_vertex_computed_value++;
 	num_potential_lamps = 0;

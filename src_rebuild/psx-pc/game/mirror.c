@@ -9,12 +9,12 @@
  *
  * [A] psx-pc: the PC mirror on the PSX game (docs/psx_pc_render.md). The PSX has no mirror; the
  * PC one drew the frame a second time (DrawMap, the cars, the effects ...) with the camera in the
- * player's car turned round. Here the second view only draws: the PSX drawing steps the game
- * (rand(), cop->pad, the car lights and smoke), so the mirror has drawing-only passes of its own:
- * the world with the water and the shiny objects (game/draw.c DrawMirrorMap), the cars
- * (game/cars.c DrawMirrorCars), the events (game/event.c DrawMirrorEvents), the pedestrians
- * (game/motion_c.c DrawMirrorPedestrians), the sky (DrawSkyDome); no effects, tyre tracks or
- * shadows.
+ * player's car turned round, with FlipX set for what differs. Here it is the same: the drawing
+ * functions of the main view (DrawMap, DrawAllTheCars, DrawEvents, DrawAllPedestrians, HandleDebris ...)
+ * are called again with poly_mirror_view set. The PSX ones also step the game, so the mirror is drawn
+ * paused (pauseflag, which the PSX functions test before they move anything) and what they do in a
+ * pause too (rand(), cop->pad, the light streaks, the hubcap) tests poly_mirror_view. No light streaks, as
+ * the PC with FlipX; no rain and snow.
  * The view arcs of the PC (CalculateMirrorViewArc, CalculateNormalViewArc, PackViewArc,
  * DrawViewArc, KillMirrorViewArc) are not here: psx-pc makes its arcs in code every frame
  * (draw.c CalculateViewArc).
@@ -138,6 +138,34 @@ static int SetMirrorCamera(void)
 }
 
 // [A]
+// NOTE: [A] psx-pc: the integer camera of the mirror from its float one, for the integer projection of the effects
+// (debris.c EfxRtps, FxApplyInvCamera: the culling and the OT index) and the sprites and reflections
+// that face the camera (face_camera_work, as IBuildWorldMatrix makes it). The step's GTE is not loaded.
+static void SetMirrorIntCamera(int view_angle)
+{
+	float scale;
+	int i;
+	int j;
+
+	for (i = 0; i < 3; i++)
+	{
+		// the x row has the aspect in it
+		scale = i == 0 ? (float)aspect.m[0][0] : 4096.0f;
+
+		for (j = 0; j < 3; j++)
+			inv_camera_matrix.m[i][j] = (short)(inv_camera_matrix_f.m[j][i] * scale);
+	}
+
+	memset(face_camera_work.m, 0, sizeof(face_camera_work.m));
+	face_camera_work.m[0][0] = 4096;
+	face_camera_work.m[1][1] = 4096;
+	face_camera_work.m[2][2] = 4096;
+	IRotMatrixY(-view_angle & 0xFFF, &face_camera_work);
+
+	FxMulMatrix0(&inv_camera_matrix, &face_camera_work, &face_camera);
+}
+
+// [A]
 // NOTE: [A] psx-pc: the lamps of the frame (view space of the main camera: main_cam, main_pos)
 // into the view space of the mirror's camera (the PC InvertLamps mirrored them in z for its FlipX
 // view)
@@ -189,16 +217,80 @@ int RearViewMirrorShown(void)
 	return CurrentGameMode == 5 && gl_IsActive() != 0;
 }
 
+// [A]
+// NOTE: [A] psx-pc: what the drawing functions write and the game or the main view reads: kept before the mirror is
+// drawn (restore 0) and put back after it (1). The clocks of the indicators and cop lights run in the main
+// view's drawing, which does not draw the cars behind, so in the mirror they run by CameraCnt.
+#define MIRROR_CARS		(sizeof(drawCarMat) / sizeof(drawCarMat[0]))
+
+static void KeepMirrorState(int restore)
+{
+	static IMATRIX save_mat[MIRROR_CARS];
+	static char save_life[MIRROR_CARS];
+	static char save_life2[MIRROR_CARS];
+	static char save_coplife[MIRROR_CARS];
+	static IMATRIX save_gte;
+	static DENTUVS *save_uvs;
+	static int *save_mapinfo;
+	static int save_palette;
+	static int save_transparent;
+	static int save_flag;
+	static int save_pause;
+	CAR_DATA *cp;
+	int i;
+
+	if (!restore)
+	{
+		memcpy(save_mat, drawCarMat, sizeof(save_mat));
+		ISaveGteMatrix(&save_gte);
+		save_uvs = gTempCarUVPtr;
+		save_mapinfo = savemapinfo;		// MapHeight, read by the director
+		save_palette = gCarPalette;
+		save_transparent = transparent;
+		save_flag = model_draw_flag;
+		save_pause = pauseflag;
+
+		for (i = 0, cp = car_data; i < MIRROR_CARS; i++, cp++)
+		{
+			save_life[i] = cp->life;
+			save_life2[i] = cp->life2;
+			save_coplife[i] = cp->coplife;
+
+			cp->life = (char)(CameraCnt * 8);		// AddIndicatorLight: + 8 a frame
+			cp->coplife = (char)(CameraCnt * 96);	// AddCopCarLight: + 16 for each of 6 lights a frame
+		}
+
+		return;
+	}
+
+	memcpy(drawCarMat, save_mat, sizeof(save_mat));
+	IRestoreGteMatrix(&save_gte);
+	gTempCarUVPtr = save_uvs;
+	savemapinfo = save_mapinfo;
+	gCarPalette = save_palette;
+	transparent = save_transparent;
+	model_draw_flag = save_flag;
+	pauseflag = save_pause;
+
+	for (i = 0, cp = car_data; i < MIRROR_CARS; i++, cp++)
+	{
+		cp->life = save_life[i];
+		cp->life2 = save_life2[i];
+		cp->coplife = save_coplife[i];
+	}
+}
+
 // [0x4f4480] [D] [A]
 // NOTE: [A] psx-pc: the PC DrawRearViewMirror on the PSX game: drawn at the end of the frame's 3D
 // (glaunch.c GameLoop after HandleDebris, main.c DrawGame after its effects) when
 // RearViewMirrorShown. The camera is the PSX in-car camera looking back, mirrored
 // (SetMirrorCamera), at mirror_far_clip (F3 / F4, game/pad.c); the viewport the PC's (0.36 x 0.13
-// of the screen, 9 pixels from the top), cleared; the world (DrawMirrorMap), the cars
-// (DrawMirrorCars), the events (DrawMirrorEvents), the pedestrians (DrawMirrorPedestrians), the
-// sky (DrawSkyDome with camera_angle.vy of the view), then the frame.
-// The PSX camera (camera_position, camera_angle) is the mirror's only meanwhile and put back, as the
-// float camera, DIST, far_clip, the lamps and the viewport.
+// of the screen, 9 pixels from the top), cleared; then the drawing functions of the main view with
+// poly_mirror_view and pauseflag set (the sky with camera_angle.vy of the view), the effects last
+// (HandleDebris: the list is empty after the main view's), then the frame.
+// The PSX camera (camera_position, camera_angle, inv_camera_matrix, face_camera) is the mirror's only
+// meanwhile and put back, as the float camera, DIST, far_clip, the lamps, the viewport and what the
+// drawing functions write (KeepMirrorState).
 void DrawRearViewMirror(void)
 {
 	float old_clip;
@@ -207,6 +299,10 @@ void DrawRearViewMirror(void)
 	int height;
 	IVECTOR cam_pos;
 	short cam_angle;
+	short cam_pitch;
+	IMATRIX inv_cam_int;
+	IMATRIX face_cam;
+	IMATRIX face_cam_work;
 	MATRIX cam_mat;
 	MATRIX inv_cam_mat;
 	VECTOR4 cam_pos_f;
@@ -232,6 +328,10 @@ void DrawRearViewMirror(void)
 	height = display_height;
 	cam_pos = camera_position;
 	cam_angle = camera_angle.vy;
+	cam_pitch = camera_angle.vx;
+	inv_cam_int = inv_camera_matrix;
+	face_cam = face_camera;
+	face_cam_work = face_camera_work;
 	cam_mat = camera_matrix_f;
 	inv_cam_mat = inv_camera_matrix_f;
 	cam_pos_f = camera_position_f;
@@ -240,6 +340,8 @@ void DrawRearViewMirror(void)
 	// the camera
 	view_angle = SetMirrorCamera();
 	camera_angle.vy = (short)view_angle;
+	camera_angle.vx = -car_data[0].rotation.vx & 0xFFF;		// the fades of the lights, as the PC
+	SetMirrorIntCamera(view_angle);
 
 	if (scr_z > 0)
 		DIST = old_dist * (float)MIRROR_SCR_Z / (float)scr_z;
@@ -265,15 +367,33 @@ void DrawRearViewMirror(void)
 	current_vertex_computed_value++;
 	poly_mirror_view = 1;
 
-	// the world, the cars, the events, the pedestrians, the sky
-	DrawMirrorMap(view_angle);
-	DrawMirrorCars();
-	DrawMirrorEvents(GameLevel);
-	DrawMirrorPedestrians();
+	KeepMirrorState(0);
+	pauseflag = 1;
+
+	StartOfEffectsFrame();
+
+	DrawMap();
+	DrawSmashable_sprites();
+	draw_garage_door();
+
+	if (GameLevel == 0)
+		draw_guitar();
+
+	DrawWater();
+	DrawTransparentObjects();
+	DrawTyreTracks();
+	DrawAllTheCars();
+	DrawEvents(GameLevel);
+
+	if (gLoadedMotionCapture)
+		DrawAllPedestrians();
 
 	if (!gDoInterview)
 		DrawSkyDome();
 
+	HandleDebris();
+
+	KeepMirrorState(1);
 	poly_mirror_view = 0;
 
 	clip_x = float_to_int(clipxmin);
@@ -287,6 +407,10 @@ void DrawRearViewMirror(void)
 
 	camera_position = cam_pos;
 	camera_angle.vy = cam_angle;
+	camera_angle.vx = cam_pitch;
+	inv_camera_matrix = inv_cam_int;
+	face_camera = face_cam;
+	face_camera_work = face_cam_work;
 	camera_matrix_f = cam_mat;
 	inv_camera_matrix_f = inv_cam_mat;
 	camera_position_f = cam_pos_f;

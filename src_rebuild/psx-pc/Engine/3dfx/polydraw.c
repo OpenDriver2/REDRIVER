@@ -128,8 +128,8 @@ float poly_light_intensity = 1.0f;
 // [A] psx-pc: the view is a mirror image (polydraw.h)
 char poly_mirror_view;
 
-// [A] psx-pc: the next subdivision word of the tile being drawn (TileNxN: from word 0x2C)
-unsigned int *poly_tile_subdiv;
+// [A] psx-pc: the quads of the model are drawn without a fold in their texture (polydraw.h)
+char poly_smooth_quads;
 
 // [A] psx-pc: the tpage of the last textured building polygon, whose ABR an untextured
 // semi-transparent one takes (the GPU's draw mode)
@@ -174,20 +174,6 @@ static VERTEX *GetVertex(int index, void (*rotate)(VERTEX *))
 static void (*RotateFunction(int clip))(VERTEX *)
 {
 	return clip ? VertexRotate : VertexRotatePers;
-}
-
-// [A]
-// NOTE: [A] psx-pc: a vertex that is not a model vertex (the 3x3 grid of the tiles), rotated as
-// GetVertex does, not kept in conv_points
-static VERTEX *GetExtraVertex(VERTEX *out, SVECTOR *iv, int clip)
-{
-	out->vx = (float)iv->vx;
-	out->vy = (float)iv->vy;
-	out->vz = (float)iv->vz;
-
-	RotateFunction(clip)(out);
-
-	return out;
 }
 
 // [A]
@@ -252,24 +238,16 @@ static int PolyOffScreen(VERTEX **v, int count)
 
 // [A]
 // Projects point i of the clipped polygon (clip_poly_info) to the screen: vx, vy, vz, oow.
-// NOTE: [A] psx-pc: Glide only; the table index is kept within ooz_table (as VertexRotatePers)
+// NOTE: [A] psx-pc: Glide only; the exact z (GetOOZ), as VertexRotatePers
 static void ProjectClipPoint(VERTEX *out, int i)
 {
 	VINF *p;
 	float scale;
-	int iz;
 
 	p = &clip_poly_info[i];
 
-	iz = (int)p->point.vz;
-
-	if (iz < 0)
-		iz = 0;
-	else if (iz >= OOZ_TABLE_SIZE)
-		iz = OOZ_TABLE_SIZE - 1;
-
 	out->vz = p->point.vz;
-	out->oow = ooz_table[iz];
+	out->oow = GetOOZ(p->point.vz);
 
 	scale = out->oow * DIST;
 
@@ -672,13 +650,121 @@ static void AddLampLight(PSX_POLY *p, int i, float *view)
 }
 
 // [A]
+// NOTE: psx-pc: whether the texture of a quad is not a parallelogram on it: its two triangles then show a
+// fold along the diagonal (the tree of Miami: 114 texels at the top, 94 at the bottom of a rectangle)
+static int PsxUVFolds(PSX_POLY *p)
+{
+	float ds;
+	float dt;
+
+	ds = p->s[0] - p->s[1] + p->s[2] - p->s[3];
+	dt = p->t[0] - p->t[1] + p->t[2] - p->t[3];
+
+	return ds > 1.0f || ds < -1.0f || dt > 1.0f || dt < -1.0f;
+}
+
+static void DrawPsxPoly(PSX_POLY *p, int clip);
+
+// [A]
+// NOTE: psx-pc: a quad drawn as SMOOTH_QUAD x SMOOTH_QUAD ones in 3D, the texture coordinates
+// interpolated between its 4 corners, so that there is no fold
+#define SMOOTH_QUAD		8
+
+static void DrawSmoothPsxQuad(PSX_POLY *p, int clip)
+{
+	static const int cx[4] = { 0, 1, 1, 0 };
+	static const int cy[4] = { 0, 0, 1, 1 };
+	VERTEX grid[(SMOOTH_QUAD + 1) * (SMOOTH_QUAD + 1)];
+	float uv[(SMOOTH_QUAD + 1) * (SMOOTH_QUAD + 1)][2];
+	float corner[4][3];
+	float view[3];
+	float k[4];
+	float a;
+	float b;
+	float scale;
+	PSX_POLY q;
+	VERTEX *v;
+	int x;
+	int y;
+	int i;
+	int j;
+	int n;
+
+	for (i = 0; i < 4; i++)
+		ViewPosition(p->v[i], clip, corner[i]);
+
+	for (y = 0; y <= SMOOTH_QUAD; y++)
+	{
+		for (x = 0; x <= SMOOTH_QUAD; x++)
+		{
+			a = (float)x / SMOOTH_QUAD;
+			b = (float)y / SMOOTH_QUAD;
+
+			k[0] = (1.0f - a) * (1.0f - b);
+			k[1] = a * (1.0f - b);
+			k[2] = a * b;
+			k[3] = (1.0f - a) * b;
+
+			n = y * (SMOOTH_QUAD + 1) + x;
+			v = &grid[n];
+
+			for (j = 0; j < 3; j++)
+				view[j] = k[0] * corner[0][j] + k[1] * corner[1][j] + k[2] * corner[2][j] + k[3] * corner[3][j];
+
+			uv[n][0] = k[0] * p->s[0] + k[1] * p->s[1] + k[2] * p->s[2] + k[3] * p->s[3];
+			uv[n][1] = k[0] * p->t[0] + k[1] * p->t[1] + k[2] * p->t[2] + k[3] * p->t[3];
+
+			// as VertexRotate / VertexRotatePers leave a vertex
+			v->vz = view[2];
+
+			if (clip)
+			{
+				v->vx = view[0];
+				v->vy = view[1];
+			}
+			else
+			{
+				v->tx = view[0];
+				v->ty = view[1];
+				v->oow = GetOOZ(view[2]);
+
+				scale = v->oow * DIST;
+				v->vx = view[0] * scale + screen_xmid - VERTEX_SNAPPER;
+				v->vy = view[1] * scale + screen_ymid - VERTEX_SNAPPER;
+			}
+		}
+	}
+
+	for (y = 0; y < SMOOTH_QUAD; y++)
+	{
+		for (x = 0; x < SMOOTH_QUAD; x++)
+		{
+			q = *p;		// the colours are the same at the 4 corners (the lamps are added to each small quad)
+
+			for (i = 0; i < 4; i++)
+			{
+				n = (y + cy[i]) * (SMOOTH_QUAD + 1) + x + cx[i];
+				q.v[i] = &grid[n];
+				q.s[i] = uv[n][0];
+				q.t[i] = uv[n][1];
+			}
+
+			DrawPsxPoly(&q, clip);
+		}
+	}
+}
+
+// [A]
 // NOTE: [A] psx-pc: draws a PSX polygon as the PC Glide draw functions do (DrawPOLYFT4,
 // DrawClippedPOLYGT4, DrawFarClippedPOLYGT4, ...): clip 0 the projected vertices, off screen
-// test when do_clipping, triangles v0 v1 v2 or v0 v2 v1 + v0 v2 v3; clip 1 / 2 the rotated
+// test when do_clipping, triangles v0 v1 v2 or v1 v3 v2 + v1 v3 v0; clip 1 / 2 the rotated
 // vertices clipped against the near / far plane with their colours and uvs, projected and drawn
 // as a fan. The state: the colour combine, SetPsxTexture, SetTransparency, the decal depth bias.
 // The lamps reaching the model (num_potential_lamps) add their light to the vertex colours first,
 // as the PC lit draw functions do (AddLampLight).
+// NOTE: [A] psx-pc: a quad is split along its points 1 - 3, as the PSX does (its prim order 0 1 3 2) and as
+// DrawClipFan splits an uncut one; the PC split along 0 - 2 moved the fold when the clipping began. The
+// folded quads of the trees are drawn by DrawSmoothPsxQuad (poly_smooth_quads).
 static void DrawPsxPoly(PSX_POLY *p, int clip)
 {
 	VERTEX scr[5];
@@ -688,6 +774,14 @@ static void DrawPsxPoly(PSX_POLY *p, int clip)
 	int flags;
 	int i;
 	int j;
+
+	if (poly_smooth_quads && p->n == 4 && p->textured && PsxUVFolds(p))
+	{
+		poly_smooth_quads = 0;
+		DrawSmoothPsxQuad(p, clip);
+		poly_smooth_quads = 1;
+		return;
+	}
 
 	if (num_potential_lamps)
 	{
@@ -761,21 +855,21 @@ static void DrawPsxPoly(PSX_POLY *p, int clip)
 
 	if (clip == 0)
 	{
-		SetPsxGlideVertex(&VertexA, p, 0, trans);
-
 		if (p->n == 3)
 		{
+			SetPsxGlideVertex(&VertexA, p, 0, trans);
 			SetPsxGlideVertex(&VertexB, p, 1, trans);
 			SetPsxGlideVertex(&VertexC, p, 2, trans);
 			DrawGlideTriangleABC();
 		}
 		else
 		{
-			SetPsxGlideVertex(&VertexB, p, 2, trans);
-			SetPsxGlideVertex(&VertexC, p, 1, trans);
+			SetPsxGlideVertex(&VertexA, p, 1, trans);
+			SetPsxGlideVertex(&VertexB, p, 3, trans);
+			SetPsxGlideVertex(&VertexC, p, 2, trans);
 			DrawGlideTriangleABC();
 
-			SetPsxGlideVertex(&VertexC, p, 3, trans);
+			SetPsxGlideVertex(&VertexC, p, 0, trans);
 			DrawGlideTriangleABC();
 		}
 	}
@@ -1301,14 +1395,8 @@ void DrawBuildingPoly(int clip)
 }
 
 //------------------------------------------------------------------------------------------
-// [A] psx-pc: the road and ground tiles (tile.c DrawTILES, Tile1x1, TileNxN, TilesPolyMode0-5,
-// Tiles_DrawFlatModel, Tiles_DrawFlatModelFT4, PlotBuildingModel)
-
-// the 4 quads of the 3x3 grid: byte k is 2 * grid index (corners 0, 1, 3, 2) (tile.c 0x86F20)
-static const unsigned int tile_quad_indices[4] =
-{
-	0x08040200, 0x0A080602, 0x0E0C0804, 0x100E0A08
-};
+// [A] psx-pc: the road and ground tiles (tile.c DrawTILES, Tile1x1, TilesPolyMode0-4,
+// Tiles_DrawFlatModelFT4, PlotBuildingModel)
 
 // [A]
 // NOTE: [A] psx-pc: the tile colours of DrawTILES (scratchpad.plot.colours 0-2): 0 the textured
@@ -1345,56 +1433,8 @@ static unsigned int TileColour(int index)
 }
 
 // [A]
-// NOTE: [A] psx-pc: the 3x3 grid of a subdivision word (bits 0-15 the byte offset of 9 SVECTORs in
-// SubDivisionArrays, 16-31 that of their 9 uvs) as its 4 textured quads in 3D (TilesPolyMode5,
-// Tiles_DrawFlatModel); w0 the poly word of the texture. The grid points are model data, so the
-// quads are drawn as they are (not a screen-space split).
-static void DrawTileGrid(unsigned int subdiv, unsigned int w0, int clip)
-{
-	VERTEX grid[9];
-	SVECTOR *verts;
-	unsigned short *uv;
-	PSX_POLY p;
-	unsigned int k;
-	int corner[4];
-	int q;
-	int i;
-
-	verts = (SVECTOR *)(SubDivisionArrays + (subdiv & 0xFFFF));
-	uv = (unsigned short *)(SubDivisionArrays + (subdiv >> 16));
-
-	for (i = 0; i < 9; i++)
-		GetExtraVertex(&grid[i], &verts[i], clip);
-
-	for (q = 0; q < 4; q++)
-	{
-		k = tile_quad_indices[q];
-
-		// prim order k0 k1 k2 k3: the perimeter k0 k1 k3 k2
-		corner[0] = (k & 0x1E) >> 1;
-		corner[1] = ((k >> 8) & 0x1E) >> 1;
-		corner[3] = ((k >> 16) & 0x1E) >> 1;
-		corner[2] = (k >> 24) >> 1;
-
-		p.n = 4;
-		p.trans = 0;
-		p.decal = 0;
-		PsxPolyTexture(&p, w0);
-
-		for (i = 0; i < 4; i++)
-		{
-			p.v[i] = &grid[corner[i]];
-			SetPsxUV(&p, i, uv[corner[i]]);
-			SetPsxColour(&p, i, TileColour(0), 1.0f);
-		}
-
-		DrawPsxPoly(&p, clip);
-	}
-}
-
-// [A]
 // NOTE: [A] psx-pc: a tile polygon at polyblock drawn by its 3-bit mode (steps past it): near 0
-// the Tile1x1 / TileNxN polys (5 words, mode 2: 3), near 1 the PlotBuildingModel polys
+// the Tile1x1 polys (5 words, mode 2: 3), near 1 the PlotBuildingModel polys
 // (PolySizes of the type byte). Word 0 the texture (mode 2: byte 1 bit 0 the colour 1 or 2),
 // word 1 the vertex indices (prim order 0 3 1 2 for the FT4s: perimeter 0 1 2 3), word 2 uv0
 // uv1, word 3 uv2 uv3 (perimeter order):
@@ -1402,8 +1442,8 @@ static void DrawTileGrid(unsigned int subdiv, unsigned int w0, int clip)
 // - 1, 3 FT4 drawn over the ground (tiles_ot[2]: a decal);
 // - 2 F4 in colour 1 / 2, a decal;
 // - 4 FT4 back-face culled (NormalClip of vertices 0 1 2 >= 0; PlotBuildingModel tests the 4x1
-//   mesh points 0 1 2, here the same corners);
-// - 5 the 3x3 grid of the next subdivision word (poly_tile_subdiv), the texture of word 0.
+//   mesh points 0 1 2, here the same corners).
+// The 3x3 grids (mode 5, TileNxN) are not drawn: see object.c DrawTileModel.
 void DrawTilePoly(int mode, int near_tile, int clip)
 {
 	void (*rotate)(VERTEX *);
@@ -1423,13 +1463,7 @@ void DrawTilePoly(int mode, int near_tile, int clip)
 	else
 		polyblock += 5 * 4;
 
-	if (mode == 5)
-	{
-		DrawTileGrid(*poly_tile_subdiv++, w[0], clip);
-		return;
-	}
-
-	if (mode > 5)
+	if (mode > 4)
 		return;
 
 	p.n = 4;
@@ -1462,14 +1496,6 @@ void DrawTilePoly(int mode, int near_tile, int clip)
 	}
 
 	DrawPsxPoly(&p, clip);
-}
-
-// [A]
-// NOTE: [A] psx-pc: a flat tile model (shape_flags 0x20) near: the 3x3 grid of its first
-// subdivision word (word 0x2C, Tiles_DrawFlatModel)
-void DrawTileFlatModel(MODEL *model, int clip)
-{
-	DrawTileGrid(((unsigned int *)(model + 1))[2], *(unsigned int *)model->poly_block, clip);
 }
 
 // [A]
@@ -1946,7 +1972,6 @@ void DrawPsxViewPoly(int n, VECTOR4 *view, unsigned int *uv, unsigned int rgb, i
 	float scale;
 	char old_clipping;
 	int clip;
-	int iz;
 	int i;
 
 	clip = 0;
@@ -1989,14 +2014,7 @@ void DrawPsxViewPoly(int n, VECTOR4 *view, unsigned int *uv, unsigned int rgb, i
 			vt[i].ty = view[i].vy;
 			vt[i].vz = view[i].vz;
 
-			iz = (int)view[i].vz;
-
-			if (iz < 0)
-				iz = 0;
-			else if (iz >= OOZ_TABLE_SIZE)
-				iz = OOZ_TABLE_SIZE - 1;
-
-			vt[i].oow = ooz_table[iz];
+			vt[i].oow = GetOOZ(view[i].vz);
 
 			scale = vt[i].oow * DIST;
 			vt[i].vx = vt[i].tx * scale + screen_xmid - VERTEX_SNAPPER;

@@ -30,6 +30,8 @@ IMATRIX *IRotMatrixX(int r, IMATRIX *m);
 IMATRIX *IRotMatrixY(int r, IMATRIX *m);
 IMATRIX *IRotMatrixZ(int r, IMATRIX *m);
 void ISetRotMatrix(IMATRIX *m);
+void ISaveGteMatrix(IMATRIX *m);
+void IRestoreGteMatrix(const IMATRIX *m);
 void ISetTransVector(int x, int y, int z);
 void ISetTransMatrix(IMATRIX *m);
 void IRotTrans(SVECTOR *v, IVECTOR *out);

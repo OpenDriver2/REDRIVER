@@ -28,6 +28,7 @@ int LowDetailColour2;				/* 0x97150 */
    src_rebuild/psx/game/tile.c. */
 
 // [0x298b0] [D]
+// NOTE: psx-pc: the 3x3 grids of the tiles are not drawn (object.c DrawTileModel)
 void ProcessSubDivisionLump(char *lump_ptr)
 {
 	SubDivisionArrays = lump_ptr;

@@ -516,6 +516,27 @@ void ISetRotMatrix(IMATRIX *m)
 }
 
 // [A]
+// NOTE: psx-pc: PsyQ ReadRotMatrix and back: the current rotation and translation kept around a drawing that may load
+// others (the rear view mirror)
+void ISaveGteMatrix(IMATRIX *m)
+{
+	*m = gteRot;
+	m->t[0] = gteTrans[0];
+	m->t[1] = gteTrans[1];
+	m->t[2] = gteTrans[2];
+}
+
+// [A]
+// NOTE: psx-pc: see ISaveGteMatrix
+void IRestoreGteMatrix(const IMATRIX *m)
+{
+	gteRot = *m;
+	gteTrans[0] = m->t[0];
+	gteTrans[1] = m->t[1];
+	gteTrans[2] = m->t[2];
+}
+
+// [A]
 // NOTE: gte_ldtr: the current translation.
 void ISetTransVector(int x, int y, int z)
 {
@@ -624,7 +645,6 @@ IVECTOR *ApplyRotMatrixLV(IVECTOR *v0, IVECTOR *v1)
    the step keeps the integer functions above. */
 
 static float px;		// the PC file's statics
-static int iz;
 
 // [0x52a2fc] [D]
 // c = a * b (rotation parts)
@@ -706,8 +726,8 @@ void VertexRotate(VERTEX *v)
 // [0x52a918] [D] [A]
 // VertexRotate into tx / ty / vz, then the perspective projection into vx / vy (Glide: the
 // screen position plus VERTEX_SNAPPER, taken off here again; see ResetViewport).
-// NOTE: [A] psx-pc: the table index is kept within ooz_table (the PC reads past it for a z beyond
-// OOZ_TABLE_SIZE or below 0; the callers clip such polygons, the vertex is still made).
+// NOTE: [A] psx-pc: 1 / z of the exact z, kept within ooz_table (GetOOZ); the PC took the whole z and read past
+// the table for a z beyond OOZ_TABLE_SIZE or below 0.
 void VertexRotatePers(VERTEX *v)
 {
 	MATRIX *m;
@@ -726,17 +746,10 @@ void VertexRotatePers(VERTEX *v)
 	v->ty = x * m->m[0][1] + y * m->m[1][1] + z * m->m[2][1] + y_trans;
 	z = x * m->m[0][2] + y * m->m[1][2] + z * m->m[2][2] + z_trans;
 
-	iz = (int)z;
-
-	if (iz < 0)
-		iz = 0;
-	else if (iz >= OOZ_TABLE_SIZE)
-		iz = OOZ_TABLE_SIZE - 1;
-
 	v->vz = z;
 	v->computed = current_vertex_computed_value;
 
-	v->oow = ooz_table[iz];
+	v->oow = GetOOZ(z);
 
 	scale = v->oow * DIST;
 	px = v->tx * scale;

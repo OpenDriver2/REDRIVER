@@ -691,14 +691,22 @@ void RenderGame(void)
 // NOTE: [A] psx-pc: VSync(0) is WaitFrame (hosttime.c); DrawSync(0) left out (the PC drawing has
 // no queue). Used by the pause menu loop (ShowPauseMenu).
 // NOTE: [A] psx-pc: the effects RenderGame adds go to the PC effects list (debris.c), which the
-// game loop draws at the end of HandleDebris; here it is drawn after RenderGame (the PSX drew
-// them through the OT of the frame).
+// game loop draws at the end of HandleDebris. The PSX did not call HandleDebris here, so the smoke, the
+// debris, the leaves and the birds were gone in the pause menu and the fades; here it is called paused:
+// it draws them where they are (pauseflag is 0 already in the last frame of the menu).
 int DrawGame(void)
 {
+	int oldPause;
+
 	SwapDrawBuffers();
 	ReadInput();
 	RenderGame();
-	DisplayEffects();
+
+	oldPause = pauseflag;
+	pauseflag = 1;
+	HandleDebris();
+	pauseflag = oldPause;
+
 	DrawRearViewMirror();		/* [A] psx-pc: the PC mirror over the frame (game/mirror.c) */
 	FadeGameScreen(0, 8);
 

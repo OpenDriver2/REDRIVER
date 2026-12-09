@@ -296,7 +296,9 @@ static void AddMiamiTrafficLights(CELL_OBJECT *cop, int angle, int redX, int amb
 	}
 }
 
-// [0x52CDC] [D]
+// [0x52CDC] [D] [A]
+// NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) the lights only, not the objects that change the game
+// (the garage door, the guitar, the manhole, the burning drum)
 void animate_object(CELL_OBJECT *cop, int type)
 {
 	int angle;
@@ -330,10 +332,12 @@ void animate_object(CELL_OBJECT *cop, int type)
 						AddLightEffect(cop, -600, -1450, 0);
 					break;
 				case 5:
-					setup_garage_door(cop);
+					if (!poly_mirror_view)
+						setup_garage_door(cop);
 					break;
 				case 6:
-					setup_guitar(cop);
+					if (!poly_mirror_view)
+						setup_guitar(cop);
 					break;
 			}
 			break;
@@ -406,10 +410,12 @@ void animate_object(CELL_OBJECT *cop, int type)
 						AddSmallStreetLight(cop, 0, -1170, 0, 0);
 					break;
 				case 5:
-					AddManhole(cop);
+					if (!poly_mirror_view)
+						AddManhole(cop);
 					break;
 				case 6:
-					AddBurningDrum(cop);
+					if (!poly_mirror_view)
+						AddBurningDrum(cop);
 					break;
 			}
 			break;
@@ -778,7 +784,7 @@ static void AnimObjectLamp(CELL_OBJECT *cop, int type)
 // [A]
 // NOTE: [A] psx-pc: the lamps of a cell object at night: an animated object as DrawAnimatingObject
 // finds it (its internal id, every match), its lamp posts by AnimObjectLamp. Called by the PC map
-// walks (draw.c DrawMap, DrawMirrorMap) for each object they meet, so the lamps do not depend on
+// walk (draw.c DrawMap, also of the mirror) for each object they meet, so the lamps do not depend on
 // the PSX window and frustum (MapPsxObject) that the PSX lights (AddSmallStreetLight) are made in.
 void AddAnimObjectLamps(CELL_OBJECT *cop)
 {
