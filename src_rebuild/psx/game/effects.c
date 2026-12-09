@@ -24,6 +24,7 @@
 #define SPLASH_MAX_DENSITY		31		/* (gRainCount + gSnowCount) / 4 is capped ... */
 #define SPLASH_MAX_RATE			90		/* ... to this rate */
 #define SPLASH_SIZE				12
+#define SPLASH_RAND(seed)		((seed) * 0x19660Du + 0x3C6EF35Fu)	/* LCG step, as REDRIVER2 RAND */
 
 /* light reflections */
 #define REFLECTION_MIN_WETNESS	10
@@ -70,7 +71,7 @@ void DrawRainDrops(void)
 	DB *db;
 	int count;
 	int bright;
-	unsigned char col;
+	unsigned int col;
 	int oldxy;
 	int z;
 	SVECTOR pos;
@@ -92,7 +93,9 @@ void DrawRainDrops(void)
 	if (gNight != 0)
 		bright -= RAIN_NIGHT_DIM;
 
-	col = bright >> 1;
+	/* the original builds one colour word; a level above 255 spills into the next bytes */
+	col = (bright >> 1) | ((bright >> 1) << 8);
+	col |= col << 16;
 
 	if (NoRainIndoors == 0)
 		DisplaySplashes();
@@ -128,13 +131,13 @@ void DrawRainDrops(void)
 		poly->g0 = 0;
 		poly->b0 = 0;
 		poly->r1 = col;
-		poly->g1 = col;
-		poly->b1 = col;
-		poly->p1 = col;
+		poly->g1 = col >> 8;
+		poly->b1 = col >> 16;
+		poly->p1 = col >> 24;
 		poly->r2 = col;
-		poly->g2 = col;
-		poly->b2 = col;
-		poly->p2 = col;
+		poly->g2 = col >> 8;
+		poly->b2 = col >> 16;
+		poly->p2 = col >> 24;
 
 		poly->x0 = RainPtr->oldposition.vx;
 		poly->y0 = RainPtr->oldposition.vy;
@@ -304,7 +307,7 @@ void DrawSnow(void)
 		gte_rtps();
 
 		db = current;
-		addPrim(&db->ot[(unsigned int)z >> 3], poly);
+		addPrim(&db->ot[z >> 3], poly);
 		db->primptr += sizeof(POLY_FT4);
 
 		poly->r0 = col;
@@ -325,6 +328,7 @@ void DisplaySplashes(void)
 	int count;
 	int angle;
 	int a, b;
+	unsigned int seed;
 	VECTOR pos;
 	VECTOR v1;
 	VECTOR v2;
@@ -366,9 +370,10 @@ void DisplaySplashes(void)
 
 	for (count = FIXEDH(rate); count != 0; count--)
 	{
-		a = (int)(26125u * (unsigned int)splashRandomSeed - 3233u) >> 4;
-		splashRandomSeed = 1664525u * (1664525u * (unsigned int)splashRandomSeed + 1013904223u) + 1013904223u;
-		b = (splashRandomSeed >> 14) & 0xFFF;
+		seed = SPLASH_RAND((unsigned int)splashRandomSeed);
+		a = (seed >> 4) & 0xFFF;
+		splashRandomSeed = SPLASH_RAND(seed);
+		b = ((unsigned int)splashRandomSeed >> 14) & 0xFFF;
 
 		position.vx = FIXED_ROUND(v1.vx * a + v2.vx * b);
 		position.vy = FIXED_ROUND(v1.vy * a + v2.vy * b) + pos.vy;
@@ -452,7 +457,7 @@ char *DisplayLightReflections(VECTOR *position, CVECTOR *colour, short size, uns
 	poly->b0 = colour->b >> 3;
 
 	db = current;
-	addPrim(&db->ot[(unsigned int)z >> 4], poly);
+	addPrim(&db->ot[z >> 4], poly);
 	db->primptr += sizeof(POLY_FT4);
 
 	gte_stsxy3(&poly->x1, &poly->x2, &poly->x3);

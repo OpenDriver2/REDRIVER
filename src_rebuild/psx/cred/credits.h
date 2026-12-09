@@ -2,9 +2,8 @@
 #ifndef DR_CRED_CREDITS_H
 #define DR_CRED_CREDITS_H
 
-extern TEXTURE_DETAILS credits_reflec_tex;                                      /* 0x1A3828 */
-extern TEXTURE_DETAILS credits_gt_tex;                                          /* 0x1A3836 */
-extern TEXTURE_DETAILS credits_dlogo_tex;                                       /* 0x1A3850 */
+extern TEXTURE_DETAILS credits_logo_textures[2];                                /* 0x1B3828 */
+extern TEXTURE_DETAILS credits_background_texture;                              /* 0x1B3850 */
 
 void InitCredits(void);                                                         /* 0x1A06B8 */
 void CreditsDCTOutCallback(void);                                               /* 0x1A088C */

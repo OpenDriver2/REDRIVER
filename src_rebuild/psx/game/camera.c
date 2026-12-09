@@ -581,14 +581,22 @@ void RunFlyBy(void)
 	camera_angle.vz = flyby_angle.vz & 0xFFF;
 }
 
-// [0x6dd3c] [D]
+// [0x6dd3c] [D] [A]
 // NOTE: loads FB\<mission / 10>\FB<mission>.FB: the point count (a byte), then the positions and
 // the angles as 16-byte records; cameraview 5 and the bars. Started from ExecuteMissionScript.
+// NOTE: [A] host build: when the file is missing (missions without a fly-by file whose script
+// still has DMS_COM_FLYBY, e.g. 50), skip the fly-by as DMS_NO_FLYBY_MISSION does (CurrentGameMode 5)
+// and keep the camera. The original builds the path from whatever lies in _other_buffer; the
+// camera leaves the map and DoWeather reads a NULL modelpointers entry (harmless on the PSX).
 void InitialiseFlyBy(int mission)
 {
 	u_long *data;
 	int i;
 	char name[32];
+#ifndef PSX
+	int oldTrackingCar = tracking_car;
+	int oldCameraview = cameraview;
+#endif
 
 	data = (u_long *)(_other_buffer + 4);
 	FBnumPoints = 0;
@@ -596,7 +604,17 @@ void InitialiseFlyBy(int mission)
 	tracking_car = 0;
 	cameraview = 5;
 	sprintf(name, "FB\\%d\\FB%d.FB", mission / 10, mission);
+#ifndef PSX
+	if (Loadfile(name, _other_buffer) <= 0)
+	{
+		tracking_car = oldTrackingCar;
+		cameraview = oldCameraview;
+		CurrentGameMode = 5;
+		return;
+	}
+#else
 	Loadfile(name, _other_buffer);
+#endif
 	FBnumPoints = *(unsigned char *)_other_buffer;
 	for (i = 0; i < FBnumPoints; i++, data += 4)
 	{

@@ -94,6 +94,7 @@ DR_SIZE(SCRATCHPAD, 1024);
 /* ---- end of IDB types ---- */
 
 extern char *LevelFiles[8];                                                     /* 0x86EC0 */
+extern char *PaletteFiles[8];                                                   /* 0x86EE0 */
 extern char *DataFiles[4];                                                      /* 0x8AAFC */
 extern DRAW_MODE draw_mode_pal;                                                 /* 0x8AB8C */
 extern DRAW_MODE draw_mode_ntsc;                                                /* 0x8AB9C */
@@ -121,6 +122,7 @@ void SetupDrawBuffer(void);                                                     
 void data_ready(void);                                                          /* 0x5167C */
 void CopyFrameBuffer(void);                                                     /* 0x5B70C */
 /* ---- hand-written, kept by gen_headers.py ---- */
+void readsectors(char *addr, int sector, int nsectors);	/* [A] loadsectors without ShowLoading */
 
 /* Shared buffers: fixed PSX RAM areas (see the IDB comment at 0xD0200).
    PSX: the pointers hold the original addresses (game/main.c).

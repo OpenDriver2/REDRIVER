@@ -1,6 +1,6 @@
 #include "driver.h"
 /* Driver 1 PSX - the pedestrian motion capture lumps and the pedestrian drawing.
-   IDA folder: GAME\MOTION_C.C, addresses 0x5D89C-0x5EEB0.
+   IDA folder: GAME\MOTION_C.C, addresses 0x5D89C-0x5DBDC.
    A pedestrian is a skeleton of packed bones (one motion lump per animation), drawn as one
    textured quad per body part between two bones, plus a head model when close. */
 
@@ -8,7 +8,6 @@
 
 #include "../dr_types.h"
 #include "../stubs.h"		// RoundShadow is not translated yet
-
 
 /* The motion lump: [0] frame count, [1] frame step (motionLumpFlags), [2] bone count,
    [4..] a short offset per frame to its packed bones (one word per bone: x 11 bits,
@@ -24,6 +23,11 @@
 #define PED_SHADOW_Y		30			/* the shadow height above the position */
 #define PED_SHADOW_SIZE		80			/* the shadow grows to 95 and back with the walk */
 #define PED_TEX_PAL_UPPER	25			/* texPal: the upper pallet nibble (the jeans), else the lower */
+
+/* Data in address order. */
+unsigned char motionLumpFlags[MAX_MOTION_CAPTURES] = { 1, 1, 2, 1, 1, 0, 0, 0 };	/* 0x8B704 */
+CVECTOR ped_shadow_colour = { 48, 48, 48, 0 };			/* 0x96E48 */
+char *MotionCaptureData[MAX_MOTION_CAPTURES];			/* 0xC015C */
 
 // [A] NOTE: the original inlines this three times (body, head and the head's neck tilt).
 // The rotation matrix from the angles a (y axis), b and c; every product is rounded.
@@ -75,9 +79,6 @@ static MATRIX *PedDirMatrix(PEDESTRIAN *pPed, MATRIX *m)
 	return &matrixtable[(pPed->dir.vy & 0xFC0) >> 6];
 }
 
-unsigned char motionLumpFlags[MAX_MOTION_CAPTURES] = { 1, 1, 2, 1, 1, 0, 0, 0 };
-char *MotionCaptureData[MAX_MOTION_CAPTURES];
-CVECTOR ped_shadow_colour = { 48, 48, 48, 0 };
 
 // [0x5D89C] [D]
 char *ProcessMotionLump(char *lumpPtr, int lumpSize)

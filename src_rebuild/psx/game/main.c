@@ -8,29 +8,23 @@
 #include "../dr_types.h"
 #include "../utils/debugoverlay.h"
 
-/* NOTE: the PSX tree has no shared header for game structs yet. These are minimal
-   file-local layouts: the fields used here sit at the verified IDA offsets; the
-   padding keeps array strides/sizes identical. The full layouts live in psx/types/
-   (game.h, pad.h) and should be moved into a shared header when other game files
-   are translated - see psx/agents_game_main/report.md. */
+#define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
 
-
-
-
-
-/* NOTE: the raw pad bits are named CAR_PAD in psx/types/game.h; only the two
-   constants used below are repeated here. */
-/* Extern data - owned by other files (the PSX IDB has no @file marks; ownership
-   is inferred from the main user/subsystem, see report.md). Addresses are kept
-   for audit. */
-
-/* Global state owned by GAME\MAIN.C, in address order. */
+/* Data in address order. HitLeadCar (0x97088) is defined in mission/dms.c too. */
+int gFirstFrontendLoad = 1;				/* 0x967C0 */
+int gTrainingLessonPassed;				/* 0x967CC */
+int gShowMap;							/* 0x967E8 */
+int gPlayerCopCar;						/* 0x96840 */
+int gPlayerDrove;						/* 0x96848 */
+int pauseflag;							/* 0x9687C */
+unsigned char gHideHud;					/* 0x96896 */
+int gPlayerUpsideDown;					/* 0x96920 */
 int gSirenSoundTimer = 0;				/* 0x96FE4 */
 int num_active_cars;					/* 0x97030 */
-CAR_PAD t0_18;							/* 0x9705C */
-char t1_19;								/* 0x97060 */
-char t2_20;								/* 0x97061 */
-void *oldsp_21;							/* 0x97064 */
+static unsigned int t0_18;				/* 0x9705C, static of StepSim */
+static char t1_19;						/* 0x97060, static of StepSim */
+static char t2_20;						/* 0x97061, static of StepSim */
+static void *oldsp_21;					/* 0x97064, static of StepSim */
 int gHudEnabled;						/* 0x97074 */
 int car_models_lump;					/* 0x97078 */
 int gPlayerSirenOn;						/* 0x97080 */
@@ -41,7 +35,7 @@ int game_over;							/* 0x9709C */
 char gPlayerSteer;						/* 0x970A0 */
 int gLoadedOverlay;						/* 0x970A4 */
 int gLoadedMotionCapture;				/* 0x970D0 */
-int CameraCnt;							/* 0x970D8, IDA types it as char[4]; all accesses are words */
+int CameraCnt;							/* 0x970D8 */
 int scr_z;								/* 0x970E4 */
 int gDoCrates;							/* 0x970EC */
 char *palette_lump;						/* 0x970F0 */
@@ -52,23 +46,15 @@ int DawnCount;							/* 0x97118 */
 int saved_leadcar_pos;					/* 0x9711C */
 unsigned short controller_bits;			/* 0x97124 */
 int SpoolLumpOffset;					/* 0x9722C */
-int dword_9743C;						/* 0x9743C, write-only in the IDB, kept unnamed */
+int dword_9743C;						/* 0x9743C, only written (InitGameVariables) */
 int FrameCnt;							/* 0x97534 */
 char *texturename_buffer;				/* 0x97568 */
 char *modelname_buffer;					/* 0x975A8 */
 int *ReplayParameterPtr;				/* 0x97668 */
 SEATED_PEDESTRIANS *seated_pedestrian;	/* 0x976CC */
-int CopsAllowed;						/* 0x976F8 */
 int gDoDusk;							/* 0x977A4 */
 int gDoDawn;							/* 0x977A8 */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int gFirstFrontendLoad = 1;	/* 0x967C0 */
-int gPlayerCopCar;	/* 0x96840 */
-int gPlayerDrove;	/* 0x96848 */
-unsigned char gHideHud;	/* 0x96896 */
-int gPlayerUpsideDown;	/* 0x96920 */
-VECTOR leadcar_pos;	/* 0xA1AF0 */
+VECTOR leadcar_pos;						/* 0xA1AF0 */
 
 // [0x22344] [D]
 void ProcessLumps(char *lump_ptr)
@@ -160,7 +146,9 @@ void ProcessLumps(char *lump_ptr)
 	}
 }
 
-// [0x2258c] [D]
+// [0x2258c] [D] [A]
+// NOTE: [A] with USE_PC_FILESYSTEM the level file name is set first for loadsectorsPC, as
+// REDRIVER2 does.
 void LoadGameLevel(void)
 {
 	int sector;
@@ -211,10 +199,10 @@ void LoadGameLevel(void)
 	ReportMode(1);
 }
 
-// [0x230b0] [D]
+// [0x230b0] [D] [A]
+// NOTE: [A] the host build calls StepDump at the end (-stepdump).
 void StepSim(void)
 {
-	unsigned int oldsp;
 	CAR_DATA *cp;
 
 	if (gDoDawn || gDoDusk)
@@ -226,7 +214,7 @@ void StepSim(void)
 	if (NoPlayerControl && *ReplayParameterPtr - 2 < CameraCnt)
 		pauseflag = 1;
 
-	oldsp = SetSp((unsigned int)&scratchpad.raw[1000]);
+	oldsp_21 = (void *)SetSp((unsigned int)&scratchpad.raw[STEPSIM_STACK_SCRATCH]);
 
 	if (NoPlayerControl)
 	{
@@ -305,7 +293,7 @@ void StepSim(void)
 	if (GameLevel != 6 && GameLevel != 2)
 		CheckPlayerMiscFelonies();
 	ROADS_ControlTrafficLights();
-	SetSp(oldsp);
+	SetSp((unsigned int)oldsp_21);
 	++CameraCnt;
 
 	if (car_data[0].where.m[1][1] >= 100)
@@ -341,10 +329,15 @@ void StepSim(void)
 		leadcar_pos.vz = cp->location.vz;
 		leadcar_pos.pad = cp->location.pad;
 	}
+
+#ifndef PSX
+	StepDump();		// [A] the step check (stepdump.c)
+#endif
 }
 
 // [0x244B0] [D]
-// NOTE: empty; StartOfMotelFrame calls it after DrawMapPSX. IDB name kept.
+// NOTE: empty; StartOfMotelFrame (flat overlay) calls it after DrawMapPSX. IDB name kept. It lies
+// in the main executable, so not in FLAT.C; GAME/MAIN.C is a guess.
 void nullsub_12(void)
 {
 }

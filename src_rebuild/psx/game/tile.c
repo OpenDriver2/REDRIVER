@@ -9,19 +9,62 @@
 
 #include "../dr_types.h"
 
-/* NOTE: file-local PsyQ layouts; see report.md for the shared-type proposal. */
+/* Data owned by this file: the IDB types and initial values, in address order. */
 
-/* Extern data - owned by other files. */
+/* the 4 quads of the 3x3 grid: byte k is 2 * grid index (corners 0, 1, 3, 2) */
+/* 0x86F20 */
+unsigned int tiles_quad_indices[4] =
+{
+	0x08040200, 0x0A080602, 0x0E0C0804, 0x100E0A08
+};
 
-/* Global state owned by GAME\TILE.C, in address order. */
-int LowDetailColour;				/* 0x97138 */
-unsigned short *Low2HighDetailTable;/* 0x9713C */
-unsigned short *Low2LowerDetailTable;/* 0x97140 */
-char *SubDivisionArrays;			/* 0x9714C */
-int LowDetailColour2;				/* 0x97150 */
+/* where the mesh points go in mesh_vertices, 5 indices of 5 bits per row */
+/* 0x89030 */
+unsigned int mesh_vertex_order_x4[5] =
+{
+	0x00730C20, 0x008490A2, 0x00B5320F, 0x01573632, 0x016BE293
+};
 
+/* 0x89044 */
+unsigned int mesh_vertex_order_x1[2] =
+{
+	0x00730C20, 0x00221509
+};
 
-/* Extern functions. */
+/* the quads of the meshes, 4 indices per byte (corners 0, 1, 3, 2) */
+/* 0x8904C */
+unsigned int mesh_quad_indices_x1[4] =
+{
+	0x04020100, 0x05040301, 0x08050603, 0x09080706
+};
+
+/* 0x8905C */
+unsigned int mesh_quad_indices_x4[16] =
+{
+	0x05020100, 0x04050301, 0x09040603, 0x08090706, 0x100F0502, 0x0C100405, 0x0A0C0904, 0x0B0A0809,
+	0x1112100F, 0x0D110C10, 0x0E0D0A0C, 0x150E0B0A, 0x14131112, 0x18140D11, 0x17180E0D, 0x1617150E
+};
+
+/* the mesh views of the scratchpad (MESH_PLOT): the MakeMesh / DrawMesh / clip functions reach
+   them through these pointers, which nothing writes */
+DVECTOR *mesh_screen_ptr = scratchpad.mesh.screen;						/* 0x96938: scratch 0x5C */
+DVECTOR *mesh_screen_ptr_alias = scratchpad.mesh.screen;				/* 0x9693C: scratch 0x5C */
+unsigned char *mesh_uv_ptr = scratchpad.mesh.uv[0];						/* 0x96940: scratch 0xC0 */
+short *mesh_depth_ptr = scratchpad.mesh.depth;							/* 0x96944: scratch 0xF2 */
+DVECTOR *mesh_clip_xy_ptr = scratchpad.mesh.clip_quad;					/* 0x96948: scratch 0x124 */
+unsigned char *mesh_clip_uv_ptr = scratchpad.mesh.clip_uv[0];			/* 0x9694C: scratch 0x134 */
+unsigned int *mesh_clip_colour_ptr = &scratchpad.mesh.clip_colour;		/* 0x96950: scratch 0x1F0 */
+unsigned int mesh_clut;					/* 0x97130: clut << 16 */
+unsigned int mesh_tpage;				/* 0x97134: tpage << 16 */
+int LowDetailColour;					/* 0x97138 */
+unsigned short *Low2HighDetailTable;	/* 0x9713C */
+unsigned short *Low2LowerDetailTable;	/* 0x97140 */
+char *SubDivisionArrays;				/* 0x9714C */
+int LowDetailColour2;					/* 0x97150 */
+unsigned int *mesh_prim_link;			/* 0x97154 */
+int mesh_clip_count;					/* 0x97158 */
+MVERTEX mesh_vertices[25];				/* 0xA1B00 */
+unsigned int mesh_clipped_verts[12];	/* 0xA1BC8: 6 clipped points, see MESH_CLIP_VERT */
 
 /* ---- Road and ground tiles (DrawTILES -> Tiles_* / PlotBuildingModel) ---------------------
    Far tiles (beyond building_near_dist) go through the Tile1x1 asm: every poly is
@@ -40,10 +83,11 @@ int LowDetailColour2;				/* 0x97150 */
    of TilesPolyMode5 and Tiles_DrawFlatModel at scratch 0xE0 and its uvs at 0xCC, so as in the
    original the grid overwrites the screen xy of vertices 28-41.
 
-   NOTE: the original links the prims to OT list heads it copies into scratch (ot_save[0..3])
-   and writes back after the model, which is the same as linking to the OT entries; here the
-   entries are tiles_ot[0..3], and prim_link of DrawMeshFT4 / DrawMeshF4 / DrawClippedMeshPoly
-   is one of them (the IDB type unsigned int * is kept). */
+   The original links the prims to OT list heads it copies into scratch (ot_save[0..3]) and
+   writes back after the model. NOTE: the heads are the OTTYPE tiles_ot_save[0..3] here (a
+   host OT entry is bigger than the scratch word), reached through tiles_ot[0..3]; prim_link of
+   DrawMeshFT4 / DrawMeshF4 / DrawClippedMeshPoly is one of them (the IDB type unsigned int *
+   is kept). */
 
 static char *tiles_prim;					/* $a1: primptr */
 static unsigned int *tiles_poly;			/* $a3: the current poly */
@@ -56,40 +100,13 @@ static unsigned int *tiles_grid_next;		/* $v0: where the next grid screen xy go 
 static unsigned int tiles_w[4];			/* $t2..$t5: the poly words of Tiles_LoadPolyTPage */
 static unsigned short tiles_tpage;		/* $t9 >> 16 after Tiles_GetTPageClut */
 static unsigned short tiles_clut;			/* $t8 >> 16 after Tiles_GetTPageClut */
-static OTTYPE *tiles_ot[4];				/* scratch 0..0xC: the OT entries of the tile */
+static OTTYPE tiles_ot_save[4];			/* scratch 0..0xC (ot_save): the OT list heads of the tile */
+static OTTYPE *tiles_ot[4];				/* &tiles_ot_save[0..3] */
 
 #define tiles_sxy		((unsigned int *)scratchpad.mesh.screen)		/* scratch 0x5C */
 #define tiles_grid	((unsigned int *)(scratchpad.raw + 0xE0))		/* scratch 0xE0: 3x3 grid xy */
 
-/* the 4 quads of the 3x3 grid: byte k is 2 * grid index (corners 0, 1, 3, 2) */
-static const unsigned int tiles_quad_indices[4] =		/* 0x86F20 */
-{
-	0x08040200, 0x0A080602, 0x0E0C0804, 0x100E0A08
-};
-
-/* where the mesh points go in mesh_vertices, 5 indices of 5 bits per row */
-static const unsigned int mesh_vertex_order_x4[5] =	/* 0x89030 */
-{
-	0x00730C20, 0x008490A2, 0x00B5320F, 0x01573632, 0x016BE293
-};
-
-static const unsigned int mesh_vertex_order_x1[2] =	/* 0x89044 */
-{
-	0x00730C20, 0x00221509
-};
-
-/* the quads of the meshes, 4 indices per byte (corners 0, 1, 3, 2) */
-static const unsigned int mesh_quad_indices_x1[4] =	/* 0x8904C */
-{
-	0x04020100, 0x05040301, 0x08050603, 0x09080706
-};
-
-static const unsigned int mesh_quad_indices_x4[16] =	/* 0x8905C */
-{
-	0x05020100, 0x04050301, 0x09040603, 0x08090706, 0x100F0502, 0x0C100405, 0x0A0C0904, 0x0B0A0809,
-	0x1112100F, 0x0D110C10, 0x0E0D0A0C, 0x150E0B0A, 0x14131112, 0x18140D11, 0x17180E0D, 0x1617150E
-};
-
+/* a clipped point of mesh_clipped_verts: two words, the screen xy and the uv */
 typedef struct
 {
 	short x, y;
@@ -97,19 +114,7 @@ typedef struct
 	unsigned short pad;
 } MESH_CLIP_VERT;
 
-static MVERTEX mesh_vertices[25];			/* 0xA1B00 */
-static MESH_CLIP_VERT mesh_clipped_verts[6];	/* 0xA1BC8 */
-static int mesh_clip_count;					/* 0x97158 */
-static unsigned int *mesh_prim_link;		/* 0x97154 */
-static unsigned int mesh_tpage;				/* 0x97134: tpage << 16 */
-static unsigned int mesh_clut;				/* 0x97130: clut << 16 */
-
-// [0x26878] [D] [A]
-// NOTE: [A] asm fragment: the next 3 subdivision vertices into V0-V2 (the caller starts rtpt).
-void Tiles_LoadVerts(void)
-{
-	gte_ldv3(&tiles_sub_verts[0], &tiles_sub_verts[1], &tiles_sub_verts[2]);
-}
+#define mesh_clipped	((MESH_CLIP_VERT *)mesh_clipped_verts)
 
 // [0x2686C] [D] [A]
 // NOTE: [A] asm fragment: SXY0-2 to the grid, then Tiles_LoadVerts.
@@ -119,13 +124,11 @@ void Tiles_StoreSXYLoadVerts(void)
 	Tiles_LoadVerts();
 }
 
-// [0x268D8] [D] [A]
-// NOTE: [A] asm fragment: the next 3 model vertices through rtpt.
-void Tiles_LoadVertsNext(void)
+// [0x26878] [D] [A]
+// NOTE: [A] asm fragment: the next 3 subdivision vertices into V0-V2 (the caller starts rtpt).
+void Tiles_LoadVerts(void)
 {
-	gte_ldv3(&tiles_verts[0], &tiles_verts[1], &tiles_verts[2]);
-	tiles_verts += 3;
-	gte_rtpt();
+	gte_ldv3(&tiles_sub_verts[0], &tiles_sub_verts[1], &tiles_sub_verts[2]);
 }
 
 // [0x26894] [D] [A]
@@ -161,42 +164,14 @@ static void Tiles_StoreSXYNextIf(void)
 		Tiles_StoreSXYNext();
 }
 
-// [0x26B94] [D] [A]
-// NOTE: [A] asm fragment nothing calls: loads poly word 1 into $t2 and $t3.
-void Tiles_LoadPolyUV(void)
+// [0x268D8] [D] [A]
+// NOTE: [A] asm fragment: the next 3 model vertices through rtpt.
+void Tiles_LoadVertsNext(void)
 {
-	tiles_w[0] = tiles_poly[1];
-	tiles_w[1] = tiles_poly[1];
+	gte_ldv3(&tiles_verts[0], &tiles_verts[1], &tiles_verts[2]);
+	tiles_verts += 3;
+	gte_rtpt();
 }
-
-// [0x26BB8] [D] [A]
-// NOTE: [A] asm fragment: tpage and clut of the poly word in tiles_w[0] (as Tile_GetPolyTPage).
-void Tiles_GetTPageClut(void)
-{
-	int page = (tiles_w[0] >> 8) & 0xFF;
-
-	tiles_clut = texture_cluts[0][page * 32 + ((tiles_w[0] >> 16) & 0x7F)];
-	tiles_tpage = texture_pages[page];
-}
-
-// [0x26BA4] [D] [A]
-// NOTE: [A] asm fragment: poly words 0-3 into tiles_w, the next poly, then Tiles_GetTPageClut.
-void Tiles_LoadPolyTPage(void)
-{
-	tiles_w[0] = tiles_poly[0];
-	tiles_w[1] = tiles_poly[1];
-	tiles_w[2] = tiles_poly[2];
-	tiles_w[3] = tiles_poly[3];
-	tiles_poly += 5;
-	Tiles_GetTPageClut();
-}
-
-// [0x26BE8] [D] [A]
-// NOTE: [A] asm fragment: writes a POLY_FT4 from the registers ($s1-$s4, GTE RGB0-RES1); inline in
-// Tiles_WriteFT4 below.
-
-// [0x26C18] [D] [A]
-// NOTE: [A] asm fragment: writes a POLY_F4 from the registers; inline in TilesPolyMode2.
 
 // NOTE: [A] helper (Tiles_WritePolyFT4 with the OT link of its callers): xy and uv words of the
 // 4 corners in prim order; uv0 carries the clut, uv1 the tpage.
@@ -251,6 +226,104 @@ static void Tiles_SubdivGrid(void)
 	gte_rtpt();
 	gte_stsxy3(&tiles_grid_next[0], &tiles_grid_next[1], &tiles_grid_next[2]);
 }
+
+// [0x268FC] [D] [A]
+// NOTE: [A] asm: a flat model of one textured quad (vertices 0-3, drawn 0, 3, 1, 2) as one
+// POLY_FT4 linked to tiles_ot[0]; the caller adds the prim size. The original takes the OT
+// list offset in $a3 (0 from DrawTILES), not in the IDB prototype.
+void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
+{
+	unsigned int *w = (unsigned int *)poly;
+	unsigned int xy0, xy1, xy2;
+
+	gte_ldv3(&verts[0], &verts[1], &verts[2]);
+	gte_rtpt();
+	tiles_w[0] = w[0];
+	Tiles_GetTPageClut();
+	xy0 = MFC2(12);
+	xy1 = MFC2(13);
+	xy2 = MFC2(14);
+	gte_ldv0(&verts[3]);
+	gte_rtps();
+
+	tiles_prim = prim;
+	Tiles_WriteFT4(tiles_ot[0], scratchpad.plot.colours[0],
+				 xy0, (tiles_clut << 16) | (w[2] & 0xFFFF),
+				 MFC2(14), (tiles_tpage << 16) | (w[3] >> 16),
+				 xy1, w[2] >> 16,
+				 xy2, w[3]);
+}
+
+// [0x269D4] [D] [A]
+// NOTE: [A] asm: a flat model of one quad as the 3x3 grid of its first subdivision word into 4
+// POLY_FT4s, linked to the OT entry at scratch_offset (DrawTILES passes 0: tiles_ot[0]). The
+// original links the prims unmasked (the PSX ignores the top byte); addPrim here.
+char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
+{
+	OTTYPE *entry = tiles_ot[scratch_offset >> 2];
+	unsigned short *uv;
+	int q;
+
+	tiles_prim = prim;
+	uv = Tiles_SubdivSetup(((unsigned int *)(model + 1))[2]);
+	Tiles_SubdivGrid();
+	tiles_w[0] = *(unsigned int *)model->poly_block;
+	Tiles_GetTPageClut();
+
+	for (q = 0; q < 4; q++)
+	{
+		unsigned int k = tiles_quad_indices[q];
+		int k0 = (k & 0x1E) >> 1;
+		int k1 = ((k >> 8) & 0x1E) >> 1;
+		int k2 = ((k >> 16) & 0x1E) >> 1;
+		int k3 = (k >> 24) >> 1;
+
+		Tiles_WriteFT4(entry, scratchpad.plot.colours[0],
+					 tiles_grid[k0], uv[k0] | (tiles_clut << 16),
+					 tiles_grid[k1], uv[k1] | (tiles_tpage << 16),
+					 tiles_grid[k2], uv[k2],
+					 tiles_grid[k3], uv[k3]);
+	}
+
+	return tiles_prim;
+}
+
+// [0x26B94] [D] [A]
+// NOTE: [A] asm fragment nothing calls: loads poly word 1 into $t2 and $t3.
+void Tiles_LoadPolyUV(void)
+{
+	tiles_w[0] = tiles_poly[1];
+	tiles_w[1] = tiles_poly[1];
+}
+
+// [0x26BA4] [D] [A]
+// NOTE: [A] asm fragment: poly words 0-3 into tiles_w, the next poly, then Tiles_GetTPageClut.
+void Tiles_LoadPolyTPage(void)
+{
+	tiles_w[0] = tiles_poly[0];
+	tiles_w[1] = tiles_poly[1];
+	tiles_w[2] = tiles_poly[2];
+	tiles_w[3] = tiles_poly[3];
+	tiles_poly += 5;
+	Tiles_GetTPageClut();
+}
+
+// [0x26BB8] [D] [A]
+// NOTE: [A] asm fragment: tpage and clut of the poly word in tiles_w[0] (as Tile_GetPolyTPage).
+void Tiles_GetTPageClut(void)
+{
+	int page = (tiles_w[0] >> 8) & 0xFF;
+
+	tiles_clut = texture_cluts[0][page * 32 + ((tiles_w[0] >> 16) & 0x7F)];
+	tiles_tpage = texture_pages[page];
+}
+
+// [0x26BE8] [D] [A]
+// NOTE: [A] asm fragment: writes a POLY_FT4 from the registers ($s1-$s4, GTE RGB0-RES1); inline in
+// Tiles_WriteFT4 below.
+
+// [0x26C18] [D] [A]
+// NOTE: [A] asm fragment: writes a POLY_F4 from the registers; inline in TilesPolyMode2.
 
 // [0x26C38] [D] [A]
 // NOTE: [A] asm fragment: a flat textured quad subdivided as a 3x3 grid (from the next
@@ -445,69 +518,9 @@ char *TileNxN(MODEL *model, char *prim)
 	return Tiles_DrawModelModes(model, prim, ((unsigned int *)(model + 1))[1], TilesPolyMode5);
 }
 
-// [0x269D4] [D] [A]
-// NOTE: [A] asm: a flat model of one quad as the 3x3 grid of its first subdivision word into 4
-// POLY_FT4s, linked to the OT entry at scratch_offset (DrawTILES passes 0: tiles_ot[0]). The
-// original links the prims unmasked (the PSX ignores the top byte); addPrim here.
-char *Tiles_DrawFlatModel(MODEL *model, char *prim, int scratch_offset)
-{
-	OTTYPE *entry = tiles_ot[scratch_offset >> 2];
-	unsigned short *uv;
-	int q;
-
-	tiles_prim = prim;
-	uv = Tiles_SubdivSetup(((unsigned int *)(model + 1))[2]);
-	Tiles_SubdivGrid();
-	tiles_w[0] = *(unsigned int *)model->poly_block;
-	Tiles_GetTPageClut();
-
-	for (q = 0; q < 4; q++)
-	{
-		unsigned int k = tiles_quad_indices[q];
-		int k0 = (k & 0x1E) >> 1;
-		int k1 = ((k >> 8) & 0x1E) >> 1;
-		int k2 = ((k >> 16) & 0x1E) >> 1;
-		int k3 = (k >> 24) >> 1;
-
-		Tiles_WriteFT4(entry, scratchpad.plot.colours[0],
-					 tiles_grid[k0], uv[k0] | (tiles_clut << 16),
-					 tiles_grid[k1], uv[k1] | (tiles_tpage << 16),
-					 tiles_grid[k2], uv[k2],
-					 tiles_grid[k3], uv[k3]);
-	}
-
-	return tiles_prim;
-}
-
-// [0x268FC] [D] [A]
-// NOTE: [A] asm: a flat model of one textured quad (vertices 0-3, drawn 0, 3, 1, 2) as one
-// POLY_FT4 linked to tiles_ot[0]; the caller adds the prim size. The original takes the OT
-// list offset in $a3 (0 from DrawTILES), not in the IDB prototype.
-void Tiles_DrawFlatModelFT4(SVECTOR *verts, unsigned char *poly, char *prim)
-{
-	unsigned int *w = (unsigned int *)poly;
-	unsigned int xy0, xy1, xy2;
-
-	gte_ldv3(&verts[0], &verts[1], &verts[2]);
-	gte_rtpt();
-	tiles_w[0] = w[0];
-	Tiles_GetTPageClut();
-	xy0 = MFC2(12);
-	xy1 = MFC2(13);
-	xy2 = MFC2(14);
-	gte_ldv0(&verts[3]);
-	gte_rtps();
-
-	tiles_prim = prim;
-	Tiles_WriteFT4(tiles_ot[0], scratchpad.plot.colours[0],
-				 xy0, (tiles_clut << 16) | (w[2] & 0xFFFF),
-				 MFC2(14), (tiles_tpage << 16) | (w[3] >> 16),
-				 xy1, w[2] >> 16,
-				 xy2, w[3]);
-}
-
 // [0x270D4] [D]
-// NOTE: the OT entries are linked directly (see the section comment).
+// NOTE: the OT list heads are saved to tiles_ot_save instead of scratch 0..0xC (see the
+// section comment).
 void DrawTILES(int count)
 {
 	CELL_OBJECT *cop;
@@ -596,10 +609,15 @@ void DrawTILES(int count)
 			ot2 = 4222;
 		}
 
-		tiles_ot[0] = (OTTYPE *)getaddr(&current->ot[ot0 - 3]);
-		tiles_ot[1] = (OTTYPE *)getaddr(&current->ot[ot0 - 4]);
-		tiles_ot[2] = (OTTYPE *)getaddr(&current->ot[ot1]);
-		tiles_ot[3] = (OTTYPE *)getaddr(&current->ot[ot2]);
+		/* the list heads of the 4 OT entries (scratchpad ot_save[0..3] in the original) */
+		setaddr(&tiles_ot_save[0], getaddr(&current->ot[ot0 - 3]));
+		setaddr(&tiles_ot_save[1], getaddr(&current->ot[ot0 - 4]));
+		setaddr(&tiles_ot_save[2], getaddr(&current->ot[ot1]));
+		setaddr(&tiles_ot_save[3], getaddr(&current->ot[ot2]));
+		tiles_ot[0] = &tiles_ot_save[0];
+		tiles_ot[1] = &tiles_ot_save[1];
+		tiles_ot[2] = &tiles_ot_save[2];
+		tiles_ot[3] = &tiles_ot_save[3];
 
 		if (z > building_near_dist)
 		{
@@ -632,6 +650,13 @@ void DrawTILES(int count)
 			else
 				current->primptr = TileNxN(model, current->primptr);
 		}
+
+		/* the heads back to the OT entries; when two of them are the same entry (clamped
+		   to 4095) the later one wins, as in the original */
+		setaddr(&current->ot[ot0 - 3], getaddr(&tiles_ot_save[0]));
+		setaddr(&current->ot[ot0 - 4], getaddr(&tiles_ot_save[1]));
+		setaddr(&current->ot[ot1], getaddr(&tiles_ot_save[2]));
+		setaddr(&current->ot[ot2], getaddr(&tiles_ot_save[3]));
 	}
 }
 
@@ -647,13 +672,13 @@ static void Mesh_Transform(int count, int depth)
 	{
 		gte_ldv3((SVECTOR *)&mesh_vertices[i], (SVECTOR *)&mesh_vertices[i + 1], (SVECTOR *)&mesh_vertices[i + 2]);
 		gte_rtpt();
-		gte_stsxy3((unsigned int *)&scratchpad.mesh.screen[i], (unsigned int *)&scratchpad.mesh.screen[i + 1],
-				   (unsigned int *)&scratchpad.mesh.screen[i + 2]);
+		gte_stsxy3((unsigned int *)&mesh_screen_ptr_alias[i], (unsigned int *)&mesh_screen_ptr_alias[i + 1],
+				   (unsigned int *)&mesh_screen_ptr_alias[i + 2]);
 		if (depth)
 		{
-			scratchpad.mesh.depth[i] = MFC2(17);
-			scratchpad.mesh.depth[i + 1] = MFC2(18);
-			scratchpad.mesh.depth[i + 2] = MFC2(19);
+			mesh_depth_ptr[i] = MFC2(17);
+			mesh_depth_ptr[i + 1] = MFC2(18);
+			mesh_depth_ptr[i + 2] = MFC2(19);
 		}
 	}
 }
@@ -663,9 +688,9 @@ static void Mesh_TransformLast(int i, int depth)
 {
 	gte_ldv0((SVECTOR *)&mesh_vertices[i]);
 	gte_rtps();
-	*(unsigned int *)&scratchpad.mesh.screen[i] = MFC2(14);
+	*(unsigned int *)&mesh_screen_ptr_alias[i] = MFC2(14);
 	if (depth)
-		scratchpad.mesh.depth[i] = MFC2(19);
+		mesh_depth_ptr[i] = MFC2(19);
 }
 
 // NOTE: [A] helper: one row of 5 mesh points from (x, y, z) by (dx, dy, dz), with uv (<< 4
@@ -685,8 +710,8 @@ static void Mesh_Row(unsigned int order, int x, int y, int z, short dx, short dy
 		mesh_vertices[k].vz = z;
 		if (uv)
 		{
-			scratchpad.mesh.uv[k][0] = u >> 4;
-			scratchpad.mesh.uv[k][1] = v >> 4;
+			mesh_uv_ptr[2 * k] = u >> 4;
+			mesh_uv_ptr[2 * k + 1] = v >> 4;
 		}
 		x += dx;
 		y += dy;
@@ -784,80 +809,25 @@ void MakeMeshFT4x4(unsigned int vertex_indices, unsigned int uv01, unsigned int 
 	Mesh_TransformLast(24, 1);
 }
 
-// [0x29448] [D]
-// as MakeMeshFT4x4 from all 4 corners (bytes 0, 1, 2, 3): the column step changes along the
-// rows by the difference of the edges 0-1 and 3-2, the uv step by that of uv01 and uv23.
-// NOTE: no depths are stored (as the original): DrawMeshFT4 tests those of the last mesh.
-void MakeMeshFT4x4Quad(unsigned int vertex_indices, unsigned int uv01, unsigned int uv23, SVECTOR *verts)
-{
-	SVECTOR *a = &verts[vertex_indices & 0xFF];
-	SVECTOR *b = &verts[(vertex_indices >> 8) & 0xFF];
-	SVECTOR *c = &verts[(vertex_indices >> 16) & 0xFF];
-	SVECTOR *d = &verts[vertex_indices >> 24];
-	unsigned int u = (uv01 & 0xFF) << 4;
-	unsigned int v = (uv01 & 0xFF00) >> 4;
-	unsigned int uo = uv01 >> 16;
-	unsigned int uf_u = ((uv23 >> 16) & 0xFF) << 4;
-	unsigned int uf_v = ((uv23 >> 16) & 0xFF00) >> 4;
-	short du1 = (uf_u - u) >> 2;
-	short dv1 = (uf_v - v) >> 2;
-	unsigned int last_u = (((uv23 & 0xFF) << 4) - uf_u) >> 2;
-	unsigned int last_v = (((uv23 & 0xFF00) >> 4) - uf_v) >> 2;
-	short du0 = (((uo & 0xFF) << 4) - u) >> 2;
-	short dv0 = (((uo & 0xFF00) >> 4) - v) >> 2;
-	short step_x0 = (b->vx - a->vx) >> 2;
-	short step_y0 = (b->vy - a->vy) >> 2;
-	short step_z0 = (b->vz - a->vz) >> 2;
-	short step_x1 = (d->vx - a->vx) >> 2;
-	short step_y1 = (d->vy - a->vy) >> 2;
-	short step_z1 = (d->vz - a->vz) >> 2;
-	short curve_x = (((c->vx - d->vx) >> 2) - ((b->vx - a->vx) >> 2)) >> 2;
-	short curve_y = (((c->vy - d->vy) >> 2) - ((b->vy - a->vy) >> 2)) >> 2;
-	short curve_z = (((c->vz - d->vz) >> 2) - ((b->vz - a->vz) >> 2)) >> 2;
-	short curve_u = ((short)last_u - du0) >> 2;
-	short curve_v = ((short)last_v - dv0) >> 2;
-	int x = a->vx;
-	int y = a->vy;
-	int z = a->vz;
-	int row;
-
-	for (row = 0; row < 5; row++)
-	{
-		Mesh_Row(mesh_vertex_order_x4[row], x, y, z, step_x0, step_y0, step_z0, 1, u, v, du0, dv0);
-		x += step_x1;
-		y += step_y1;
-		z += step_z1;
-		u += du1;
-		v += dv1;
-		step_x0 += curve_x;
-		step_y0 += curve_y;
-		step_z0 += curve_z;
-		du0 += curve_u;
-		dv0 += curve_v;
-	}
-
-	Mesh_Transform(24, 0);
-	Mesh_TransformLast(24, 0);
-}
-
 // NOTE: [A] helper: copies a mesh point to clip corner n.
 static void Mesh_ClipCorner(int n, int k)
 {
-	scratchpad.mesh.clip_quad[n] = scratchpad.mesh.screen[k];
-	scratchpad.mesh.clip_uv[n][0] = scratchpad.mesh.uv[k][0];
-	scratchpad.mesh.clip_uv[n][1] = scratchpad.mesh.uv[k][1];
+	mesh_clip_xy_ptr[n] = mesh_screen_ptr[k];
+	mesh_clip_uv_ptr[2 * n] = mesh_uv_ptr[2 * k];
+	mesh_clip_uv_ptr[2 * n + 1] = mesh_uv_ptr[2 * k + 1];
 }
 
 // [0x27E08] [D]
 // the 16 (4x4) or 4 (4x1) quads of the mesh as POLY_FT4s; skipped when all 4 depths are 0 or
 // the quad is off screen, clipped (DrawClippedMeshPoly) when it crosses x -128 or 640.
-// NOTE: colour is not read; the prims take scratchpad colours[0]. prim_link is an OT entry.
+// NOTE: colour is not read; the prims take scratchpad colours[0] (mesh_clip_colour_ptr).
+// prim_link is an OT list head.
 void DrawMeshFT4(unsigned int texture_id, unsigned int colour, int num_quads, unsigned int *prim_link)
 {
 	const unsigned int *quad_indices = num_quads == 16 ? mesh_quad_indices_x4 : mesh_quad_indices_x1;
 	int set = (texture_id >> 8) & 0x7F;
-	DVECTOR *cq = scratchpad.mesh.clip_quad;
-	short *depth = scratchpad.mesh.depth;
+	DVECTOR *cq = mesh_clip_xy_ptr;
+	short *depth = mesh_depth_ptr;
 	POLY_FT4 *prim;
 	unsigned int k;
 	int i0, i1, i2, i3;
@@ -877,10 +847,10 @@ void DrawMeshFT4(unsigned int texture_id, unsigned int colour, int num_quads, un
 		if (depth[i0] == 0 && depth[i1] == 0 && depth[i2] == 0 && depth[i3] == 0)
 			continue;
 
-		cq[0] = scratchpad.mesh.screen[i0];
-		cq[1] = scratchpad.mesh.screen[i1];
-		cq[3] = scratchpad.mesh.screen[i2];
-		cq[2] = scratchpad.mesh.screen[i3];
+		cq[0] = mesh_screen_ptr[i0];
+		cq[1] = mesh_screen_ptr[i1];
+		cq[3] = mesh_screen_ptr[i2];
+		cq[2] = mesh_screen_ptr[i3];
 
 		if ((*(unsigned int *)&cq[0] & *(unsigned int *)&cq[1] & 0x80008000 &
 			 *(unsigned int *)&cq[2] & *(unsigned int *)&cq[3]) != 0)
@@ -904,15 +874,15 @@ void DrawMeshFT4(unsigned int texture_id, unsigned int colour, int num_quads, un
 
 		prim = (POLY_FT4 *)current->primptr;
 		setPolyFT4(prim);
-		*(unsigned int *)&prim->r0 = scratchpad.plot.colours[0];
+		*(unsigned int *)&prim->r0 = *mesh_clip_colour_ptr;
 		*(unsigned int *)&prim->x0 = *(unsigned int *)&cq[0];
-		*(unsigned int *)&prim->u0 = *(unsigned short *)scratchpad.mesh.clip_uv[0] | mesh_clut;
+		*(unsigned int *)&prim->u0 = *(unsigned short *)&mesh_clip_uv_ptr[2 * 0] | mesh_clut;
 		*(unsigned int *)&prim->x1 = *(unsigned int *)&cq[1];
-		*(unsigned int *)&prim->u1 = *(unsigned short *)scratchpad.mesh.clip_uv[1] | mesh_tpage;
+		*(unsigned int *)&prim->u1 = *(unsigned short *)&mesh_clip_uv_ptr[2 * 1] | mesh_tpage;
 		*(unsigned int *)&prim->x2 = *(unsigned int *)&cq[3];
-		*(unsigned int *)&prim->u2 = *(unsigned short *)scratchpad.mesh.clip_uv[3];
+		*(unsigned int *)&prim->u2 = *(unsigned short *)&mesh_clip_uv_ptr[2 * 3];
 		*(unsigned int *)&prim->x3 = *(unsigned int *)&cq[2];
-		*(unsigned int *)&prim->u3 = *(unsigned short *)scratchpad.mesh.clip_uv[2];
+		*(unsigned int *)&prim->u3 = *(unsigned short *)&mesh_clip_uv_ptr[2 * 2];
 		addPrim((OTTYPE *)prim_link, prim);
 		current->primptr += sizeof(POLY_FT4);
 	}
@@ -930,11 +900,12 @@ static void Mesh_ClampX(DVECTOR *p)
 // [0x28340] [D]
 // the 4 quads of the 4x1 mesh as POLY_F4s, when a depth is not 0 and a corner is on screen.
 // NOTE: x of corners 1-3 (not 0) and y of all 4 are clamped in the mesh screen xy (as the
-// original). prim_link is an OT entry.
+// original). prim_link is an OT list head.
 void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link)
 {
-	DVECTOR *s = scratchpad.mesh.screen;
-	short *depth = scratchpad.mesh.depth;
+	DVECTOR *s = mesh_screen_ptr;
+	DVECTOR *sa;
+	short *depth = mesh_depth_ptr;
 	POLY_F4 *prim;
 	unsigned int k;
 	int i0, i1, i2, i3;
@@ -972,10 +943,11 @@ void DrawMeshF4(unsigned int colour, int num_quads, unsigned int *prim_link)
 		prim = (POLY_F4 *)current->primptr;
 		setPolyF4(prim);
 		*(unsigned int *)&prim->r0 = colour;
-		*(unsigned int *)&prim->x0 = *(unsigned int *)&s[i0];
-		*(unsigned int *)&prim->x1 = *(unsigned int *)&s[i1];
-		*(unsigned int *)&prim->x2 = *(unsigned int *)&s[i2];
-		*(unsigned int *)&prim->x3 = *(unsigned int *)&s[i3];
+		sa = mesh_screen_ptr_alias;
+		*(unsigned int *)&prim->x0 = *(unsigned int *)&sa[i0];
+		*(unsigned int *)&prim->x1 = *(unsigned int *)&sa[i1];
+		*(unsigned int *)&prim->x2 = *(unsigned int *)&sa[i2];
+		*(unsigned int *)&prim->x3 = *(unsigned int *)&sa[i3];
 		addPrim((OTTYPE *)prim_link, prim);
 		current->primptr += sizeof(POLY_F4);
 	}
@@ -1045,7 +1017,7 @@ void PlotBuildingModel(MODEL *model, int distance)
 			break;
 		case 4:
 			MakeMeshFT4x1(vi, uva, uvb, verts);
-			s = scratchpad.mesh.screen;
+			s = mesh_screen_ptr;
 			visible = (unsigned int)(s[0].vx + 255) < 0x3FF;
 			if ((unsigned int)(s[1].vx + 255) < 0x3FF)
 				visible++;
@@ -1054,6 +1026,7 @@ void PlotBuildingModel(MODEL *model, int distance)
 
 			/* NOTE: when fewer than 2 of the first corners are near the screen, the facing is
 			   taken from points 7, 9, 8 of the other row */
+			s = mesh_screen_ptr_alias;
 			if (visible < 2)
 			{
 				MTC2(*(unsigned int *)&s[7], 12);
@@ -1084,12 +1057,12 @@ void PlotBuildingModel(MODEL *model, int distance)
 // NOTE: [A] helper: point n of the clip quad moved along the edge by t (<< 12) to x.
 static void Mesh_ClipAddPoint(int n, int t, int x, int dy, int du, int dv)
 {
-	MESH_CLIP_VERT *out = &mesh_clipped_verts[mesh_clip_count];
+	MESH_CLIP_VERT *out = &mesh_clipped[mesh_clip_count];
 
 	out->x = x;
-	out->y = scratchpad.mesh.clip_quad[n].vy + t * dy / 4096;
-	out->u = scratchpad.mesh.clip_uv[n][0] + t * du / 4096;
-	out->v = scratchpad.mesh.clip_uv[n][1] + t * dv / 4096;
+	out->y = mesh_clip_xy_ptr[n].vy + t * dy / 4096;
+	out->u = mesh_clip_uv_ptr[2 * n] + t * du / 4096;
+	out->v = mesh_clip_uv_ptr[2 * n + 1] + t * dv / 4096;
 	mesh_clip_count++;
 }
 
@@ -1099,10 +1072,10 @@ static void Mesh_ClipAddPoint(int n, int t, int x, int dy, int du, int dv)
 // NOTE: the uv length is computed with SquareRoot0 and not used (as the original).
 void ClipMeshEdge(int index_a, int index_b)
 {
-	DVECTOR *a = &scratchpad.mesh.clip_quad[index_a];
-	DVECTOR *b = &scratchpad.mesh.clip_quad[index_b];
-	unsigned char *uva = scratchpad.mesh.clip_uv[index_a];
-	unsigned char *uvb = scratchpad.mesh.clip_uv[index_b];
+	DVECTOR *a = &mesh_clip_xy_ptr[index_a];
+	DVECTOR *b = &mesh_clip_xy_ptr[index_b];
+	unsigned char *uva = &mesh_clip_uv_ptr[2 * index_a];
+	unsigned char *uvb = &mesh_clip_uv_ptr[2 * index_b];
 	int dx, len, d, t;
 	short dy, du, dv;
 
@@ -1136,7 +1109,7 @@ void ClipMeshEdge(int index_a, int index_b)
 	}
 	else
 	{
-		MESH_CLIP_VERT *out = &mesh_clipped_verts[mesh_clip_count];
+		MESH_CLIP_VERT *out = &mesh_clipped[mesh_clip_count];
 
 		*(DVECTOR *)&out->x = *a;
 		out->u = uva[0];
@@ -1162,8 +1135,8 @@ void ClipMeshEdge(int index_a, int index_b)
 }
 
 // NOTE: [A] helper: the xy and uv words of clipped point n.
-#define MESH_CV_XY(n)	(*(unsigned int *)&mesh_clipped_verts[n].x)
-#define MESH_CV_UV(n)	(*(unsigned short *)&mesh_clipped_verts[n].u)
+#define MESH_CV_XY(n)	(*(unsigned int *)&mesh_clipped[n].x)
+#define MESH_CV_UV(n)	(*(unsigned short *)&mesh_clipped[n].u)
 
 // NOTE: [A] helper: a POLY_FT3 of clipped points.
 static void Mesh_AddClippedFT3(int i0, int i1, int i2)
@@ -1171,7 +1144,7 @@ static void Mesh_AddClippedFT3(int i0, int i1, int i2)
 	POLY_FT3 *prim = (POLY_FT3 *)current->primptr;
 
 	setPolyFT3(prim);
-	*(unsigned int *)&prim->r0 = (scratchpad.plot.colours[0] & 0xFFFFFF) | 0x24000000;
+	*(unsigned int *)&prim->r0 = (*mesh_clip_colour_ptr & 0xFFFFFF) | 0x24000000;
 	*(unsigned int *)&prim->x0 = MESH_CV_XY(i0);
 	*(unsigned int *)&prim->u0 = MESH_CV_UV(i0) | mesh_clut;
 	*(unsigned int *)&prim->x1 = MESH_CV_XY(i1);
@@ -1188,7 +1161,7 @@ static void Mesh_AddClippedFT4(int i0, int i1, int i2, int i3)
 	POLY_FT4 *prim = (POLY_FT4 *)current->primptr;
 
 	setPolyFT4(prim);
-	*(unsigned int *)&prim->r0 = scratchpad.plot.colours[0];
+	*(unsigned int *)&prim->r0 = *mesh_clip_colour_ptr;
 	*(unsigned int *)&prim->x0 = MESH_CV_XY(i0);
 	*(unsigned int *)&prim->u0 = MESH_CV_UV(i0) | mesh_clut;
 	*(unsigned int *)&prim->x1 = MESH_CV_XY(i1);
@@ -1203,7 +1176,7 @@ static void Mesh_AddClippedFT4(int i0, int i1, int i2, int i3)
 
 // [0x28FA4] [D]
 // the clip quad clipped at x -128 and 640 by its 4 edges, then 3-6 points as POLY_FT3/FT4;
-// other counts are dropped. NOTE: prim_link is an OT entry.
+// other counts are dropped. NOTE: prim_link is an OT list head.
 void DrawClippedMeshPoly(unsigned int *prim_link)
 {
 	mesh_prim_link = prim_link;
@@ -1232,13 +1205,69 @@ void DrawClippedMeshPoly(unsigned int *prim_link)
 	}
 }
 
-// [0x298b0] [D]
+// [0x29448] [D]
+// as MakeMeshFT4x4 from all 4 corners (bytes 0, 1, 2, 3): the column step changes along the
+// rows by the difference of the edges 0-1 and 3-2, the uv step by that of uv01 and uv23.
+// NOTE: no depths are stored (as the original): DrawMeshFT4 tests those of the last mesh.
+void MakeMeshFT4x4Quad(unsigned int vertex_indices, unsigned int uv01, unsigned int uv23, SVECTOR *verts)
+{
+	SVECTOR *a = &verts[vertex_indices & 0xFF];
+	SVECTOR *b = &verts[(vertex_indices >> 8) & 0xFF];
+	SVECTOR *c = &verts[(vertex_indices >> 16) & 0xFF];
+	SVECTOR *d = &verts[vertex_indices >> 24];
+	unsigned int u = (uv01 & 0xFF) << 4;
+	unsigned int v = (uv01 & 0xFF00) >> 4;
+	unsigned int uo = uv01 >> 16;
+	unsigned int uf_u = ((uv23 >> 16) & 0xFF) << 4;
+	unsigned int uf_v = ((uv23 >> 16) & 0xFF00) >> 4;
+	short du1 = (uf_u - u) >> 2;
+	short dv1 = (uf_v - v) >> 2;
+	unsigned int last_u = (((uv23 & 0xFF) << 4) - uf_u) >> 2;
+	unsigned int last_v = (((uv23 & 0xFF00) >> 4) - uf_v) >> 2;
+	short du0 = (((uo & 0xFF) << 4) - u) >> 2;
+	short dv0 = (((uo & 0xFF00) >> 4) - v) >> 2;
+	short step_x0 = (b->vx - a->vx) >> 2;
+	short step_y0 = (b->vy - a->vy) >> 2;
+	short step_z0 = (b->vz - a->vz) >> 2;
+	short step_x1 = (d->vx - a->vx) >> 2;
+	short step_y1 = (d->vy - a->vy) >> 2;
+	short step_z1 = (d->vz - a->vz) >> 2;
+	short curve_x = (((c->vx - d->vx) >> 2) - ((b->vx - a->vx) >> 2)) >> 2;
+	short curve_y = (((c->vy - d->vy) >> 2) - ((b->vy - a->vy) >> 2)) >> 2;
+	short curve_z = (((c->vz - d->vz) >> 2) - ((b->vz - a->vz) >> 2)) >> 2;
+	short curve_u = ((short)last_u - du0) >> 2;
+	short curve_v = ((short)last_v - dv0) >> 2;
+	int x = a->vx;
+	int y = a->vy;
+	int z = a->vz;
+	int row;
+
+	for (row = 0; row < 5; row++)
+	{
+		Mesh_Row(mesh_vertex_order_x4[row], x, y, z, step_x0, step_y0, step_z0, 1, u, v, du0, dv0);
+		x += step_x1;
+		y += step_y1;
+		z += step_z1;
+		u += du1;
+		v += dv1;
+		step_x0 += curve_x;
+		step_y0 += curve_y;
+		step_z0 += curve_z;
+		du0 += curve_u;
+		dv0 += curve_v;
+	}
+
+	Mesh_Transform(24, 0);
+	Mesh_TransformLast(24, 0);
+}
+
+// [0x298B0] [D]
 void ProcessSubDivisionLump(char *lump_ptr)
 {
 	SubDivisionArrays = lump_ptr;
 }
 
-// [0x298bc] [D]
+// [0x298BC] [D]
 void ProcessLowDetailTable(unsigned short *lump_ptr)
 {
 	int colour;

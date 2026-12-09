@@ -1,9 +1,8 @@
 #include "driver.h"
-/* IDA folder: GAME\GLAUNCH.C, addresses 0x22818-0x26040 and 0x1C1B00/0x1CB290.
+/* IDA folder: GAME\GLAUNCH.C, addresses 0x22818-0x25638 and 0x1C1B00/0x1CB290.
    Driver 1 PSX - level initialisation, game loop, game start and launch.
    Decompiled from IDA; functions carry [0xADDR] [D] marks.
-   NOTE: Hex-Rays goto labels are kept where the control flow needs them;
-   the repeated screen-fade blocks are folded into FadeOutWithDrawGame(). */
+   The repeated screen-fade blocks of LaunchGame are folded into FadeOutWithDrawGame(). */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,26 +15,7 @@
 #endif
 
 
-/* NOTE: file-local shims for names resolved in other folders. */
-static int gSavedSp;					/* 0x97068 */
-static int gTrainingDemoShown;			/* 0x97110 */
-static int gTrainingLessonPassed_;		/* 0x? */
-static int dword_96778;					/* 0x96778 */
-static int gMissionCompletionState;		/* 0x? */
-static int saved_game_over;				/* 0x? */
-int ThisMotion;					/* 0x976AC */
-static int gPlayerCarModelType_;		/* 0x9683C */
-static int gLoadedReplay_;				/* 0x? */
-static char gPlayerCarModelTypeLocal;
-/* 0x8B1A4: green at 0, red at 3686, flashing to black at 4096. */
-static COLOUR_BAND playerDamageColour[3] =
-{
-	{ 0, 255, 0, 0, 0, 0 },
-	{ 255, 0, 0, 0, 3686, 0 },
-	{ 0, 0, 0, 0, 4096, 2 },
-};
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
+/* Data in address order. */
 /* 0x8671C */
 int CheatCodes[8][14] =
 {
@@ -50,6 +30,10 @@ int CheatCodes[8][14] =
 };
 char *DentingFiles[8] = { "DTM.BIN", "DTF.BIN", "DTI.BIN", "DTL.BIN", "DTM.BIN", "DTN.BIN", "DTM.BIN", "DTC.BIN" };	/* 0x86F00 */
 MATRIX aspect = { { { 6553 }, { 0, 4096 }, { 0, 0, 4096 } } };	/* 0x8AA38 */
+/* playerDamageColour (0x8B1A4) is in overlay.c. */
+/* NOTE: unnamed in the IDB; GameStart clears it after the training, nothing reads it. It sits
+   between ai.c's gUseBadGuyModel and gMissionRecording (owner guessed by its only user). */
+int dword_96778 = 1;	/* 0x96778 */
 int gTrainingMode = 1;	/* 0x96784 */
 int gameinit;	/* 0x967B8 */
 unsigned char NewLevel = 1;	/* 0x967BC */
@@ -70,10 +54,19 @@ int gDoSkyDome = 1;	/* 0x967FC */
 int gDoCredits;	/* 0x96800 */
 int gInMotel;	/* 0x96804 */
 int gCurrentMissionNumber = -1;	/* 0x96808 */
+/* NOTE: 0x9680C, 0x96824..0x96830 and 0x96838 are never read; kept here between the globals of
+   this file (guess). */
+static int glaunch_unused_9680C = 0;	/* 0x9680C */
 int gTrainingLesson;	/* 0x96810 */
+int gMissionCompletionState;	/* 0x96818 */
 int gInvincibleCar;	/* 0x9681C */
 int gPlayerImmune;	/* 0x96820 */
+static int glaunch_unused_96824 = -1;	/* 0x96824 */
+static int glaunch_unused_96828 = 0;	/* 0x96828 */
+static int glaunch_unused_9682C = 0;	/* 0x9682C */
+static int glaunch_unused_96830 = 0;	/* 0x96830 */
 int GameLevel;	/* 0x96834 */
+static int glaunch_unused_96838 = -1;	/* 0x96838 */
 int gPlayerCarModelType;	/* 0x9683C */
 int AttractMode;	/* 0x96844 */
 int gDoInterview;	/* 0x96854 */
@@ -84,11 +77,17 @@ int PlayerCar;	/* 0x96888 */
 char gKeepReplayCameras;	/* 0x96895 */
 unsigned char NoPlayerControl;	/* 0x96899 */
 int gLastChase;	/* 0x96914 */
+int saved_game_over;	/* 0x96928 */
 int lightning;	/* 0x96980 */
 short gCameraYawOffset;	/* 0x96A68 */
 int MaxPlayerDamage = 8000;	/* 0x96E7C */
+unsigned int gSavedSp;	/* 0x97068 */
 int gMissionCompleted;	/* 0x970A8 */
 int gSinkingTimer;	/* 0x970DC */
+/* NOTE: 0x9710C is never read; placed here as the word before gTrainingDemoShown (guess, it may
+   belong to map.c after cell_objects). */
+static int glaunch_unused_9710C;	/* 0x9710C */
+int gTrainingDemoShown;	/* 0x97110 */
 int NightAmbient;	/* 0x97128 */
 int building_far_dist;	/* 0x97144 */
 int building_near_dist;	/* 0x97148 */
@@ -96,6 +95,7 @@ CELL_OBJECT **tile_overflow_buffer;	/* 0x9715C */
 int quick_replay;	/* 0x9763C */
 unsigned int gReplaySettings;	/* 0x97640 */
 unsigned int gReplayCheats;	/* 0x97644 */
+int ThisMotion;	/* 0x976AC */
 CHEATS gCheatFlags;	/* 0x9D8DC */
 SAVE_DATA gCardBuffer;	/* 0xA083C */
 PERCENTAGE_BAR PlayerDamageBar;	/* 0xBE9E0 */
@@ -313,7 +313,8 @@ void GameInit(void)
 #endif
 }
 
-/* Helper for the repeated "fade out through DrawGame" blocks in LaunchGame. */
+// [A]
+// The repeated "fade out through DrawGame" block of LaunchGame (inlined in the original).
 static void FadeOutWithDrawGame(int *oldPause)
 {
 	*oldPause = pauseflag;
@@ -340,7 +341,7 @@ static void FadeOutWithDrawGame(int *oldPause)
 // VRAM (CopyFrameBuffer), which PsyCross never shows.
 void GameLoop(void)
 {
-	static int frame = 0;			// IDB $_frame
+	static int frame = 0;			// IDB $_frame, 0x96924
 #ifndef PSX
 	int skipFrame = 0;				// [A] this Fast Forward frame draws no game
 #endif
@@ -349,7 +350,6 @@ void GameLoop(void)
 	int result;
 	char *msg;
 	int blink;
-	int oldPause;
 
 	copCar = 0;
 	if ( gPlayerCarModelType == 2 && (GameLevel == 5 || GameLevel == 3) )
@@ -746,7 +746,7 @@ void GameStart(void)
 				LoadMissionLadder();
 				if ( gCardLoadOk != 0 )
 				{
-					if ( gNumCitiesOpen < gSaveData.numCitiesOpen )
+					if ( gNumCitiesOpen < gCardBuffer.numCitiesOpen )
 					{
 						gSaveData.numCitiesOpen = gCardBuffer.numCitiesOpen;
 						gNumCitiesOpen = gCardBuffer.numCitiesOpen;
@@ -828,7 +828,7 @@ void GameStart(void)
 						}
 						while ( game_over == 3 );
 					}
-					if ( gTrainingLessonPassed_ != 0 )
+					if ( gTrainingLessonPassed != 0 )
 					{
 						++gCurrentMissionNumber;
 						FreeXM();
@@ -836,7 +836,7 @@ void GameStart(void)
 					}
 					else
 					{
-						gTrainingLessonPassed_ = 0;
+						gTrainingLessonPassed = 0;
 					}
 					if ( gCurrentMissionNumber >= 173 )
 						gCurrentMissionNumber = 170;
@@ -1268,8 +1268,8 @@ void FlatInit(void)
 	int saved_level;
 
 	SetDispMask(0);
-	ClearOTagR(current->ot, 4224);
-	ClearOTagR(last->ot, 4224);
+	ClearOTagR((u_long *)current->ot, OTSIZE);
+	ClearOTagR((u_long *)last->ot, OTSIZE);
 	ResetGraph(1);
 	SetVideoMode(0);
 	ShowLoadingScreen("GFX\\GLOAD.TIM", 1);

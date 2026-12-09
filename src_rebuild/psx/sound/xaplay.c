@@ -16,14 +16,18 @@ struct XA_TRACK
 DR_SIZE(XA_TRACK, 8);
 /* ---- end of IDB types ---- */
 
-typedef void (*CdlCB)(int intr);	/* NOTE: PsyQ has (u_char, u_char *); only stored/restored here. */
-
 #ifndef PSX
+#define SS_VOLUME_MAX		127
+#define SPU_CD_VOLUME_MAX	0x7FFF
+
 // [A]
-// NOTE: [A] host: PsyQ LIBSND's CD/serial input volume; PsyCross has no LIBSND, and the XA
-// stream volume is not set this way on the host, so it does nothing.
+// NOTE: [A] host: PsyQ LIBSND's CD/serial input volume (0..127); PsyCross has no LIBSND, but the
+// LIBSPU call for the volume of the CD.
 void SsSetSerialVol(char s_num, short voll, short volr)
 {
+	(void)s_num;
+
+	SpuSetCommonCDVolume((short)(voll * SPU_CD_VOLUME_MAX / SS_VOLUME_MAX), (short)(volr * SPU_CD_VOLUME_MAX / SS_VOLUME_MAX));
 }
 #endif
 
@@ -150,10 +154,10 @@ void PrepareXA(void)
 	CdInit();
 	param[0] = 0xE8;
 	CdControlB(0xEu, param, 0);
-	oldreadycallback = CdReadyCallback(cbready);
+	oldreadycallback = CdReadyCallback((CdlCB)cbready);		/* NOTE: PsyQ has (u_char, u_char *) */
 }
 
-/* [0x6F5CC] [D] */
+/* [0x6F5CC] [D] [A] */
 // NOTE: xa: D2 PlayXA, D1 variant PlayXA(type, num, channel) with the same
 // flags as GetXAData; position by XAPLAY.C order.
 void PlayXA(int type, int num, int channel)
@@ -200,8 +204,16 @@ void PlayXA(int type, int num, int channel)
 	SsSetSerialVol(0, 127, 127);
 	CdControlB(0xDu, (unsigned char *)&filt, res);
 	CdIntToPos(StartPos, &loc);
+#ifndef PSX
+	// [A] without the XA file there is nothing to wait for; set first, the callback of PsyCross
+	// comes from another thread
+	gPlaying = 1;
+	if (CdControlB(0x1Bu, (unsigned char *)&loc, res) == 0)
+		gPlaying = 0;
+#else
 	CdControlB(0x1Bu, (unsigned char *)&loc, res);
 	gPlaying = 1;
+#endif
 }
 
 /* [0x6F6DC] [D] */
@@ -240,7 +252,7 @@ void cbready(int intr)
 {
 	unsigned int v;
 
-	if (intr == 1)
+	if ((unsigned char)intr == 1)
 	{
 		CdGetSector(cbready_buffer, 8);
 		CurrentChannel = (unsigned short)(((cbready_buffer[3] >> 16) & 0x7C00) >> 10);

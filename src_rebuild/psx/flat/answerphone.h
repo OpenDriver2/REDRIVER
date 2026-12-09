@@ -15,7 +15,6 @@ extern int answerphone_rew_x;                                                   
 extern int answerphone_play_x;                                                  /* 0x1CF0E4 */
 extern int answerphone_ffwd_x;                                                  /* 0x1CF0E8 */
 extern int answerphone_accept_x;                                                /* 0x1CF0EC */
-extern int answerphone_xa[8];                                                   /* 0x1CF0F0 */
 extern int answerphone_message_count;                                           /* 0x1CF288 */
 
 int DoMotelAnswerphone(void);                                                   /* 0x1CA600 */

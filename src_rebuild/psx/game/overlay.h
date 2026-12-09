@@ -2,6 +2,10 @@
 #ifndef DR_GAME_OVERLAY_H
 #define DR_GAME_OVERLAY_H
 
+extern COLOUR_BAND felonyColour[3];                                             /* 0x8B180 */
+extern COLOUR_BAND playerDamageColour[3];                                       /* 0x8B1A4 */
+extern COLOUR_BAND damageColour[2];                                             /* 0x8B1C8 */
+extern COLOUR_BAND freakColour[4];                                              /* 0x8B1E0 */
 extern unsigned char OverlayFlashValue;                                         /* 0x975E0 */
 extern unsigned short MapClut;                                                  /* 0x975FC */
 extern PERCENTAGE_BAR FreakBar;                                                 /* 0xBE774 */

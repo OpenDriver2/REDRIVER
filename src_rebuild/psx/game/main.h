@@ -3,8 +3,11 @@
 #define DR_GAME_MAIN_H
 
 extern int gFirstFrontendLoad;                                                  /* 0x967C0 */
+extern int gTrainingLessonPassed;                                               /* 0x967CC */
+extern int gShowMap;                                                            /* 0x967E8 */
 extern int gPlayerCopCar;                                                       /* 0x96840 */
 extern int gPlayerDrove;                                                        /* 0x96848 */
+extern int pauseflag;                                                           /* 0x9687C */
 extern unsigned char gHideHud;                                                  /* 0x96896 */
 extern int gPlayerUpsideDown;                                                   /* 0x96920 */
 extern int gSirenSoundTimer;                                                    /* 0x96FE4 */
@@ -12,6 +15,7 @@ extern int num_active_cars;                                                     
 extern int gHudEnabled;                                                         /* 0x97074 */
 extern int car_models_lump;                                                     /* 0x97078 */
 extern int gPlayerSirenOn;                                                      /* 0x97080 */
+extern int HitLeadCar;                                                          /* 0x97088 */
 extern char *mallocptr;                                                         /* 0x97098 */
 extern int game_over;                                                           /* 0x9709C */
 extern char gPlayerSteer;                                                       /* 0x970A0 */
@@ -32,7 +36,6 @@ extern char *texturename_buffer;                                                
 extern char *modelname_buffer;                                                  /* 0x975A8 */
 extern int *ReplayParameterPtr;                                                 /* 0x97668 */
 extern SEATED_PEDESTRIANS *seated_pedestrian;                                   /* 0x976CC */
-extern int CopsAllowed;                                                         /* 0x976F8 */
 extern int gDoDusk;                                                             /* 0x977A4 */
 extern int gDoDawn;                                                             /* 0x977A8 */
 extern VECTOR leadcar_pos;                                                      /* 0xA1AF0 */
@@ -55,6 +58,11 @@ void nullsub_5(void);
 extern int gStartPosX;		/* [A] -startpos <x> <z>, as REDRIVER2 (0, 0: not set) */
 extern int gStartPosZ;
 extern int gUnlockAll;		/* [A] -unlockall, as REDRIVER2 unlockAll */
+#endif
+#ifndef PSX
+void StepDump(void);		/* [A] the step check (stepdump.c): -stepdump <file> [steps] */
+extern char gStepDumpFile[260];
+extern int gStepDumpMax;
 #endif
 /* ---- end of hand-written ---- */
 

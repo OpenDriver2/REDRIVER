@@ -68,21 +68,11 @@ static void PedCellCentre(int x, int z, int *cx, int *cz)
 	*cz = RoadMapUnitZMid - MAP_CELL_SIZE * ((RoadMapUnitZMid + MAP_HALF_CELL - z) / MAP_CELL_SIZE);
 }
 
-int seated_count;
-int basic_car_interest;
-int pedestrian_count;
-int num_collision_boxes;
-char ping_in_pedestrians;
-char gPlayerHitPedestrian;
-
-PEDESTRIAN pedestrians[MAX_PEDESTRIANS];
-CAR_DATA *collision_car_ptr[MAX_COLLISION_BOXES];
-CAR_COLLISION_BOX collision_box[MAX_COLLISION_BOXES];
-int pedestrian_list[MAX_PEDESTRIANS];
-PEDESTRIAN_ROADS pedestrian_roads;
+/* Data in address order. */
 
 /* the body parts: the two bones, the size (width & 0x3F, OT bias >> 5), the end shifts
    (near & 0xF, far >> 4), the model drawn instead when close, the texture and its palette */
+/* 0x8B70C */
 PED_PART ped_parts[27] = {
 	{ 10, 11, 0x52, 0x44, &gPed2HeadModelPtr, &head1_texture, 0 },
 	{ 11, 8, 0x2A, 0x44, NULL, &chest1_texture, 23 },
@@ -115,35 +105,60 @@ PED_PART ped_parts[27] = {
 
 /* the part lists of the looks; DrawCiv draws them in this order (the parts 0, 3, 8 and 11
    are left out far away, 6 is the head, 7 the chest) */
+/* 0x8B8BC */
 PED_PART *ped_part_tables_0[PED_PART_TABLE_SIZE] = {
 	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
 	&ped_parts[1], &ped_parts[4], &ped_parts[3], &ped_parts[2], &ped_parts[7], &ped_parts[6], &ped_parts[5], NULL
 };
 
+/* 0x8B8F8 */
 PED_PART *ped_part_tables_1[PED_PART_TABLE_SIZE] = {
 	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
 	&ped_parts[14], &ped_parts[4], &ped_parts[20], &ped_parts[19], &ped_parts[7], &ped_parts[18], &ped_parts[17], NULL
 };
 
+/* 0x8B934 */
 PED_PART *ped_part_tables_2[PED_PART_TABLE_SIZE] = {
 	&ped_parts[13], &ped_parts[24], &ped_parts[11], &ped_parts[10], &ped_parts[23], &ped_parts[8], &ped_parts[0],
 	&ped_parts[16], &ped_parts[4], &ped_parts[3], &ped_parts[21], &ped_parts[7], &ped_parts[6], &ped_parts[22], NULL
 };
 
+/* 0x8B970 */
 PED_PART *ped_part_tables_3[PED_PART_TABLE_SIZE] = {
 	&ped_parts[13], &ped_parts[24], &ped_parts[25], &ped_parts[10], &ped_parts[23], &ped_parts[26], &ped_parts[0],
 	&ped_parts[15], &ped_parts[4], &ped_parts[3], &ped_parts[21], &ped_parts[7], &ped_parts[6], &ped_parts[22], NULL
 };
 
+/* 0x8B9AC */
 PED_PART *ped_part_tables_4[PED_PART_TABLE_SIZE] = {
 	&ped_parts[13], &ped_parts[12], &ped_parts[11], &ped_parts[10], &ped_parts[9], &ped_parts[8], &ped_parts[0],
 	&ped_parts[1], &ped_parts[4], &ped_parts[3], &ped_parts[2], &ped_parts[7], &ped_parts[6], &ped_parts[5], NULL
 };
 
+/* mcsLookTargets (0x8B9E8) is in dms.c, mcsCameraParts (0x8B9F8) in minicut.c. */
+
 // NOTE: the original table has this one entry; PedestrianRandomAction indexes it with 0..7
-static void (*pedRandomActionFuncs[1])(PEDESTRIAN *pPed) = {
+/* 0x8BA08 */
+void (*pedRandomActionFuncs[1])(PEDESTRIAN *pPed) = {
 	PedestrianActionInit_WalkToTarget
 };
+
+/* NOTE: 0x976B0 and 0x976B4 are never read; they lie between ThisMotion (motion_c.c data,
+   defined in glaunch.c) and seated_count, the owner is a guess (it may be motion_c.c). */
+static int pedest_unused_976B0;						/* 0x976B0 */
+static int pedest_unused_976B4;						/* 0x976B4 */
+int seated_count;									/* 0x976B8 */
+int basic_car_interest;								/* 0x976BC */
+int pedestrian_count;								/* 0x976C0 */
+int num_collision_boxes;							/* 0x976C4 */
+char ping_in_pedestrians;							/* 0x976C8 */
+/* seated_pedestrian (0x976CC) is in main.c. */
+PEDESTRIAN pedestrians[MAX_PEDESTRIANS];			/* 0xBFA7C */
+CAR_DATA *collision_car_ptr[MAX_COLLISION_BOXES];	/* 0xC0250 */
+CAR_COLLISION_BOX collision_box[MAX_COLLISION_BOXES];	/* 0xC0280 */
+int pedestrian_list[MAX_PEDESTRIANS];				/* 0xC0340 */
+PEDESTRIAN_ROADS pedestrian_roads;					/* 0xC0390 */
+char gPlayerHitPedestrian;							/* 0xC6F01 */
 
 // [0x5D974] [D]
 void InitPedestrianMotion(PEDESTRIAN *pPed)
@@ -829,7 +844,11 @@ void CorrectTargetPosition(PEDESTRIAN *pPed, VECTOR *target)
 
 	PedCellCentre(target->vx, target->vz, &cx, &cz);
 
-	// NOTE: the original also looks up the four roads around the cell and does not use them
+	// the original looks up the four roads around the cell and does not use them
+	ROADS_GetRoadOrJunction(cx, cz - MAP_CELL_SIZE);
+	ROADS_GetRoadOrJunction(cx, cz + MAP_CELL_SIZE);
+	ROADS_GetRoadOrJunction(cx - MAP_CELL_SIZE, cz);
+	ROADS_GetRoadOrJunction(cx + MAP_CELL_SIZE, cz);
 
 	switch (pPed->last_dir)
 	{

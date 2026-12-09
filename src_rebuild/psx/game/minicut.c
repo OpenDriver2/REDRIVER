@@ -1,7 +1,7 @@
 #include "driver.h"
 /* Driver 1 PSX - mini cut scenes: a scripted camera path and up to three
    pedestrians walking along cameras[0] (started by the mission script).
-   IDA folder: GAME/MINICUT.C, addresses 0x3D6C0, 0x61220-0x61BB0. */
+   IDA folder: GAME/MINICUT.C, addresses 0x3D6C0, 0x61220-0x61B9C. */
 
 
 #define MCS_SCREEN_Z			256
@@ -17,8 +17,8 @@
 /* 0x8B9F8 */
 MCS_POINT *mcsCameraParts[4] =
 {
-	(MCS_POINT *)&mcsData, (MCS_POINT *)((char *)&mcsData + 24),
-	(MCS_POINT *)((char *)&mcsData + 56), (MCS_POINT *)((char *)&mcsData + 80),
+	&mcsData.cameras[0].start, &mcsData.cameras[0].end,
+	&mcsData.cameras[1].start, &mcsData.cameras[1].end,
 };
 
 // [0x3D6C0] [D]

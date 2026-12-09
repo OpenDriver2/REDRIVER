@@ -1,9 +1,8 @@
 #include "driver.h"
-/* IDA folder: GAME\OBJANIM.C, addresses 0x4A718-0x53A30.
+/* IDA folder: GAME\OBJANIM.C, addresses 0x4A718-0x538E8.
    Driver 1 PSX - animated scenery objects (traffic lights, street lamps, the garage door, the
    guitar, NY manholes and burning drums) and the smashable object table.
-   Decompiled from IDA; functions carry [0xADDR] [D] marks. Names follow REDRIVER2 objanim.c.
-   MergeCellObjectLists (0x4AC88, in this IDA folder) lives in objcoll.c. */
+   Decompiled from IDA; functions carry [0xADDR] [D] marks. Names follow REDRIVER2 objanim.c. */
 
 #include <string.h>
 #include <stdlib.h>
@@ -121,12 +120,10 @@ SMASHABLE_OBJECT smashable[25] =		/* 0x8AE8C */
 };
 
 int GuitarModel;						/* 0x96D18 */
+int gLightsOn;							/* 0x970E8 */
 int num_anim_objects;					/* 0x975AC */
 VECTOR GuitarPos;						/* 0xBE744 */
 GARAGE_DOOR CurrentGarage;				/* 0xBE754 */
-
-/* Data owned by this file: the IDB types and initial values, in address order. */
-int gLightsOn;	/* 0x970E8 */
 
 // [0x4A718] [D]
 void AddManhole(CELL_OBJECT *cop)
