@@ -6,6 +6,7 @@
 #include "../dr_types.h"
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 #include "game/draw2d.h"	/* [A] psx-pc: the PC HUD space of the texts */
+#include "mission/dmscompile.h"	/* [A] psx-pc: the text scripts (.dms) */
 
 #ifndef NULL
 #define NULL 0
@@ -569,17 +570,25 @@ void InitialiseMissionDefaults(MISSION_PSX *mission)
 // [0x686BC] [D] [A]
 // NOTE: D2/PC name. Loads mission from MISSIONS\MISSION.BLK and pre-scans it.
 // NOTE: [A] psx-pc: the Carnage missions are not in the file, BuildCarnageMission writes them
+// NOTE: [A] psx-pc: a text script MISSIONS\mission<n>.dms in the data folder, when there is one,
+// is compiled in place of the script of MISSION.BLK (dmscompile.c), to read and change the missions
+// as text; one that does not compile is logged and MISSION.BLK is read.
 void LoadMission(int missionnum)
 {
 	MISSION_LOOKUP *lookup = MissionLookup;
 	int offset[2];
 	int *end;
+	int textSize;
 
 	mission.id = missionnum;
 	mission.script = (int *)MissionMallocPtr;
 	if (IS_CARNAGE_MISSION(missionnum))	/* [A] */
 	{
 		end = (int *)(MissionMallocPtr + BuildCarnageMission(missionnum, (int *)MissionMallocPtr));
+	}
+	else if ((textSize = LoadMissionText(missionnum, MissionMallocPtr, DMS_SCRIPT_SIZE)) >= 0)	/* [A] */
+	{
+		end = (int *)(MissionMallocPtr + textSize);
 	}
 	else
 	{

@@ -28,7 +28,7 @@ belongs to the other project; do not touch it here.
 |---|---|
 | [docs/psx_platform_update.md](docs/psx_platform_update.md) | The plan of this branch: the PC engine with the PSX content, the PSX game step 1:1 |
 | [docs/psx_inventory.md](docs/psx_inventory.md) | Stage 1 of the plan: the game loop, the step boundary, step and drawing, rand, PsyQ, types, content, texts, file layout |
-| [docs/psx.md](docs/psx.md) | Generated files, declarations, primitives, GTE, memory, file I/O, host glue, PsyCross pitfalls |
+| [docs/psx.md](docs/psx.md) | Generated files, declarations, primitives, GTE, memory, file I/O, mission scripts (`dmstool.py`), host glue, PsyCross pitfalls |
 | [docs/psx_agents.md](docs/psx_agents.md) | Agent workflow: sources of truth, per-function steps, Hex-Rays pitfalls, [A] cases, in-game testing, current state and open tasks |
 | [docs/architecture.md](docs/architecture.md) | The PC rebuild: main flow, Glide pointer table, CPU-drawn frontend, input/timing, data blocks per file |
 | [docs/building.md](docs/building.md) | premake build, running from `data\`, windowed mode, input |

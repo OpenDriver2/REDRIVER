@@ -155,6 +155,75 @@ File I/O works exactly as in REDRIVER2: with `USE_PC_FILESYSTEM` a function firs
 file (`gDataFolder`), then falls through to the PsyQ CD API path under `USE_CD_FILESYSTEM` (the
 original D1 code). `loadsectors` reads `g_CurrentLevelFileName` on the PC (`loadsectorsPC`).
 
+## Mission scripts (`MISSION.BLK` and `.dms`)
+
+`MISSIONS\MISSION.BLK` holds the 123 mission scripts as binary command streams. It starts with an
+int offset per script and one for the end of the file; script `i` is the bytes between offsets `i`
+and `i + 1`. `LoadMission` (`mission/dms.c`) finds the script of mission `n` through
+`MissionLookup`: the first entry with `last >= n`, index `end - (last - n)`. Each index belongs to
+one mission number (1-44, 53-64, 70-73, 80-87, 90-97, 100-103, 110-117, 120-127, 130-139,
+151-158, 170-174, 180-183); the numbers between the ranges fall back onto other scripts.
+
+A script is 32-bit little-endian words: a command id, then its arguments. `DmsCommandSize` gives the
+size in bytes; the variable ones are walked by `GetNextMissionCommand`:
+
+| Command | Layout after the id |
+|---|---|
+| `Set` (0x02) | variable, value; a text variable (`DmsVars` type `DMSVAR_TEXT`): variable, length, text |
+| `SpawnCops` (0x14) | count, then direction, x, z per cop |
+| `InformPlayer` (0x16) | frames, length, text |
+| `TargetText` (0x46) | target, `field_14`, length, text |
+| `LoadTrail` (0x56) | x, z pairs up to `DMS_LIST_END` (0x7FFFFFFF) |
+| `StatusText` (0x5E) | length, text |
+| `SpeechList` (0x68) | count, then the samples |
+
+A text is NUL-terminated and padded with zeros to a whole word; the length counts the padding.
+Mission times (`Countdown`, `MissionWindow`, `AddToTimer`, `SubFromTimer`) are 18.14 fixed-point
+seconds (`MISSION_TIME_SECOND`). The PC `.dms` scripts are not compatible: the PC and PSX ids
+agree up to 68 only where both run the command, differ after it, and the PC scripts refer to PC
+data.
+
+`src_rebuild/psx/tools/dmstool.py` (Python 3) turns the scripts into text and back:
+
+- `dmstool.py decompile MISSION.BLK DIR [--annotate]` writes `DIR\mission<n>.dms` per script: one
+  command per line, arguments separated by commas, texts in quotes (C escapes), DMS variables,
+  levels (`LoadMap MIAMI`) and the car of `SetTargetCar` (`TargetCar`, `Event`) by name, whole
+  seconds as `80s`. A line ending with a comma goes on in the next line (long `LoadTrail` and
+  `SpawnCops` lists). `--annotate` adds the argument names as comments. Comments are `//` or a
+  line starting with `#`; names are not case sensitive.
+- `dmstool.py compile FILE.dms OUT` compiles one script; `dmstool.py compile DIR MISSION.BLK`
+  builds the whole file from `DIR\mission<n>.dms`. It checks the argument counts and the text
+  variables, and warns when a script is over `DMS_SCRIPT_SIZE` (3072 bytes).
+- `dmstool.py roundtrip MISSION.BLK` decompiles and compiles every script (with and without
+  `--annotate`) and rebuilds the file; the original `MISSION.BLK` comes back byte-identical.
+- `dmstool.py query MISSION.BLK|DIR [TAG ...]` lists the missions (level, time of day, weather,
+  timer, cops, first message) that have all the tags; `!` negates. Tags: a level name, `rain`,
+  `snow`, `dry`, `night`, `dusk`, `dawn`, `day`, `timer` (counts up), `countdown`, `timed`,
+  `cops`, `nocops`, `chase`, `crates`, `trail`, `cutscene`, `fog`, `training`, `text=WORD`.
+  Example: `dmstool.py query MISSION.BLK night rain !timed`.
+
+Command names are the PC names (`game6.4g/MScript.c`) where the id and the meaning are the same.
+The others are named from `ExecuteMissionScript`: `AddTarget` (0x45, target, radius, x, z, active),
+`TargetText` (0x46), `TargetArrow` (0x47), `MCS_SetNumActors` (0x4A), `MCS_Activate` (0x4D),
+`MCS_WaitForScene` (0x4E), `MCS_Actor` (0x50), `MCS_CameraPath` (0x52), `MCS_Camera` (0x53),
+`AddZone` (0x55), `WaitForEvent` (0x57), `SetOuterRadius` (0x5C), `MCS_LookOffset` (0x5D),
+`StatusText` (0x5E), `CopTriggers` (0x5F), `SetTargetFlags` (0x60), `SetTargetCar` (0x61),
+`RestartScript` (0x63), `GotoStart` (0x64), `WaitForTargetCar` (0x66), `SpeechList` (0x68),
+`MCS_LookTarget` (0x6F). `NoLensFlare` (0x30), `SetFailedSound` (0x33) and `SetLeadCarPalette`
+(0x44) are in the scripts with the PC sizes but the PSX game does not run them. Ids without a name
+(none of them is in `MISSION.BLK`) are written `Com<id>`. DMS variables 0-31 have the PC names; the
+PSX table differs from 32 on, those are named after the variable they set (`VAR34` and `VAR71` are
+the unnamed `mission.field_2C8` and `mission.field_108`).
+
+psx-pc reads the text scripts itself ([A] in `LoadMission`): when the data folder has
+`MISSIONS\mission<n>.dms` (e.g. `DRIVER\MISSIONS\mission38.dms` next to `MISSION.BLK`), it is
+compiled by `mission/dmscompile.c` into the stream at `MissionMallocPtr` in place of the script of
+`MISSION.BLK`, and `debug.log` says so. A script that does not compile (the file, line and error are
+in `debug.log`) or is over `DMS_SCRIPT_SIZE` is skipped and `MISSION.BLK` is read. So a mission is
+changed by decompiling `MISSION.BLK` and copying the edited `mission<n>.dms` there; delete it to go
+back to the original. `dmscompile.c` makes the same stream as `dmstool.py` (checked on all 123
+scripts), but knows only the named commands, not `Com<id>`; the two keep the same names.
+
 ## Host glue and input
 
 - `redriver2_psxpc.cpp` is REDRIVER2's `main()` without the D2 game options: `config.ini` is read
