@@ -118,6 +118,8 @@ The contracts wave 2 added:
 - A filtered glyph (`D2_SetGlyph`) is drawn from a copy with undrawn texels around it (`GetPsxGlyph`,
   `tset.c`), as the glyphs of the PSX fonts touch each other: its edges are soft, its texels all of one size.
 - `D2_SetOnTop`: the pause menus are drawn over the HUD and the map, as on the PC.
+- The tyre tracks are drawn with the PSX blend B - F (`gl_SetSubtract`): the PC blend does not show on
+  the dark roads of LA.
 
 Each package owns its files; nobody edits another package's files. Shared needs go into the report.
 

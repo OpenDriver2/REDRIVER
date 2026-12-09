@@ -17,6 +17,7 @@
 #include "Engine/3dfx/tset.h"
 #include "game/testmath.h"
 #include "D3DGlide/glide_ptrs.h"
+#include "D3DGlide/glide_gl.h"	// [A] psx-pc: gl_SetSubtract
 
 /* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
 void MatrixRotate(VECTOR4 *v);
@@ -99,7 +100,7 @@ TEXTURE_DETAILS gTyreTexture;	/* 0xBBE44 */
 #define PC_STATE_FLAT3			0x0
 #define PC_STATE_TEXT3			0x4
 #define PC_TRANS_NONE			0
-#define PC_TRANS_SUBTRACT		2		/* B * (1 - F): the PC shadows and tyre tracks */
+#define PC_TRANS_SUBTRACT		2		/* B * (1 - F): the PC shadows */
 #define PC_TRANS_ADD			3		/* B + F */
 #define PC_NEAR_Z				50.0f	/* the PC near plane (polydraw NEAR_CLIP_Z, DrawShadow, DrawTyreTracks) */
 #define PC_FAR_Z				45000.0f	/* DrawShadow, DrawTyreTracks: nothing farther */
@@ -631,7 +632,7 @@ static int PcTrackNear(const float *p)
 // [A]
 // The PC's DrawTyreTracks (0x520a0a) / DrawOtherTyreTracks (0x52172e) for the PC tracks of both
 // sets: the camera rotation (CurrentRotationMatrix = &inv_camera_matrix_f), no depth write, the
-// SKID texture with the subtractive blend (last_state TEXT3, last_trans_on 2); each ring as
+// SKID texture with the subtractive blend; each ring as
 // strips: a quad within 6000 of the camera (x, z) with no corner nearer than 50 or farther than
 // 45000 is drawn, a continuing quad after a drawn one reuses its far end (the PC "broken"); the
 // first quad of a run fades in and the newest fades out (colour 0 at the open end). Two
@@ -642,6 +643,8 @@ static int PcTrackNear(const float *p)
 // clut, SetPsxTexture) and the PSX track colours (grey on the road, less red on grass:
 // TRACK_ROAD_GREY, TRACK_GRASS_*) x 2 (textured 128 = 1.0), in place of the PC's 25 / (54, 76, 93)
 // for its own texture.
+// NOTE: [A] psx-pc: the blend is the PSX one, B - F (gl_SetSubtract), not the B * (1 - F) of the PC: on a
+// bright road the two look the same, on the nearly black roads of LA and at night nothing was seen.
 static void DrawPcTyreTracks(void)
 {
 	int set;
@@ -674,7 +677,8 @@ static void DrawPcTyreTracks(void)
 	depth_mask = EnableDepthMask(0);
 
 	PcSetTexturedState(gTyreTexture.tpageid | TPAGE_SEMITRANS_SUB, gTyreTexture.clutid);
-	PcSetTrans(PC_TRANS_SUBTRACT);
+	PcSetTrans(PC_TRANS_ADD);
+	gl_SetSubtract(1);
 
 	for (set = 0; set < PCTRACK_SETS; set++)
 	{
@@ -782,6 +786,7 @@ static void DrawPcTyreTracks(void)
 		}
 	}
 
+	gl_SetSubtract(0);
 	EnableDepthMask(depth_mask);
 }
 

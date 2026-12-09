@@ -230,6 +230,7 @@ static GLint gl_uniform_fade_range;
 static GLint gl_uniform_fade_cell;
 static GLint gl_uniform_coverage;		// [A] psx-pc: gl_SetCoverage
 static int gl_coverage;
+static int gl_subtract;				// [A] psx-pc: gl_SetSubtract
 static int gl_shader_mode;
 // NOTE: [A] psx-pc: one batch more, PSX_TSET (the PSX texture selected by gl_SelectPsxTexture)
 static GLVERTEX gl_vb[MAX_TEXTURES + 2][MAX_VERTICES];
@@ -377,6 +378,9 @@ static int CreateProgram(void)
 	gl_uniform_coverage = glGetUniformLocation(gl_program, "u_coverage");
 	gl_coverage = 0;
 	glUniform1i(gl_uniform_coverage, 0);
+
+	// [A] psx-pc: the blend adds
+	gl_subtract = 0;
 
 	gl_far_fade = 0.0f;
 
@@ -1732,6 +1736,22 @@ void gl_SetCoverage(int on)
 		// the blend is set again by the next grAlphaBlendFunction
 		gl_last_alphablend_sf = -1;
 		gl_last_alphablend_df = -1;
+	}
+}
+
+// [A] psx-pc
+// The PSX semi-transparency B - F (ABR 2), which the PC has not (its subtractive blend is B * (1 - F)):
+// with it the additive blend (ONE, ONE) takes the colour from the background.
+void gl_SetSubtract(int on)
+{
+	on = on != 0;
+
+	if (gl_active && on != gl_subtract)
+	{
+		FlushBatchedPrims();
+
+		gl_subtract = on;
+		glBlendEquation(on ? GL_FUNC_REVERSE_SUBTRACT : GL_FUNC_ADD);
 	}
 }
 
