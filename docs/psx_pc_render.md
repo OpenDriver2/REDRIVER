@@ -118,6 +118,11 @@ The contracts wave 2 added:
 - A filtered glyph (`D2_SetGlyph`) is drawn from a copy with undrawn texels around it (`GetPsxGlyph`,
   `tset.c`), as the glyphs of the PSX fonts touch each other: its edges are soft, its texels all of one size.
 - `D2_SetOnTop`: the pause menus are drawn over the HUD and the map, as on the PC.
+- The street lamps are those of the PC levels (the lamps lump): the range, the colour and the height
+  under the road by lamp post model (`AnimObjectLamp`, `game/objanim.c`). The PSX levels have no lamps
+  lump, so every lamp post has its lamp. At dawn and dusk they fade with `NightAmbient` (`SetLampDawnScale`).
+- LA has the night in its textures and `gNight` 0: `LampsOn` is true there, and the lamps brighten the
+  textures above their own colours (`lamps_on_night_textures`, `gl_SetBrightColours`).
 - The tyre tracks are drawn with the PSX blend B - F (`gl_SetSubtract`): the PC blend does not show on
   the dark roads of LA.
 

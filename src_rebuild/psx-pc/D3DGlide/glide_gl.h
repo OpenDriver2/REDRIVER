@@ -20,6 +20,8 @@ void gl_SetScreenScale(float scale);
 void gl_SetFarFade(float far_dist);		// [A] psx-pc: as on the PC
 void gl_SetCoverage(int on);			// [A] psx-pc: the coverage alpha of the filtered PSX 2D
 void gl_SetSubtract(int on);			// [A] psx-pc: the blend B - F of the PSX
+#define GL_BRIGHT_SCALE		4		// [A] psx-pc: gl_SetBrightColours: vertex colours up to 255 * this
+void gl_SetBrightColours(int on);
 void gl_SetFullFog(int full);
 int gl_CreateEmulatedTexture(int tset, unsigned char *data, int palette, char *palette_data);
 void gl_ReleaseEmulatedTextures(void);

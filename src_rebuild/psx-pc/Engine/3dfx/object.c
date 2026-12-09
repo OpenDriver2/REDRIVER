@@ -753,6 +753,10 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 
 	SetModelLamps(pos, (float)model->bounding_sphere);
 
+	// [A] psx-pc: the world of LA is drawn at full light with dark textures
+	lamps_on_night_textures = num_potential_lamps != 0 && GameLevel == 3 && gNight == 0;
+	gl_SetBrightColours(lamps_on_night_textures);
+
 	drawmat = sprite ? SpriteDrawMatrix() : ObjectDrawMatrix(yang);
 
 	// the light in model space
@@ -789,6 +793,8 @@ static void DrawPsxObject(MODEL *model, int yang, VECTOR4 *pos, int clip, int ki
 
 	current_vertex_computed_value++;
 	num_potential_lamps = 0;
+	lamps_on_night_textures = 0;
+	gl_SetBrightColours(0);
 }
 
 // [0x42a993] [D] [A]
@@ -976,6 +982,7 @@ void DrawCarLowModel(MODEL *model, MATRIX *matrix, VECTOR4 *pos, char clip_mode,
 int num_lamps;
 GAMELAMP lamps[MAX_LAMPS];
 int num_potential_lamps;
+int lamps_on_night_textures;
 int potential_lamps[MAX_LAMPS];		// indices into lamps reaching the model being drawn
 int num_pending_lamps;
 PENDING_LAMP plamps[MAX_LAMPS];

@@ -1259,6 +1259,7 @@ static int EfxSunPixels(int px, int py)
 // OT index. The front pool is drawn by sQuad (shadow.c) with the view vertices of its points
 // (EfxCamView, sQuadSetViews); the rotation and translation the PSX loaded for it (inv_camera_matrix,
 // then fixedMeshMatrix per quad) are not loaded, sQuad works on the points already turned.
+// NOTE: [A] psx-pc: the front pool is dimmer at dawn and dusk, as on the PC (DimCarPool).
 int PlacePoolForCar(int id, CVECTOR *col, int front)
 {
 	int inCar;
@@ -1409,7 +1410,7 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 		for (quad = 0; quad < POOL_FRONT_QUADS; quad++, indices += 4)
 		{
 			lightLevel = (quad & 2) ? (unsigned char)LeftLight : (unsigned char)RightLight;
-			light_col = (lightLevel * 4 + lightLevel) * 16;
+			light_col = DimCarPool((lightLevel * 4 + lightLevel) * 16);	/* [A] psx-pc: dimmer at dawn and dusk */
 
 			if (light_col == 0)
 				continue;
@@ -2348,58 +2349,22 @@ void AddGroundDebris(void)
 }
 
 // [A]
-// NOTE: [A] psx-pc: the lamp of a lamp post at night (the PC lights its lamps from the lamps lump,
-// GLMP, which the PSX levels do not have), for objanim.c AddAnimObjectLamps: the light of
-// AddSmallStreetLight (effect 0: at cop->pos + x, y, z; STREET_LAMP_RANGE; a damaged lamp as
-// bright as the middle of its flicker, a broken one none) or of AddLightEffect (effect 1: x, z
-// turned by the quarter of cop->yang; LIGHT_EFFECT_RANGE), at its world position, to
-// effects.c AddStreetLampCandidate. Writes no game state (no rand(), no MapHeight).
-#define STREET_LAMP_RANGE	2000	/* the PC AddDamageStreetLight */
-// NOTE: guess - the range of the big lamps (AddLightEffect)
-#define LIGHT_EFFECT_RANGE	3000
+// NOTE: [A] psx-pc: the lamp of a lamp post at night, for objanim.c AddAnimObjectLamps: at cop->pos + y, of the
+// range and colour the PC has for the same lamp post, to effects.c
+// AddStreetLampCandidate. small: a lamp that breaks (AddSmallStreetLight): a damaged one is as bright as
+// the middle of its flicker, a broken one has no light. Writes no game state (no rand(), no MapHeight).
 #define STREET_LAMP_FLICKER	121		/* the middle of the flicker of a damaged lamp, before damage * 32 */
 
-void AddCellStreetLamp(CELL_OBJECT *cop, int x, int y, int z, int effect)
+void AddCellStreetLamp(CELL_OBJECT *cop, int y, int range, int r, int g, int b, int small)
 {
-	int dx;
-	int dz;
-	int range;
+	CVECTOR colour;
 	int level;
 	int i;
 
 	level = 255;
 
-	if (effect)
+	if (small)
 	{
-		switch (cop->yang >> 4)
-		{
-			case 0:
-				dx = x;
-				dz = z;
-				break;
-			case 1:
-				dx = z;
-				dz = -x;
-				break;
-			case 2:
-				dx = -x;
-				dz = -z;
-				break;
-			case 3:
-				dx = -z;
-				dz = x;
-				break;
-			default:
-				return;
-		}
-
-		range = LIGHT_EFFECT_RANGE;
-	}
-	else
-	{
-		dx = x;
-		dz = z;
-
 		for (i = 0; i < DAMAGED_LAMP_SLOTS; i++)
 		{
 			if (damaged_lamp[i].cop != cop)
@@ -2416,11 +2381,14 @@ void AddCellStreetLamp(CELL_OBJECT *cop, int x, int y, int z, int effect)
 			level = 0;
 		else if (level > 255)
 			level = 255;
-
-		range = STREET_LAMP_RANGE;
 	}
 
-	AddStreetLampCandidate((float)(cop->pos.vx + dx), (float)(cop->pos.vy + y), (float)(cop->pos.vz + dz), range, level);
+	colour.r = r * level / 255;
+	colour.g = g * level / 255;
+	colour.b = b * level / 255;
+	colour.cd = 0;
+
+	AddStreetLampCandidate((float)cop->pos.vx, (float)(cop->pos.vy + y), (float)cop->pos.vz, range, &colour);
 }
 
 // [0x42C8C] [D]

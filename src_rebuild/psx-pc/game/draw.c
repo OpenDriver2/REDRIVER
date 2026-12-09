@@ -931,7 +931,7 @@ void DrawMap(void)
 	FlushLamps();
 	SetLampDawnScale();
 
-	if (gNight)
+	if (LampsOn())
 		DoNightSpecificStuff();
 
 	DoExplosionLamps();

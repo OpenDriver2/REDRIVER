@@ -115,6 +115,8 @@ static const char *fragment_shader =
 	"uniform float u_fade_cell;\n"
 	// [A] psx-pc: the coverage alpha of the filtered PSX 2D (gl_SetCoverage)
 	"uniform int u_coverage;\n"
+	// [A] psx-pc: the bright vertex colours (gl_SetBrightColours)
+	"uniform float u_colour_scale;\n"
 	// a 4x4 Bayer matrix: the order the pixels go in as the polygon fades out
 	"const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n"
 	// the inverse of guFogTableIndexToW, between the entries as well: four to each power of two
@@ -139,6 +141,7 @@ static const char *fragment_shader =
 	"		colour = texture(u_texture, v_texcoord) * vec4(v_colour.rgb, 1.0);\n"
 	"	else if (u_mode == 2)\n"
 	"		colour = vec4(v_colour.rgb * v_colour.rgb, texture(u_texture, v_texcoord).a);\n"
+	"	colour.rgb *= u_colour_scale;\n"
 	"	if (u_coverage != 0 && u_mode == 1)\n"
 	"	{\n"
 	"		float c = 1.0 - colour.a;\n"
@@ -230,6 +233,8 @@ static GLint gl_uniform_fade_range;
 static GLint gl_uniform_fade_cell;
 static GLint gl_uniform_coverage;		// [A] psx-pc: gl_SetCoverage
 static int gl_coverage;
+static GLint gl_uniform_colour_scale;	// [A] psx-pc: gl_SetBrightColours
+static int gl_bright_colours;
 static int gl_subtract;				// [A] psx-pc: gl_SetSubtract
 static int gl_shader_mode;
 // NOTE: [A] psx-pc: one batch more, PSX_TSET (the PSX texture selected by gl_SelectPsxTexture)
@@ -379,7 +384,10 @@ static int CreateProgram(void)
 	gl_coverage = 0;
 	glUniform1i(gl_uniform_coverage, 0);
 
-	// [A] psx-pc: the blend adds
+	// [A] psx-pc: the vertex colours as they are, the blend adds
+	gl_uniform_colour_scale = glGetUniformLocation(gl_program, "u_colour_scale");
+	gl_bright_colours = 0;
+	glUniform1f(gl_uniform_colour_scale, 1.0f);
 	gl_subtract = 0;
 
 	gl_far_fade = 0.0f;
@@ -1755,6 +1763,22 @@ void gl_SetSubtract(int on)
 	}
 }
 
+// [A] psx-pc
+// Vertex colours up to 255 * GL_BRIGHT_SCALE, for a texture drawn brighter than it is: they are stored
+// divided (FillVertex), the shader multiplies them back.
+void gl_SetBrightColours(int on)
+{
+	on = on != 0;
+
+	if (gl_active && on != gl_bright_colours)
+	{
+		FlushBatchedPrims();
+
+		gl_bright_colours = on;
+		glUniform1f(gl_uniform_colour_scale, on ? (float)GL_BRIGHT_SCALE : 1.0f);
+	}
+}
+
 //------------------------------------------------------------------------------------------
 // Drawing
 
@@ -1765,7 +1789,12 @@ static void FillVertex(const GrVertex *gv, GLVERTEX *dv)
 	unsigned int colour;
 
 	tscale = 1.0f / 256.0f / gv->oow;
-	colour = ((int)gv->g << 8) | (int)gv->b | ((int)gv->r << 16);
+
+	// [A] psx-pc: gl_SetBrightColours
+	if (gl_bright_colours)
+		colour = ((int)(gv->g / GL_BRIGHT_SCALE) << 8) | (int)(gv->b / GL_BRIGHT_SCALE) | ((int)(gv->r / GL_BRIGHT_SCALE) << 16);
+	else
+		colour = ((int)gv->g << 8) | (int)gv->b | ((int)gv->r << 16);
 
 	dv->x = gv->x;
 	dv->y = gv->y;

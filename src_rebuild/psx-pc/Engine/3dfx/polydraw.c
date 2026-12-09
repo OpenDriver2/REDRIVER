@@ -596,6 +596,13 @@ static void SetPsxGlideVertex(GrVertex *out, PSX_POLY *p, int i, int trans)
 // The colour r, g, b at a vertex plus the light of the lamps reaching the model
 // (CalcVisibleLamps), each component up to 255. tx, ty, vz: the vertex in camera space.
 // NOTE: [A] psx-pc: the PC function on the PSX_POLY colours of vertex i (view: its view position)
+// NOTE: [A] psx-pc: the world of LA has the night in its textures and full vertex colours
+// (lamps_on_night_textures), so there the light is larger by NIGHT_TEXTURE_SCALE (of an untextured polygon
+// by its colour too) and goes up to 255 * it (gl_SetBrightColours)
+// NOTE: the scale is chosen by eye: the road and path textures of the PC LA are about 3.5 times brighter than the
+// PSX ones, many others are as bright
+#define NIGHT_TEXTURE_SCALE	2.5f	/* up to GL_BRIGHT_SCALE */
+
 static void AddLampLight(PSX_POLY *p, int i, float *view)
 {
 	GAMELAMP *lamp;
@@ -607,11 +614,26 @@ static void AddLampLight(PSX_POLY *p, int i, float *view)
 	float r;
 	float g;
 	float b;
+	float kr;
+	float kg;
+	float kb;
+	float limit;
 	int k;
 
 	r = p->r[i];
 	g = p->g[i];
 	b = p->b[i];
+
+	kr = kg = kb = 1.0f;
+	limit = 255.0f;
+
+	if (lamps_on_night_textures)
+	{
+		kr = p->textured ? NIGHT_TEXTURE_SCALE : r * NIGHT_TEXTURE_SCALE / 255.0f;
+		kg = p->textured ? NIGHT_TEXTURE_SCALE : g * NIGHT_TEXTURE_SCALE / 255.0f;
+		kb = p->textured ? NIGHT_TEXTURE_SCALE : b * NIGHT_TEXTURE_SCALE / 255.0f;
+		limit = 255.0f * NIGHT_TEXTURE_SCALE;
+	}
 
 	for (k = 0; k < num_potential_lamps; k++)
 	{
@@ -627,20 +649,20 @@ static void AddLampLight(PSX_POLY *p, int i, float *view)
 		{
 			scale = (lamp->sqradius - dist) * lamp->scale;
 
-			r += scale * lamp->color.vx;
+			r += scale * lamp->color.vx * kr;
 
-			if (r > 255.0f)
-				r = 255.0f;
+			if (r > limit)
+				r = limit;
 
-			g += scale * lamp->color.vy;
+			g += scale * lamp->color.vy * kg;
 
-			if (g > 255.0f)
-				g = 255.0f;
+			if (g > limit)
+				g = limit;
 
-			b += scale * lamp->color.vz;
+			b += scale * lamp->color.vz * kb;
 
-			if (b > 255.0f)
-				b = 255.0f;
+			if (b > limit)
+				b = limit;
 		}
 	}
 

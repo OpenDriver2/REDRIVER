@@ -925,7 +925,7 @@ typedef struct STREET_LAMP
 {
 	VECTOR4 pos;
 	int range;
-	int level;
+	CVECTOR colour;
 	float dist;
 } STREET_LAMP;
 
@@ -935,7 +935,7 @@ static int num_street_lamps;
 // [A]
 // NOTE: [A] psx-pc: a lamp post's lamp for the next frame (debris.c AddCellStreetLamp); when the
 // list is full the farthest one goes
-void AddStreetLampCandidate(float x, float y, float z, int range, int level)
+void AddStreetLampCandidate(float x, float y, float z, int range, CVECTOR *colour)
 {
 	STREET_LAMP *sl;
 	float dx;
@@ -975,7 +975,7 @@ void AddStreetLampCandidate(float x, float y, float z, int range, int level)
 	sl->pos.vz = z;
 	sl->pos.vw = 0.0f;
 	sl->range = range;
-	sl->level = level;
+	sl->colour = *colour;
 	sl->dist = dist;
 }
 
@@ -1030,7 +1030,7 @@ static void AddStreetLamps(void)
 		}
 
 		before = num_lamps;
-		AddLamp(&street_lamps[i].pos, street_lamps[i].range, street_lamps[i].level, street_lamps[i].level, street_lamps[i].level);
+		AddLamp(&street_lamps[i].pos, street_lamps[i].range, street_lamps[i].colour.r, street_lamps[i].colour.g, street_lamps[i].colour.b);
 
 		if (num_lamps != before)
 			added_dist[before] = street_lamps[i].dist;
@@ -1057,16 +1057,54 @@ static void AddStreetLamps(void)
 }
 
 // [A]
-// NOTE: [A] psx-pc: gLampDawnScale as the PC SetupLightning sets it at the start of a level (dawn,
-// dusk, night; by day it keeps its value: 0 at first); here every frame from the PSX flags
+// NOTE: [A] psx-pc: the lamps light the world at night, and always in LA: it is a night level (the PC sets
+// gNight for it), but the PSX has the night in its textures and gNight 0
+int LampsOn(void)
+{
+	return gNight != 0 || GameLevel == 3;
+}
+
+// [A]
+// NOTE: [A] psx-pc: gLampDawnScale every frame from the PSX flags; by day it keeps its value, as on the PC
+// (0 at first). At dawn and dusk the PC fades it by a timer of its own (DoDawn, DoDusk); here it goes with
+// the PSX light: LAMP_NIGHT_SCALE when it is as dark as at night, 0 where the PSX puts the lights off or on
+// (glaunch.c gLightsOn).
+// NOTE: [A] the PC goes up to 255 there, twice its own night (128); the PSX light is the same at night, at the
+// start of a dawn and at the end of a dusk, so the lamps are too
+#define LAMP_NIGHT_SCALE	128
+#define LAMP_NIGHT_AMBIENT	26		/* NightAmbient at night */
+#define LAMP_DAWN_AMBIENT	50		/* NightAmbient the lights go off at (dawn), come on at (dusk) */
+#define LAMP_DUSK_AMBIENT	80
+
 void SetLampDawnScale(void)
 {
-	if (gDoDawn)
-		gLampDawnScale = 255;
-	else if (gDoDusk)
-		gLampDawnScale = 0;
-	else if (gNight)
-		gLampDawnScale = 128;
+	int off;
+
+	if (gDoDawn || gDoDusk)
+	{
+		off = gDoDawn ? LAMP_DAWN_AMBIENT : LAMP_DUSK_AMBIENT;
+		gLampDawnScale = LAMP_NIGHT_SCALE * (off - NightAmbient) / (off - LAMP_NIGHT_AMBIENT);
+
+		if (gLampDawnScale < 0)
+			gLampDawnScale = 0;
+		else if (gLampDawnScale > LAMP_NIGHT_SCALE)
+			gLampDawnScale = LAMP_NIGHT_SCALE;
+	}
+	else if (LampsOn())
+	{
+		gLampDawnScale = LAMP_NIGHT_SCALE;
+	}
+}
+
+// [A]
+// NOTE: [A] psx-pc: the colour of a headlight pool at dawn and dusk, dimmed with the lamps as the PC
+// DrawCarPools does; as it is at other times
+int DimCarPool(int col)
+{
+	if (gDoDawn || gDoDusk)
+		return col * gLampDawnScale / LAMP_NIGHT_SCALE;
+
+	return col;
 }
 
 // [A]

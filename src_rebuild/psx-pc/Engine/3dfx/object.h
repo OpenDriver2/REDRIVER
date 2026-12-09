@@ -86,6 +86,7 @@ extern void DrawCarLowModel(MODEL *model, MATRIX *matrix, VECTOR4 *pos, char cli
 extern int num_lamps;
 extern GAMELAMP lamps[MAX_LAMPS];
 extern int num_potential_lamps;
+extern int lamps_on_night_textures;		// [A] the model has the night in its textures (LA), polydraw.c AddLampLight
 extern int potential_lamps[MAX_LAMPS];
 extern int num_pending_lamps;
 extern PENDING_LAMP plamps[MAX_LAMPS];

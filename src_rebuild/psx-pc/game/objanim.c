@@ -690,7 +690,19 @@ int SetStreetLampPolys(MODEL *model)
 // [A]
 // NOTE: [A] psx-pc: the lamps of the lamp posts of animate_object (the cases that call
 // AddSmallStreetLight / AddLightEffect, with their gLightsOn tests; LA has none), for
-// debris.c AddCellStreetLamp
+// debris.c AddCellStreetLamp, as the PC has them. The lamps of the PC levels (the lamps lump, GLMP, which the PSX
+// levels do not have) stand each at a lamp post, one for a double one too, at one height under it for a
+// city; all those of a model have the same range and colour but for a few. The old street lights of
+// the PC (OLDLIGHT) have no lamp there but a white one at their light (AddDamageStreetLight).
+// NOTE: guess - which PC model is which PSX one: by their lights (one, two, small), the numbers and places of them
+// NOTE: not every lamp post of the PC has a lamp (Miami 339 of 653, LA 187 of 638), here they all have; SLIGHT00 of
+// Frisco is LAMP and DLAMP of the PC, the lamp is that of most LAMPs
+// NOTE: SLAMP2 of Miami has the range of the double one: 1500 of the PC LAMP2 lights too little of the road
+#define LAMP_UNDER_MIAMI	1120
+#define LAMP_UNDER_FRISCO	530
+#define LAMP_UNDER_LA		530
+#define LAMP_UNDER_NY		1520
+
 static void AnimObjectLamp(CELL_OBJECT *cop, int type)
 {
 	switch (GameLevel)
@@ -701,15 +713,14 @@ static void AnimObjectLamp(CELL_OBJECT *cop, int type)
 
 			switch (type)
 			{
-				case 2:
-					AddCellStreetLamp(cop, 0, -700, 0, 0);
+				case 2:		// SLAMP1, PC OLDLIGHT
+					AddCellStreetLamp(cop, -700, 2000, 255, 255, 255, 1);
 					break;
-				case 3:
-					AddCellStreetLamp(cop, 625, -1350, 0, 1);
-					AddCellStreetLamp(cop, -625, -1350, 0, 1);
+				case 3:		// SLAMP3, PC DLAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_MIAMI, 3000, 255, 215, 153, 0);
 					break;
-				case 4:
-					AddCellStreetLamp(cop, -600, -1450, 0, 1);
+				case 4:		// SLAMP2, PC LAMP2
+					AddCellStreetLamp(cop, LAMP_UNDER_MIAMI, 3000, 255, 217, 128, 0);
 					break;
 			}
 			break;
@@ -719,29 +730,28 @@ static void AnimObjectLamp(CELL_OBJECT *cop, int type)
 
 			switch (type)
 			{
-				case 2:
-					AddCellStreetLamp(cop, -750, -1850, 0, 1);
+				case 2:		// SLIGHT00, PC LAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_FRISCO, 2000, 219, 211, 255, 0);
 					break;
-				case 3:
-					AddCellStreetLamp(cop, -300, -1750, 0, 1);
+				case 3:		// SLIGHT01, PC LAMP2
+					AddCellStreetLamp(cop, LAMP_UNDER_FRISCO, 2000, 255, 255, 245, 0);
 					break;
-				case 4:
-					AddCellStreetLamp(cop, 0, -1400, 0, 0);
+				case 4:		// SLIGHT03, PC OLDLIGHT
+					AddCellStreetLamp(cop, -1400, 2000, 255, 255, 255, 1);
 					break;
-				case 5:
-					AddCellStreetLamp(cop, 0, -1350, 0, 0);
+				case 5:		// SLIGHT02, PC OLIGHT2
+					AddCellStreetLamp(cop, LAMP_UNDER_FRISCO, 2000, 234, 205, 199, 1);
 					break;
 			}
 			break;
 		case 3:		// LA
 			switch (type)
 			{
-				case 2:
-					AddCellStreetLamp(cop, -900, -2350, 0, 1);
+				case 2:		// SLIGHT00, PC LAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_LA, 3500, 255, 236, 121, 0);
 					break;
-				case 3:
-					AddCellStreetLamp(cop, 1100, -2150, 0, 1);
-					AddCellStreetLamp(cop, -1100, -2150, 0, 1);
+				case 3:		// SLIGHT01, PC DLAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_LA, 4000, 255, 247, 123, 0);
 					break;
 			}
 			break;
@@ -751,15 +761,14 @@ static void AnimObjectLamp(CELL_OBJECT *cop, int type)
 
 			switch (type)
 			{
-				case 2:
-					AddCellStreetLamp(cop, -750, -2250, 0, 1);
+				case 2:		// SLIGHT00, PC LAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_NY, 3500, 249, 222, 130, 0);
 					break;
-				case 3:
-					AddCellStreetLamp(cop, 1450, -3850, 0, 1);
-					AddCellStreetLamp(cop, -1450, -3850, 0, 1);
+				case 3:		// SLIGHT01, PC DLAMP
+					AddCellStreetLamp(cop, LAMP_UNDER_NY, 4000, 249, 222, 130, 0);
 					break;
-				case 4:
-					AddCellStreetLamp(cop, 0, -1170, 0, 0);
+				case 4:		// SLIGHT02, PC OLDLIGHT
+					AddCellStreetLamp(cop, -1170, 2000, 255, 255, 255, 1);
 					break;
 			}
 			break;
@@ -777,7 +786,7 @@ void AddAnimObjectLamps(CELL_OBJECT *cop)
 	int type;
 	int i;
 
-	if (!gNight)
+	if (!LampsOn())
 		return;
 
 	type = cop->type;
