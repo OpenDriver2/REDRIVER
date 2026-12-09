@@ -28,9 +28,61 @@ static int (*scareConditions[11])(CAR_DATA *, unsigned char *) =
 	Scare_NearScenery, Scare_Skid
 };
 
-/* [0x6B97C] [D] */
+/* [A] psx-pc: the PC passenger (game6.4g taxisnd.c, Driver_sym2 0x527750 - 0x527b8c): the
+   complaints, each at most once per 250 frames (the PC's 500) and never twice in a row, add their woahh to the
+   meter. HandleTaxiSounds runs it in place of the PSX conditions above. */
+
+// complaints (taxi_sounds indices)
+#define TAXI_BRAKE			0	// braked hard from speed
+#define TAXI_HANDBRAKE		1
+#define TAXI_SPIN180		2	// handbrake turn
+#define TAXI_REVERSE		3
+#define TAXI_SPIN360		4
+#define TAXI_CAR_CRASH		5
+#define TAXI_WHEELSPIN		6
+#define TAXI_DAMAGE			7
+#define TAXI_SPEED			8
+
+#define NUM_TAXI_SOUNDS		9
+
+// NOTE: [A] psx-pc: the PC's frames are 60 a second, these the PSX's 30: its 500 frames here are
+// 250, its 70 / 40 / 5 frame counts of HandleTaxiSounds 35 / 20 / 2
+#define TAXI_SOUND_FRAMES	250	// a complaint again after this many frames
+
+typedef struct TAXI_SOUND
+{
+	int frame;		// taxi_frame it last played
+	int woahh;		// added to the meter
+} TAXI_SOUND;
+
+// the PC's 0x5788d8 (its speech samples are not used, see HandleTaxiSounds)
+static TAXI_SOUND taxi_sounds[NUM_TAXI_SOUNDS] =
+{
+	{ 0, 10 }, { 0, 10 }, { 0, 200 }, { 0, 200 }, { 0, 500 },
+	{ 0, 50 }, { 0, 10 }, { 0, 10 }, { 0, 500 },
+};
+
+static int taxi_frame;		// the PC's game_frame: the frames since InitTaxiSounds
+static int ReverseCount;
+static int LastCarDam;
+static int TurnCount180;
+static int MaxAngVel;
+static int TurnCount360;
+static int last_id;			// the last complaint played
+static int ReachedSpeed;
+static int MaxWheelSpeed;
+static int BrakeCount;
+static int ReverseTest;
+static int ReverseFlag;
+static int BrakeTest;
+static int Doing180;
+static int Doing360;
+
+/* [0x6B97C] [D] [A] */
 // NOTE: invented name (D1 scare-the-passenger mission, no D2/PC reference):
 // initialises the eleven scare condition counters (limits from 0x8C324/0x8C33C).
+// NOTE: [A] psx-pc: also the state of the PC passenger (the PC's InitTaxiSounds, 0x527750);
+// gCarCarCollision is left alone, the interview owns it here (the PC cleared it)
 int InitTaxiSounds(short *scareCounters)
 {
 	int i;
@@ -42,7 +94,45 @@ int InitTaxiSounds(short *scareCounters)
 		scareCounters[4 * i + 2] = scareLimits[i];
 		scareCounters[4 * i + 3] = 0;
 	}
+
+	taxi_frame = 0;
+	BrakeCount = 0;
+	Doing180 = 0;
+	Doing360 = 0;
+	LastCarDam = 0;
+	MaxAngVel = 0;
+	MaxWheelSpeed = 0;
+	ReachedSpeed = 0;
+	ReverseCount = 0;
+	ReverseFlag = 0;
+	ReverseTest = 0;
+	TurnCount180 = 0;
+	TurnCount360 = 0;
+	BrakeTest = 0;
+	last_id = -1;
+
+	for (i = 0; i < NUM_TAXI_SOUNDS; i++)
+		taxi_sounds[i].frame = 0;
+
 	return 1;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the PC's ScareTaxi (0x527b07): a complaint once per TAXI_SOUND_FRAMES and never twice
+// in a row adds its woahh to the meter and plays a passenger speech. The speech is the PSX's
+// (100 + Random % 7, as its HandleTaxiSounds): which of the PSX samples says what is not known.
+static short ScareTaxi(int sound, short scareMeter)
+{
+	if (last_id != sound && taxi_frame - taxi_sounds[sound].frame > TAXI_SOUND_FRAMES)
+	{
+		scareMeter += taxi_sounds[sound].woahh;
+		PlaySpeech(&gSpeechQueue, Random((char)scareMeter) % 7 + 100);
+
+		taxi_sounds[sound].frame = taxi_frame;
+		last_id = sound;
+	}
+
+	return scareMeter;
 }
 
 /* [0x6B9D8] [D] [A] */
@@ -53,33 +143,156 @@ int InitTaxiSounds(short *scareCounters)
 // (FreakBar/scare_target); runs the condition table on car_data[0], a condition
 // held long enough adds to the meter and plays passenger speech 100..106;
 // clears the event flags +88..+90 and returns the new meter.
+// NOTE: [A] psx-pc: the meter of the PC passenger (the PC's HandleTaxiSounds, 0x527818) in place of
+// the PSX conditions: on the PSX six of them count every frame they hold (speed, damage, in the
+// air, a pedestrian, a near miss, near a wall), 100 + 50 + 25 + 12 in 4 frames, each with a
+// speech, so the meter filled at once. The PC's complaints come once per 250 frames each (the
+// mission is harder). The car's pad is its last_pad (the PSX CAR_PAD bits); the PC's wheel_speed,
+// angular velocity, speed and totalDamage limits are taken as they are (NOTE: guess: the same
+// units, the PSX limits of the same kind match the PC's: spin 0xFA000 >> 12 = 250). As on the
+// PC, the reverse complaint never plays (ReverseTest is never set) and the crash one only in the
+// interview (gCarCarCollision). The PSX Scare_* conditions stay unused.
 int HandleTaxiSounds(unsigned char *scareFlags, CAR_DATA *car, short scareMeter)
 {
-	int (**conditionFunc)(CAR_DATA *, unsigned char *);
-	short *counter;	/* per condition: { initial, bonus, limit, held frames } */
-	short bonus;
+	int pad;
+	int speed;
+	int angVel;
+	int damage;
+	int scared;
 
-	counter = (short *)scareFlags;
-	for (conditionFunc = scareConditions; conditionFunc < &scareConditions[11]; conditionFunc++, counter += 4)
+	pad = car->last_pad;
+	taxi_frame++;
+
+	speed = car->wheel_speed >> 12;
+
+	if (speed < 0)
 	{
-		/* the condition result is tested as a short */
-		if ((short)(*conditionFunc)(car, scareFlags) != 0)
-		{
-			counter[3]++;
-			if (counter[3] < counter[2])
-				continue;	/* not held long enough yet */
-
-			/* held: a big enough bonus scares the passenger, then halves */
-			bonus = counter[1];
-			if (bonus >= 11)
-			{
-				scareMeter += bonus;
-				PlaySpeech(&gSpeechQueue, Random(scareMeter) % 7 + 100);
-				counter[1] = bonus >> 1;
-			}
-		}
-		counter[3] = 0;
+		ReverseFlag = 1;
+		speed = -speed;
 	}
+	else
+	{
+		ReverseFlag = 0;
+	}
+
+	if (MaxWheelSpeed < speed)
+		MaxWheelSpeed = speed;
+
+	angVel = car->st.n.angularVelocity[1] >> 12;
+
+	if (angVel < 0)
+		angVel = -angVel;
+
+	if (angVel > MaxAngVel)
+		MaxAngVel = angVel;
+
+	damage = car->totalDamage >> 3;
+
+	// spinning for 35 frames (the PC's 70)
+	if (angVel <= 300)
+	{
+		Doing360 = 0;
+	}
+	else if (Doing360)
+	{
+		if (TurnCount360)
+			TurnCount360--;
+		else
+			scareMeter = ScareTaxi(TAXI_SPIN360, scareMeter);
+	}
+	else
+	{
+		Doing360 = 1;
+		TurnCount360 = 35;
+	}
+
+	// a handbrake turn for 20 frames (the PC's 40)
+	if (angVel <= 250)
+	{
+		Doing180 = 0;
+	}
+	else if (Doing180)
+	{
+		if (TurnCount180)
+			TurnCount180--;
+		else
+			scareMeter = ScareTaxi(TAXI_SPIN180, scareMeter);
+	}
+	else if (pad & CAR_PAD_HANDBRAKE)
+	{
+		Doing180 = 1;
+		TurnCount180 = 20;
+	}
+
+	scared = 0;
+
+	if (gCarCarCollision)
+	{
+		gCarCarCollision = 0;
+		LastCarDam = damage;
+		scareMeter = ScareTaxi(TAXI_CAR_CRASH, scareMeter);
+	}
+
+	if (damage - LastCarDam > 30)
+	{
+		scared = 1;
+		LastCarDam = damage;
+	}
+
+	if (scared)
+		scareMeter = ScareTaxi(TAXI_DAMAGE, scareMeter);
+
+	if (angVel > 200 && ReverseTest)
+	{
+		if (ReverseCount)
+			ReverseCount--;
+		else
+			scareMeter = ScareTaxi(TAXI_REVERSE, scareMeter);
+	}
+	else
+	{
+		ReverseTest = 0;
+		ReverseCount = 20;
+	}
+
+	// braking from speed, 20 frames on (the PC's 40)
+	if (car->wheel_speed > 696320)
+	{
+		BrakeTest = 1;
+		BrakeCount = 20;
+	}
+	else if (!(pad & CAR_PAD_BRAKE) || scared)
+	{
+		BrakeTest = 0;
+	}
+
+	if (BrakeTest)
+	{
+		if (BrakeCount)
+			BrakeCount--;
+		else
+			scareMeter = ScareTaxi(TAXI_BRAKE, scareMeter);
+	}
+
+	// fast for more than 2 frames (the PC's 5)
+	if (car->speed > 270)
+		ReachedSpeed++;
+
+	if (scared || car->speed < 270)
+		ReachedSpeed = 0;
+
+	if (ReachedSpeed > 2)
+	{
+		scareMeter = ScareTaxi(TAXI_SPEED, scareMeter);
+		ReachedSpeed = 0;
+	}
+
+	if ((pad & CAR_PAD_WHEELSPIN) && speed > 50)
+		scareMeter = ScareTaxi(TAXI_WHEELSPIN, scareMeter);
+
+	if ((pad & CAR_PAD_HANDBRAKE) && speed > 50)
+		scareMeter = ScareTaxi(TAXI_HANDBRAKE, scareMeter);
+
 	gPlayerCarDamaged = 0;
 	gPlayerHitPedestrian = 0;
 	gPlayerWrongWayFast = 0;

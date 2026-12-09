@@ -4,18 +4,18 @@
    Driver 1 PSX - rain, snow, splashes, wet road light reflections and lightning. */
 
 #include "../dr_types.h"
+#include <math.h>
 
 /* rain and snow drops */
-#define DROP_MIN_Z				151		/* drops are drawn from this depth ... */
-#define DROP_Z_RANGE			850		/* ... to DROP_MIN_Z + DROP_Z_RANGE - 1; others are freed */
+#define DROP_MIN_Z				1		/* drops are drawn from this depth ([A] psx-pc: the original 151) ... */
+#define DROP_MAX_Z				1000	/* ... to this one; others are freed */
 #define DROP_SCREEN_LEFT		(-100)	/* drops off this screen area are freed */
 #define DROP_SCREEN_RIGHT		613
 #define DROP_SCREEN_TOP			(-50)
 #define DROP_SCREEN_BOTTOM		241
 #define RAIN_FALL_SPEED			30
-#define RAIN_BRIGHTNESS			70		/* minus the player's wheel speed, down to RAIN_MIN_BRIGHTNESS */
-#define RAIN_MIN_BRIGHTNESS		50
-#define RAIN_NIGHT_DIM			15
+#define RAIN_DROP_WIDTH			1.0f	/* [A] psx-pc: PSX pixels across the streak (the PC: HUD_WIDTH >> 8) */
+#define RAIN_WIND_DRIFT			2		/* [A] psx-pc: halves of the smoke drift a frame (the PSX: 4) */
 #define SNOW_FALL_SPEED			6
 #define SNOW_FLAKE_SIZE			2		/* a flake is a 4x4 quad stretched from its last position */
 #define SNOW_BRIGHTNESS			150
@@ -29,8 +29,8 @@
 
 /* light reflections */
 #define REFLECTION_MIN_WETNESS	10
-#define REFLECTION_MIN_Z		150
 #define REFLECTION_LENGTH		250		/* the streak runs this far (+ depth / 8) down the screen */
+#define REFLECTION_LIFT			20		/* [A] psx-pc: the streak lies this far above the road plane */
 
 /* lightning */
 #define LIGHTNING_WAIT			(-10)	/* below this LightningTimer restarts from rand() */
@@ -98,50 +98,44 @@ void SetupRain(void)
 // [0x49590] [D] [A]
 // A rain drop is a POLY_GT3 line from its last screen position (oldposition x/y, dark) to the
 // new one (lit). A drop seen for the first time (no last position) only records it.
-// NOTE: as in the original, the tpage word is (tpageid | 0x200000) OR u1/v1, so the tpage is
-// 0x20 and tpageid lands in u1/v1. Kept.
-// NOTE: [A] psx-pc: the PC effects drawing (debris.c): the integer projection (EfxRtps); the
-// POLY_GT3 is a triangle of the effects list (EfxAddPoly) at the same OT index, at its depth: the
-// new end its position
-// in view space with the float camera, the other corners their PSX screen offsets from it scaled
-// by z / scr_z (EfxScreenView; the last position is a screen point). The integer projection stays
-// for the culling, the OT index and the drop allocation.
-// NOTE: [A] psx-pc: the drop is drawn untextured (additive, dark to lit): its tpage 0x20 is VRAM
-// page 0, the PSX frame buffer, which psx-pc has no texels of (every texel would be cut); on the
-// PSX it blended whatever the frame buffer held there.
+// NOTE: [A] psx-pc: the drop is drawn as the PC draws it (game6.4g effects.c DrawRainDrops): a
+// quad of the light reflection texture (the PC's RFLECT, here lightref_texture), additive, the new
+// end at a level of 40 - 71 and the last position at half of it, the level random each frame; a
+// quad of the effects list (EfxAddPoly) at the same OT index, all corners at the depth of the new
+// end (depth tested, not written, as the PC). The PSX POLY_GT3 took its texels from VRAM page 0,
+// the PSX frame buffer (tpage 0x20 with tpageid OR-ed into u1 / v1), and its level from the
+// player's speed. The PSX movement, culling, OT index and drop allocation stay.
+// NOTE: [A] psx-pc: the drops are kept and drawn from DROP_MIN_Z 1 (in front of the eye), not from
+// 151: the PC drawing clips at its near plane (EfxClipNear, 50 as the PC rain).
+// NOTE: [A] psx-pc: the level's random numbers are not the game's (rand is the step's PSX
+// generator): a generator of the drawing only.
+// NOTE: [A] psx-pc: the width (2 PSX pixels, the PC's HUD_WIDTH >> 8 screen pixels along x) is laid
+// across the streak: at speed the drops sweep sideways, a streak along x made the quad a line and
+// the drop was not seen (the PC too).
+// NOTE: [A] psx-pc: the wind carries the drops half as far as the PSX (2 x the smoke drift there,
+// RAIN_WIND_DRIFT): blown sideways they were hard to see at speed. The PC rain has no wind.
 void DrawRainDrops(void)
 {
+	static unsigned int level_seed = 1;
+
 	RAIN_TYPE *RainPtr;
-	EFX_VERT p[3];
+	EFX_VERT p[4];
 	VECTOR4 c;
-	VECTOR4 view[3];
+	VECTOR4 view[4];
+	EFX_VERT screen;
 	int count;
-	int bright;
-	unsigned int col;
+	int level;
 	int oldxy;
 	int z;
+	int i;
 	SVECTOR pos;
 	IVECTOR Wind;
+	float dx, dy, len, wx, wy;
 
 	if (gNextRainDrop == 0)
 		return;
 
 	GetSmokeDrift(&Wind);
-
-	if (cameraview == 1)
-		bright = RAIN_BRIGHTNESS;
-	else
-		bright = RAIN_BRIGHTNESS - (short)(car_data[0].wheel_speed >> 16);
-
-	if (bright < RAIN_MIN_BRIGHTNESS)
-		bright = RAIN_MIN_BRIGHTNESS;
-
-	if (gNight != 0)
-		bright -= RAIN_NIGHT_DIM;
-
-	/* the original builds one colour word; a level above 255 spills into the next bytes */
-	col = (bright >> 1) | ((bright >> 1) << 8);
-	col |= col << 16;
 
 	if (NoRainIndoors == 0)
 		DisplaySplashes();
@@ -157,8 +151,8 @@ void DrawRainDrops(void)
 		if (pauseflag == 0)
 		{
 			RainPtr->position.vy += RAIN_FALL_SPEED;
-			RainPtr->position.vx -= 2 * Wind.vx;
-			RainPtr->position.vz -= 2 * Wind.vz;
+			RainPtr->position.vx -= RAIN_WIND_DRIFT * Wind.vx / 2;	/* [A] psx-pc: see the NOTE above */
+			RainPtr->position.vz -= RAIN_WIND_DRIFT * Wind.vz / 2;
 		}
 
 		pos.vx = RainPtr->position.vx - camera_position.vx;
@@ -167,50 +161,52 @@ void DrawRainDrops(void)
 
 		oldxy = RainPtr->oldposition.vx | RainPtr->oldposition.vy;
 
-		z = EfxRtps(&pos, &p[2]);
+		z = EfxRtps(&pos, &screen);
 		EfxCamView(pos.vx, pos.vy, pos.vz, &c);
 
-		p[0].r = 0;
-		p[0].g = 0;
-		p[0].b = 0;
-		p[1].r = col;
-		p[1].g = col >> 8;
-		p[1].b = col >> 16;
-		p[2].r = col;
-		p[2].g = col >> 8;
-		p[2].b = col >> 16;
-
-		p[0].x = RainPtr->oldposition.vx;
-		p[0].y = RainPtr->oldposition.vy;
-
-		if ((unsigned int)(z - DROP_MIN_Z) < DROP_Z_RANGE &&
-			p[2].x >= DROP_SCREEN_LEFT && p[2].x < DROP_SCREEN_RIGHT &&
-			p[2].y >= DROP_SCREEN_TOP && p[2].y < DROP_SCREEN_BOTTOM)
+		if (z >= DROP_MIN_Z && z <= DROP_MAX_Z &&
+			screen.x >= DROP_SCREEN_LEFT && screen.x < DROP_SCREEN_RIGHT &&
+			screen.y >= DROP_SCREEN_TOP && screen.y < DROP_SCREEN_BOTTOM)
 		{
-			RainPtr->oldposition.vx = p[2].x;
-			RainPtr->oldposition.vy = p[2].y;
-
 			if (oldxy != 0)
 			{
-				p[0].u = light_texture.coords.u0;
-				p[0].v = light_texture.coords.v0;
+				/* the streak from the new end to the last position, the width across it */
+				dx = (float)(RainPtr->oldposition.vx - screen.x);
+				dy = (float)(RainPtr->oldposition.vy - screen.y);
+				len = sqrtf(dx * dx + dy * dy);
 
-				p[1].u = light_texture.coords.u1 | (light_texture.tpageid & 0xFF);
-				p[1].v = light_texture.coords.v1 | (light_texture.tpageid >> 8);
+				if (len > 0.0f)
+				{
+					wx = -dy / len * RAIN_DROP_WIDTH;
+					wy = dx / len * RAIN_DROP_WIDTH;
+				}
+				else
+				{
+					wx = RAIN_DROP_WIDTH;
+					wy = 0.0f;
+				}
 
-				p[2].u = light_texture.coords.u2;
-				p[2].v = light_texture.coords.v2;
+				view[0] = c;
+				EfxScreenView(&c, wx, wy, &view[1]);
+				EfxScreenView(&c, dx, dy, &view[2]);
+				EfxScreenView(&c, dx + wx, dy + wy, &view[3]);
 
-				p[1].y = p[2].y;
-				p[1].x = p[2].x - ((z >> 10) - 2);
+				/* the PC: rand() & 0x1F + 40; the textured colours are doubled (128 = 1.0) */
+				level_seed = level_seed * 1103515245u + 12345u;
+				level = ((level_seed >> 16) & 0x1F) + 40;
 
-				EfxScreenView(&c, (float)(p[0].x - p[2].x), (float)(p[0].y - p[2].y), &view[0]);
-				EfxScreenView(&c, (float)(p[1].x - p[2].x), (float)(p[1].y - p[2].y), &view[1]);
-				view[2] = c;
+				for (i = 0; i < 4; i++)
+				{
+					p[i].r = p[i].g = p[i].b = (unsigned char)(i < 2 ? level / 2 : level / 4);
+				}
 
-				/* [A] psx-pc: untextured (see the NOTE above) */
-				EfxAddPoly(z >> 3, 3, EFX_GOURAUD | EFX_SEMITRANS, TPAGE_SEMITRANS_ADD, light_texture.clutid, p, view);
+				EfxSetQuadUV(p, &lightref_texture);
+
+				EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_GOURAUD, lightref_texture.tpageid | TPAGE_SEMITRANS_ADD, lightref_texture.clutid, p, view);
 			}
+
+			RainPtr->oldposition.vx = screen.x;
+			RainPtr->oldposition.vy = screen.y;
 		}
 		else
 		{
@@ -230,6 +226,8 @@ void DrawRainDrops(void)
 // the effects list (EfxAddPoly) at the same OT index: its top edge around
 // the last position and the bottom one around the new one, in view space with the float camera;
 // the integer projection stays for the culling, the OT index and the drop allocation.
+// NOTE: [A] psx-pc: the flakes are kept and drawn from DROP_MIN_Z 1 (in front of the eye), not from
+// 151: the PC drawing clips at its near plane (EfxClipNear).
 void DrawSnow(void)
 {
 	RAIN_TYPE *RainPtr;
@@ -312,7 +310,7 @@ void DrawSnow(void)
 
 		z = EfxRtps(&v0, &p[0]);
 
-		if ((unsigned int)(z - DROP_MIN_Z) >= DROP_Z_RANGE ||
+		if (z < DROP_MIN_Z || z > DROP_MAX_Z ||
 			p[0].x < DROP_SCREEN_LEFT || p[0].x >= DROP_SCREEN_RIGHT ||
 			p[0].y < DROP_SCREEN_TOP || p[0].y >= DROP_SCREEN_BOTTOM)
 		{
@@ -419,15 +417,27 @@ void DisplaySplashes(void)
 // effects list (EfxAddPoly) at the same OT index; returns NULL when drawn. In view space: around
 // the position
 // in view space with the float camera, the corners turned by camera x face_camera_work (the
-// float face_camera). It hangs below the road it reflects in, so it does not test the depth
-// (EFX_NODEPTHTEST) and sorts by its OT index only among the effects, as on the PSX.
-// NOTE: psx-pc: so it is drawn over what is in front of it in the world too (the PSX sorted it
-// behind what the OT put nearer).
+// float face_camera). It sorts by its OT index among the effects, as on the PSX.
+// NOTE: [A] psx-pc: the streak hangs below the road it reflects in; each corner is moved along its
+// ray from the eye onto the road plane through the position (the same screen point, the depth of
+// the road there), and the streak is a decal (EFX_DECAL: depth tested, biased towards the eye):
+// the road does not cover it, the cars and buildings in front do (it was not depth tested and was
+// drawn over everything; the PSX sorted it behind what the OT put nearer).
+// NOTE: [A] psx-pc: the plane is REFLECTION_LIFT above the road: the decal bias moves a primitive's
+// nearer points less (glide_gl SetBiasOow), and the end of the streak towards the camera fought
+// with the road in the rain (z-fighting).
+// NOTE: [A] psx-pc: no nearest distance (the original: not drawn nearer than 150): the
+// PC drawing clips at its near plane (EfxClipNear); a depth behind the eye counts as 0 for the
+// streak's length and the OT index.
 char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, unsigned short *uvCoords)
 {
 	EFX_VERT p[4];
 	VECTOR4 c;
 	VECTOR4 view[4];
+	VECTOR4 up;
+	float plane;
+	float dot;
+	float t;
 	int i;
 	int z;
 	SVECTOR v[4];
@@ -457,8 +467,9 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	v[2].vz = 0;
 	v[3].vz = 0;
 
-	if (z < REFLECTION_MIN_Z)
-		return (char *)1;
+	/* [A] psx-pc: no nearest distance (the original: from 150), see the NOTE above */
+	if (z < 0)
+		z = 0;
 
 	v[2].vy = (z >> 3) + REFLECTION_LENGTH;
 	v[3].vy = (z >> 3) + REFLECTION_LENGTH;
@@ -481,10 +492,31 @@ char *DisplayLightReflections(IVECTOR *position, CVECTOR *colour, short size, un
 	p[0].g = colour->g >> 3;
 	p[0].b = colour->b >> 3;
 
+	/* the way down of the world in view space, for the road plane through c */
+	EfxCamView(0.0f, 1.0f, 0.0f, &up);
+	plane = up.vx * c.vx + up.vy * c.vy + up.vz * c.vz - REFLECTION_LIFT;
+
 	for (i = 0; i < 4; i++)
+	{
 		EfxCamObjView(&c, &face_camera_work, &v[i], &view[i]);
 
-	EfxAddPoly(z >> 4, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_NODEPTHTEST, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p, view);
+		/* [A] psx-pc: the corner moved along its ray onto the road (see the NOTE above) */
+		dot = up.vx * view[i].vx + up.vy * view[i].vy + up.vz * view[i].vz;
+
+		if (dot != 0.0f)
+		{
+			t = plane / dot;
+
+			if (t > 0.0f)
+			{
+				view[i].vx *= t;
+				view[i].vy *= t;
+				view[i].vz *= t;
+			}
+		}
+	}
+
+	EfxAddPoly(z >> 4, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, uvCoords[4] | TPAGE_SEMITRANS_ADD, uvCoords[5], p, view);
 
 	return NULL;
 }
@@ -520,7 +552,6 @@ void DoLightning(void)
 #include "Engine/3dfx/gfxinit.h"
 #include "Engine/3dfx/object.h"
 #include "shell.h"
-#include <math.h>
 
 #define LAMP_HEADLIGHT_AHEAD	3500	/* the player's headlight lamp: this far ahead of the car ... */
 #define LAMP_HEADLIGHT_RANGE	3000	/* ... and its range */
@@ -539,6 +570,10 @@ static int gLightFrame;
 // frame nearest first (AddStreetLamps)
 #define MAX_STREET_LAMPS	96
 #define LAMP_FADE_PART		0.3f	/* the far part of the lamps' distance they fade out over */
+/* NOTE: psx-pc: guess: the reach of the lamps as the PC's lamp sectors around the player (13 x 13,
+   Ultra 21 x 21, of the 3000 cells): 6.5 and 10.5 cells */
+#define LAMP_REACH			19500.0f
+#define LAMP_REACH_ULTRA	31500.0f
 
 typedef struct STREET_LAMP
 {
@@ -603,6 +638,8 @@ void AddStreetLampCandidate(float x, float y, float z, int range, CVECTOR *colou
 // AddLamp takes (MAX_LAMPS; it leaves out those out of the PVS and the view). They fade out over
 // the far LAMP_FADE_PART of the distance they reach: far_clip, or the distance of the first lamp
 // there was no room for, so a lamp comes and goes gradually.
+// NOTE: [A] psx-pc: and no farther than the PC's lamps reach: LAMP_REACH, with Ultra
+// (gUltraLamps) LAMP_REACH_ULTRA.
 static void AddStreetLamps(void)
 {
 	STREET_LAMP tmp;
@@ -636,7 +673,11 @@ static void AddStreetLamps(void)
 		street_lamps[j] = tmp;
 	}
 
-	fade_end = far_clip;
+	fade_end = gUltraLamps ? LAMP_REACH_ULTRA : LAMP_REACH;	/* [A] psx-pc: see the NOTE above */
+
+	if (fade_end > far_clip)
+		fade_end = far_clip;
+
 	first = num_lamps;
 
 	for (i = 0; i < num_street_lamps; i++)
@@ -769,8 +810,10 @@ static void AddSirenLamp(VECTOR4 *pos)
 // the pending lamps (AddPendingLamp).
 // NOTE: [A] psx-pc: the PC function (game6.4g effects.c) on the PSX game:
 // - the lamp positions in the PSX world (y down: the car at -location.vy, as the PC);
-// - the headlight of car 0 by its front corner damage (damage[0], damage[1]), always on (the PC
-//   gDoPlayerHeadlight, set at the start of a level; no mission recording here);
+// - the headlight of car 0 by its front corner damage (damage[0], damage[1]) with the detail option
+//   gDoPlayerHeadlight (the PC's flag of the same name, on but in the mission recordings): without it
+//   the PSX light pool of the car shows the headlights (debris.c PlacePoolForCar), with it the lamp
+//   does and the pool is not drawn;
 // - the siren of the player's car: the PSX cop car of the player (gPlayerCopCar; the PC
 //   gPlayerCarModelType 10) with its siren on, upright;
 // - the cop cars whose roof lights the PSX draws (draw.c DrawAllTheCars: AddCopCarLight for a cop
@@ -797,7 +840,7 @@ void DoNightSpecificStuff(void)
 	left = car_data[0].damage[0];
 	right = car_data[0].damage[1];
 
-	if (left < LAMP_HEADLIGHT_DAMAGE || right < LAMP_HEADLIGHT_DAMAGE)
+	if (gDoPlayerHeadlight && (left < LAMP_HEADLIGHT_DAMAGE || right < LAMP_HEADLIGHT_DAMAGE))
 	{
 		cp = &car_data[0];
 		level = (((right < LAMP_HEADLIGHT_DAMAGE) + (left < LAMP_HEADLIGHT_DAMAGE)) << 7) - 1;

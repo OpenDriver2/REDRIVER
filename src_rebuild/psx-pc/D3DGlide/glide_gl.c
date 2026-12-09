@@ -1807,12 +1807,59 @@ static void FillVertex(const GrVertex *gv, GLVERTEX *dv)
 	dv->v = gv->tmuvtx[0].tow * tscale;
 }
 
+// [A] what a primitive drawn with a bias towards the eye adds to each vertex's oow (SetBiasOow)
+static float gl_bias_oow;
+
+// [A]
+// NOTE: [A] psx-pc: a bias towards the eye (a negative level: decals, shadows, light pools) adds the
+// same amount to the oow of every vertex of the primitive: the amount that moves its farthest vertex
+// by the bias (at most half of its w). The depth stays linear in oow across the primitive, as the GPU
+// interpolates it, and no point of it moves by more than the bias (nearer points move less, the same
+// in depth buffer units). The bias added to each vertex's w (1 - s / (w + bias), the D3D path's) is
+// not linear: inside a long primitive reaching the camera (a road marking, a flat colour tile decal)
+// the depth went far too near, and the light pools over it were hidden. A bias away from the eye
+// (the sky) is added as before.
+static void SetBiasOow(const GrVertex *const *gv, int n)
+{
+	float oow_min;
+	float wmax;
+	float w;
+	int i;
+
+	gl_bias_oow = 0.0f;
+
+	if (gl_depth_bias >= 0.0f)
+		return;
+
+	oow_min = 0.0f;
+
+	for (i = 0; i < n; i++)
+	{
+		if (gv[i]->oow > 0.0f && (oow_min == 0.0f || gv[i]->oow < oow_min))
+			oow_min = gv[i]->oow;
+	}
+
+	if (oow_min <= 0.0f)
+		return;
+
+	wmax = gl_screen_scale / oow_min;
+	w = wmax + gl_depth_bias;
+
+	if (w < wmax * 0.5f)
+		w = wmax * 0.5f;
+
+	gl_bias_oow = gl_screen_scale / w - oow_min;
+}
+
 // MAKE_VERTEX. z comes from oow (w buffer emulation).
+// NOTE: [A] psx-pc: a bias towards the eye adds gl_bias_oow to oow (SetBiasOow)
 static void MakeVertex(const GrVertex *gv, GLVERTEX *dv)
 {
 	FillVertex(gv, dv);
 
-	if (gl_depth_bias != 0.0f)
+	if (gl_depth_bias < 0.0f)
+		dv->z = 1.0f - (gv->oow + gl_bias_oow) * 64.0f;
+	else if (gl_depth_bias != 0.0f)
 		dv->z = 1.0f - gl_screen_scale64 / (gl_screen_scale / gv->oow + gl_depth_bias);
 	else
 		dv->z = 1.0f - gv->oow * 64.0f;
@@ -1922,10 +1969,15 @@ static void DrawLineVertices(const GLVERTEX v[2])
 
 static void FX_CALL gl_DrawLine(const GrVertex *v1, const GrVertex *v2)
 {
+	const GrVertex *gv[2];
 	GLVERTEX v[2];
 
 	if (gl_active)
 	{
+		gv[0] = v1;
+		gv[1] = v2;
+		SetBiasOow(gv, 2);
+
 		MakeVertex(v1, &v[0]);
 		MakeVertex(v2, &v[1]);
 
@@ -1949,10 +2001,17 @@ static void FX_CALL gl_DrawLine_Real3D(const GrVertex *v1, const GrVertex *v2)
 // A quad as two triangles; nverts is ignored, as on the D3D path
 static void FX_CALL gl_DrawPolygonVertexList(int nverts, const GrVertex vlist[])
 {
+	const GrVertex *gv[4];
 	GLVERTEX *v;
 
 	if (gl_active)
 	{
+		gv[0] = &vlist[0];
+		gv[1] = &vlist[1];
+		gv[2] = &vlist[2];
+		gv[3] = &vlist[3];
+		SetBiasOow(gv, 4);
+
 		v = BatchVertices(6);
 
 		MakeVertex(&vlist[0], &v[0]);
@@ -1988,10 +2047,16 @@ static void FX_CALL gl_DrawPolygonVertexList_Real3D(int nverts, const GrVertex v
 // Also guDrawTriangleWithClip: the clipping is OpenGL's
 static void FX_CALL gl_DrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c)
 {
+	const GrVertex *gv[3];
 	GLVERTEX *v;
 
 	if (gl_active)
 	{
+		gv[0] = a;
+		gv[1] = b;
+		gv[2] = c;
+		SetBiasOow(gv, 3);
+
 		v = BatchVertices(3);
 
 		MakeVertex(a, &v[0]);

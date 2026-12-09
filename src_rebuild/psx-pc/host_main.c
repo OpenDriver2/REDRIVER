@@ -115,6 +115,8 @@ int main(int argc, char **argv)
 		ini_sget(config, "render", "rearViewMirror", "%d", &gDoRearViewMirror);
 		ini_sget(config, "render", "mirrorDrawDistance", "%f", &mirror_far_clip);
 		ini_sget(config, "render", "realTimeLights", "%d", &gRealTimeLights);
+		ini_sget(config, "render", "ultraLamps", "%d", &gUltraLamps);
+		ini_sget(config, "render", "playerHeadlight", "%d", &gDoPlayerHeadlight);
 		ini_sget(config, "render", "vsync", "%d", &gVSync);
 		LoadConfigSwitches(config);
 

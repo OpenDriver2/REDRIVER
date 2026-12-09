@@ -9,6 +9,7 @@
 #include "../fs.h"
 #include "../config.h"	/* [A] psx-pc: gAllowFMV */
 #include "FMV/strplay.h"	/* [A] psx-pc: the STR player */
+#include "draw2d.h"		/* [A] psx-pc: D2_DiscardFrame */
 
 
 #define NUM_RENDERS			75
@@ -40,6 +41,8 @@ static const int render_frames[NUM_RENDERS] =
 // videos 70 and 71 are 73, and 50 - 62 leave their last picture on the screen for the speech that
 // follows (PlayLadderRender, mission/mladder.c). The files of the PAL disc are in FMV; a video that is
 // not there is left out. SpuQuit left out. No videos with gAllowFMV off (the motel options).
+// NOTE: [A] psx-pc: the 2D added before the video and not drawn yet (the overlays of the game's last
+// frame) is dropped, else the frames of the last picture during the speech (PlayLadderRender) drew it.
 void PlayRender(int render)
 {
 	char filename[128];
@@ -51,6 +54,8 @@ void PlayRender(int render)
 
 	if (gNoFMV || !gAllowFMV || render < 0 || render >= NUM_RENDERS)
 		return;
+
+	D2_DiscardFrame();
 
 	keep = render >= 50 && render <= 62;
 

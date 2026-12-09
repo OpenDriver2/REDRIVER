@@ -282,6 +282,11 @@ void SetUpEvents(int level, int loadModels)
 // spark check reads it after that (no event has both flags).
 // NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) no new tilt (so no tram sparks), no boat wake, and
 // the rotor turns by FrameCnt (MIRROR_ROTOR_STEP a frame, a guess): no rand() of the game.
+// NOTE: [A] psx-pc: the rotor turns with the helicopter (an original bug): the original made its matrix
+// Ry(rand) * Rz(roll) * Ry(rand) * Rx(pitch), without the heading, so a banked helicopter had its
+// rotor tilted about the world axes, and put it ROTOR_HEIGHT straight above the centre. Here it is
+// the body's matrix (Ry(heading) * Rz(roll) * Rx(pitch)) times its spin about its own axis,
+// ROTOR_HEIGHT up the body's y axis. The spin takes both rand() calls as the original.
 #define MIRROR_ROTOR_STEP	1229
 
 void DrawEvents(int level)
@@ -365,18 +370,28 @@ void DrawEvents(int level)
 
 		if ((flags & EV_HELICOPTER) != 0)
 		{
-			pos.vx = ev->position.vx - camera_position.vx;
-			pos.vy = ev->position.vy - (camera_position.vy + ROTOR_HEIGHT);
-			pos.vz = ev->position.vz - camera_position.vz;
+			/* the spin about the rotor's axis, then the body's pitch, roll and heading */
+			if (poly_mirror_view)
+				i = FrameCnt * MIRROR_ROTOR_STEP;
+			else
+			{
+				i = rand();
+				i += rand();
+			}
 
-			angles.vx = ev->rotation.vx;
-			angles.vy = (poly_mirror_view ? FrameCnt * MIRROR_ROTOR_STEP : rand()) & 0xFFF;
-			angles.vz = ev->rotation.vz;
+			memset(&m, 0, sizeof(m));
+			m.m[0][0] = ONE;
+			m.m[1][1] = ONE;
+			m.m[2][2] = ONE;
+			IRotMatrixY(i & 0xFFF, &m);
+			IRotMatrixX(ev->rotation.vx, &m);
+			IRotMatrixZ(ev->rotation.vz, &m);
+			IRotMatrixY(ev->rotation.vy + 1024, &m);
 
-			Calc_Object_MatrixXYZ(&m, &angles);
-
-			if (!poly_mirror_view)
-				_RotMatrixY(&m, rand() & 0xFFF);
+			/* ROTOR_HEIGHT up the body's y axis */
+			pos.vx = ev->position.vx - camera_position.vx - ((m.m[0][1] * ROTOR_HEIGHT) >> 12);
+			pos.vy = ev->position.vy - camera_position.vy - ((m.m[1][1] * ROTOR_HEIGHT) >> 12);
+			pos.vz = ev->position.vz - camera_position.vz - ((m.m[2][1] * ROTOR_HEIGHT) >> 12);
 
 			ISetRotMatrix(&inv_camera_matrix);
 			IMatrixRotate(&pos);

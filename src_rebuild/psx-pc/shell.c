@@ -47,9 +47,18 @@ int gWindowed = 1;
 SDL_Window *gWindow;
 
 // the real time lights of the detail options (the cop sirens and street lamps as lamps,
-// game/effects.c DoNightSpecificStuff)
-// NOTE: [A] psx-pc: no option sets it yet; on, the PC default
+// game/effects.c DoNightSpecificStuff); on, the PC default
 int gRealTimeLights = 1;
+
+// [A] the player's headlight as a lamp (game/effects.c DoNightSpecificStuff) in place of the PSX
+// light pool (game/debris.c PlacePoolForCar)
+// NOTE: [A] psx-pc: a detail option here; the PC's gDoPlayerHeadlight (game6.4g effects.c) is on
+// for every level but the recordings of the missions
+int gDoPlayerHeadlight = 1;
+
+// [A] the PC's Ultra real time lights (with gRealTimeLights): the street lamps reach farther
+// (game/effects.c AddStreetLamps); the PC: the lamps of 21 x 21 map sectors, not 13 x 13
+int gUltraLamps = 0;
 
 // NOTE: moved here from the generated stubs; no IDA mark, the owner is a guess from the users
 // and the neighbouring data

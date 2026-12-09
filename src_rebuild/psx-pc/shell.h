@@ -27,6 +27,8 @@ extern int ShowMessageBox(const char *text, const char *caption, int type);
 extern int gWindowed;
 extern struct SDL_Window *gWindow;
 extern int gRealTimeLights;
+extern int gUltraLamps;
+extern int gDoPlayerHeadlight;
 extern HARDWARE_SETTINGS hw_settings;
 
 #endif // SHELL_H

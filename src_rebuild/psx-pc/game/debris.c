@@ -15,6 +15,7 @@
 #include "Engine/3dfx/tset.h"
 #include "D3DGlide/glide_ptrs.h"
 #include "game/testmath.h"
+#include "shell.h"			// [A] psx-pc: gDoPlayerHeadlight
 
 /* [A] psx-pc: shadow.c: the view vertices of the light pool points for sQuad */
 extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
@@ -23,6 +24,7 @@ extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
 #define POOL_REAR_POINTS		4		/* the rear light pool: one quad */
 #define POOL_FRONT_QUADS		4
 #define POOL_MAX_STEP			500		/* a ground point more than this above/below the pool centre uses the centre height */
+#define POOL_LIFT				20		/* [A] psx-pc: the pool points this far above the ground (the PC DrawCarPool) */
 #define DAMAGED_LAMP_SLOTS		4		/* NOTE: damaged_lamp[5], but InitDebris/AddSmallStreetLight/damage_lamp scan 4 */
 #define GROUND_LEAVES_LIMIT		40		/* AddGroundDebris adds leaves while next_leaf < 40 */
 #define LIGHT_FAR_Z				10000	/* ShowLight: no streak tail beyond this depth */
@@ -42,6 +44,8 @@ extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
 #define FLARE_SCREEN_CY			120
 #define FLARE_OT				10		/* the lens flare sprites' OT index */
 #define WETNESS_MAX				7000
+#define RAIN_SPAWN_LEAD			2		/* [A] psx-pc: frames of the camera's movement a new drop is put ahead */
+#define RAIN_SPAWN_CUT			1000	/* [A] psx-pc: a larger move of the camera is a cut, no lead */
 #define WETNESS_REFLECT			10		/* ShowCarlight draws a reflection from this wetness on */
 
 /* Data owned by this file: the IDB types and initial values, in address order. */
@@ -388,6 +392,7 @@ typedef struct EFX_PRIM
 // [A] psx-pc: the depth bias of the PC lights (its debris.c ShowLight / DisplayLightHaze): the
 // street lamp and car light flares -200, the ground haze -250, in Glide w-buffer units
 #define EFX_BIAS_LIGHT		(-200)
+#define EFX_BIAS_MIN_Z		50.0f	// [A] psx-pc: the least a bias moves a light towards the eye (z units)
 #define EFX_BIAS_GROUND		(-250)
 
 static int efx_bias;		// [A] the bias of the primitives EfxAddPoly adds (EFX_BIAS_*, 0)
@@ -993,6 +998,8 @@ static void EfxDrawPrim(EFX_PRIM *p)
 		// (bias / 4096 of the octave; / 6144 taken as the mean), not a fixed z as the PC's D3D path
 		// and glide_gl (negative levels x 0.03846 in z units) do; the lamp post around a light
 		// would cut it with a fixed few units
+		// NOTE: [A] psx-pc: and at least EFX_BIAS_MIN_Z: near the camera the share was a few units,
+		// and the car body around a headlight cut its glow
 		float zmin;
 		float level;
 
@@ -1003,6 +1010,9 @@ static void EfxDrawPrim(EFX_PRIM *p)
 				zmin = pts[i].z;
 
 		level = zmin * (float)p->bias / 6144.0f / 0.03846f;
+
+		if (p->bias < 0 && level > -EFX_BIAS_MIN_Z / 0.03846f)
+			level = -EFX_BIAS_MIN_Z / 0.03846f;
 
 		if (level < -32767.0f)
 			level = -32767.0f;
@@ -1162,6 +1172,12 @@ static int EfxSunPixels(int px, int py)
 // (EfxCamView, sQuadSetViews); the rotation and translation the PSX loaded for it (inv_camera_matrix,
 // then fixedMeshMatrix per quad) are not loaded, sQuad works on the points already turned.
 // NOTE: [A] psx-pc: the front pool is dimmer at dawn and dusk, as on the PC (DimCarPool).
+// NOTE: [A] psx-pc: the pool points are POOL_LIFT above the ground, as the PC's (DrawCarPool: 20):
+// the depth tested pool lay on the road, and a low camera saw the kerbs and bumps of the road cut it.
+// NOTE: [A] psx-pc: no front pool for the player's car with its headlight lamp (gDoPlayerHeadlight)
+// at night (LampsOn): the lamp lights the world, as the PC, which has pools for the traffic only.
+// NOTE: [A] psx-pc: the rear pool has no nearest distance (the original: from 50 deep): the PC
+// drawing clips at its near plane (EfxClipNear).
 int PlacePoolForCar(int id, CVECTOR *col, int front)
 {
 	int inCar;
@@ -1191,6 +1207,10 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 	inCar = 0;
 	poolMode = 0;
 	cp = &car_data[id];
+
+	/* [A] psx-pc: the headlight lamp in place of the pool (see the NOTE above) */
+	if (front != 0 && id == 0 && gDoPlayerHeadlight && LampsOn())
+		return LIGHT_SORT_DEFAULT;
 
 	if (cameraview == 2)
 		inCar = (id == CameraCar);
@@ -1289,7 +1309,7 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 		if (groundHeight - midHeight > POOL_MAX_STEP || midHeight - groundHeight > POOL_MAX_STEP)
 			groundHeight = midHeight;
 
-		outPoint->vy = groundHeight - camera_position.vy;
+		outPoint->vy = groundHeight - POOL_LIFT - camera_position.vy;	/* [A] psx-pc: see the NOTE above */
 	}
 
 	EfxReadCamera();
@@ -1340,11 +1360,12 @@ int PlacePoolForCar(int id, CVECTOR *col, int front)
 		if (z > 40)
 			z -= 40;
 
-		if (z >= 50)
-		{
-			EfxRtpsCam(&points[3], &p[3], &view[3]);
-			EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p, view);
-		}
+		/* [A] psx-pc: the original drew it from 50 deep, see the NOTE above */
+		if (z < 0)
+			z = 0;
+
+		EfxRtpsCam(&points[3], &p[3], &view[3]);
+		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, light_pool_texture.tpageid | 0x20, light_pool_texture.clutid, p, view);
 	}
 
 	LightSortCorrect = LIGHT_SORT_DEFAULT;
@@ -2157,10 +2178,19 @@ int find_lamp_streak(int LampId)
 	return -1;
 }
 
-// [0x4343C] [D]
-// NOTE: the original inlines find_lamp_streak here. The ground light height is MapHeight
-// of pos after ShowLight moved it to camera space, as in the original. Flags without a
-// colour bit leave the colour unset, as in the original.
+// [0x4343C] [D] [A]
+// NOTE: the original inlines find_lamp_streak here. Flags without a colour bit leave the colour
+// unset, as in the original.
+// NOTE: [A] psx-pc: the height of the ground light and the reflection is MapHeight of the light in
+// the world, as REDRIVER2 (MapHeight(&cop->pos)); the original took MapHeight of pos, the light
+// relative to the camera (and in camera space after ShowLight), the height of some other place, so
+// the reflection hung at a wrong height.
+// NOTE: [A] psx-pc: the quarter of the light's angle is (yang + 8) >> 4 & 3: yang 56 - 63 (just
+// below a full turn) gave 4, which the original has no case for, so pos.vx / vz were left as the
+// stack held them (the light drawn somewhere else); now they are quarter 0, as yang 0 - 7.
+// NOTE: [A] psx-pc: no reflection where the light is not seen (pitch + yaw from TRAFFIC_LIGHT_VIEW):
+// the original faded the reflection with the light, to nothing at that angle, and past it drew it
+// in the full colour, so seen from the side (about 90 degrees) it flickered from dark to bright.
 int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
 {
 	int pitch;
@@ -2173,6 +2203,7 @@ int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
 	CVECTOR colour1;
 	IVECTOR pos;
 	IVECTOR position;
+	IVECTOR world;
 
 	if (flags & 0x200)
 	{
@@ -2195,7 +2226,7 @@ int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
 
 	colour.cd = 0;
 
-	switch ((cop->yang + 8) >> 4)
+	switch (((cop->yang + 8) >> 4) & 3)	/* [A] psx-pc: see the NOTE above */
 	{
 		case 0:
 			pos.vx = cop->pos.vx - camera_position.vx + x;
@@ -2219,6 +2250,11 @@ int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
 	pitchAbs = (pitch < 0) ? -pitch : pitch;
 
 	pos.vy = cop->pos.vy - camera_position.vy + y;
+
+	/* [A] psx-pc: the light in the world, for the height of the road under it */
+	world.vx = pos.vx + camera_position.vx;
+	world.vy = pos.vy + camera_position.vy;
+	world.vz = pos.vz + camera_position.vz;
 
 	/* the camera yaw relative to the way the light faces */
 	yawWrapped = ((-camera_angle.vy & 0xFFF) - (cop->yang << 6) + 2048) & 0xFFF;
@@ -2264,12 +2300,13 @@ int AddTrafficLight(CELL_OBJECT *cop, int x, int y, int z, short flags)
 			ShowFlare(&pos, &colour, 300, ((pitch + yaw + pos.vx + pos.vz) >> 3) & 0x1FFE);
 	}
 
-	position.vy = -MapHeight(&pos) - camera_position.vy;
+	position.vy = -MapHeight(&world) - camera_position.vy;	/* [A] psx-pc: see the NOTE above */
 
 	if (gNight != 0)
 		ShowGroundLight(&position, &colour1, 400);
 
-	DisplayLightReflections(&position, &colour, 100, &lightref_texture.coords.u0);
+	if (pitchAbs + yawAbs < TRAFFIC_LIGHT_VIEW)	/* [A] psx-pc: see the NOTE above */
+		DisplayLightReflections(&position, &colour, 100, &lightref_texture.coords.u0);
 
 	LightSortCorrect = LIGHT_SORT_DEFAULT;
 	return LIGHT_SORT_DEFAULT;
@@ -2385,6 +2422,8 @@ void ShowCarlight(SVECTOR *v1, int carId, CVECTOR *colour, short size, TEXTURE_D
 // the culling and the OT index); the POLY_FT4 is a quad of the effects list (EfxAddPoly, a decal)
 // at the same OT index, around the view position ShowLight left (efx_light_c); returns NULL
 // (the original: primptr).
+// NOTE: [A] psx-pc: no nearest distance (the original: not drawn nearer than LIGHT_MIN_Z): the PC
+// drawing clips at its near plane (EfxClipNear).
 char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
@@ -2415,9 +2454,6 @@ char *ShowLight1(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *text
 	p[0].r = colour->r;
 	p[0].g = colour->g;
 	p[0].b = colour->b;
-
-	if (z < LIGHT_MIN_Z)
-		return NULL;
 
 	EfxRtps(&vert[3], &p[3]);
 
@@ -2561,6 +2597,8 @@ static void ResetLightTrails(EFX_VERT *light, SXYPAIR *trails, short *clock)
 // share of the distance, EfxDrawPrim), so the lamp model around them does not cut them.
 // NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) the light only, no streak, as the PC with FlipX: the
 // trails are screen positions of the main view.
+// NOTE: [A] psx-pc: a light nearer than LIGHT_MIN_Z is drawn too (the original returned): the PC
+// drawing clips at its near plane (EfxClipNear); it has no trails there, as the original.
 int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture)
 {
 	SVECTOR vert[4];
@@ -2570,6 +2608,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	int z;
 	int tail;
 	int index;
+	int near;
 	LAMP_STREAK *lamp;
 	CAR_DATA *cp;
 
@@ -2606,8 +2645,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	p[0].g = colour->g;
 	p[0].b = colour->b;
 
-	if (z < LIGHT_MIN_Z)
-		return 0;
+	near = z < LIGHT_MIN_Z;	/* [A] psx-pc: drawn, but no trails (see the NOTE above) */
 
 	EfxRtps(&vert[3], &p[3]);
 
@@ -2624,7 +2662,7 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 	EfxAddPoly(z, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, texture->tpageid | 0x20, texture->clutid, p, view);
 	efx_bias = 0;
 
-	if (poly_mirror_view)
+	if (poly_mirror_view || near)
 		return 0;
 
 	if ((colour->cd & LIGHT_CD_LAMP) && gLightsOn != 0)
@@ -2668,6 +2706,8 @@ int ShowLight(IVECTOR *v1, CVECTOR *colour, short size, TEXTURE_DETAILS *texture
 // NOTE: [A] psx-pc: the PC effects drawing: the integer projection (EfxRtps: the culling and the
 // OT index); the POLY_FT4 is a quad of the effects list (EfxAddPoly) on the ground (a decal) at the
 // same OT index, its corners in view space with the float camera (EfxRtpsCam).
+// NOTE: [A] psx-pc: no nearest distance (the original: from 150 deep): the PC drawing clips at its
+// near plane (EfxClipNear).
 char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 {
 	SVECTOR vert[4];
@@ -2703,9 +2743,12 @@ char *ShowGroundLight(IVECTOR *v1, CVECTOR *colour, short size)
 	p[0].g = colour->g;
 	p[0].b = colour->b;
 
-	/* only 150..10000 deep */
-	if ((unsigned int)(z - 150) < 9851)
+	/* only up to 10000 deep ([A] psx-pc: the original: from 150, see the NOTE above) */
+	if (z < 10001)
 	{
+		if (z < 0)
+			z = 0;
+
 		EfxRtpsCam(&vert[3], &p[3], &view[3]);
 		efx_bias = EFX_BIAS_GROUND;	/* [A] psx-pc: the PC light bias */
 		EfxAddPoly(z >> 3, 4, EFX_TEXTURED | EFX_SEMITRANS | EFX_DECAL, lensflare_texture.tpageid | 0x20, lensflare_texture.clutid, p, view);
@@ -2769,6 +2812,8 @@ void RoundShadow(IVECTOR *v1, CVECTOR *colour, short size)
 // (EfxAddPoly, a decal as the PC biases its flares) turned by temp_matrix around the light's view
 // position with the float camera (efx_light_c of the ShowLight that turned v1 into view space;
 // else v1 itself).
+// NOTE: [A] psx-pc: no nearest distance (the original: not drawn when its z / 8 is below
+// LIGHT_MIN_Z): the PC drawing clips at its near plane (EfxClipNear).
 char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 {
 	SVECTOR vert[4];
@@ -2834,10 +2879,7 @@ char *ShowFlare(IVECTOR *v1, CVECTOR *colour, short size, int rotation)
 
 	z >>= 3;
 
-	if (z < LIGHT_MIN_Z)
-		return NULL;
-
-	z += LightSortCorrect;
+	z += LightSortCorrect;	/* [A] psx-pc: no nearest distance, see the NOTE above */
 	if (z <= 0)
 		z = 1;
 
@@ -4146,8 +4188,15 @@ void add_haze(int top_col, int bot_col, short ot_pos)
 // [0x49DB8] [D] [A]
 // NOTE: [A] psx-pc: the gte_rt with camera_matrix and camera_position is FxRotTrans (no step GTE
 // state); the drop positions, wetness and the allocation are written as in the original.
+// NOTE: [A] psx-pc: a new drop is put ahead by the camera's movement of the last frame, twice
+// (RAIN_SPAWN_LEAD: the frame it only records its screen position, the frame it is drawn): the
+// drops come 200 - 711 in front of the camera, and at speed the camera passed most of them before
+// they were drawn, so there were few ahead and they went by at the sides. Not after a cut (the
+// camera moved more than RAIN_SPAWN_CUT).
 void DoWeather(void)
 {
+	static IVECTOR last_camera;
+	IVECTOR lead;
 	int first;
 	int count;
 	int RainIndex;
@@ -4165,6 +4214,21 @@ void DoWeather(void)
 		return;
 
 	NoRainIndoors = 0;
+
+	/* [A] psx-pc: the lead of the new drops (see the NOTE above) */
+	lead.vx = camera_position.vx - last_camera.vx;
+	lead.vy = camera_position.vy - last_camera.vy;
+	lead.vz = camera_position.vz - last_camera.vz;
+	last_camera = camera_position;
+
+	if (lead.vx < -RAIN_SPAWN_CUT || lead.vx > RAIN_SPAWN_CUT ||
+		lead.vy < -RAIN_SPAWN_CUT || lead.vy > RAIN_SPAWN_CUT ||
+		lead.vz < -RAIN_SPAWN_CUT || lead.vz > RAIN_SPAWN_CUT)
+	{
+		lead.vx = 0;
+		lead.vy = 0;
+		lead.vz = 0;
+	}
 
 	count = (gRainCount != 0) ? gRainCount : gSnowCount;
 
@@ -4205,9 +4269,9 @@ void DoWeather(void)
 		RainPtr->oldposition.pad = RainIndex;
 
 		FxRotTrans(&camera_matrix, camera_position.vx, camera_position.vy, camera_position.vz, &pos, &dropPos, NULL);
-		RainPtr->position.vx = dropPos.vx;
-		RainPtr->position.vy = dropPos.vy;
-		RainPtr->position.vz = dropPos.vz;
+		RainPtr->position.vx = dropPos.vx + lead.vx * RAIN_SPAWN_LEAD;	/* [A] psx-pc: see the NOTE above */
+		RainPtr->position.vy = dropPos.vy + lead.vy * RAIN_SPAWN_LEAD;
+		RainPtr->position.vz = dropPos.vz + lead.vz * RAIN_SPAWN_LEAD;
 
 		/* no rain inside: the first drop decides */
 		if (first != 0)

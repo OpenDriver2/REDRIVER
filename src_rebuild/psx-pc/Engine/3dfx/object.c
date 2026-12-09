@@ -69,6 +69,16 @@ int gNoFarFade;
 static FPLANE frustrum_left;
 static FPLANE frustrum_right;
 static FPLANE frustrum_top;
+
+// [A] psx-pc: the frustum on the ground (FrustrumCheck2D, SetupFrustrum2D)
+static float frustrum2d_fx, frustrum2d_fz;			/* the view direction on the ground, unit */
+static float frustrum2d_tmin, frustrum2d_tmax;		/* the wedge edges: side / forward */
+static float frustrum2d_nmin, frustrum2d_nmax;		/* 1 / the lengths of their normals */
+static int frustrum2d_wide;							/* the wedge is half the ground or more */
+static float frustrum2d_near;						/* the forward reach of the near rectangle */
+static float frustrum2d_far_min, frustrum2d_far_max;	/* the forward range of the far one */
+
+static void SetupFrustrum2D(void);
 static FPLANE frustrum_bottom;
 static FPLANE frustrum_near;
 static FPLANE frustrum_far;
@@ -223,6 +233,7 @@ void SetupFrustrum(void)
 	SetFrustrumPlane(&frustrum_bottom, 0.0f, DIST, -240.0f, 0.0f, 240.0f, DIST);
 	SetFrustrumPlane(&frustrum_near, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 50.0f);
 	SetFrustrumPlane(&frustrum_far, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, far_clip);
+	SetupFrustrum2D();
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
 
@@ -247,10 +258,142 @@ void SetFrustrumClip(int value)
 	ooz_far_clip = value / 4 + value;
 
 	SetFrustrumPlane(&frustrum_far, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, far_clip);
+	SetupFrustrum2D();
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
 
 	SetFarFade(1);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the PC frustum on the ground (x, z) for FrustrumCheck2D: the wedge from the
+// camera the corner rays of the view make there (the ground image of the view pyramid), and the
+// forward range of its near and far rectangles.
+static void SetupFrustrum2D(void)
+{
+	VECTOR4 v;
+	float hx;
+	float len;
+	float fwd, side, t;
+	int i;
+
+	hx = 320.0f * wide_aspect;
+
+	v.vx = 0.0f;
+	v.vy = 0.0f;
+	v.vz = 1.0f;
+	v.vw = 0.0f;
+	ViewToWorld(&v);
+
+	len = (float)sqrt(v.vx * v.vx + v.vz * v.vz);
+	frustrum2d_wide = len < 0.001f;
+
+	if (frustrum2d_wide)
+	{
+		frustrum2d_fx = 0.0f;
+		frustrum2d_fz = 1.0f;
+	}
+	else
+	{
+		frustrum2d_fx = v.vx / len;
+		frustrum2d_fz = v.vz / len;
+	}
+
+	frustrum2d_tmin = 0.0f;
+	frustrum2d_tmax = 0.0f;
+	frustrum2d_near = 0.0f;
+	frustrum2d_far_min = far_clip;
+	frustrum2d_far_max = 0.0f;
+
+	for (i = 0; i < 4; i++)
+	{
+		v.vx = (i & 1) ? hx : -hx;
+		v.vy = (i & 2) ? 240.0f : -240.0f;
+		v.vz = DIST;
+		v.vw = 0.0f;
+		ViewToWorld(&v);
+
+		/* the corner ray at depth 1 */
+		v.vx /= DIST;
+		v.vz /= DIST;
+
+		fwd = v.vx * frustrum2d_fx + v.vz * frustrum2d_fz;
+		side = v.vx * frustrum2d_fz - v.vz * frustrum2d_fx;
+
+		if (fwd < 0.001f)
+			frustrum2d_wide = 1;
+		else
+		{
+			t = side / fwd;
+
+			if (i == 0 || t < frustrum2d_tmin)
+				frustrum2d_tmin = t;
+			if (i == 0 || t > frustrum2d_tmax)
+				frustrum2d_tmax = t;
+		}
+
+		if (fwd * 50.0f > frustrum2d_near)
+			frustrum2d_near = fwd * 50.0f;
+		if (fwd * far_clip < frustrum2d_far_min)
+			frustrum2d_far_min = fwd * far_clip;
+		if (fwd * far_clip > frustrum2d_far_max)
+			frustrum2d_far_max = fwd * far_clip;
+	}
+
+	frustrum2d_nmin = 1.0f / (float)sqrt(1.0f + frustrum2d_tmin * frustrum2d_tmin);
+	frustrum2d_nmax = 1.0f / (float)sqrt(1.0f + frustrum2d_tmax * frustrum2d_tmax);
+}
+
+// [A]
+// As FrustrumCheckFar (0 outside, 1 inside, 2 across the near plane, 3 across the far one), on the
+// ground: pos the world position, radius on the ground. do_clipping is always set (its height
+// is not known; it only adds the off screen test of the polygons, the clipping is OpenGL's).
+// NOTE: [A] psx-pc: the PSX FrustrumCheck is in x, z only (frustrum_matrix has no y) and the
+// bounding_sphere of the PSX models is their radius on the ground without the height: in 3D a
+// tall model with its origin high up (New York, model 89, a building in 4 turned quarters with
+// the origin 12900 up) was out of the top and bottom planes while its lower part was in view.
+int FrustrumCheck2D(VECTOR4 *pos, float radius)
+{
+	float dx, dz;
+	float fwd, side;
+	float dist;
+
+	dx = pos->vx - camera_position_f.vx;
+	dz = pos->vz - camera_position_f.vz;
+
+	fwd = dx * frustrum2d_fx + dz * frustrum2d_fz;
+	side = dx * frustrum2d_fz - dz * frustrum2d_fx;
+
+	do_clipping = 1;
+
+	if (fwd - radius > frustrum2d_far_max)
+		return 0;
+
+	if (frustrum2d_wide)
+	{
+		if (fwd + radius <= 0.0f)
+			return 0;
+	}
+	else
+	{
+		dist = (side - frustrum2d_tmax * fwd) * frustrum2d_nmax;
+
+		if (dist >= radius)
+			return 0;
+
+		dist = (frustrum2d_tmin * fwd - side) * frustrum2d_nmin;
+
+		if (dist >= radius)
+			return 0;
+	}
+
+	if (fwd - radius < frustrum2d_near)
+		return 2;
+
+	if (fwd + radius > frustrum2d_far_min)
+		return 3;
+
+	return 1;
 }
 
 // [0x428be2] [D] [A]

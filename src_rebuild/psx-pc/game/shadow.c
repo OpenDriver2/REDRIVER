@@ -39,7 +39,6 @@ void MatrixRotate(VECTOR4 *v);
 #define SHADOW_GREY				80
 
 /* light pools */
-#define POOL_NEAR_Z				1001	/* pool quads with a nearer corner are clipped */
 
 #define TPAGE_SEMITRANS_SUB		0x40	/* tpage abr 2: subtractive blending */
 
@@ -52,11 +51,7 @@ static unsigned int shadow_unused_9695C[7] =	/* 0x9695C */
 {
 	0x1F800020, 0x1F800080, 0x1F800100, 0x1F800000, 0x1F800040, 0x1F800040, 0
 };
-/* NOTE: _numcv (0x97160) and _lastcv (0x97170) have no type in the IDB, so the data generator
-   skips them; they are only used here. int as the decompile treats them. */
-int numcv;							/* 0x97160 */
 static int shadow_unused_97164[3];	/* 0x97164 */
-int lastcv;							/* 0x97170 */
 UV shadowuv;	/* 0x97174 */
 static int shadow_unused_97180;	/* 0x97180 */
 int gShadowTexturePage;	/* 0x97184 */
@@ -65,7 +60,6 @@ short light_col;	/* 0x97484 */
 int Cont[4];	/* 0xA1C08 */
 // NOTE: guess, the shadow_unused_A* blocks are the unreferenced bss between this file's items
 static int shadow_unused_A1C18[16];	/* 0xA1C18 */
-SVECTOR cv[12];	/* 0xA1C58 */
 static int shadow_unused_A1CB8[5];	/* 0xA1CB8 */
 int num_tyre_tracks[4];	/* 0xA1CCC */
 static int shadow_unused_A1CDC[256];	/* 0xA1CDC */
@@ -116,7 +110,8 @@ static int poolCount;
 #define PCTRACK_HALF_WIDTH		50.0f	/* p1 / p3 are this far across from p2 / p4 */
 #define PCTRACK_LIFT			20		/* the quad is this far above the ground */
 #define PCTRACK_SKID_VEL		15000	/* a wheel velocity above this lays down tracks */
-#define PCTRACK_DRAW_DIST		6000.0f	/* tracks farther than this from the camera (x or z) are not drawn */
+#define PCTRACK_DRAW_DIST		20000.0f	/* [A] psx-pc: tracks farther than this from the camera (x or z) are not drawn (PC 6000) */
+#define PCTRACK_FADE_DIST		6000.0f		/* [A] psx-pc: and fade out over this last stretch */
 #define PCTRACK_MAX_STEP		2000	/* a longer move (a new car, a camera cut) starts a new run */
 
 #define SHADOW_GRID_LIFT		10		/* the detailed shadow is this far above the ground */
@@ -212,7 +207,10 @@ void PcScreenQuad(GrVertex *v)
 // s[] / t[] and the Glide colours rgb[n * 3]: clipped at the PC near plane (as ClipTestScale*),
 // projected as VertexRotatePers does (DIST, ooz_table, screen_xmid / screen_ymid,
 // VERTEX_SNAPPER) and drawn as Glide triangles (guDrawTriangleWithClip) in the state set before.
-// s / t NULL: untextured.
+// s / t NULL: untextured. pc_view_pull > 0: the clipped points are moved that far towards the eye
+// along their rays (the same screen point), see PoolDraw.
+static float pc_view_pull;
+
 void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const float *rgb)
 {
 	VECTOR4 cp[PC_MAX_POLY_POINTS];
@@ -276,6 +274,20 @@ void PcViewPoly(int n, const VECTOR4 *p, const float *s, const float *t, const f
 
 	for (i = 0; i < count; i++)
 	{
+		if (pc_view_pull > 0.0f)
+		{
+			/* at most half the way to the eye */
+			f = cp[i].vz - pc_view_pull;
+
+			if (f < cp[i].vz * 0.5f)
+				f = cp[i].vz * 0.5f;
+
+			f /= cp[i].vz;
+			cp[i].vx *= f;
+			cp[i].vy *= f;
+			cp[i].vz *= f;
+		}
+
 		gv[i].oow = GetOOZ(cp[i].vz);
 
 		scale = gv[i].oow * DIST;
@@ -573,8 +585,28 @@ void PcTyreTracks_Update(int set, int id)
 }
 
 // [A]
+// psx-pc: the strength of a track point, 1 up to PCTRACK_DRAW_DIST - PCTRACK_FADE_DIST from the
+// camera (x or z), down to 0 at PCTRACK_DRAW_DIST
+static float PcTrackFade(const float *p)
+{
+	float x, z, d;
+
+	x = fabsf(p[0] - camera_position_f.vx);
+	z = fabsf(p[2] - camera_position_f.vz);
+	d = (x > z ? x : z) - (PCTRACK_DRAW_DIST - PCTRACK_FADE_DIST);
+
+	if (d <= 0.0f)
+		return 1.0f;
+
+	if (d >= PCTRACK_FADE_DIST)
+		return 0.0f;
+
+	return 1.0f - d / PCTRACK_FADE_DIST;
+}
+
+// [A]
 // psx-pc: whether a track point is within PCTRACK_DRAW_DIST of the camera in x and z (the PC's
-// 6000 box)
+// 6000 box, larger here)
 static int PcTrackNear(const float *p)
 {
 	float x, z;
@@ -601,6 +633,8 @@ static int PcTrackNear(const float *p)
 // for its own texture.
 // NOTE: [A] psx-pc: the blend is the PSX one, B - F (gl_SetSubtract), not the B * (1 - F) of the PC: on a
 // bright road the two look the same, on the nearly black roads of LA and at night nothing was seen.
+// NOTE: [A] psx-pc: drawn up to PCTRACK_DRAW_DIST (PC 6000, PSX 9000) and faded out over the last
+// PCTRACK_FADE_DIST: with the far view of psx-pc the tracks ended in a visible line.
 static void DrawPcTyreTracks(void)
 {
 	int set;
@@ -615,6 +649,7 @@ static void DrawPcTyreTracks(void)
 	float s[4], t[4];
 	float rgb[12];
 	float col[3];
+	float fade[4];
 	float u_left, u_right, v_top, v_bottom;
 
 	u_left = (float)gTyreTexture.coords.u0;
@@ -725,15 +760,21 @@ static void DrawPcTyreTracks(void)
 				fan[2] = view[2];
 				fan[3] = view[3];
 
+				// [A] psx-pc: faded towards PCTRACK_DRAW_DIST (fan order p2 p1 p3 p4)
+				fade[0] = PcTrackFade(tt->p[1]);
+				fade[1] = PcTrackFade(tt->p[0]);
+				fade[2] = PcTrackFade(tt->p[2]);
+				fade[3] = PcTrackFade(tt->p[3]);
+
 				for (i = 0; i < 4; i++)
 				{
 					if ((tt->surface == 0 && i < 2) || (tt->surface == 2 && i >= 2))
 						rgb[i * 3 + 0] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = 0.0f;
 					else
 					{
-						rgb[i * 3 + 0] = col[0];
-						rgb[i * 3 + 1] = col[1];
-						rgb[i * 3 + 2] = col[2];
+						rgb[i * 3 + 0] = col[0] * fade[i];
+						rgb[i * 3 + 1] = col[1] * fade[i];
+						rgb[i * 3 + 2] = col[2] * fade[i];
 					}
 				}
 
@@ -1189,66 +1230,6 @@ void PlaceShadowForCar(int id)
 	EnableDepthMask(depth_mask);
 }
 
-// [0x2B20C] [D]
-// Clips the polygon cv[lastcv - numcv + 1 .. lastcv] against z > 0 (Sutherland-Hodgman).
-// The vertices are walked down from lastcv; the result is written down from lastcv + 2, so it
-// overlaps the input it has already read. The colour in .pad is interpolated with x and y.
-int clipAgainstZ(void)
-{
-	SVECTOR *cur;
-	SVECTOR *prev;
-	SVECTOR *out;
-	int count;
-	int i;
-	int code;
-	int cz, pz, dz;
-
-	count = 0;
-	cur = &cv[lastcv];
-	prev = &cv[lastcv - numcv + 1];
-	out = &cv[lastcv + 2];
-
-	code = 2 * (prev->vz > 0);
-
-	for (i = numcv - 1; i >= 0; i--, cur--)
-	{
-		cz = cur->vz;
-
-		code >>= 1;
-
-		if (cz > 0)
-			code |= 2;
-
-		if (code == 1 || code == 2)
-		{
-			// the edge crosses z = 0: add the crossing point
-			pz = prev->vz;
-			dz = pz - cz;
-
-			out->vx = (cur->vx * pz - prev->vx * cz) / dz;
-			out->vy = (cur->vy * pz - prev->vy * cz) / dz;
-			out->vz = 0;
-			out->pad = (cur->pad * pz - prev->pad * cz) / dz;
-			out--;
-			count++;
-		}
-
-		if (code >= 2)
-		{
-			// the vertex is in front
-			*out-- = *cur;
-			count++;
-		}
-
-		prev = cur;
-	}
-
-	numcv = count;
-	lastcv += 2;
-
-	return lastcv;
-}
-
 // [A]
 // psx-pc: the view vertices (the PC float camera, EfxCamView) of the light pool points that
 // PlacePoolForCar passes to sQuad (base[0 .. count - 1] -> views[]); NULL: none.
@@ -1286,15 +1267,15 @@ static void PoolView(const SVECTOR *v, VECTOR4 *out)
 		out->vx /= aspect_x;
 }
 
-/* [A] psx-pc: the light pool triangle sQuad gives clippedPoly, unclipped: its PC view vertices and
-   colours (cv[0..2] and their pads before the clipping) */
-static VECTOR4 poolTriView[3];
-static unsigned char poolTriCol[3];
-
 // [A]
 // psx-pc: a light pool polygon (PoolView vertices, perimeter order) through Glide: untextured,
 // additive (the PSX semi-transparent POLY_G3 / G4 after the null POLY_FT3 that sets ABR 1), the
 // colours as they are (untextured), no depth write, on the ground by the depth bias.
+// NOTE: [A] psx-pc: the bias is not the device's (grDepthBiasLevel): the Glide emulation adds it
+// to each vertex's z (1 - s / (z + bias)), not linear in 1 / z, so inside a large pool near the
+// camera the depth went wrong and the road covered all but a strip of it. Its points are moved
+// that far towards the eye instead (pc_view_pull, after the near clip), which keeps the polygon
+// flat in depth.
 static void PoolDraw(int n, const VECTOR4 *p, const unsigned char *c)
 {
 	float rgb[12];
@@ -1305,128 +1286,32 @@ static void PoolDraw(int n, const VECTOR4 *p, const unsigned char *c)
 		rgb[i * 3 + 0] = rgb[i * 3 + 1] = rgb[i * 3 + 2] = (float)c[i];
 
 	depth_mask = EnableDepthMask(0);
-	grDepthBiasLevel(POOL_DEPTH_BIAS);
+	pc_view_pull = -POOL_DEPTH_BIAS * 0.03846f;	/* the z units of the Glide emulation's bias */
 
 	PcSetFlatState();
 	PcSetTrans(PC_TRANS_ADD);
 	PcViewPoly(n, p, NULL, NULL, rgb);
 
-	grDepthBiasLevel(0);
+	pc_view_pull = 0.0f;
 	EnableDepthMask(depth_mask);
 }
 
-// [0x2B560] [D] [A]
-// Clips the light pool polygon in cv[] against the four view frustum planes (each one turned
-// into z > 0 for clipAgainstZ, then turned back) and draws it as a fan of POLY_G3s at spolys.
-// NOTE: [A] psx-pc: the clipping stays (it decides whether the triangle is seen; cv, numcv and
-// lastcv as the PSX leaves them), but the fan is not drawn: the unclipped triangle sQuad gave
-// (poolTriView, poolTriCol) is drawn through Glide (PoolDraw), clipped at the near plane and by
-// the device. The null POLY_FT3s (the draw mode), the OT indices and spolys / primptr (the
-// primitive buffer) are left out.
-void clippedPoly(void)
-{
-	SVECTOR *v;
-	int i;
-
-	// left plane: z - x > 0
-	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
-		v->vz -= v->vx;
-
-	clipAgainstZ();
-
-	if (numcv < 3)
-		return;
-
-	// right plane: z + x > 0
-	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
-		v->vz += 2 * v->vx;
-
-	clipAgainstZ();
-
-	if (numcv < 3)
-		return;
-
-	// top plane: z - 2y > 0
-	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
-		v->vz -= v->vx + 2 * v->vy;
-
-	clipAgainstZ();
-
-	if (numcv < 3)
-		return;
-
-	// bottom plane: z + 2y > 0
-	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
-		v->vz += 4 * v->vy;
-
-	clipAgainstZ();
-
-	if (numcv < 3)
-		return;
-
-	// back to z
-	for (i = numcv - 1, v = &cv[lastcv]; i != -1; i--, v--)
-		v->vz -= 2 * v->vy;
-
-	PoolDraw(3, poolTriView, poolTriCol);
-}
-
 // [0x2B9BC] [D] [A]
-// a light pool quad: v0 dark, v1 lit, v2/v3 dark. Quads too near the camera are clipped as two
-// triangles (v0 v1 v3, v2 v1 v3).
+// a light pool quad: v0 dark, v1 lit, v2/v3 dark. Quads too near the camera (a corner nearer than
+// 1001) are clipped as two triangles (v0 v1 v3, v2 v1 v3) by clippedPoly.
 // NOTE: [A] psx-pc: drawn through Glide (PoolDraw: additive, on the ground), the view vertices
 // from PoolView (sQuadSetViews of PlacePoolForCar, else the PSX view points); the quad from its
 // vertex v1 (v1 v2 v3 v0), so the fan splits it along v1-v3 as the PSX POLY_G4 (v0 v1 v3 v2) is
-// split. A near quad goes to clippedPoly as two triangles, as the PSX. The null POLY_FT3, the OT
-// index and spolys / primptr are left out.
+// split. The null POLY_FT3, the OT index and spolys / primptr are left out.
+// NOTE: [A] psx-pc: a near quad is drawn whole too, not clipped by clippedPoly: the PC drawing
+// clips at its near plane (PcViewPoly) and the device at the screen; the PSX frustum planes of
+// clippedPoly (z > |x|, z > 2|y| in the PSX view space) are not the PC screen's and cut the pools
+// near the camera. clippedPoly and clipAgainstZ (0x2B560, 0x2B20C), and their numcv, lastcv
+// (0x97160, 0x97170) and cv (0xA1C58), are not in psx-pc: read them in psx/game/shadow.c.
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3)
 {
 	VECTOR4 view[4];
 	unsigned char col[4];
-
-	if (v0->vz < POOL_NEAR_Z || v1->vz < POOL_NEAR_Z || v2->vz < POOL_NEAR_Z || v3->vz < POOL_NEAR_Z)
-	{
-		if (v0->vz > 0 || v1->vz > 0 || v2->vz > 0 || v3->vz > 0)
-		{
-			cv[0] = *v0;
-			cv[1] = *v1;
-			cv[2] = *v3;
-			cv[0].pad = 0;
-			cv[2].pad = 0;
-			numcv = 3;
-			lastcv = 2;
-			cv[1].pad = light_col;
-
-			PoolView(v0, &poolTriView[0]);
-			PoolView(v1, &poolTriView[1]);
-			PoolView(v3, &poolTriView[2]);
-			poolTriCol[0] = 0;
-			poolTriCol[1] = (unsigned char)light_col;
-			poolTriCol[2] = 0;
-
-			clippedPoly();
-
-			cv[0] = *v2;
-			cv[1] = *v1;
-			cv[2] = *v3;
-			cv[0].pad = 0;
-			cv[2].pad = 0;
-			numcv = 3;
-			lastcv = 2;
-			cv[1].pad = light_col;
-
-			PoolView(v2, &poolTriView[0]);
-			PoolView(v1, &poolTriView[1]);
-			PoolView(v3, &poolTriView[2]);
-			poolTriCol[0] = 0;
-			poolTriCol[1] = (unsigned char)light_col;
-			poolTriCol[2] = 0;
-
-			clippedPoly();
-		}
-
-		return;
-	}
 
 	PoolView(v1, &view[0]);
 	PoolView(v2, &view[1]);

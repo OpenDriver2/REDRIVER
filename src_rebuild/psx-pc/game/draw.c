@@ -171,7 +171,8 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
      shape flags: water into water_objects (DrawWater), SHAPE_FLAG_TRANS (the PSX shiny objects)
      into trans_objects (DrawTransparentObjects), the rest drawn at once by
      DrawCellObjectCheckIfRoad (DrawObjectOS* of Engine/3dfx/object.c on the PSX models);
-   - the PVS of the PSX covers its 19 x 19 window; the cells past it are visible;
+   - the PVS of the PSX only decides the cells of the PSX window for the game state (below); the
+     drawing does not test it, as the PC, whose DrawMap has no PVS;
    - a cell outside the PSX window is drawn only from a loaded region (the PSX keeps 2 x 2).
    The game state DrawMapPSX writes is kept as on the PSX: for the cells of the PSX window (the
    19 x 19 window with its corners clipped, the view planes, the PVS), which the walk meets in the
@@ -252,19 +253,30 @@ static int InPsxPlanes(int dx, int dz, const int *planes)
 // [A]
 // The PC view arc (mirror.c CalculateNormalViewArc / PackViewArc) for this frame: arc[0] the
 // first row, arc[1] the number of rows, then per row the first cell (-1 none) and the number of
-// cells. A cell is in it when its centre is within far_clip and a half cell diagonal and it is
-// in front of the camera (the PSX view planes), or when it is in the PSX window (window 1). camx /
-// camz: the camera cell.
+// cells. A cell is in it when it is in the PSX window and its view planes (window 1: the game
+// state of DrawMapPSX), or when the cell (its centre and half its diagonal) is within far_clip
+// and in the PC frustum on the ground (FrustrumCheck2D).
+// camx / camz: the camera cell.
+// NOTE: [A] psx-pc: the cells were in it only in front of the camera by the PSX view planes,
+// which are made for the PSX view (FrAng, two cells to spare), and within far_clip by their
+// centre: the cells at the sides of the PC view, or across far_clip, were not drawn.
 static void CalculateViewArc(short *arc, int camx, int camz, const int *planes, int window)
 {
+	VECTOR4 centre;
+	int reach;
 	int limit;
 	int ccx, ccz;
 	int dx, dz;
 	int row;
 	int first, last;
 
-	limit = ((int)far_clip + MAP_CELL_HALF_DIAG) / 100;
+	reach = MAP_CELL_HALF_DIAG;
+
+	limit = ((int)far_clip + reach) / 100;
 	limit *= limit;
+
+	centre.vy = (float)camera_position.vy;
+	centre.vw = 0.0f;
 
 	arc[0] = -1;
 	arc[1] = 0;
@@ -277,16 +289,19 @@ static void CalculateViewArc(short *arc, int camx, int camz, const int *planes, 
 
 		for (dx = -MAP_ARC_HALF; dx <= MAP_ARC_HALF; dx++)
 		{
-			if (!InPsxPlanes(dx, dz, planes))
-				continue;
-
-			if (!window || !InPsxWindow(dx, dz))
+			if (!window || !InPsxWindow(dx, dz) || !InPsxPlanes(dx, dz, planes))
 			{
-				// the distance of the cell centre, in hundreds
-				ccx = ((camx + dx) * CELL_SIZE + CELL_SIZE / 2 - units_across_halved - camera_position.vx) / 100;
-				ccz = ((camz + dz) * CELL_SIZE + CELL_SIZE / 2 - units_down_halved - camera_position.vz) / 100;
+				// the cell centre: the distance in hundreds, then the frustum
+				centre.vx = (float)((camx + dx) * CELL_SIZE + CELL_SIZE / 2 - units_across_halved);
+				centre.vz = (float)((camz + dz) * CELL_SIZE + CELL_SIZE / 2 - units_down_halved);
+
+				ccx = (int)(centre.vx - (float)camera_position.vx) / 100;
+				ccz = (int)(centre.vz - (float)camera_position.vz) / 100;
 
 				if (ccx * ccx + ccz * ccz > limit)
+					continue;
+
+				if (FrustrumCheck2D(&centre, (float)reach) == 0)
 					continue;
 			}
 
@@ -537,6 +552,19 @@ static void MapWorldPos(CELL_OBJECT *cop, VECTOR4 *pos)
 	pos->vw = 0.0f;
 }
 
+// [A]
+// NOTE: [A] psx-pc: the frustum check of a cell object on the ground (FrustrumCheck2D) in place of
+// the PC's FrustrumCheckFar: the bounding_sphere of the PSX models has no height, as the PSX
+// FrustrumCheck, which is in x, z only
+static int MapFrustrumCheck(CELL_OBJECT *cop)
+{
+	VECTOR4 pos;
+
+	MapWorldPos(cop, &pos);
+
+	return FrustrumCheck2D(&pos, (float)modelpointers[cop->type]->bounding_sphere);
+}
+
 // [0x4f02ab] [D] [A]
 // NOTE: [A] psx-pc: the PSX cell object and MODEL (modelpointers): FrustrumCheckFar on its
 // position in the world, then DrawBoatModel (water) or DrawObjectOSReuseMatrices with
@@ -555,8 +583,7 @@ void DrawCellObject(CELL_OBJECT *cop)
 	model = modelpointers[cop->type];
 	flags = model->shape_flags;
 
-	MapWorldPos(cop, &pos);
-	clip = FrustrumCheckFar(&pos, (float)model->bounding_sphere);
+	clip = MapFrustrumCheck(cop);
 
 	if (!clip)
 		return;
@@ -592,8 +619,7 @@ void DrawCellObjectCheckIfRoad(CELL_OBJECT *cop)
 	if (((int *)model)[-1] == 0)
 		return;
 
-	MapWorldPos(cop, &pos);
-	clip = FrustrumCheckFar(&pos, (float)model->bounding_sphere);
+	clip = MapFrustrumCheck(cop);
 
 	if (!clip)
 		return;
@@ -710,7 +736,6 @@ void DrawMap(void)
 	int old_mark;
 	int px, pz;
 	int in_pvs;
-	VECTOR4 pos;
 	int last_target;
 	int cell_index;
 	int j;
@@ -832,7 +857,10 @@ void DrawMap(void)
 			if (cx < 0 || cz < 0 || cx >= cells_across || cz >= cells_down)
 				continue;
 
-			/* the PVS of the PSX: its 19 x 19 window; the cells past it are visible */
+			/* the PVS of the PSX (its 19 x 19 window) for the PSX game state only */
+			/* NOTE: [A] psx-pc: the drawing does not skip the cells the PVS hides (the PC DrawMap has
+			   no PVS): from the PC camera the PVS of the PSX left out buildings in view (New York,
+			   a building of model 404 at -111250, 268250 from the cell at -125891, 253546) */
 			px = cx - map_main_camx;
 			pz = cz - map_main_camz;
 			in_pvs = px >= -MAP_PSX_HALF && px <= MAP_PSX_HALF && pz >= -MAP_PSX_HALF && pz <= MAP_PSX_HALF;
@@ -840,12 +868,10 @@ void DrawMap(void)
 			if (in_pvs)
 			{
 				PVS_ptr = &CurrentPVS[(pz + MAP_PSX_HALF) * pvs_square + px + MAP_PSX_HALF];
-
-				if (*PVS_ptr == 0)
-					continue;
+				in_pvs = *PVS_ptr != 0;
 			}
 
-			psx_cell = !mirror && InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes);
+			psx_cell = !mirror && in_pvs && InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes);
 
 			rx = cx / region_size;
 			rz = cz / region_size;
@@ -908,9 +934,7 @@ void DrawMap(void)
 				if (mirror && in_pvs && (modelpointers[cop->type]->shape_flags & SHAPE_FLAG_ANIMOBJ) &&
 					cop->pos.vx != (int)OBJECT_SMASHED_MARK)
 				{
-					MapWorldPos(cop, &pos);
-
-					if (FrustrumCheckFar(&pos, (float)modelpointers[cop->type]->bounding_sphere))
+					if (MapFrustrumCheck(cop))
 						DrawAnimatingObject(modelpointers[cop->type], cop);
 				}
 			}

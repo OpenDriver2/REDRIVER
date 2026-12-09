@@ -342,6 +342,10 @@ enum GameStrId
 	GTXT_ExitYes,
 	GTXT_ExitNo,
 
+	// frontend/pcoptions.c: the third level of Real Time Lights, as the PC
+	GTXT_Ultra,
+	GTXT_PlayerHeadlight,
+
 	GTXT_COUNT
 };
 

@@ -108,10 +108,72 @@ int *const pc_detail_switches[PC_DETAIL_SWITCHES] =
 {
 	&gDrawShadows, &gDrawSmoke, &gDrawDebris, &gDrawLensFlare, &gDoRearViewMirror,
 	&gDrawShinyCars, &gDrawTyreTracks, &gRealTimeLights, &gDrawMap, &gBilinearFiltering,
+	&gDoPlayerHeadlight,
 };
 
-// the menu items: the switches in two columns of DETAIL_ROWS, then these
-#define DETAIL_ROWS			(PC_DETAIL_SWITCHES / 2)
+// [A]
+// NOTE: [A] psx-pc: Real Time Lights has three levels as on the PC (details.c
+// realtimelights_choosefunc): Off, On, Ultra (gRealTimeLights, gUltraLamps); the text of the level.
+static int PCLightsLevelText(void)
+{
+	if (!gRealTimeLights)
+		return GTXT_Off;
+
+	return gUltraLamps ? GTXT_Ultra : GTXT_On;
+}
+
+// [A]
+// The text of the level of Real Time Lights, for the pause menu.
+char *PCLightsText(void)
+{
+	return gLanguageStrings[PCLightsLevelText()];
+}
+
+// [A]
+// The next level of Real Time Lights: Off, On, Ultra, Off (the PC's order).
+void PCLightsChoose(void)
+{
+	if (gRealTimeLights)
+	{
+		if (gUltraLamps)
+		{
+			gRealTimeLights = 0;
+			gUltraLamps = 0;
+		}
+		else
+		{
+			gUltraLamps = 1;
+		}
+	}
+	else
+	{
+		gRealTimeLights = 1;
+		gUltraLamps = 0;
+	}
+}
+
+// [A]
+// The GTXT_* of the value of switch i: On / Off, the level of Real Time Lights.
+int PCDetailSwitchText(int i)
+{
+	if (pc_detail_switches[i] == &gRealTimeLights)
+		return PCLightsLevelText();
+
+	return pc_onoff_texts[*pc_detail_switches[i] != 0];
+}
+
+// [A]
+// Switch i to its next value.
+void PCDetailSwitchChoose(int i)
+{
+	if (pc_detail_switches[i] == &gRealTimeLights)
+		PCLightsChoose();
+	else
+		*pc_detail_switches[i] = *pc_detail_switches[i] == 0;
+}
+
+// the menu items: the switches in two columns of 5 (the last one under the left column), then these
+#define DETAIL_HEADLIGHT	10
 #define DETAIL_MIRROR_DIST	PC_DETAIL_SWITCHES
 #define DETAIL_VIEW_DIST	(PC_DETAIL_SWITCHES + 1)
 #define DETAIL_ACCEPT		(PC_DETAIL_SWITCHES + 2)
@@ -143,9 +205,11 @@ static FE_TEXT detail_textitems[] =
 	{ 600, 256, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
 	{ 335, 278, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 303, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
-	{  40, 328, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
-	{ 320, 363, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  40, 300, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 305, 300, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{  40, 325, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  40, 350, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 385, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -166,13 +230,14 @@ static FE_BUTTON detail_menufunc[DETAIL_ITEMS + 4] =
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 6, 6, 0, 2 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 7, 7, 1, 3 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 8, 8, 2, 4 },
-	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 9, 9, 3, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 9, 9, 3, DETAIL_HEADLIGHT },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 0, 0, DETAIL_ACCEPT, 6 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 1, 1, 5, 7 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 2, 2, 6, 8 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 3, 3, 7, 9 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 4, 4, 8, DETAIL_MIRROR_DIST },
-	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS, DETAIL_ITEMS + 1, DETAIL_ROWS - 1, DETAIL_VIEW_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, DETAIL_HEADLIGHT, DETAIL_HEADLIGHT, 4, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS, DETAIL_ITEMS + 1, DETAIL_HEADLIGHT, DETAIL_VIEW_DIST },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS + 2, DETAIL_ITEMS + 3, DETAIL_MIRROR_DIST, DETAIL_ACCEPT },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__accept_choosefunc, DETAIL_ACCEPT, DETAIL_ACCEPT, DETAIL_VIEW_DIST, 0 },
 	{ detail__mirrordist_down, 0, 0, 0, 0, 0, 0 },
@@ -192,6 +257,7 @@ static FE_QUAD detail_knob[2];
 static int detail_saved[PC_DETAIL_SWITCHES];
 static float detail_saved_far_clip;
 static float detail_saved_mirror_far_clip;
+static int detail_saved_ultra_lamps;
 
 // [A]
 // The On / Off values and the knobs of the sliders.
@@ -207,7 +273,7 @@ static void SetPCDetailOptions(void)
 	int i;
 
 	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
-		detail_textitems[DETAIL_TEXT(i) + 1].text = gLanguageStrings[pc_onoff_texts[*pc_detail_switches[i] != 0]];
+		detail_textitems[DETAIL_TEXT(i) + 1].text = gLanguageStrings[PCDetailSwitchText(i)];
 
 	value[0] = mirror_far_clip;
 	value[1] = far_clip;
@@ -259,9 +325,10 @@ static void SetupPCDetail(void)
 	detail_textitems[15].text = gLanguageStrings[GTXT_RealTimeLights];
 	detail_textitems[17].text = gLanguageStrings[GTXT_OverlayMap];
 	detail_textitems[19].text = gLanguageStrings[GTXT_TextureFiltering];
-	detail_textitems[21].text = gLanguageStrings[GTXT_MirrorViewingDistance];
-	detail_textitems[22].text = gLanguageStrings[GTXT_ViewingDistance];
-	detail_textitems[23].text = gLanguageStrings[GTXT_AcceptChanges];
+	detail_textitems[21].text = gLanguageStrings[GTXT_PlayerHeadlight];
+	detail_textitems[DETAIL_TEXT(DETAIL_MIRROR_DIST)].text = gLanguageStrings[GTXT_MirrorViewingDistance];
+	detail_textitems[DETAIL_TEXT(DETAIL_VIEW_DIST)].text = gLanguageStrings[GTXT_ViewingDistance];
+	detail_textitems[DETAIL_TEXT(DETAIL_ACCEPT)].text = gLanguageStrings[GTXT_AcceptChanges];
 }
 
 // [A]
@@ -276,6 +343,7 @@ int SelectPCDetail(void)
 
 	detail_saved_far_clip = far_clip;
 	detail_saved_mirror_far_clip = mirror_far_clip;
+	detail_saved_ultra_lamps = gUltraLamps;
 
 	SetPCDetailOptions();
 	detail_selection = 0;
@@ -318,6 +386,7 @@ int SelectPCDetail(void)
 
 		far_clip = detail_saved_far_clip;
 		mirror_far_clip = detail_saved_mirror_far_clip;
+		gUltraLamps = detail_saved_ultra_lamps;
 	}
 	else
 	{
@@ -357,7 +426,7 @@ static void detail__item_unselfunc(int flag)
 // [A]
 static int detail__switch_choosefunc(void)
 {
-	*pc_detail_switches[detail_selection] = *pc_detail_switches[detail_selection] == 0;
+	PCDetailSwitchChoose(detail_selection);
 	SetPCDetailOptions();
 	return 0;
 }

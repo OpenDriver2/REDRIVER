@@ -192,7 +192,9 @@ static FE_TEXT detail_texts[] =
 	{ 330, 234, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 234, 0, 2, 0, 0, empty_text, WHITE },
 	{  45, 258, 0, 0, 0, 0, NULL, WHITE },
+	{ 295, 258, 0, 2, 0, 0, empty_text, WHITE },
 	{  45, 282, 0, 0, 0, 0, NULL, WHITE },
+	{  45, 306, 0, 0, 0, 0, NULL, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
 
@@ -216,17 +218,18 @@ static void SetMotelDetail(void)
 	detail_texts[14].text = gLanguageStrings[GTXT_RealTimeLights];
 	detail_texts[16].text = gLanguageStrings[GTXT_OverlayMap];
 	detail_texts[18].text = gLanguageStrings[GTXT_TextureFiltering];
-	detail_texts[20].text = gLanguageStrings[GTXT_MirrorViewingDistance];
-	detail_texts[21].text = gLanguageStrings[GTXT_ViewingDistance];
+	detail_texts[20].text = gLanguageStrings[GTXT_PlayerHeadlight];
+	detail_texts[DETAIL_SLIDER_TEXT].text = gLanguageStrings[GTXT_MirrorViewingDistance];
+	detail_texts[DETAIL_SLIDER_TEXT + 1].text = gLanguageStrings[GTXT_ViewingDistance];
 
 	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
-		detail_texts[i * 2 + 1].text = gLanguageStrings[onoff_texts[*pc_detail_switches[i] != 0]];
+		detail_texts[i * 2 + 1].text = gLanguageStrings[PCDetailSwitchText(i)];
 }
 
 // [A]
 static void ChooseDetail(int item)
 {
-	*pc_detail_switches[item] = *pc_detail_switches[item] == 0;
+	PCDetailSwitchChoose(item);
 }
 
 // [A]
@@ -264,20 +267,22 @@ static void DrawMotelDetail(int selection)
 		(far_clip - FAR_CLIP_MIN) / (FAR_CLIP_MAX - FAR_CLIP_MIN), selection == DETAIL_VIEW_DIST);
 }
 
-// the two columns, then the sliders, as the PC menu goes through them
+// the two columns, the switch under the left one (gDoPlayerHeadlight), then the sliders, as the PC
+// menu goes through them
 static const MOTEL_ITEM detail_items[] =
 {
 	{  0,  1, 5, 5, DETAIL_VIEW_DIST, 1, ChooseDetail, NULL },
 	{  2,  3, 6, 6, 0, 2, ChooseDetail, NULL },
 	{  4,  5, 7, 7, 1, 3, ChooseDetail, NULL },
 	{  6,  7, 8, 8, 2, 4, ChooseDetail, NULL },
-	{  8,  9, 9, 9, 3, DETAIL_MIRROR_DIST, ChooseDetail, NULL },
+	{  8,  9, 9, 9, 3, 10, ChooseDetail, NULL },
 	{ 10, 11, 0, 0, 9, 6, ChooseDetail, NULL },
 	{ 12, 13, 1, 1, 5, 7, ChooseDetail, NULL },
 	{ 14, 15, 2, 2, 6, 8, ChooseDetail, NULL },
 	{ 16, 17, 3, 3, 7, 9, ChooseDetail, NULL },
 	{ 18, 19, 4, 4, 8, 5, ChooseDetail, NULL },
-	{ DETAIL_SLIDER_TEXT, NO_TEXT, 0, 0, 4, DETAIL_VIEW_DIST, NULL, StepMirrorDistance },
+	{ 20, 21, 10, 10, 4, DETAIL_MIRROR_DIST, ChooseDetail, NULL },
+	{ DETAIL_SLIDER_TEXT, NO_TEXT, 0, 0, 10, DETAIL_VIEW_DIST, NULL, StepMirrorDistance },
 	{ DETAIL_SLIDER_TEXT + 1, NO_TEXT, 0, 0, DETAIL_MIRROR_DIST, 0, NULL, StepViewDistance },
 };
 

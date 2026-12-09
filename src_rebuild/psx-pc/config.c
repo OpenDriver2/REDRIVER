@@ -283,6 +283,10 @@ int SaveConfig(void)
 	Config_Set(&cfg, "render", "bilinearFiltering", value);
 	sprintf(value, "%d", gRealTimeLights != 0);
 	Config_Set(&cfg, "render", "realTimeLights", value);
+	sprintf(value, "%d", gUltraLamps != 0);
+	Config_Set(&cfg, "render", "ultraLamps", value);
+	sprintf(value, "%d", gDoPlayerHeadlight != 0);
+	Config_Set(&cfg, "render", "playerHeadlight", value);
 
 	for (i = 0; i < CONFIG_SWITCHES; i++)
 	{

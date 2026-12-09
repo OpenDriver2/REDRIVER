@@ -29,6 +29,7 @@ extern int gNoFarFade;
 // the bounding sphere; 0 outside, 1 inside, 2 across the near plane, 3 across the far plane;
 // sets do_clipping.
 extern int FrustrumCheckFar(VECTOR4 *pos, float radius);
+extern int FrustrumCheck2D(VECTOR4 *pos, float radius);
 extern void SetupFrustrum(void);
 extern void SetFrustrumClip(int value);
 extern void SetFarFade(int on);

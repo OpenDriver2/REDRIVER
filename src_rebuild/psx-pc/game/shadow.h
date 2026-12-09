@@ -25,7 +25,6 @@ extern int gShadowTexturePage;                                                  
 extern int gShadowTextureNum;                                                   /* 0x97188 */
 extern short light_col;                                                         /* 0x97484 */
 extern int Cont[4];                                                             /* 0xA1C08 */
-extern SVECTOR cv[12];                                                          /* 0xA1C58 */
 extern int num_tyre_tracks[4];                                                  /* 0xA1CCC */
 extern IVECTOR tyre_save_positions[4];                                           /* 0xA20DC */
 extern IVECTOR tyre_new_positions[4];                                            /* 0xA211C */
@@ -41,8 +40,6 @@ void AddTyreTrack(int wheel);                                                   
 void DrawTyreTracks(void);                                                      /* 0x2A084 */
 void InitShadow(void);                                                          /* 0x2A5CC */
 void PlaceShadowForCar(int id);                                                 /* 0x2ADEC */
-int clipAgainstZ(void);                                                         /* 0x2B20C */
-void clippedPoly(void);                                                         /* 0x2B560 */
 void sQuad(SVECTOR *v0, SVECTOR *v1, SVECTOR *v2, SVECTOR *v3);                 /* 0x2B9BC */
 /* ---- hand-written, kept by gen_headers.py ---- */
 void PcTyreTracks_Update(int set, int id);	/* [A] psx-pc: the PC tyre tracks of all 4 wheels */

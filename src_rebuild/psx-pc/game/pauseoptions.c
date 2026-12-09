@@ -273,7 +273,8 @@ static const PAUSE_OPTION graphics_options[] =
 	{ GTXT_LensFlare, &gDrawLensFlare, NULL, NULL, NULL, NULL },
 	{ GTXT_ShinyCars, &gDrawShinyCars, NULL, NULL, NULL, NULL },
 	{ GTXT_TireTracks, &gDrawTyreTracks, NULL, NULL, NULL, NULL },
-	{ GTXT_RealTimeLights, &gRealTimeLights, NULL, NULL, NULL, NULL },
+	{ GTXT_RealTimeLights, NULL, PCLightsChoose, PCLightsText, NULL, NULL },	/* Off / On / Ultra */
+	{ GTXT_PlayerHeadlight, &gDoPlayerHeadlight, NULL, NULL, NULL, NULL },
 	{ GTXT_OverlayMap, &gDrawMap, NULL, NULL, NULL, NULL },
 	{ GTXT_TextureFiltering, &gBilinearFiltering, NULL, NULL, NULL, NULL },
 	{ GTXT_RearViewMirror, &gDoRearViewMirror, NULL, NULL, NULL, NULL },

@@ -4,8 +4,12 @@
 #define DR_FRONTEND_PCOPTIONS_H
 
 // the switches of the Detail screens here and in the motel (flat/moteloptions.c)
-#define PC_DETAIL_SWITCHES	10
+#define PC_DETAIL_SWITCHES	11
 extern int *const pc_detail_switches[PC_DETAIL_SWITCHES];
+int PCDetailSwitchText(int i);
+void PCDetailSwitchChoose(int i);
+char *PCLightsText(void);
+void PCLightsChoose(void);
 
 // the names of gAudioSpeakerMode, for the Sound screens
 #define PC_SPEAKER_MODES	5
