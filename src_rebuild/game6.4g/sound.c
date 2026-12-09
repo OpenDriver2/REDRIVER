@@ -407,6 +407,11 @@ static void ListenerVelocity(float *x, float *y, float *z)
 // NOTE: [A] the listener velocity is the move of the camera's car (ListenerVelocity), as in
 // Driver 2; the original sends the camera's move, a camera change plays the sounds far too high
 // for a frame
+// NOTE: [A] the changes are held back (StartFrame) only while this sends them: the original left
+// them held until the next frame (EndFrame, StartFrame at the end), and with OpenAL that holds the
+// whole context, the voices of the music too (eax/psxmusic.c, on the stream thread). While the
+// sound was paused (the pause, the window without focus) the notes started but their volume and
+// pitch did not change.
 void UpdateSound(void)
 {
 	CHANNEL_SAMPLE_DATA *info;
@@ -436,6 +441,8 @@ void UpdateSound(void)
 
 		SetEffectsVolume(FadeSoundCurrent);
 	}
+
+	SoundCalls.StartFrame();
 
 	Listener[1][0] = Listener[0][0];
 	Listener[1][1] = Listener[0][1];
@@ -530,7 +537,6 @@ void UpdateSound(void)
 	}
 
 	SoundCalls.EndFrame();
-	SoundCalls.StartFrame();
 }
 
 // [0x52615b] [D]
