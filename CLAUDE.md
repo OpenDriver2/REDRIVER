@@ -8,7 +8,7 @@ now is verifying it against the original and fixing differences.
 
 ## Before editing
 
-1. Read this file completely, and the docs below that the task needs.
+1. Read the docs below that the task needs.
 2. Run `git status --short`. The worktree is shared and often dirty; assume every existing change
    belongs to the user or another agent.
 3. Read [docs/COMMIT_MESSAGES.md](docs/COMMIT_MESSAGES.md) before committing.
