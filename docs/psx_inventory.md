@@ -186,7 +186,7 @@ The PSX data (disc layout `DRIVER\...`) and the PC code that reads its counterpa
 | `SOUND\MUSIC.BIN`, `FETUNE.XM` + `FETUNE.SBK` | `gamesnd.c` | `eax/psxmusic.c` (game songs today; the frontend tune to add), `eax/cdaudio.c` |
 | `XA\CUTS.XA`, `NMAJ.XA`, `MV1..5.XA` | `sound/xaplay.c` | new: XA decoder → `eax/alstream.cpp` |
 | FMV (`NFMV\NFMV.EXE`, PAL `FMV\PFMV.EXE` + STR) | `fmv.c` | `FMV/strplay.c`, `Engine/mdec.c` (new), the sound `eax/alstream.cpp` |
-| `DATA\LANG.ENG` | `text.c` `InitStringLanguage` (164 lines) | `pres.c` `InitStringMng` / `InitStringLanguage` (section 8) |
+| `DATA\LANG.ENG` | `text.c` `InitStringLanguage` (164 lines) | not read: `pres.c` as on the PC, with our own files (section 8) |
 | Memory card (`BASLUS-00842*`) | `overlay_mcard/*` | `frontend/config.c` (`LoadSavedGame`, `UpdateSavedGame`, scores, replays) |
 | Code overlays `FRONTEND.BIN`, `MCARD.BIN`, `CRED.BIN`, `IVIEW.BIN`, `DT*.BIN` | `LOAD_OVERLAY` | none: compiled in |
 
@@ -203,9 +203,11 @@ PC data with no PSX use: `.dss` banks, `Audio\`, `FMVData\*.mpg`, `Music\` (CD t
   them, e.g. in `debris.c`, `objanim.c`, `femain.c`, which are not texts). The most: `pause` 86,
   `credits` 104, `overlay_mcard/screen` 56, `selrace` 38, `card` 35, `director` 24, `details` 21,
   `frontend/main` 20.
-- Decided: `LANG.ENG` stays as it is for the motel (`gLangBuffer[n]`). The inline strings go to
-  two new files of the PC format, numbered from zero: `GAME.ENG` (the game, frontend, pause, HUD,
-  memory card, credits) and `MISSION.ENG` (the mission texts).
+- Done (`game/pres.c`, as on the PC): all of them are in two files of the PC / REDRIVER2 format, one text a
+  line: `LANG.USA` (the game, the HUD, the pause menus, the frontend, the motel) and `MISSION.USA`
+  (the mission messages). The lines are named by the enums `GTXT_*` / `MTXT_*` (`game/language.h`) and read
+  through `gLanguageStrings` / `gMissionStrings`. `DATA\LANG.ENG` and `gLangBuffer` are not used. See rule 10 of
+  [psx_platform_update.md](psx_platform_update.md).
 
 ## 9. File layout
 
@@ -246,7 +248,7 @@ PC data with no PSX use: `.dss` banks, `Audio\`, `FMVData\*.mpg`, `Music\` (CD t
    check runs without Fast Forward (section 1).
 2. `IVECTOR` for the PSX `VECTOR`, `IMATRIX` for `MATRIX` (section 6).
 3. `Random` / `RandomInit`: game code, deterministic; the PSX ones stay (section 5).
-4. Texts: `LANG.ENG` for the motel as it is; new `GAME.ENG` and `MISSION.ENG` (section 8).
+4. Texts: `LANG.<language>` and `MISSION.<language>` of our own for all of them (section 8).
 5. FMV: an STR player of our own (`FMV/strplay.c`) in place of `NFMV.EXE`.
 6. `carnage`, `lamps`, `mirror` stay (a bonus later); `checkpoint` leaves for the PSX one.
 7. File layout: a new folder `src_rebuild/psx-pc/` with its own project; `psx/` and

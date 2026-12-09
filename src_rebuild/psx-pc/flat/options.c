@@ -87,7 +87,7 @@ static FE_BUTTON motelcontrols_buttons[4] =
 };
 
 static int motelcontrols_selected = 0;
-static int motelcontrols_language_indices[2] = { 107, 106 };
+static int motelcontrols_language_indices[2] = { GTXT_Off, GTXT_On };
 static int motelcontrols_input_device = 0;
 static int motelcontrols_force_feedback = 0;
 static int motelcontrols_itemmap[4] = { 1, 4, 5, 6 };
@@ -97,16 +97,16 @@ static int motelcontrols_flash_direction = 0;
 /* 0x1CF710..0x1CF884: Options menu records, buttons and state. */
 static FE_TEXT moteloptions_textitems[11] =
 {
-	{ 40, 40, 0, 0, 0, 0, "Options:", { 255, 255, 255, 255 } },
-	{ 110, 100, 2, 0, 0, 0, "Music Volume", { 255, 255, 255, 255 } },
+	{ 40, 40, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 110, 100, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 420, 100, 2, 2, 0, 0, moteloptions_empty_text, { 255, 255, 255, 255 } },
-	{ 110, 116, 2, 0, 0, 0, "Sfx Volume", { 255, 255, 255, 255 } },
+	{ 110, 116, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 420, 116, 2, 2, 0, 0, moteloptions_empty_text, { 255, 255, 255, 255 } },
-	{ 110, 130, 2, 0, 0, 0, "Auto Handbrake", { 255, 255, 255, 255 } },
+	{ 110, 130, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 420, 130, 2, 2, 0, 0, moteloptions_empty_text, { 255, 255, 255, 255 } },
-	{ 110, 146, 2, 0, 0, 0, "Vibration", { 255, 255, 255, 255 } },
+	{ 110, 146, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 420, 146, 2, 2, 0, 0, moteloptions_empty_text, { 255, 255, 255, 255 } },
-	{ 512, 164, 2, 1, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{ 512, 164, 2, 1, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ -1, -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -128,8 +128,6 @@ static int moteloptions_selected = 0;
 /* 0x1CF854 / 0x1CF858 are never read. */
 static int moteloptions_unused_1CF854 = 0;
 static int moteloptions_unused_1CF858 = 0;
-static char *moteloptions_on_text = "On";
-static char *moteloptions_off_text = "Off";
 static int moteloptions_itemmap[5] = { 1, 3, 5, 7, 9 };
 static int moteloptions_accepted = 0;
 static int moteloptions_flash_value = 0;
@@ -191,7 +189,7 @@ static int motelsetup__controls_choosefunc(void)
 
 // [0x1CCD58] [D]
 // NOTE: frontend (guess): motel Controls menu loop (Input device / Reset to
-// defaults / Redefine / Force feedback, gLangBuffer 108..116); PC keeps these
+// defaults / Redefine / Force feedback); PC keeps these
 // in keymap/joymap menus.
 int DoMotelControls(void)
 {
@@ -227,25 +225,25 @@ void SetupMotelControls(void)
 }
 
 // [0x1CCE18] [D]
-// NOTE: frontend (guess): fills the Controls menu labels from gLangBuffer.
+// NOTE: frontend (guess): fills the Controls menu labels.
 void SetOptionsMotelControls(void)
 {
 	if ( motelcontrols_input_device != 0 )
 	{
-		motelcontrols_textitems[2].text = gLangBuffer[115];	// Joystick
-		motelcontrols_textitems[7].text = gLangBuffer[motelcontrols_language_indices[motelcontrols_force_feedback]];	// Off/On
+		motelcontrols_textitems[2].text = gLanguageStrings[GTXT_Joystick];
+		motelcontrols_textitems[7].text = gLanguageStrings[motelcontrols_language_indices[motelcontrols_force_feedback]];	// Off/On
 	}
 	else
 	{
-		motelcontrols_textitems[2].text = gLangBuffer[114];	// Keyboard
-		motelcontrols_textitems[7].text = gLangBuffer[116];	// Not Available
+		motelcontrols_textitems[2].text = gLanguageStrings[GTXT_Keyboard];
+		motelcontrols_textitems[7].text = gLanguageStrings[GTXT_NotAvailable];
 	}
-	motelcontrols_textitems[0].text = gLangBuffer[108];	// Control:
-	motelcontrols_textitems[1].text = gLangBuffer[109];	// Input device:
-	motelcontrols_textitems[3].text = gLangBuffer[110];	// Controls
-	motelcontrols_textitems[4].text = gLangBuffer[111];	// Reset to defaults
-	motelcontrols_textitems[5].text = gLangBuffer[112];	// Redefine
-	motelcontrols_textitems[6].text = gLangBuffer[113];	// Force feedback
+	motelcontrols_textitems[0].text = gLanguageStrings[GTXT_ControlTitle];
+	motelcontrols_textitems[1].text = gLanguageStrings[GTXT_InputDeviceTitle];
+	motelcontrols_textitems[3].text = gLanguageStrings[GTXT_Controls];
+	motelcontrols_textitems[4].text = gLanguageStrings[GTXT_ResetToDefaults];
+	motelcontrols_textitems[5].text = gLanguageStrings[GTXT_Redefine];
+	motelcontrols_textitems[6].text = gLanguageStrings[GTXT_ForceFeedback];
 }
 
 // [0x1CCEDC] [D]
@@ -443,6 +441,13 @@ int DoMotelOptions(void)
 // values.
 void SetupMotelOptions(void)
 {
+	moteloptions_textitems[0].text = gLanguageStrings[GTXT_OptionsTitle];
+	moteloptions_textitems[1].text = gLanguageStrings[GTXT_MusicVolumePSX];
+	moteloptions_textitems[3].text = gLanguageStrings[GTXT_SfxVolume];
+	moteloptions_textitems[5].text = gLanguageStrings[GTXT_AutoHandbrake];
+	moteloptions_textitems[7].text = gLanguageStrings[GTXT_Vibration];
+	moteloptions_textitems[9].text = gLanguageStrings[GTXT_AcceptChanges];
+
 	ResetMotelMenuItem(1);
 	ResetMotelMenuItem(3);
 	ResetMotelMenuItem(5);
@@ -462,19 +467,19 @@ void SetOptionsMotelOptions(void)
 	if ( (Pads[0].type & 4) != 0 )
 	{
 		if ( gVibration != 0 )
-			moteloptions_textitems[8].text = moteloptions_on_text;
+			moteloptions_textitems[8].text = gLanguageStrings[GTXT_On];
 		else
-			moteloptions_textitems[8].text = moteloptions_off_text;
+			moteloptions_textitems[8].text = gLanguageStrings[GTXT_Off];
 	}
 	else
 	{
 		gVibration = 0;
-		moteloptions_textitems[8].text = moteloptions_off_text;
+		moteloptions_textitems[8].text = gLanguageStrings[GTXT_Off];
 	}
 	if ( gTrainingMode != 0 )
-		moteloptions_textitems[6].text = moteloptions_on_text;
+		moteloptions_textitems[6].text = gLanguageStrings[GTXT_On];
 	else
-		moteloptions_textitems[6].text = moteloptions_off_text;
+		moteloptions_textitems[6].text = gLanguageStrings[GTXT_Off];
 }
 
 // [0x1CD90C] [D]

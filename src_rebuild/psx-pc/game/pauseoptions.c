@@ -26,7 +26,7 @@
 // (1) do while held and the value, 0 - 1
 typedef struct PAUSE_OPTION
 {
-	char *name;
+	int name;						// GTXT_*
 	int *on_off;					// a switch, or NULL
 	void (*choose)(void);
 	char *(*text)(void);
@@ -36,7 +36,7 @@ typedef struct PAUSE_OPTION
 
 typedef struct PAUSE_OPTIONS
 {
-	char *title;
+	int title;						// GTXT_*
 	int title_y;
 	int x;							// the names
 	int right;						// the end of the values and the sliders
@@ -48,7 +48,7 @@ typedef struct PAUSE_OPTIONS
 
 static int distance_delay;
 
-static char *onoff_texts[2] = { "Off", "On" };
+static int onoff_texts[2] = { GTXT_Off, GTXT_On };
 
 //------------------------------------------------------------------------------------------
 // the screen
@@ -65,7 +65,7 @@ static void DrawPauseOptions(const PAUSE_OPTIONS *menu, int selection)
 	D2_SetHud(D2_HUD_CENTRE);
 
 	SetTextColour(255, 255, 64);
-	PrintStringCentred(menu->title, (short)menu->title_y);
+	PrintStringCentred(gLanguageStrings[menu->title], (short)menu->title_y);
 
 	for (i = 0; i < menu->count; i++)
 	{
@@ -77,7 +77,7 @@ static void DrawPauseOptions(const PAUSE_OPTIONS *menu, int selection)
 		else
 			SetTextColour(255, 255, 255);
 
-		PrintString(option->name, menu->x, y);
+		PrintString(gLanguageStrings[option->name], menu->x, y);
 
 		if (option->value)
 		{
@@ -86,7 +86,7 @@ static void DrawPauseOptions(const PAUSE_OPTIONS *menu, int selection)
 			continue;
 		}
 
-		text = option->on_off ? onoff_texts[*option->on_off != 0] : option->text();
+		text = option->on_off ? gLanguageStrings[onoff_texts[*option->on_off != 0]] : option->text();
 		PrintStringRightAligned(text, menu->right, y);
 	}
 
@@ -171,7 +171,7 @@ static void NextSpeakers(void)
 // [A]
 static char *SpeakersText(void)
 {
-	return pc_speaker_texts[gAudioSpeakerMode];
+	return gLanguageStrings[pc_speaker_texts[gAudioSpeakerMode]];
 }
 
 // [A]
@@ -201,16 +201,16 @@ static float MusicVolumeValue(void)
 // (the next SetReverbEnvironment of the game takes gUseReverb)
 static const PAUSE_OPTION sound_options[] =
 {
-	{ "Environmental Audio", &gUseReverb, NULL, NULL, NULL, NULL },
-	{ "Doppler Effect", &gUseDoppler, ApplyDoppler, NULL, NULL, NULL },
-	{ "Speakers", NULL, NextSpeakers, SpeakersText, NULL, NULL },
-	{ "Effects volume", NULL, NULL, NULL, StepEffectsVolume, EffectsVolumeValue },
-	{ "Music volume", NULL, NULL, NULL, StepMusicVolume, MusicVolumeValue },
+	{ GTXT_EnvironmentalAudio, &gUseReverb, NULL, NULL, NULL, NULL },
+	{ GTXT_DopplerEffect, &gUseDoppler, ApplyDoppler, NULL, NULL, NULL },
+	{ GTXT_Speakers, NULL, NextSpeakers, SpeakersText, NULL, NULL },
+	{ GTXT_EffectsVolume, NULL, NULL, NULL, StepEffectsVolume, EffectsVolumeValue },
+	{ GTXT_MusicVolume, NULL, NULL, NULL, StepMusicVolume, MusicVolumeValue },
 };
 
 static const PAUSE_OPTIONS sound_menu =
 {
-	"SOUND", 150, 122, 528, 200, 25, sound_options, sizeof(sound_options) / sizeof(sound_options[0])
+	GTXT_PauseSoundTitle, 150, 122, 528, 200, 25, sound_options, sizeof(sound_options) / sizeof(sound_options[0])
 };
 
 // [A]
@@ -267,23 +267,23 @@ static float ViewDistanceValue(void)
 // in the PC order; Texture Filtering is added
 static const PAUSE_OPTION graphics_options[] =
 {
-	{ "Shadows", &gDrawShadows, NULL, NULL, NULL, NULL },
-	{ "Smoke", &gDrawSmoke, NULL, NULL, NULL, NULL },
-	{ "Debris", &gDrawDebris, NULL, NULL, NULL, NULL },
-	{ "Lens Flare", &gDrawLensFlare, NULL, NULL, NULL, NULL },
-	{ "Shiny Cars", &gDrawShinyCars, NULL, NULL, NULL, NULL },
-	{ "Tire Tracks", &gDrawTyreTracks, NULL, NULL, NULL, NULL },
-	{ "Real Time Lights", &gRealTimeLights, NULL, NULL, NULL, NULL },
-	{ "Overlay Map", &gDrawMap, NULL, NULL, NULL, NULL },
-	{ "Texture Filtering", &gBilinearFiltering, NULL, NULL, NULL, NULL },
-	{ "Rear View Mirror", &gDoRearViewMirror, NULL, NULL, NULL, NULL },
-	{ "Mirror Viewing Distance", NULL, NULL, NULL, StepMirrorDistance, MirrorDistanceValue },
-	{ "Viewing Distance", NULL, NULL, NULL, StepViewDistance, ViewDistanceValue },
+	{ GTXT_Shadows, &gDrawShadows, NULL, NULL, NULL, NULL },
+	{ GTXT_Smoke, &gDrawSmoke, NULL, NULL, NULL, NULL },
+	{ GTXT_Debris, &gDrawDebris, NULL, NULL, NULL, NULL },
+	{ GTXT_LensFlare, &gDrawLensFlare, NULL, NULL, NULL, NULL },
+	{ GTXT_ShinyCars, &gDrawShinyCars, NULL, NULL, NULL, NULL },
+	{ GTXT_TireTracks, &gDrawTyreTracks, NULL, NULL, NULL, NULL },
+	{ GTXT_RealTimeLights, &gRealTimeLights, NULL, NULL, NULL, NULL },
+	{ GTXT_OverlayMap, &gDrawMap, NULL, NULL, NULL, NULL },
+	{ GTXT_TextureFiltering, &gBilinearFiltering, NULL, NULL, NULL, NULL },
+	{ GTXT_RearViewMirror, &gDoRearViewMirror, NULL, NULL, NULL, NULL },
+	{ GTXT_MirrorViewingDistance, NULL, NULL, NULL, StepMirrorDistance, MirrorDistanceValue },
+	{ GTXT_ViewingDistance, NULL, NULL, NULL, StepViewDistance, ViewDistanceValue },
 };
 
 static const PAUSE_OPTIONS graphics_menu =
 {
-	"DETAILS", 80, 92, 548, 120, 23, graphics_options, sizeof(graphics_options) / sizeof(graphics_options[0])
+	GTXT_PauseDetailsTitle, 80, 92, 548, 120, 23, graphics_options, sizeof(graphics_options) / sizeof(graphics_options[0])
 };
 
 // [A]

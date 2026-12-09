@@ -12,9 +12,9 @@
 // (the PSX on 512 x 240: the title centred at 80, YES and NO side by side at x 196 and 280, y 100)
 FE_TEXT areyousure_textitems[4] =
 {
-	{ 40, 150, 0, 0, 0, 0, "Are You Sure?", { 255, 255, 255, 255 } },
-	{ 320, 200, 0, 1, 0, 0, "YES",      { 255, 255, 255, 255 } },
-	{ 320, 230, 0, 1, 0, 0, "NO",       { 255, 255, 255, 255 } },
+	{ 40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 200, 0, 1, 0, 0, NULL,      { 255, 255, 255, 255 } },
+	{ 320, 230, 0, 1, 0, 0, NULL,       { 255, 255, 255, 255 } },
 	{ -1, -1, 0, 0, 0, 0, NULL,         { 255, 255, 255, 255 } },
 };
 
@@ -32,11 +32,21 @@ static int areyousure_unused_1CF274 = 2;
 int areyousure_answer = -1;
 int areyousure_done = 0;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupMotelExit(void)
+{
+	areyousure_textitems[0].text = gLanguageStrings[GTXT_AreYouSure];
+	areyousure_textitems[1].text = gLanguageStrings[GTXT_ExitYes];
+	areyousure_textitems[2].text = gLanguageStrings[GTXT_ExitNo];
+}
+
 // [0x1CAF70] [D] [A]
 // NOTE: [A] psx-pc: the frames end with MotelEndFrame (DrawSync, SwapDrawBuffers).
 int DoMotelExit(void)
 {
 	areyousure_selected = 1;
+	SetupMotelExit();
 	areyousure_textitems[1].color.r = 255;
 	areyousure_textitems[1].color.g = 255;
 	areyousure_textitems[1].color.b = 255;

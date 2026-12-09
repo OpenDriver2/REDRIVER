@@ -32,27 +32,27 @@ static FE_POLY detail_polyitems[5] =
    density, [20] viewing distance. */
 static FE_TEXT detail_textitems[22] =
 {
-	{  40, 150, 0, 0, 0, 0, "Detail:", { 255, 255, 255, 255 } },
-	{  50, 200, 3, 0, 0, 0, "Shadows", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  50, 200, 3, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 295, 200, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{  50, 225, 2, 0, 0, 0, "Smoke", { 255, 255, 255, 255 } },
+	{  50, 225, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 295, 225, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{  50, 250, 2, 0, 0, 0, "Leaves", { 255, 255, 255, 255 } },
+	{  50, 250, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 295, 250, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{  50, 275, 2, 0, 0, 0, "Rear View Mirror", { 255, 255, 255, 255 } },
+	{  50, 275, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 295, 275, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{  50, 300, 2, 0, 0, 0, "Tire Tracks", { 255, 255, 255, 255 } },
+	{  50, 300, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 295, 300, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{ 330, 200, 2, 0, 0, 0, "Shiny Cars", { 255, 255, 255, 255 } },
+	{ 330, 200, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 590, 200, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{ 330, 225, 2, 0, 0, 0, "Lens Flare", { 255, 255, 255, 255 } },
+	{ 330, 225, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 590, 225, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{ 330, 250, 2, 0, 0, 0, "Transparent Water", { 255, 255, 255, 255 } },
+	{ 330, 250, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 590, 250, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{ 330, 275, 2, 0, 0, 0, "Overlay Map", { 255, 255, 255, 255 } },
+	{ 330, 275, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 590, 275, 2, 1, 0, 0, detail_empty_text, { 255, 255, 255, 255 } },
-	{  50, 325, 2, 0, 0, 0, "Pedestrian Density", { 255, 255, 255, 255 } },
-	{  50, 350, 2, 0, 0, 0, "Viewing Distance", { 255, 255, 255, 255 } },
+	{  50, 325, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  50, 350, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -116,9 +116,9 @@ static FE_BUTTON detail_menufunc[15] =
 };
 
 /* 0x1CE784 / 0x1CE788: indexed with an On/Off option value, Off first. */
-static char *detail_onoff_texts[2] = { "Off", "On" };
+static int detail_onoff_texts[2] = { GTXT_Off, GTXT_On };
 /* 0x1CE78C..0x1CE798: Off / Flat / Full and a NULL end; only "Full" (0x1CE794) is read. */
-static char *detail_fullflat_texts[4] = { "Off", "Flat", "Full", NULL };
+static int detail_fullflat_texts[4] = { GTXT_Off, GTXT_Flat, GTXT_Full, GTXT_None };
 
 /* 0x1CE79C / 0x1CE7A0: slider values, 0..116. */
 static int detail_pedestrian_slider = 0;
@@ -398,15 +398,28 @@ int SetOptionsDetail(void)
 {
 	char *text;
 
-	detail_textitems[2].text = detail_onoff_texts[1];
-	detail_textitems[4].text = detail_onoff_texts[gSmokeDetail];
-	text = detail_onoff_texts[gDoLeaves];
-	detail_textitems[8].text = detail_onoff_texts[1];
-	detail_textitems[10].text = detail_fullflat_texts[2];
+	detail_textitems[0].text = gLanguageStrings[GTXT_DetailTitle];
+	detail_textitems[1].text = gLanguageStrings[GTXT_Shadows];
+	detail_textitems[3].text = gLanguageStrings[GTXT_Smoke];
+	detail_textitems[5].text = gLanguageStrings[GTXT_Leaves];
+	detail_textitems[7].text = gLanguageStrings[GTXT_RearViewMirror];
+	detail_textitems[9].text = gLanguageStrings[GTXT_TireTracks];
+	detail_textitems[11].text = gLanguageStrings[GTXT_ShinyCars];
+	detail_textitems[13].text = gLanguageStrings[GTXT_LensFlare];
+	detail_textitems[15].text = gLanguageStrings[GTXT_TransparentWater];
+	detail_textitems[17].text = gLanguageStrings[GTXT_OverlayMap];
+	detail_textitems[19].text = gLanguageStrings[GTXT_PedestrianDensity];
+	detail_textitems[20].text = gLanguageStrings[GTXT_ViewingDistance];
+
+	detail_textitems[2].text = gLanguageStrings[detail_onoff_texts[1]];
+	detail_textitems[4].text = gLanguageStrings[detail_onoff_texts[gSmokeDetail]];
+	text = gLanguageStrings[detail_onoff_texts[gDoLeaves]];
+	detail_textitems[8].text = gLanguageStrings[detail_onoff_texts[1]];
+	detail_textitems[10].text = gLanguageStrings[detail_fullflat_texts[2]];
 	detail_textitems[6].text = text;
-	text = detail_onoff_texts[shinyCarsOption];
-	detail_textitems[16].text = detail_onoff_texts[1];
-	detail_textitems[18].text = detail_onoff_texts[1];
+	text = gLanguageStrings[detail_onoff_texts[shinyCarsOption]];
+	detail_textitems[16].text = gLanguageStrings[detail_onoff_texts[1]];
+	detail_textitems[18].text = gLanguageStrings[detail_onoff_texts[1]];
 	detail_polyitems[1].x = detail_pedestrian_slider + 454;
 	detail_polyitems[3].x = detail_view_slider + 454;
 	detail_textitems[12].text = text;

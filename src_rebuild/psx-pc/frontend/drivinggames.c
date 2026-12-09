@@ -38,14 +38,14 @@ static int drivinggames__carnage_choosefunc(void);
    NOTE: [A] psx-pc: Carnage and the rows of the PC menu, 30 lines apart (34 in the original). */
 static FE_TEXT drivinggames_textitems[9] =
 {
-	{  40, 150, 0, 0, 0, 0, "Choose Your Race Type:",  { 255, 255, 255, 255 } },
-	{ 320, 190, 0, 2, 0, 0, "Pursuit",         { 255, 255, 255, 255 } },
-	{ 320, 220, 0, 2, 0, 0, "Getaway",         { 255, 255, 255, 255 } },
-	{ 320, 250, 0, 2, 0, 0, "Cross Town Checkpoint",  { 255, 255, 255, 255 } },
-	{ 320, 280, 0, 2, 0, 0, "Trail Blazer",     { 255, 255, 255, 255 } },
-	{ 320, 310, 0, 2, 0, 0, "Survival",      { 255, 255, 255, 255 } },
-	{ 320, 340, 0, 2, 0, 0, "Dirt Track",       { 255, 255, 255, 255 } },
-	{ 320, 370, 0, 2, 0, 0, "Carnage",          { 255, 255, 255, 255 } },	/* [A] */
+	{  40, 150, 0, 0, 0, 0, NULL,  { 255, 255, 255, 255 } },
+	{ 320, 190, 0, 2, 0, 0, NULL,         { 255, 255, 255, 255 } },
+	{ 320, 220, 0, 2, 0, 0, NULL,         { 255, 255, 255, 255 } },
+	{ 320, 250, 0, 2, 0, 0, NULL,  { 255, 255, 255, 255 } },
+	{ 320, 280, 0, 2, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 320, 310, 0, 2, 0, 0, NULL,      { 255, 255, 255, 255 } },
+	{ 320, 340, 0, 2, 0, 0, NULL,       { 255, 255, 255, 255 } },
+	{ 320, 370, 0, 2, 0, 0, NULL,          { 255, 255, 255, 255 } },	/* [A] */
 	{  -1,  -1, 0, 0, 0, 0, NULL,             { 255, 255, 255, 255 } },
 };
 
@@ -64,6 +64,20 @@ static FE_BUTTON drivinggames_menufunc[DRIVINGGAMES_MENU_COUNT] =
 /* 0x1CE200: also read by SelectRace and the race/mode choosefuncs. */
 int drivinggames_selection;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupDrivingGames(void)
+{
+	drivinggames_textitems[0].text = gLanguageStrings[GTXT_ChooseYourRaceTypeTitle];
+	drivinggames_textitems[1].text = gLanguageStrings[GTXT_Pursuit];
+	drivinggames_textitems[2].text = gLanguageStrings[GTXT_Getaway];
+	drivinggames_textitems[3].text = gLanguageStrings[GTXT_CrossTownCheckpoint];
+	drivinggames_textitems[4].text = gLanguageStrings[GTXT_TrailBlazer];
+	drivinggames_textitems[5].text = gLanguageStrings[GTXT_Survival];
+	drivinggames_textitems[6].text = gLanguageStrings[GTXT_DirtTrack];
+	drivinggames_textitems[7].text = gLanguageStrings[GTXT_Carnage];
+}
+
 // [0x1C4D04] [D]
 // NOTE: frontend (pc): runs the Driving Games menu.
 int SelectDrivingGames(void)
@@ -72,6 +86,7 @@ int SelectDrivingGames(void)
 
 	drivinggames_selection = 0;
 	FESetMenu(drivinggames_menufunc, DRIVINGGAMES_MENU_COUNT, 0);
+	SetupDrivingGames();
 	FEOpenCloseScreen(0, drivinggames_textitems, 1);
 	for ( ;; )
 	{

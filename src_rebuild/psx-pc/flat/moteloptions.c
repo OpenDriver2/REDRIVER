@@ -59,8 +59,7 @@ static int motel_selection;
 static int slider_delay;
 
 static char empty_text[] = "";
-static char not_available_text[] = "Not Available";
-static char *onoff_texts[2] = { "Off", "On" };
+static int onoff_texts[2] = { GTXT_Off, GTXT_On };
 
 //------------------------------------------------------------------------------------------
 // the menu loop
@@ -172,28 +171,28 @@ static void RunMotelOptions(const MOTEL_MENU *menu)
 
 static FE_TEXT detail_texts[] =
 {
-	{  45, 138, 0, 0, 0, 0, "Shadows", WHITE },
+	{  45, 138, 0, 0, 0, 0, NULL, WHITE },
 	{ 295, 138, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 162, 0, 0, 0, 0, "Smoke", WHITE },
+	{  45, 162, 0, 0, 0, 0, NULL, WHITE },
 	{ 295, 162, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 186, 0, 0, 0, 0, "Debris", WHITE },
+	{  45, 186, 0, 0, 0, 0, NULL, WHITE },
 	{ 295, 186, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 210, 0, 0, 0, 0, "Lens Flare", WHITE },
+	{  45, 210, 0, 0, 0, 0, NULL, WHITE },
 	{ 295, 210, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 234, 0, 0, 0, 0, "Rear View Mirror", WHITE },
+	{  45, 234, 0, 0, 0, 0, NULL, WHITE },
 	{ 295, 234, 0, 2, 0, 0, empty_text, WHITE },
-	{ 330, 138, 0, 0, 0, 0, "Shiny Cars", WHITE },
+	{ 330, 138, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 138, 0, 2, 0, 0, empty_text, WHITE },
-	{ 330, 162, 0, 0, 0, 0, "Tire Tracks", WHITE },
+	{ 330, 162, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 162, 0, 2, 0, 0, empty_text, WHITE },
-	{ 330, 186, 0, 0, 0, 0, "Real Time Lights", WHITE },
+	{ 330, 186, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 186, 0, 2, 0, 0, empty_text, WHITE },
-	{ 330, 210, 0, 0, 0, 0, "Overlay Map", WHITE },
+	{ 330, 210, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 210, 0, 2, 0, 0, empty_text, WHITE },
-	{ 330, 234, 0, 0, 0, 0, "Texture Filtering", WHITE },
+	{ 330, 234, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 234, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 258, 0, 0, 0, 0, "Mirror Viewing Distance", WHITE },
-	{  45, 282, 0, 0, 0, 0, "Viewing Distance", WHITE },
+	{  45, 258, 0, 0, 0, 0, NULL, WHITE },
+	{  45, 282, 0, 0, 0, 0, NULL, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
 
@@ -207,8 +206,21 @@ static void SetMotelDetail(void)
 {
 	int i;
 
+	detail_texts[0].text = gLanguageStrings[GTXT_Shadows];
+	detail_texts[2].text = gLanguageStrings[GTXT_Smoke];
+	detail_texts[4].text = gLanguageStrings[GTXT_Debris];
+	detail_texts[6].text = gLanguageStrings[GTXT_LensFlare];
+	detail_texts[8].text = gLanguageStrings[GTXT_RearViewMirror];
+	detail_texts[10].text = gLanguageStrings[GTXT_ShinyCars];
+	detail_texts[12].text = gLanguageStrings[GTXT_TireTracks];
+	detail_texts[14].text = gLanguageStrings[GTXT_RealTimeLights];
+	detail_texts[16].text = gLanguageStrings[GTXT_OverlayMap];
+	detail_texts[18].text = gLanguageStrings[GTXT_TextureFiltering];
+	detail_texts[20].text = gLanguageStrings[GTXT_MirrorViewingDistance];
+	detail_texts[21].text = gLanguageStrings[GTXT_ViewingDistance];
+
 	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
-		detail_texts[i * 2 + 1].text = onoff_texts[*pc_detail_switches[i] != 0];
+		detail_texts[i * 2 + 1].text = gLanguageStrings[onoff_texts[*pc_detail_switches[i] != 0]];
 }
 
 // [A]
@@ -276,23 +288,29 @@ static const MOTEL_MENU detail_menu = { detail_texts, detail_items, SetMotelDeta
 
 static FE_TEXT sound_texts[] =
 {
-	{  45, 152, 0, 0, 0, 0, "Environmental Audio", WHITE },
+	{  45, 152, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 152, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 177, 0, 0, 0, 0, "Doppler Effect", WHITE },
+	{  45, 177, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 177, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 202, 0, 0, 0, 0, "Speakers", WHITE },
+	{  45, 202, 0, 0, 0, 0, NULL, WHITE },
 	{ 595, 202, 0, 2, 0, 0, empty_text, WHITE },
-	{  45, 227, 0, 0, 0, 0, "Effects volume", WHITE },
-	{  45, 252, 0, 0, 0, 0, "Music volume", WHITE },
+	{  45, 227, 0, 0, 0, 0, NULL, WHITE },
+	{  45, 252, 0, 0, 0, 0, NULL, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
 
 // [A]
 static void SetMotelSound(void)
 {
-	sound_texts[1].text = onoff_texts[gUseReverb != 0];
-	sound_texts[3].text = onoff_texts[gUseDoppler != 0];
-	sound_texts[5].text = pc_speaker_texts[gAudioSpeakerMode];
+	sound_texts[0].text = gLanguageStrings[GTXT_EnvironmentalAudio];
+	sound_texts[2].text = gLanguageStrings[GTXT_DopplerEffect];
+	sound_texts[4].text = gLanguageStrings[GTXT_Speakers];
+	sound_texts[6].text = gLanguageStrings[GTXT_EffectsVolume];
+	sound_texts[7].text = gLanguageStrings[GTXT_MusicVolume];
+
+	sound_texts[1].text = gLanguageStrings[onoff_texts[gUseReverb != 0]];
+	sound_texts[3].text = gLanguageStrings[onoff_texts[gUseDoppler != 0]];
+	sound_texts[5].text = gLanguageStrings[pc_speaker_texts[gAudioSpeakerMode]];
 }
 
 // [A]
@@ -370,34 +388,34 @@ static int bind_device;			// 0 the keyboard, 1 the game controller
 
 static FE_TEXT bind_texts[] =
 {
-	{  40, 150, 0, 0, 0, 0, "Redefine:", WHITE },
-	{  40, 210, 0, 0, 0, 0, "Steer Left", WHITE },
+	{  40, 150, 0, 0, 0, 0, NULL, WHITE },
+	{  40, 210, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 210, 0, 2, 0, 0, bind_values[0], WHITE },
-	{  40, 235, 0, 0, 0, 0, "Steer Right", WHITE },
+	{  40, 235, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 235, 0, 2, 0, 0, bind_values[1], WHITE },
-	{  40, 260, 0, 0, 0, 0, "Fast Steer", WHITE },
+	{  40, 260, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 260, 0, 2, 0, 0, bind_values[2], WHITE },
-	{  40, 285, 0, 0, 0, 0, "Accelerate", WHITE },
+	{  40, 285, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 285, 0, 2, 0, 0, bind_values[3], WHITE },
-	{  40, 310, 0, 0, 0, 0, "Brake", WHITE },
+	{  40, 310, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 310, 0, 2, 0, 0, bind_values[4], WHITE },
-	{  40, 335, 0, 0, 0, 0, "Horn", WHITE },
+	{  40, 335, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 335, 0, 2, 0, 0, bind_values[5], WHITE },
-	{  40, 360, 0, 0, 0, 0, "Pause", WHITE },
+	{  40, 360, 0, 0, 0, 0, NULL, WHITE },
 	{ 305, 360, 0, 2, 0, 0, bind_values[6], WHITE },
-	{ 325, 210, 0, 0, 0, 0, "Burn Out", WHITE },
+	{ 325, 210, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 210, 0, 2, 0, 0, bind_values[7], WHITE },
-	{ 325, 235, 0, 0, 0, 0, "Handbrake", WHITE },
+	{ 325, 235, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 235, 0, 2, 0, 0, bind_values[8], WHITE },
-	{ 325, 260, 0, 0, 0, 0, "View Toggle", WHITE },
+	{ 325, 260, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 260, 0, 2, 0, 0, bind_values[9], WHITE },
-	{ 325, 285, 0, 0, 0, 0, "Look Left", WHITE },
+	{ 325, 285, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 285, 0, 2, 0, 0, bind_values[10], WHITE },
-	{ 325, 310, 0, 0, 0, 0, "Look Right", WHITE },
+	{ 325, 310, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 310, 0, 2, 0, 0, bind_values[11], WHITE },
-	{ 325, 335, 0, 0, 0, 0, "Look Behind", WHITE },
+	{ 325, 335, 0, 0, 0, 0, NULL, WHITE },
 	{ 600, 335, 0, 2, 0, 0, bind_values[12], WHITE },
-	{  40, 395, 0, 0, 0, 0, "Reset to defaults", WHITE },
+	{  40, 395, 0, 0, 0, 0, NULL, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
 
@@ -406,6 +424,22 @@ static void SetMotelBinds(void)
 {
 	int i;
 
+	bind_texts[0].text = gLanguageStrings[GTXT_RedefineTitle];
+	bind_texts[1].text = gLanguageStrings[GTXT_SteerLeft];
+	bind_texts[3].text = gLanguageStrings[GTXT_SteerRight];
+	bind_texts[5].text = gLanguageStrings[GTXT_FastSteer];
+	bind_texts[7].text = gLanguageStrings[GTXT_Accelerate];
+	bind_texts[9].text = gLanguageStrings[GTXT_Brake];
+	bind_texts[11].text = gLanguageStrings[GTXT_Horn];
+	bind_texts[13].text = gLanguageStrings[GTXT_Pause];
+	bind_texts[15].text = gLanguageStrings[GTXT_BurnOutMotel];
+	bind_texts[17].text = gLanguageStrings[GTXT_Handbrake];
+	bind_texts[19].text = gLanguageStrings[GTXT_ViewToggle];
+	bind_texts[21].text = gLanguageStrings[GTXT_LookLeft];
+	bind_texts[23].text = gLanguageStrings[GTXT_LookRight];
+	bind_texts[25].text = gLanguageStrings[GTXT_LookBehind];
+	bind_texts[27].text = gLanguageStrings[GTXT_ResetToDefaults];
+
 	for (i = 0; i < BIND_ACTIONS; i++)
 		snprintf(bind_values[i], sizeof(bind_values[i]), "%s", PCBindLabel(bind_device, bind_buttons[i]));
 }
@@ -413,7 +447,7 @@ static void SetMotelBinds(void)
 // [A]
 static void ChooseBind(int item)
 {
-	snprintf(bind_values[item], sizeof(bind_values[item]), "%s", bind_device == 0 ? "Press a key" : "Press a button");
+	snprintf(bind_values[item], sizeof(bind_values[item]), "%s", bind_device == 0 ? gLanguageStrings[GTXT_PressAKey] : gLanguageStrings[GTXT_PressAButton]);
 	WaitPCBind(bind_device, bind_buttons[item], DrawMotelOptionsFrame);
 
 	SetMotelBinds();
@@ -455,10 +489,10 @@ static const MOTEL_MENU bind_menu = { bind_texts, bind_items, SetMotelBinds, NUL
 
 static FE_TEXT control_texts[] =
 {
-	{  40, 150, 0, 0, 0, 0, "Control:", WHITE },
-	{  60, 200, 0, 0, 0, 0, "Keyboard Redefine", WHITE },
-	{  60, 225, 0, 0, 0, 0, "Joystick Redefine", WHITE },
-	{  60, 250, 0, 0, 0, 0, "Force feedback", WHITE },
+	{  40, 150, 0, 0, 0, 0, NULL, WHITE },
+	{  60, 200, 0, 0, 0, 0, NULL, WHITE },
+	{  60, 225, 0, 0, 0, 0, NULL, WHITE },
+	{  60, 250, 0, 0, 0, 0, NULL, WHITE },
 	{ 580, 250, 0, 2, 0, 0, empty_text, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
@@ -467,10 +501,15 @@ static FE_TEXT control_texts[] =
 // The force feedback is the PSX vibration: it needs a pad with motors, as in the PSX Options menu.
 static void SetMotelControl(void)
 {
+	control_texts[0].text = gLanguageStrings[GTXT_ControlTitle];
+	control_texts[1].text = gLanguageStrings[GTXT_KeyboardRedefine];
+	control_texts[2].text = gLanguageStrings[GTXT_JoystickRedefine];
+	control_texts[3].text = gLanguageStrings[GTXT_ForceFeedback];
+
 	if ((Pads[0].type & 4) != 0)
-		control_texts[4].text = onoff_texts[gVibration != 0];
+		control_texts[4].text = gLanguageStrings[onoff_texts[gVibration != 0]];
 	else
-		control_texts[4].text = not_available_text;
+		control_texts[4].text = gLanguageStrings[GTXT_NotAvailable];
 }
 
 // [A]
@@ -501,25 +540,30 @@ static const MOTEL_MENU control_menu = { control_texts, control_items, SetMotelC
 
 static FE_TEXT gameplay_texts[] =
 {
-	{  40, 150, 0, 0, 0, 0, "Gameplay:", WHITE },
-	{ 120, 200, 0, 0, 0, 0, "Cop Difficulty", WHITE },
+	{  40, 150, 0, 0, 0, 0, NULL, WHITE },
+	{ 120, 200, 0, 0, 0, 0, NULL, WHITE },
 	{ 520, 200, 0, 2, 0, 0, empty_text, WHITE },
-	{ 120, 225, 0, 0, 0, 0, "Auto Handbrake", WHITE },
+	{ 120, 225, 0, 0, 0, 0, NULL, WHITE },
 	{ 520, 225, 0, 2, 0, 0, empty_text, WHITE },
-	{ 120, 250, 0, 0, 0, 0, "FMV", WHITE },
+	{ 120, 250, 0, 0, 0, 0, NULL, WHITE },
 	{ 520, 250, 0, 2, 0, 0, empty_text, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
 
-static char *difficulty_texts[3] = { "Easy", "Medium", "Hard" };
+static int difficulty_texts[3] = { GTXT_Easy, GTXT_Medium, GTXT_Hard };
 
 // [A]
 // As on the PC the difficulty is shown but has no item here.
 static void SetMotelGameplay(void)
 {
-	gameplay_texts[2].text = difficulty_texts[gDifficulty];
-	gameplay_texts[4].text = onoff_texts[gTrainingMode != 0];
-	gameplay_texts[6].text = onoff_texts[gAllowFMV != 0];
+	gameplay_texts[0].text = gLanguageStrings[GTXT_GameplayTitle];
+	gameplay_texts[1].text = gLanguageStrings[GTXT_CopDifficulty];
+	gameplay_texts[3].text = gLanguageStrings[GTXT_AutoHandbrake];
+	gameplay_texts[5].text = gLanguageStrings[GTXT_FMV];
+
+	gameplay_texts[2].text = gLanguageStrings[difficulty_texts[gDifficulty]];
+	gameplay_texts[4].text = gLanguageStrings[onoff_texts[gTrainingMode != 0]];
+	gameplay_texts[6].text = gLanguageStrings[onoff_texts[gAllowFMV != 0]];
 }
 
 // [A]
@@ -547,13 +591,23 @@ static const MOTEL_MENU gameplay_menu = { gameplay_texts, gameplay_items, SetMot
 
 static FE_TEXT options_texts[] =
 {
-	{  40, 150, 0, 0, 0, 0, "Options:", WHITE },
-	{ 320, 200, 0, 1, 0, 0, "Detail", WHITE },
-	{ 320, 240, 0, 1, 0, 0, "Sound", WHITE },
-	{ 320, 280, 0, 1, 0, 0, "Control", WHITE },
-	{ 320, 320, 0, 1, 0, 0, "Gameplay", WHITE },
+	{  40, 150, 0, 0, 0, 0, NULL, WHITE },
+	{ 320, 200, 0, 1, 0, 0, NULL, WHITE },
+	{ 320, 240, 0, 1, 0, 0, NULL, WHITE },
+	{ 320, 280, 0, 1, 0, 0, NULL, WHITE },
+	{ 320, 320, 0, 1, 0, 0, NULL, WHITE },
 	{  -1,  -1, 0, 0, 0, 0, NULL, WHITE },
 };
+
+// [A]
+static void SetMotelOptions(void)
+{
+	options_texts[0].text = gLanguageStrings[GTXT_OptionsTitle];
+	options_texts[1].text = gLanguageStrings[GTXT_Detail];
+	options_texts[2].text = gLanguageStrings[GTXT_Sound];
+	options_texts[3].text = gLanguageStrings[GTXT_Control];
+	options_texts[4].text = gLanguageStrings[GTXT_Gameplay];
+}
 
 // [A]
 static void ChooseOptions(int item)
@@ -571,7 +625,7 @@ static const MOTEL_ITEM options_items[] =
 	{ 4, NO_TEXT, 3, 3, 2, 0, ChooseOptions, NULL },
 };
 
-static const MOTEL_MENU options_menu = { options_texts, options_items, NULL, NULL };
+static const MOTEL_MENU options_menu = { options_texts, options_items, SetMotelOptions, NULL };
 
 // [A]
 // The options menu of the motel (DoMotelOptions); the settings are saved when it is left, as on the PC.

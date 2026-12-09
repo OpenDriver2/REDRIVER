@@ -594,7 +594,7 @@ void RenderGame(void)
 		{
 			/* [A] psx-pc: the place of the PC's "demonstration" text (DisplayDemonstration) */
 			D2_SetHud(D2_HUD_LEFT);
-			PrintString("DEMO", 16, 16);
+			PrintString(gLanguageStrings[GTXT_Demo], 16, 16);
 			D2_SetHud(D2_HUD_OFF);
 		}
 	}

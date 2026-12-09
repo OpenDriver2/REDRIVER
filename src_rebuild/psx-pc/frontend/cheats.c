@@ -43,10 +43,10 @@
 
 /* 0x1CEA40: labels per CheatCodes entry.
    NOTE: [A] psx-pc: not in capitals, as the PC; entry 6 was "0". */
-static char *cheats_names[NUM_CHEATS] =
+static int cheats_names[NUM_CHEATS] =
 {
-	"Credits", "Invincibility", "Immunity", "Rear Wheel",
-	"Minis", "Stilts", "Play Newcastle", "Antipodean",
+	GTXT_Credits, GTXT_Invincibility, GTXT_Immunity, GTXT_RearWheel,
+	GTXT_Minis, GTXT_Stilts, GTXT_PlayNewcastle, GTXT_Antipodean,
 };
 
 /* [A] the order of the lines: the switches, then Play Newcastle and Credits, as on the PC */
@@ -104,7 +104,7 @@ static void SetOptionsCheats(void)
 		if (flag == NULL)
 			cheats_textitems[i * 2 + 2].text = cheats_empty_text;
 		else
-			cheats_textitems[i * 2 + 2].text = *flag != 0 ? "On" : "Off";
+			cheats_textitems[i * 2 + 2].text = *flag != 0 ? gLanguageStrings[GTXT_On] : gLanguageStrings[GTXT_Off];
 	}
 }
 
@@ -239,7 +239,7 @@ void SetupCheats(void)
 
 	CheatCodes[CHEAT_NEWCASTLE][0] = CheatCodes[CHEAT_CREDITS][0] == CHEAT_OPEN ? CHEAT_OPEN : CHEAT_CLOSED;
 
-	SetCheatText(0, 40, 150, 0, 0, "Cheats:");
+	SetCheatText(0, 40, 150, 0, 0, gLanguageStrings[GTXT_CheatsTitle]);
 
 	count = 0;
 
@@ -255,7 +255,7 @@ void SetupCheats(void)
 	for (i = 0; i < lines; i++)
 	{
 		y = CHEATS_FIRST_Y + i * CHEATS_LINE_STEP;
-		SetCheatText(i * 2 + 1, CHEATS_NAME_X, y, CHEATS_FONT, 0, count > 0 ? cheats_names[cheats_lines[i]] : "None Available");
+		SetCheatText(i * 2 + 1, CHEATS_NAME_X, y, CHEATS_FONT, 0, count > 0 ? gLanguageStrings[cheats_names[cheats_lines[i]]] : gLanguageStrings[GTXT_NoneAvailable]);
 		SetCheatText(i * 2 + 2, CHEATS_STATE_X, y, CHEATS_FONT, 1, cheats_empty_text);
 
 		cheats_menufunc[i].selfunc = cheat_selfunc;

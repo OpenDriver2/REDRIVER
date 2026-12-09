@@ -26,8 +26,8 @@
 extern int gDoRearViewMirror;		// game/mirror.c
 
 static char pc_empty_text[4] = "";
-static char *pc_onoff_texts[2] = { "Off", "On" };
-char *pc_speaker_texts[PC_SPEAKER_MODES] = { "Stereo", "Quadraphonic", "Mono", "Headphone", "Surround" };
+static int pc_onoff_texts[2] = { GTXT_Off, GTXT_On };
+int pc_speaker_texts[PC_SPEAKER_MODES] = { GTXT_Stereo, GTXT_Quadraphonic, GTXT_Mono, GTXT_Headphone, GTXT_Surround };
 
 #define PC_SLIDER_REPEAT	6		// frames between the slider steps while left / right is held
 
@@ -122,30 +122,30 @@ int *const pc_detail_switches[PC_DETAIL_SWITCHES] =
 
 static FE_TEXT detail_textitems[] =
 {
-	{  40, 150, 0, 0, 0, 0, "Detail:", { 255, 255, 255, 255 } },
-	{  40, 190, 2, 0, 0, 0, "Shadows", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  40, 190, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 190, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 212, 2, 0, 0, 0, "Smoke", { 255, 255, 255, 255 } },
+	{  40, 212, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 212, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 234, 2, 0, 0, 0, "Debris", { 255, 255, 255, 255 } },
+	{  40, 234, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 234, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 256, 2, 0, 0, 0, "Lens Flare", { 255, 255, 255, 255 } },
+	{  40, 256, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 256, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 278, 2, 0, 0, 0, "Rear View Mirror", { 255, 255, 255, 255 } },
+	{  40, 278, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{ 335, 190, 2, 0, 0, 0, "Shiny Cars", { 255, 255, 255, 255 } },
+	{ 335, 190, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 190, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{ 335, 212, 2, 0, 0, 0, "Tire Tracks", { 255, 255, 255, 255 } },
+	{ 335, 212, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 212, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{ 335, 234, 2, 0, 0, 0, "Real Time Lights", { 255, 255, 255, 255 } },
+	{ 335, 234, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 234, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{ 335, 256, 2, 0, 0, 0, "Overlay Map", { 255, 255, 255, 255 } },
+	{ 335, 256, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 256, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{ 335, 278, 2, 0, 0, 0, "Texture Filtering", { 255, 255, 255, 255 } },
+	{ 335, 278, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 600, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
-	{  40, 303, 2, 0, 0, 0, "Mirror Viewing Distance", { 255, 255, 255, 255 } },
-	{  40, 328, 2, 0, 0, 0, "Viewing Distance", { 255, 255, 255, 255 } },
-	{ 320, 363, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{  40, 303, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  40, 328, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 363, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -207,7 +207,7 @@ static void SetPCDetailOptions(void)
 	int i;
 
 	for (i = 0; i < PC_DETAIL_SWITCHES; i++)
-		detail_textitems[DETAIL_TEXT(i) + 1].text = pc_onoff_texts[*pc_detail_switches[i] != 0];
+		detail_textitems[DETAIL_TEXT(i) + 1].text = gLanguageStrings[pc_onoff_texts[*pc_detail_switches[i] != 0]];
 
 	value[0] = mirror_far_clip;
 	value[1] = far_clip;
@@ -245,6 +245,26 @@ static void DetailSliderStep(float *value, float min, float max, int dir)
 }
 
 // [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupPCDetail(void)
+{
+	detail_textitems[0].text = gLanguageStrings[GTXT_DetailTitle];
+	detail_textitems[1].text = gLanguageStrings[GTXT_Shadows];
+	detail_textitems[3].text = gLanguageStrings[GTXT_Smoke];
+	detail_textitems[5].text = gLanguageStrings[GTXT_Debris];
+	detail_textitems[7].text = gLanguageStrings[GTXT_LensFlare];
+	detail_textitems[9].text = gLanguageStrings[GTXT_RearViewMirror];
+	detail_textitems[11].text = gLanguageStrings[GTXT_ShinyCars];
+	detail_textitems[13].text = gLanguageStrings[GTXT_TireTracks];
+	detail_textitems[15].text = gLanguageStrings[GTXT_RealTimeLights];
+	detail_textitems[17].text = gLanguageStrings[GTXT_OverlayMap];
+	detail_textitems[19].text = gLanguageStrings[GTXT_TextureFiltering];
+	detail_textitems[21].text = gLanguageStrings[GTXT_MirrorViewingDistance];
+	detail_textitems[22].text = gLanguageStrings[GTXT_ViewingDistance];
+	detail_textitems[23].text = gLanguageStrings[GTXT_AcceptChanges];
+}
+
+// [A]
 // NOTE: [A] psx-pc: the Detail screen in place of the PSX Center Screen (options__centerscreen_choosefunc).
 int SelectPCDetail(void)
 {
@@ -261,6 +281,7 @@ int SelectPCDetail(void)
 	detail_selection = 0;
 	detail_slider_delay = 0;
 	FESetMenu(detail_menufunc, DETAIL_ITEMS, 0);
+	SetupPCDetail();
 	FEOpenCloseScreen(0, detail_textitems, 1);
 
 	for (;;)
@@ -382,9 +403,9 @@ static void detail__viewdist_up(int flag)
 
 static FE_TEXT controls_textitems[4] =
 {
-	{  40, 150, 0, 0, 0, 0, "Controls:", { 255, 255, 255, 255 } },
-	{ 200, 200, 0, 0, 0, 0, "Keyboard", { 255, 255, 255, 255 } },
-	{ 200, 240, 0, 0, 0, 0, "Game Controller", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 200, 200, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 200, 240, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -408,25 +429,25 @@ static int controls_selection = 0;
 
 typedef struct PC_ACTION
 {
-	char *name;
+	int name;		// GTXT_*
 	int button;
 } PC_ACTION;
 
 static PC_ACTION pc_actions[PC_ACTIONS] =
 {
-	{ "Accelerate", PSX_CROSS },
-	{ "Brake", PSX_SQUARE },
-	{ "Steer Left", PSX_LEFT },
-	{ "Steer Right", PSX_RIGHT },
-	{ "Fast Steer", PSX_L1 },
-	{ "Handbrake", PSX_TRIANGLE },
-	{ "Burnout", PSX_CIRCLE },
-	{ "Horn", PSX_R1 },
-	{ "Look Left", PSX_L2 },
-	{ "Look Right", PSX_R2 },
-	{ "Look Behind", INPUT_LOOK_BEHIND },
-	{ "Change View", PSX_SELECT },
-	{ "Pause", PSX_START },
+	{ GTXT_Accelerate, PSX_CROSS },
+	{ GTXT_Brake, PSX_SQUARE },
+	{ GTXT_SteerLeft, PSX_LEFT },
+	{ GTXT_SteerRight, PSX_RIGHT },
+	{ GTXT_FastSteer, PSX_L1 },
+	{ GTXT_Handbrake, PSX_TRIANGLE },
+	{ GTXT_Burnout, PSX_CIRCLE },
+	{ GTXT_Horn, PSX_R1 },
+	{ GTXT_LookLeft, PSX_L2 },
+	{ GTXT_LookRight, PSX_R2 },
+	{ GTXT_LookBehind, INPUT_LOOK_BEHIND },
+	{ GTXT_ChangeView, PSX_SELECT },
+	{ GTXT_Pause, PSX_START },
 };
 
 // two columns of PC_ROWS actions (the PC keymap screen; the second may be shorter), Reset and Accept
@@ -459,17 +480,17 @@ static const char *PadBindLabel(int bind)
 		case SDL_CONTROLLER_BUTTON_B:				return "B";
 		case SDL_CONTROLLER_BUTTON_X:				return "X";
 		case SDL_CONTROLLER_BUTTON_Y:				return "Y";
-		case SDL_CONTROLLER_BUTTON_BACK:			return "Back";
-		case SDL_CONTROLLER_BUTTON_GUIDE:			return "Guide";
-		case SDL_CONTROLLER_BUTTON_START:			return "Start";
-		case SDL_CONTROLLER_BUTTON_LEFTSTICK:		return "Left Stick";
-		case SDL_CONTROLLER_BUTTON_RIGHTSTICK:		return "Right Stick";
+		case SDL_CONTROLLER_BUTTON_BACK:			return gLanguageStrings[GTXT_Back];
+		case SDL_CONTROLLER_BUTTON_GUIDE:			return gLanguageStrings[GTXT_Guide];
+		case SDL_CONTROLLER_BUTTON_START:			return gLanguageStrings[GTXT_Start];
+		case SDL_CONTROLLER_BUTTON_LEFTSTICK:		return gLanguageStrings[GTXT_LeftStick];
+		case SDL_CONTROLLER_BUTTON_RIGHTSTICK:		return gLanguageStrings[GTXT_RightStick];
 		case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:	return "LB";
 		case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:	return "RB";
-		case SDL_CONTROLLER_BUTTON_DPAD_UP:			return "D-Pad Up";
-		case SDL_CONTROLLER_BUTTON_DPAD_DOWN:		return "D-Pad Down";
-		case SDL_CONTROLLER_BUTTON_DPAD_LEFT:		return "D-Pad Left";
-		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:		return "D-Pad Right";
+		case SDL_CONTROLLER_BUTTON_DPAD_UP:			return gLanguageStrings[GTXT_DPadUp];
+		case SDL_CONTROLLER_BUTTON_DPAD_DOWN:		return gLanguageStrings[GTXT_DPadDown];
+		case SDL_CONTROLLER_BUTTON_DPAD_LEFT:		return gLanguageStrings[GTXT_DPadLeft];
+		case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:		return gLanguageStrings[GTXT_DPadRight];
 		default:
 			break;
 	}
@@ -570,7 +591,7 @@ void WaitPCBindReleased(void (*draw)(void))
 static int binds__action_choosefunc(void)
 {
 	snprintf(binds_values[binds_selection], sizeof(binds_values[binds_selection]), "%s",
-		binds_device == 0 ? "Press a key" : "Press a button");
+		binds_device == 0 ? gLanguageStrings[GTXT_PressAKey] : gLanguageStrings[GTXT_PressAButton]);
 	WaitPCBind(binds_device, pc_actions[binds_selection].button, DrawBindsFrame);
 
 	SetPCBindOptions();
@@ -661,14 +682,14 @@ static int SelectPCBinds(int device)
 
 	item->x = 40;
 	item->y = 150;
-	item->text = device == 0 ? "Keyboard:" : "Game Controller:";
+	item->text = device == 0 ? gLanguageStrings[GTXT_KeyboardTitle] : gLanguageStrings[GTXT_GameControllerTitle];
 	item++;
 
 	for (i = 0; i < PC_ACTIONS; i++)
 	{
 		item->x = (short)(i < PC_ROWS ? 40 : 335);
 		item->y = (short)(BINDS_TOP + (i % PC_ROWS) * BINDS_STEP);
-		item->text = pc_actions[i].name;
+		item->text = gLanguageStrings[pc_actions[i].name];
 		item++;
 
 		item->x = (short)(i < PC_ROWS ? 305 : 600);
@@ -681,13 +702,13 @@ static int SelectPCBinds(int device)
 	item->x = 320;
 	item->y = (short)(BINDS_TOP + PC_ROWS * BINDS_STEP + 15);
 	item->justify = 2;
-	item->text = "Reset to Defaults";
+	item->text = gLanguageStrings[GTXT_ResetToDefaultsMenu];
 	item++;
 
 	item->x = 320;
 	item->y = (short)(BINDS_TOP + PC_ROWS * BINDS_STEP + 40);
 	item->justify = 2;
-	item->text = "Accept Changes";
+	item->text = gLanguageStrings[GTXT_AcceptChanges];
 	item++;
 
 	item->x = -1;
@@ -822,6 +843,15 @@ static int controls__pad_choosefunc(void)
 }
 
 // [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupPCControls(void)
+{
+	controls_textitems[0].text = gLanguageStrings[GTXT_ControlsTitle];
+	controls_textitems[1].text = gLanguageStrings[GTXT_Keyboard];
+	controls_textitems[2].text = gLanguageStrings[GTXT_GameController];
+}
+
+// [A]
 // NOTE: [A] psx-pc: the Controls screen in place of the PSX View Controls (options__control_choosefunc).
 int SelectPCControls(void)
 {
@@ -829,6 +859,7 @@ int SelectPCControls(void)
 
 	controls_selection = 0;
 	FESetMenu(controls_menufunc, 2, 0);
+	SetupPCControls();
 	FEOpenCloseScreen(0, controls_textitems, 1);
 
 	for (;;)

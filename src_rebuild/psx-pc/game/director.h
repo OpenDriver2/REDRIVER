@@ -10,7 +10,7 @@ struct REPLAY_ICON
   short x;
   short y;
   TEXTURE_DETAILS *texture;
-  char *TextPtr;
+  int text;				/* [A] GTXT_*, the PSX has a pointer (TextPtr) here */
   short tx;
   short ty;
 };

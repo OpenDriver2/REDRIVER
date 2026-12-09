@@ -10,7 +10,7 @@ void DrawCityPicture(void);                                                     
 /* ---- hand-written, kept by gen_headers.py ---- */
 extern FE_POLY cityselect_polyitems[2];
 extern FE_TEXT cityselect_textitems[6];
-extern char *cityselect_citynames[4];
+extern int cityselect_citynames[4];
 /* ---- end of hand-written ---- */
 
 #endif

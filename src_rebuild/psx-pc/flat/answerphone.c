@@ -289,20 +289,19 @@ void DrawMotelAnswerphone(void)
 }
 
 // [0x1CAC70] [D]
-// Language strings: 154 "Hear Previous Message", 155 "Replay Current Message",
-// 156 "Hear Next Message", 157 "Accept Mission".
+// The name of the highlighted icon.
 void SetOptionsMotelAnswerphone(void)
 {
 	char *label;
 
 	if ( answerphone_highlighted_icon == 1 )
-		label = gLangBuffer[155];
+		label = gLanguageStrings[GTXT_ReplayCurrentMessage];
 	else if ( answerphone_highlighted_icon == 2 )
-		label = gLangBuffer[156];
+		label = gLanguageStrings[GTXT_HearNextMessage];
 	else if ( answerphone_highlighted_icon == 3 )
-		label = gLangBuffer[157];
+		label = gLanguageStrings[GTXT_AcceptMission];
 	else
-		label = gLangBuffer[154];
+		label = gLanguageStrings[GTXT_HearPreviousMessage];
 	answerphone_textitems[0].text = label;
 }
 

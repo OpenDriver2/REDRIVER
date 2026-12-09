@@ -23,14 +23,14 @@ static FE_POLY gameplay_polyitems[1] =
    IDA gameplay_*_font / *_value_text are fields of these rows. */
 static FE_TEXT gameplay_textitems[9] =
 {
-	{  40, 150, 0, 0, 0, 0, "Gameplay:", { 255, 255, 255, 255 } },
-	{  60, 200, 0, 0, 0, 0, "Cop Difficulty", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  60, 200, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 200, 0, 1, 0, 0, gameplay_empty_text, { 255, 255, 255, 255 } },
-	{  60, 225, 0, 0, 0, 0, "Auto Handbrake", { 255, 255, 255, 255 } },
+	{  60, 225, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 225, 0, 1, 0, 0, gameplay_empty_text, { 255, 255, 255, 255 } },
-	{  60, 250, 0, 0, 0, 0, "Vibration", { 255, 255, 255, 255 } },
+	{  60, 250, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 250, 0, 1, 0, 0, gameplay_empty_text, { 255, 255, 255, 255 } },
-	{ 320, 305, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
+	{ 320, 305, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
 
@@ -59,8 +59,8 @@ static FE_BUTTON gameplay_menufunc[4] =
 
 /* 0x1CE88C / 0x1CE890 / 0x1CE898: HandleMenu index and value strings. */
 static int gameplay_selection = 0;
-static char *gameplay_onoff_texts[2] = { "Off", "On" };
-static char *gameplay_difficulty_texts[3] = { "Easy", "Medium", "Hard" };
+static int gameplay_onoff_texts[2] = { GTXT_Off, GTXT_On };
+static int gameplay_difficulty_texts[3] = { GTXT_Easy, GTXT_Medium, GTXT_Hard };
 
 /* 0x1D2E28..0x1D2E30: values restored when the menu is cancelled. */
 static int gameplay_saved_difficulty = 0;
@@ -94,6 +94,17 @@ int options__gameplay_choosefunc(void)
 	return result;
 }
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupGameplayOptions(void)
+{
+	gameplay_textitems[0].text = gLanguageStrings[GTXT_GameplayTitle];
+	gameplay_textitems[1].text = gLanguageStrings[GTXT_CopDifficulty];
+	gameplay_textitems[3].text = gLanguageStrings[GTXT_AutoHandbrake];
+	gameplay_textitems[5].text = gLanguageStrings[GTXT_Vibration];
+	gameplay_textitems[7].text = gLanguageStrings[GTXT_AcceptChanges];
+}
+
 /* [0x1C6438] [D]
    NOTE: frontend (pc): runs the Gameplay menu (gDifficulty). */
 int SelectGameplayOptions(void)
@@ -106,6 +117,7 @@ int SelectGameplayOptions(void)
 	SetOptionsGameplay();
 	gameplay_selection = 0;
 	FESetMenu(gameplay_menufunc, 4, 0);
+	SetupGameplayOptions();
 	FEOpenCloseScreen(gameplay_polyitems, gameplay_textitems, 1);
 	for ( ;; )
 	{
@@ -239,13 +251,13 @@ static int gameplay__vibration_choosefunc(void)
    is void here. */
 void SetOptionsGameplay(void)
 {
-	gameplay_textitems[2].text = gameplay_difficulty_texts[gDifficulty];
-	gameplay_textitems[4].text = gameplay_onoff_texts[gTrainingMode];
+	gameplay_textitems[2].text = gLanguageStrings[gameplay_difficulty_texts[gDifficulty]];
+	gameplay_textitems[4].text = gLanguageStrings[gameplay_onoff_texts[gTrainingMode]];
 	if ((Pads[0].type & 4) != 0)
-		gameplay_textitems[6].text = gameplay_onoff_texts[gVibration];
+		gameplay_textitems[6].text = gLanguageStrings[gameplay_onoff_texts[gVibration]];
 	else
 	{
 		gVibration = 0;
-		gameplay_textitems[6].text = gameplay_onoff_texts[0];
+		gameplay_textitems[6].text = gLanguageStrings[gameplay_onoff_texts[0]];
 	}
 }

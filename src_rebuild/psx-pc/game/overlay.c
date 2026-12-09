@@ -270,17 +270,17 @@ void InitOverlays(void)
 {
 	if ( gInMotel != 1 && GameLevel != 2 )
 	{
-		InitPercentageBar(&FreakBar, 0, freakColour, "Freak");
+		InitPercentageBar(&FreakBar, 0, freakColour, gLanguageStrings[GTXT_Freak]);
 		FreakBar.xpos = HUD_BAR_RIGHT_X;
 		FreakBar.ypos = HUD_BAR_LINE1_Y;
 		FreakBar.flags = 1;
 		mission_target_set = 0;
 		InitOverheadMap();
-		InitPercentageBar(&FelonyBar, 4096, felonyColour, "Felony");
+		InitPercentageBar(&FelonyBar, 4096, felonyColour, gLanguageStrings[GTXT_Felony]);
 		FelonyBar.xpos = HUD_BAR_LEFT_X;
 		FelonyBar.ypos = HUD_BAR_LINE2_Y;
 		FelonyBar.active = 1;
-		InitPercentageBar(&DamageBar, gChaseModeHitsRequired, damageColour, "Damage");
+		InitPercentageBar(&DamageBar, gChaseModeHitsRequired, damageColour, gLanguageStrings[GTXT_Damage]);
 		DamageBar.xpos = HUD_BAR_RIGHT_X;
 		DamageBar.ypos = HUD_BAR_LINE1_Y;
 		DamageBar.flags = 1;
@@ -952,7 +952,7 @@ void DrawFullscreenMap(void)
 	D2_AddDrawMode(D2_DRAWPRIM, fonttpage);
 	D2_End();
 
-	PrintStringCentred("Press Any Button To Return To The Pause Menu", 446);	/* [A] 210 of 240 on the PSX */
+	PrintStringCentred(gLanguageStrings[GTXT_ReturnToPauseMenu], 446);	/* [A] 210 of 240 on the PSX */
 	D2_SetHud(D2_HUD_OFF);
 #if 0 // the PSX code
 	TILE *polys;

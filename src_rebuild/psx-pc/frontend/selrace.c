@@ -21,20 +21,18 @@ static int selectrace__city_choosefunc(void);
 
 /* Menu strings (0x1C0428..0x1C051D), in address order. IDA's jump table at
    0x1C04F0 is compiler-generated and is not rebuilt. */
-static char asc_1C0448[] = "2";
-static char asc_1C044C[] = "1";
 static char unk_1C04E8[] = "";
 
 /* 0x1CE204: item names per race type. [0] pursuit / [2] checkpoint,
-   [1] getaway (entries 4..7 are 1/2 strings nobody reads), [3] trail blazer,
+   [1] getaway (entries 4..7, which nobody reads, are the strings "1" and "2" on the PSX), [3] trail blazer,
    [4] dirt track (Track 1..4, 3). */
-static char *selectrace_racenames[5][8] =
+static int selectrace_racenames[5][8] =
 {
-	{ "Miami 1", "Miami 2", "San Francisco 1", "San Francisco 2", "Los Angeles 1", "Los Angeles 2", "New York 1", "New York 2" },
-	{ "Miami", "San Francisco", "Los Angeles", "New York", asc_1C044C, asc_1C0448, asc_1C044C, asc_1C0448 },
-	{ "Miami 1", "Miami 2", "San Francisco 1", "San Francisco 2", "Los Angeles 1", "Los Angeles 2", "New York 1", "New York 2" },
-	{ "Miami 1", "Miami 2", "San Francisco 1", "San Francisco 2", "Los Angeles 1", "Los Angeles 2", "New York 1", "New York 2" },
-	{ "Track 1", "Track 2", "Track 3", "Track 4", "Track 3", "Track 4", "Track 3", "Track 4" },
+	{ GTXT_Miami1, GTXT_Miami2, GTXT_SanFrancisco1, GTXT_SanFrancisco2, GTXT_LosAngeles1, GTXT_LosAngeles2, GTXT_NewYork1, GTXT_NewYork2 },
+	{ GTXT_Miami, GTXT_SanFrancisco, GTXT_LosAngeles, GTXT_NewYork, GTXT_None, GTXT_None, GTXT_None, GTXT_None },
+	{ GTXT_Miami1, GTXT_Miami2, GTXT_SanFrancisco1, GTXT_SanFrancisco2, GTXT_LosAngeles1, GTXT_LosAngeles2, GTXT_NewYork1, GTXT_NewYork2 },
+	{ GTXT_Miami1, GTXT_Miami2, GTXT_SanFrancisco1, GTXT_SanFrancisco2, GTXT_LosAngeles1, GTXT_LosAngeles2, GTXT_NewYork1, GTXT_NewYork2 },
+	{ GTXT_Track1, GTXT_Track2, GTXT_Track3, GTXT_Track4, GTXT_Track3, GTXT_Track4, GTXT_Track3, GTXT_Track4 },
 };
 
 /* 0x1CE2A4, 0x1CE2A8: written by SelectRace but not read elsewhere. */
@@ -76,8 +74,8 @@ static int selectrace_typeenabled[4] = { 3, 7, 5, 7 };
 /* 0x1CE3D4..0x1CE428. Shared with FRONTEND/DIRTTRACK.C (declared extern there). */
 FE_TEXT timetrial_textitems[3] =
 {
-	{ 320, 200, 0, 2, 0, 0, "Practice",  { 255, 255, 255, 255 } },
-	{ 320, 280, 0, 2, 0, 0, "Time Trial", { 255, 255, 255, 255 } },
+	{ 320, 200, 0, 2, 0, 0, NULL,  { 255, 255, 255, 255 } },
+	{ 320, 280, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
 };
 
@@ -196,7 +194,7 @@ int SelectRace(void)
 		selectrace_top_y = 180;
 		selectrace_step_y = 36;
 		for ( i = 0; i < 4; ++i )
-			selectrace_textitems[i].text = selectrace_racenames[1][i];
+			selectrace_textitems[i].text = gLanguageStrings[selectrace_racenames[1][i]];
 		selectrace_textitems[4].text = NULL;
 		selectrace_menufunc[3].d = 0;
 		selectrace_menufunc[gNumCitiesOpen - 1].d = 0;
@@ -215,7 +213,7 @@ int SelectRace(void)
 		selectrace_top_y = 180;
 		selectrace_step_y = 34;
 		for ( i = 0; i < 5; ++i )
-			selectrace_textitems[i].text = selectrace_racenames[4][i];
+			selectrace_textitems[i].text = gLanguageStrings[selectrace_racenames[4][i]];
 		selectrace_textitems[4].text = NULL;
 		selectrace_menufunc[0].u = 3;
 		selectrace_menufunc[3].d = 0;
@@ -227,7 +225,7 @@ int SelectRace(void)
 		selectrace_top_y = 150;
 		selectrace_step_y = 30;
 		for ( i = 0; i < 8; ++i )
-			selectrace_textitems[i].text = selectrace_racenames[drivinggames_selection][i];
+			selectrace_textitems[i].text = gLanguageStrings[selectrace_racenames[drivinggames_selection][i]];
 		for ( i = 2 * gNumCitiesOpen; i < 8; ++i )
 		{
 			selectrace_textitems[i].color.r = 48;

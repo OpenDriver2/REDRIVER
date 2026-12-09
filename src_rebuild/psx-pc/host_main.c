@@ -147,6 +147,10 @@ int main(int argc, char **argv)
 	if (mirror_far_clip > MIRROR_FAR_CLIP_MAX)
 		mirror_far_clip = MIRROR_FAR_CLIP_MAX;
 
+	// [A] the texts of the player (game/pres.c), as the PC WinMain
+	gUserLanguage = DetectGameLanguage();
+	InitStringMng();
+
 	InitMemoryMap();
 
 	// [A] psx-pc stage 4: the PC window and the OpenGL device (shell.c, gfxinit.c), the first frame

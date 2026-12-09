@@ -629,10 +629,10 @@ void ClearCardSlot(int card)
 	slot->status = 1;
 	slot->freeBlocks = 0;
 	slot->dirty = 0;
-	slot->message = "NO MEMORY CARD";
+	slot->message = gLanguageStrings[GTXT_NoMemoryCard];
 	for ( block = 0; block < 15; ++block )
 	{
-		strcpy(slot->blocks[block].filename, "Empty");
+		snprintf(slot->blocks[block].filename, sizeof(slot->blocks[block].filename), "%s", gLanguageStrings[GTXT_Empty]);
 		slot->blocks[block].first = block;
 		slot->blocks[block].size = 0;
 		slot->blocks[block].numBlocks = 1;

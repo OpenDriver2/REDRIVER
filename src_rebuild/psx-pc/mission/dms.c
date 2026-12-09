@@ -17,7 +17,8 @@
 
 
 /* The mission variables a script can set (by index), with their defaults; set by
-   InitMissionVariables. DMSVAR_TEXT entries are text: data is set to default_str. */
+   InitMissionVariables. DMSVAR_TEXT entries are text: data is set to the text.
+   [A] psx-pc: the default text is the line default_val of the mission texts (MTXT_*) in place of default_str. */
 
 DMSVariable DmsVars[NUM_DMS_VARS] =
 {
@@ -41,10 +42,10 @@ DMSVariable DmsVars[NUM_DMS_VARS] =
 	{ DMSVAR_TEXT, NULL, NULL, 0 },
 	{ DMSVAR_INT, NULL, NULL, 0 },
 	{ DMSVAR_INT, &gNeedToLoseTail, NULL, 0 },
-	{ DMSVAR_TEXT, NULL, "Lose the tail!", 0 },
-	{ DMSVAR_TEXT, NULL, "You`ve wrecked your car!", 0 },
-	{ DMSVAR_TEXT, NULL, "You lost your target!", 0 },
-	{ DMSVAR_TEXT, NULL, "Man, he got away.", 0 },
+	{ DMSVAR_TEXT, NULL, NULL, MTXT_LoseTheTailDefault },
+	{ DMSVAR_TEXT, NULL, NULL, MTXT_YouveWreckedYourCar },
+	{ DMSVAR_TEXT, NULL, NULL, MTXT_YouLostYourTarget },
+	{ DMSVAR_TEXT, NULL, NULL, MTXT_ManHeGotAway },
 	{ DMSVAR_INT, NULL, NULL, -1 },
 	{ DMSVAR_INT, NULL, NULL, -1 },
 	{ DMSVAR_INT, NULL, NULL, -1 },
@@ -57,7 +58,7 @@ DMSVariable DmsVars[NUM_DMS_VARS] =
 	{ DMSVAR_INT, &mission.max_speed, NULL, 0 },
 	{ DMSVAR_INT, &mission.field_2C8, NULL, 0 },
 	{ DMSVAR_INT, &mission.show_all_targets, NULL, 0 },
-	{ DMSVAR_TEXT, NULL, "Slow down", 0 },
+	{ DMSVAR_TEXT, NULL, NULL, MTXT_SlowDown },
 	{ DMSVAR_INT, &EventTrigger, NULL, 0 },
 	{ DMSVAR_INT, &mission.target_timeout, NULL, 0 },
 	{ DMSVAR_INT, &gDoInterview, NULL, 0 },
@@ -113,6 +114,179 @@ MISSION_LOOKUP MissionLookup[12] =
 	{ 44, 43 }, { 64, 55 }, { 73, 59 }, { 87, 67 }, { 97, 75 }, { 103, 79 },
 	{ 117, 87 }, { 127, 95 }, { 139, 105 }, { 158, 113 }, { 174, 118 }, { 183, 122 }
 };	/* 0x8C1E8 */
+
+// The texts in the scripts of MISSION.BLK (and of game/carnage.c), by the id of their translation.
+static char *missionScriptTexts[MTXT_COUNT] =
+{
+	[MTXT_TitleTheBankJob] = "THE BANK JOB",
+	[MTXT_LoseTheTail] = "Lose the tail.",
+	[MTXT_TooLateMissionFailed] = "Too late. Mission failed.",
+	[MTXT_GetToTheBank] = "Get to the bank.",
+	[MTXT_TooEarlyComeBackLater] = "Too Early. Come back later.",
+	[MTXT_GetToTheLockUp] = "Get to the lock up.",
+	[MTXT_WellDone] = "Well done!",
+	[MTXT_TitleHideTheEvidence] = "HIDE THE EVIDENCE",
+	[MTXT_TakeItToTheBreakers] = "Take it to the breakers.",
+	[MTXT_TitleTiccosRide] = "TICCO'S RIDE",
+	[MTXT_PickUpTicco] = "Pick up Ticco.",
+	[MTXT_TakeHimWhereHeWantsToGo] = "Take him where he wants to go.",
+	[MTXT_TitleCaseForAKey] = "CASE FOR A KEY",
+	[MTXT_GoMeetThem] = "Go meet them.",
+	[MTXT_TitleTheCleanUp] = "THE CLEAN UP",
+	[MTXT_PickUpTheCar] = "Pick up the car.",
+	[MTXT_TitleTannerMeetsRufus] = "TANNER MEETS RUFUS",
+	[MTXT_GoAndMeetRufus] = "Go and meet Rufus.",
+	[MTXT_TitleBustOutJeanPaul] = "BUST OUT JEAN PAUL",
+	[MTXT_RamTheArmouredCar] = "Ram the armoured car.",
+	[MTXT_TitlePayback] = "PAYBACK",
+	[MTXT_GetToTheFirstRestaurant] = "Get to the first restaurant.",
+	[MTXT_TakeOutRestaurantTwo] = "Take out restaurant two.",
+	[MTXT_SmashRestaurantThree] = "Smash restaurant three.",
+	[MTXT_WreckTheFourthRestaurant] = "Wreck the fourth restaurant.",
+	[MTXT_RamTheLastRestaurant] = "Ram the last restaurant.",
+	[MTXT_TitleSuperflyDrive] = "SUPERFLY DRIVE",
+	[MTXT_TheCarsTooBeatUpMissionFailed] = "The car's too beat up. Mission failed.",
+	[MTXT_TakeThisPuppyHome] = "Take this puppy home.",
+	[MTXT_TitleAShipmentsComingIn] = "A SHIPMENT'S COMING IN",
+	[MTXT_PickUpTheHardware] = "Pick up the hardware.",
+	[MTXT_GetOutOfThereAndBackToTheMotel] = "Get out of there and back to the motel.",
+	[MTXT_TitleBaitForATrap] = "BAIT FOR A TRAP",
+	[MTXT_WreckHisCar] = "Wreck his car.",
+	[MTXT_GetOutOfHereYouveBeenDoubleCrossed] = "Get out of here, you've been double crossed!",
+	[MTXT_DontLoseHim] = "Don't lose him.",
+	[MTXT_TitleTakeOutDiangiosCar] = "TAKE OUT DI'ANGIO'S CAR",
+	[MTXT_TooSlowMan] = "Too slow man.",
+	[MTXT_RamHim] = "Ram him!",
+	[MTXT_TitleTheInformant] = "THE INFORMANT",
+	[MTXT_TooLateSheGotAwayMissionFailed] = "Too late. She got away. Mission failed.",
+	[MTXT_CatchJesse] = "Catch Jesse.",
+	[MTXT_GoodJob] = "Good Job.",
+	[MTXT_TitleTheCasinoJob] = "THE CASINO JOB",
+	[MTXT_GetToTheCasino] = "Get to the Casino.",
+	[MTXT_GetToTheWarehouse] = "Get to the warehouse.",
+	[MTXT_TitleTheBriefcase] = "THE BRIEFCASE",
+	[MTXT_GetToLevys] = "Get to Levy's.",
+	[MTXT_GetToSonomaLiquors] = "Get to Sonoma Liquors.",
+	[MTXT_GetYourselfToRussianHill] = "Get yourself to Russian Hill.",
+	[MTXT_GetYourselfToMaupins] = "Get yourself to Maupin's.",
+	[MTXT_TitleGunsInTheTrunk] = "GUNS IN THE TRUNK",
+	[MTXT_GetToFishermansWharf] = "Get to Fisherman's Wharf.",
+	[MTXT_TitleVisitToTheMall] = "VISIT TO THE MALL",
+	[MTXT_GoShopping] = "Go shopping.",
+	[MTXT_GetToTheYard] = "Get to the yard.",
+	[MTXT_TitleTaxi] = "TAXI!",
+	[MTXT_YouDidntFreakHimEnoughMissionFailed] = "You didn't freak him enough. Mission failed.",
+	[MTXT_ScareHim] = "Scare him!",
+	[MTXT_MissionSuccessful] = "Mission Successful!",
+	[MTXT_TitleInThePickup] = "IN THE PICKUP",
+	[MTXT_YouSplitTheCrateMissionFailed] = "You split the crate. Mission failed.",
+	[MTXT_GetOutOfThereWatchTheCrate] = "Get out of there. Watch the crate.",
+	[MTXT_TitleCosyToTheChopper] = "COSY TO THE CHOPPER",
+	[MTXT_TooLateCosysBeenCaughtMissionFailed] = "Too late. Cosy's been caught. Mission failed.",
+	[MTXT_PickUpCosy] = "Pick up Cosy",
+	[MTXT_GetHimToTheChopper] = "Get him to the chopper.",
+	[MTXT_TooLateCosyMissedTheChopperMissionFailed] = "Too late. Cosy missed the chopper. Mission failed.",
+	[MTXT_TitleTheChinatownPickUp] = "THE CHINATOWN PICK UP",
+	[MTXT_PickThemUp] = "Pick them up.",
+	[MTXT_ToTheCrib] = "To the Crib!",
+	[MTXT_YouveHadATailSinceYouPickedThemUpLoseHim] = "You've had a tail since you picked them up.  Lose him.",
+	[MTXT_TitleTheMercyMission] = "THE MERCY MISSION",
+	[MTXT_TooLateTheyGotTiredOfWaiting] = "Too late. They got tired of waiting.",
+	[MTXT_TitleTheSetUp] = "THE SET UP",
+	[MTXT_GetToTheGarage] = "Get to the garage.",
+	[MTXT_ItsASetUpGetBackToTheMotel] = "It's a set up.  Get back to the Motel",
+	[MTXT_TitleTheHydeStreetPickUp] = "THE HYDE STREET PICK UP",
+	[MTXT_TooLateTheCopsGotRossMissionFailed] = "Too late. The cops got Ross. Mission failed.",
+	[MTXT_GoGetRoss] = "Go get Ross.",
+	[MTXT_TakeHimToCastaldi] = "Take him to Castaldi.",
+	[MTXT_TitleTannerAndSlater] = "TANNER AND SLATER",
+	[MTXT_StopSlaterSmashIntoHim] = "Stop Slater. Smash into him.",
+	[MTXT_TitleStealACopCar] = "STEAL A COP CAR",
+	[MTXT_GetTheCarToTheLockup] = "Get the car to the lockup.",
+	[MTXT_TitleLuckyToTheDocs] = "LUCKY TO THE DOC'S",
+	[MTXT_TooLateLuckysBoughtItMissionFailed] = "Too late. Lucky's bought it. Mission failed.",
+	[MTXT_GoGetLucky] = "Go get Lucky.",
+	[MTXT_GetLuckyToTheDocs] = "Get Lucky to the Doc's.",
+	[MTXT_TitleTheChase] = "THE CHASE",
+	[MTXT_TooLateDuvalsGotClearMissionFailed] = "Too late. Duval's got clear. Mission Failed.",
+	[MTXT_StopDuval] = "Stop Duval.",
+	[MTXT_TitleMaya] = "MAYA",
+	[MTXT_TooSlowMayasDeadMissionFailed] = "Too slow. Maya's dead. Mission failed.",
+	[MTXT_QuickGetMaya] = "Quick, get Maya.",
+	[MTXT_GetHerToTheHospital] = "Get her to the hospital.",
+	[MTXT_TitleTheMaddoxHit] = "THE MADDOX HIT",
+	[MTXT_PickUpTheHitmen] = "Pick up the hitmen.",
+	[MTXT_GetToTheChineseTheatre] = "Get to the Chinese Theatre.",
+	[MTXT_TitleLuckyToTheCrib] = "LUCKY TO THE CRIB",
+	[MTXT_PickUpTheGangsters] = "Pick up the gangsters.",
+	[MTXT_GetHimOutOfThere] = "Get him out of there.",
+	[MTXT_TakeLuckyHome] = "Take Lucky home.",
+	[MTXT_TitleTheBeverlyHillsGetaway] = "THE BEVERLY HILLS GETAWAY",
+	[MTXT_GetToBeverlyHills] = "Get to Beverly Hills.",
+	[MTXT_ShitTheCopsUseTheSafehouseInstead] = "Shit, the cops. Use the safehouse instead.",
+	[MTXT_MissionCompletedWellDone] = "Mission Completed. Well Done!",
+	[MTXT_TitleTheTestRun] = "THE TEST RUN",
+	[MTXT_TitleGrandCentralStationSwitch] = "GRAND CENTRAL STATION SWITCH",
+	[MTXT_MeetTheContact] = "Meet the contact.",
+	[MTXT_TitleLuthersHeapOJunk] = "LUTHER'S HEAP O' JUNK",
+	[MTXT_ManYouveTotalledTheCarItAintGoinNowhere] = "Man you've totalled the car! It ain't goin' nowhere.",
+	[MTXT_TakeThisHeapOfJunkToTheYard] = "Take this heap of junk to the yard.",
+	[MTXT_TitleTheAccident] = "THE ACCIDENT",
+	[MTXT_CauseTheAccident] = "Cause the accident.",
+	[MTXT_TitleTheRescue] = "THE RESCUE",
+	[MTXT_GetThemOutOfThere] = "Get them out of there.",
+	[MTXT_TitleTakeACab] = "TAKE A CAB",
+	[MTXT_BringTheCabIn] = "Bring the cab in.",
+	[MTXT_MissionCompleted] = "Mission Completed.",
+	[MTXT_TitleTrashGrangersWheels] = "TRASH GRANGER'S WHEELS",
+	[MTXT_TooSlowACarsGotThrough] = "Too Slow. A car's got through.",
+	[MTXT_WreckGrangersCar] = "Wreck Granger's car.",
+	[MTXT_BustedMissionFailed] = "Busted. Mission failed.",
+	[MTXT_GetBackToYourMotel] = "Get back to your Motel.",
+	[MTXT_TitleTakeOutGrangersBoys] = "TAKE OUT GRANGER'S BOYS",
+	[MTXT_TrackDownGrangersGang] = "Track down Granger's gang.",
+	[MTXT_HesWrecked] = "He's wrecked.",
+	[MTXT_ThreeCarsLeft] = "Three cars left.",
+	[MTXT_TwoCarsLeft] = "Two cars left.",
+	[MTXT_HesHistory] = "He's history.",
+	[MTXT_OneCarLeft] = "One car left.",
+	[MTXT_WellDoneYouveTrashedAllTheirCars] = "Well Done! You've trashed all their cars!",
+	[MTXT_TitleTheNegatives] = "THE NEGATIVES",
+	[MTXT_GetThoseNegs] = "Get those negs.",
+	[MTXT_GoodJobYouGotHim] = "Good Job. You got him!",
+	[MTXT_TitleRiteOfPassage] = "RITE OF PASSAGE",
+	[MTXT_TooSlowThatTimesEmbarrassingMissionFailed] = "Too Slow. That time's embarrassing. Mission Failed.",
+	[MTXT_TitleTheAliSituation] = "THE ALI SITUATION",
+	[MTXT_SaveAli] = "Save Ali.",
+	[MTXT_TakeHerHome] = "Take her home.",
+	[MTXT_TitleThePresidentsRun] = "THE PRESIDENT'S RUN",
+	[MTXT_GetThePresidentOutOfThere] = "Get the President out of there.",
+	[MTXT_GetTheHellOutOfThere] = "Get the hell out of there!",
+	[MTXT_GetJeanPaulOutOfThere] = "Get Jean-Paul out of there.",
+	[MTXT_MakeTheExchange] = "Make the exchange.",
+	[MTXT_ChaseTheBoat] = "Chase the boat.",
+	[MTXT_GoMakeTheExchange] = "Go make the exchange.",
+	[MTXT_GoMakeTheDrop] = "Go make the drop.",
+	[MTXT_NoTraceOfMojoMissionFailed] = "No trace of Mojo. Mission failed.",
+	[MTXT_ItsTheCopsGetOutOfThere] = "It's the cops! Get out of there.",
+	[MTXT_GetToGrandCentral] = "Get to Grand Central.",
+	[MTXT_YoureBeingTailed] = "You're being tailed.",
+	[MTXT_HitTheCheckpoints] = "Hit the checkpoints.",
+	[MTXT_Checkpoint1] = "Checkpoint 1.",
+	[MTXT_Checkpoint2] = "Checkpoint 2.",
+	[MTXT_Checkpoint3] = "Checkpoint 3.",
+	[MTXT_Checkpoint4] = "Checkpoint 4.",
+	[MTXT_Finished] = "Finished!",
+	[MTXT_Checkpoint5] = "Checkpoint 5.",
+	[MTXT_Checkpoint6] = "Checkpoint 6.",
+	[MTXT_OutOfTime] = "Out of time!",
+	[MTXT_Title3] = "3",
+	[MTXT_Title2] = "2",
+	[MTXT_Title1] = "1",
+	[MTXT_TitleGo] = "GO",
+	[MTXT_Lap] = "Lap",
+	[MTXT_Carnage] = "Carnage!",
+};
 
 /* module tuning */
 #define DMS_INFORM_FRAMES		300		/* inform_count when a target message (TARGET_FLAG_*) first shows */
@@ -567,7 +741,7 @@ void InitMissionVariables(void)
 	{
 		if ( var->type == DMSVAR_TEXT )
 		{
-			var->data = var->default_str;
+			var->data = var->default_val != MTXT_None ? gMissionStrings[var->default_val] : NULL;	/* [A] */
 		}
 		else if ( var->data != NULL )
 		{
@@ -582,6 +756,21 @@ void InitMissionVariables(void)
 				PlayerDamageBar.max = var->default_val;
 		}
 	}
+}
+
+// [A]
+// The text of the language for a text of a mission script; a text which is not in the table stays.
+static char *GetMissionScriptText(char *text)
+{
+	int i;
+
+	for (i = 0; i < MTXT_COUNT; i++)
+	{
+		if (missionScriptTexts[i] != NULL && strcmp(missionScriptTexts[i], text) == 0)
+			return gMissionStrings[i];
+	}
+
+	return text;
 }
 
 // [0x68C6C] [D] [A]
@@ -627,7 +816,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 				if (var->type == DMSVAR_TEXT)
 				{
-					var->data = p + 2;
+					var->data = GetMissionScriptText((char *)(p + 2));	/* [A] */
 				}
 				else if (var->data != NULL)
 				{
@@ -731,7 +920,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 			case DMS_COM_INFORMPLAYER:
 				/* frames, length, text */
-				mission->message = (char *)(p + 2);
+				mission->message = GetMissionScriptText((char *)(p + 2));	/* [A] */
 				mission->inform_count = p[0];
 				break;
 
@@ -992,7 +1181,7 @@ void ExecuteMissionScript(MISSION_PSX *mission)
 
 			case DMS_COM_94:
 				/* length, text */
-				mission->status_text = (char *)(p + 1);
+				mission->status_text = GetMissionScriptText((char *)(p + 1));	/* [A] */
 				break;
 
 			case DMS_COM_95:
@@ -1741,29 +1930,31 @@ int DrawMissionTextItem(MISSION_TEXT_PSX *text)
 {
 	char string[16];
 	char buffer[128];
+	char *caption;
 	int value;
 	int y;
 
+	caption = gLanguageStrings[text->text];	/* [A] */
 	D2_SetHud(D2_HudSide(text->x));		/* [A] */
 
 	switch (text->type)
 	{
 		case MISSION_TEXT_LEFT:
-			return PrintString(text->text, text->x, text->y);
+			return PrintString(caption, text->x, text->y);
 		case MISSION_TEXT_RIGHT:
-			PrintStringRightAligned(text->text, text->x, text->y);
+			PrintStringRightAligned(caption, text->x, text->y);
 			break;
 		case MISSION_TEXT_CENTRED:
-			PrintStringCentred(text->text, text->y);
+			PrintStringCentred(caption, text->y);
 			break;
 		case MISSION_TEXT_TIME:
 			y = text->y;
 			value = *text->value;
-			PrintString(text->text, text->x, y);
+			PrintString(caption, text->x, y);
 			FormatTimeString(string, value, 1);
 			return PrintString(string, text->x + HUD_VALUE_COLUMN, y);
 		case MISSION_TEXT_FORMAT:
-			sprintf(buffer, text->text, *text->value);
+			sprintf(buffer, caption, *text->value);
 			PrintString(buffer, text->x, text->y);
 			break;
 	}

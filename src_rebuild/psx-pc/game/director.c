@@ -111,29 +111,29 @@
    from 40, 10). The PSX positions are below. */
 REPLAY_ICON replay_icons[23] =
 {
-	{ ICON_AT(0, 0), &pause, "Pause", TEXT_UNDER(0, 0) },
-	{ ICON_AT(0, 0), &playpause, "Play", TEXT_UNDER(0, 0) },
-	{ ICON_AT(2, 0), &playcam, "Fast Forward", TEXT_UNDER(2, 0) },
-	{ ICON_AT(3, 0), &frameadv, "Frame Advance", TEXT_UNDER(3, 0) },
-	{ ICON_AT(5, 0), &addcam, "Add Camera", TEXT_UNDER(5, 0) },
-	{ ICON_AT(6, 0), &editcam, "Change Camera", TEXT_UNDER(6, 0) },
-	{ ICON_AT(5, 5), &delcam, "Delete Camera", TEXT_BESIDE(5, 5) },
-	{ ICON_AT(7, 0), &save2card, "Save Replay", TEXT_UNDER(7, 0) },
-	{ ICON_AT(1, 0), &autocam, "Auto Director", TEXT_UNDER(1, 0) },
-	{ ICON_AT(8, 0), &ok, "Exit Director", TEXT_UNDER(8, 0) },
-	{ ICON_AT(5, 1), &incar, "In Car", TEXT_BESIDE(5, 1) },
-	{ ICON_AT(5, 2), &chasecar, "Chase Camera", TEXT_BESIDE(5, 2) },
-	{ ICON_AT(5, 3), &fixedcam, "Tripod Camera", TEXT_BESIDE(5, 3) },
-	{ ICON_AT(5, 4), &ok, "OK to Add Camera", TEXT_BESIDE(5, 4) },
-	{ ICON_AT(6, 1), &choosecar, "You or pursuer", TEXT_UNDER(6, 1) },
-	{ ICON_AT(6, 3), &movecampos, "Move Camera", TEXT_UNDER(6, 3) },
-	{ ICON_AT(7, 3), &lookcar, "Lock to Car", TEXT_UNDER(7, 3) },
-	{ ICON_AT(8, 3), &movecam, "Rotate", TEXT_UNDER(8, 3) },
-	{ ICON_AT(9, 3), &lenschan, "Zoom", TEXT_UNDER(9, 3) },
-	{ ICON_AT(6, 2), &movecampos, "Move Camera", TEXT_UNDER(6, 2) },
-	{ ICON_AT(4, 0), &restart, "Rewind to the beginning", TEXT_UNDER(4, 0) },
-	{ ICON_AT(5, 4), &clock, "Move Camera Start", TEXT_BESIDE(5, 4) },
-	{ ICON_AT(5, 6), &ok, "Accept", TEXT_BESIDE(5, 6) },
+	{ ICON_AT(0, 0), &pause, GTXT_Pause, TEXT_UNDER(0, 0) },
+	{ ICON_AT(0, 0), &playpause, GTXT_Play, TEXT_UNDER(0, 0) },
+	{ ICON_AT(2, 0), &playcam, GTXT_FastForward, TEXT_UNDER(2, 0) },
+	{ ICON_AT(3, 0), &frameadv, GTXT_FrameAdvance, TEXT_UNDER(3, 0) },
+	{ ICON_AT(5, 0), &addcam, GTXT_AddCamera, TEXT_UNDER(5, 0) },
+	{ ICON_AT(6, 0), &editcam, GTXT_ChangeCamera, TEXT_UNDER(6, 0) },
+	{ ICON_AT(5, 5), &delcam, GTXT_DeleteCamera, TEXT_BESIDE(5, 5) },
+	{ ICON_AT(7, 0), &save2card, GTXT_SaveReplay, TEXT_UNDER(7, 0) },
+	{ ICON_AT(1, 0), &autocam, GTXT_AutoDirector, TEXT_UNDER(1, 0) },
+	{ ICON_AT(8, 0), &ok, GTXT_ExitDirector, TEXT_UNDER(8, 0) },
+	{ ICON_AT(5, 1), &incar, GTXT_InCar, TEXT_BESIDE(5, 1) },
+	{ ICON_AT(5, 2), &chasecar, GTXT_ChaseCamera, TEXT_BESIDE(5, 2) },
+	{ ICON_AT(5, 3), &fixedcam, GTXT_TripodCamera, TEXT_BESIDE(5, 3) },
+	{ ICON_AT(5, 4), &ok, GTXT_OKToAddCamera, TEXT_BESIDE(5, 4) },
+	{ ICON_AT(6, 1), &choosecar, GTXT_YouOrPursuer, TEXT_UNDER(6, 1) },
+	{ ICON_AT(6, 3), &movecampos, GTXT_MoveCamera, TEXT_UNDER(6, 3) },
+	{ ICON_AT(7, 3), &lookcar, GTXT_LockToCar, TEXT_UNDER(7, 3) },
+	{ ICON_AT(8, 3), &movecam, GTXT_Rotate, TEXT_UNDER(8, 3) },
+	{ ICON_AT(9, 3), &lenschan, GTXT_Zoom, TEXT_UNDER(9, 3) },
+	{ ICON_AT(6, 2), &movecampos, GTXT_MoveCamera, TEXT_UNDER(6, 2) },
+	{ ICON_AT(4, 0), &restart, GTXT_RewindToTheBeginning, TEXT_UNDER(4, 0) },
+	{ ICON_AT(5, 4), &clock, GTXT_MoveCameraStart, TEXT_BESIDE(5, 4) },
+	{ ICON_AT(5, 6), &ok, GTXT_Accept, TEXT_BESIDE(5, 6) },
 };										/* 0x8B528 */
 #if 0 // the PSX data
 REPLAY_ICON replay_icons[23] =
@@ -653,7 +653,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		if (selected == count)
 		{
 			SetTextColour(255, 255, 64);
-			PrintString(icon->TextPtr, icon->tx + x_offset, icon->ty);
+			PrintString(gLanguageStrings[icon->text], icon->tx + x_offset, icon->ty);
 		}
 
 		flags = 0;
@@ -746,7 +746,7 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 		if (selected == count)
 		{
 			SetTextColour(255, 255, 64);
-			PrintString(icon->TextPtr, icon->tx + x_offset + 1, icon->ty);
+			PrintString(gLanguageStrings[icon->text], icon->tx + x_offset + 1, icon->ty);
 		}
 
 		sprite = (SPRT *)current->primptr;
@@ -851,7 +851,7 @@ void ShowReplayMenu(void)
 	if (AutoDirect != 0 && pauseflag == 0)
 	{
 		SetTextColour(StrobeColour(CameraCnt), 0, 0);
-		PrintString("Auto Director", DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y);
+		PrintString(gLanguageStrings[GTXT_AutoDirector], DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y);
 	}
 }
 

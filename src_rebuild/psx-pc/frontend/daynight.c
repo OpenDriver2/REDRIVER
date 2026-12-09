@@ -13,8 +13,8 @@
 /* 0x1CE0CC: Day, Night, terminator. */
 static FE_TEXT daynight_textitems[3] =
 {
-	{ 320, 240, 0, 2, 0, 0, "Day",   { 255, 255, 255, 255 } },
-	{ 320, 300, 0, 2, 0, 0, "Night", { 255, 255, 255, 255 } },
+	{ 320, 240, 0, 2, 0, 0, NULL,   { 255, 255, 255, 255 } },
+	{ 320, 300, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,   { 255, 255, 255, 255 } },
 };
 
@@ -66,6 +66,14 @@ int daynight__daynight_choosefunc(void)
 #endif
 }
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupDayNight(void)
+{
+	daynight_textitems[0].text = gLanguageStrings[GTXT_Day];
+	daynight_textitems[1].text = gLanguageStrings[GTXT_Night];
+}
+
 // [0x1C4AE4] [D]
 // NOTE: frontend (pc): runs the day/night menu (table 0x1CE0FC).
 int SelectDayNight(void)
@@ -75,6 +83,7 @@ int SelectDayNight(void)
 	daynight_selection = 0;
 	FESetMenu(daynight_menufunc, 2, 0);
 	gFrontendScreen = 6;
+	SetupDayNight();
 	FEOpenCloseScreen(0, daynight_textitems, 1);
 	daynight_prev_selection = -1;
 	for ( ;; )

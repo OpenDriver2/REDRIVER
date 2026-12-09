@@ -27,18 +27,13 @@ DR_SIZE(FONT_DIGIT, 2);
 /* ---- end of IDB types ---- */
 
 extern FONT_DIGIT fontDigit[12];                                                /* 0x8B6EC */
-extern char *LanguageFileName;                                                  /* 0x96E30 */
 extern int gFontOTIndex;                                                        /* 0x96E34 */
 extern int fontclutid;                                                          /* 0x97684 */
-extern int numLangStrings;                                                      /* 0x97688 */
 extern int fonttpage;                                                           /* 0x97694 */
 extern CVECTOR gFontColour;                                                     /* 0x97698 */
-extern char *gLangStringBuffer;                                                 /* 0x976A0 */
 extern OUT_FONTINFO fontinfo[128];                                              /* 0xBF2EC */
 extern unsigned char AsciiTable[256];                                           /* 0xBF6EC */
-extern char *gLangBuffer[164];                                                  /* 0xBF7EC */
 
-void InitStringLanguage(void);                                                  /* 0x5C68C */
 void SetTextColour(unsigned char red, unsigned char green, unsigned char blue); /* 0x5C7D0 */
 int StringWidth(unsigned char *string);                                         /* 0x5C7EC */
 void PrintStringRightAligned(char *pString, int x, int y);                      /* 0x5C864 */

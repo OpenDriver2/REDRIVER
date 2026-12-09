@@ -1617,7 +1617,7 @@ struct MISSION_TEXT_PSX
 {
   short x;
   short y;
-  char *text;
+  int text;				/* [A] GTXT_*, the PSX has the string here */
   int type;
   int *value;
 };

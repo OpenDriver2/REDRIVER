@@ -54,6 +54,7 @@ void psx_srand(unsigned int seed);
 #include "dr_game.h"
 
 #include "fs.h"			/* [A] REDRIVER2 host files: gDataFolder, FS_FixPathSlashes */
+#include "game/language.h"	/* [A] the numbers of the texts of the player */
 
 /* [A] the PsyQ tpage / clut words (libgpu getTPage / getClut; GetTPage / GetClut give the same) */
 #define getTPage(tp, abr, x, y)	((unsigned short)((((tp) & 3) << 7) | (((abr) & 3) << 5) | (((y) & 0x100) >> 4) | (((x) & 0x3FF) >> 6) | (((y) & 0x200) << 2)))

@@ -78,7 +78,7 @@ int FE_SelectLoadSlot(int kind, char *title)
 	for (i = 0; i < SAVE_SLOTS; i++)
 	{
 		loadslot_saved[i] = Saves_Check(kind, i, name);
-		sprintf(loadslot_names[i], "%d. %s", i + 1, loadslot_saved[i] ? name : "Empty");
+		snprintf(loadslot_names[i], sizeof(loadslot_names[i]), "%d. %s", i + 1, loadslot_saved[i] ? name : gLanguageStrings[GTXT_Empty]);
 
 		SetLoadSlotText(&loadslot_textitems[1 + i], LOADSLOT_TOP + i * LOADSLOT_STEP, loadslot_names[i]);
 

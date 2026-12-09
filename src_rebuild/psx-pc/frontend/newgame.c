@@ -18,8 +18,8 @@ static int newgame__loadgame_choosefunc(void);
 /* 0x1CE9E8: New Game, Load Saved Game, terminator. */
 static FE_TEXT newgame_textitems[3] =
 {
-	{ 320, 200, 0, 2, 0, 0, "New Game",        { 255, 255, 255, 255 } },
-	{ 320, 240, 0, 2, 0, 0, "Load Saved Game",  { 255, 255, 255, 255 } },
+	{ 320, 200, 0, 2, 0, 0, NULL,        { 255, 255, 255, 255 } },
+	{ 320, 240, 0, 2, 0, 0, NULL,  { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,            { 255, 255, 255, 255 } },
 };
 
@@ -33,6 +33,14 @@ static FE_BUTTON newgame_menufunc[2] =
 /* 0x1CEA38. */
 int newgame_selection;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupNewGame(void)
+{
+	newgame_textitems[0].text = gLanguageStrings[GTXT_NewGame];
+	newgame_textitems[1].text = gLanguageStrings[GTXT_LoadSavedGame];
+}
+
 // [0x1C6DE0] [D]
 // NOTE: frontend (pc): runs the New Game / Load menu.
 int SelectNewGame(void)
@@ -41,6 +49,7 @@ int SelectNewGame(void)
 
 	newgame_selection = 0;
 	FESetMenu(newgame_menufunc, 2, 0);
+	SetupNewGame();
 	FEOpenCloseScreen(0, newgame_textitems, 1);
 	for ( ;; )
 	{
@@ -118,7 +127,7 @@ static int newgame__loadgame_choosefunc(void)
 
 	FEOpenCloseScreen(0, newgame_textitems, 0);
 	gCardLoadOk = 0;
-	slot = FE_SelectLoadSlot(SAVE_KIND_GAME, "Load Saved Game");
+	slot = FE_SelectLoadSlot(SAVE_KIND_GAME, gLanguageStrings[GTXT_LoadSavedGame]);
 
 	if ( slot >= 0 && Saves_LoadGame(slot, &gCardBuffer) )
 		gCardLoadOk = 1;

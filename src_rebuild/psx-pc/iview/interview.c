@@ -336,7 +336,7 @@ void HandleInterviewTasks(void)
 			col = 32 - col;
 
 		SetTextColour(col * 8, 0, 0);
-		PrintString("Demonstration", 210, 30);
+		PrintString(gLanguageStrings[GTXT_Demonstration], 210, 30);
 
 		TargetCar = TRAINING_CAR;
 		cameraview = 1;
@@ -369,9 +369,9 @@ void HandleInterviewTasks(void)
 				giTrainingSpeechCounter = INTERVIEW_SPEECH_FRAMES;
 
 				if ( gTrainingDemo != 0 )
-					sprintf(gszTrainingSpeechBuffer, "Now Pay Attention...");
+					snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_NowPayAttention]);
 				else
-					sprintf(gszTrainingSpeechBuffer, "Show us what you can do...");
+					snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_ShowUsWhatYouCanDo]);
 			}
 
 			giInterviewState = INTERVIEW_INTRO;
@@ -394,7 +394,7 @@ void HandleInterviewTasks(void)
 			if ( gTrainingDemo == 0 )
 				giTrainingSpeechCounter = INTERVIEW_SPEECH_FRAMES;
 
-			sprintf(gszTrainingSpeechBuffer, "That's it.  You get the job.");
+			snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_ThatsItYouGetTheJob]);
 
 			if ( gInterviewSpeechPlayed == 0 )
 			{
@@ -417,7 +417,7 @@ void HandleInterviewTasks(void)
 
 			if ( giInterviewDamage == INTERVIEW_MAX_DAMAGE )
 			{
-				sprintf(gszTrainingSpeechBuffer, "The car's wrecked.  Get out of my sight.");
+				snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_TheCarsWreckedGetOutOfMySight]);
 
 				if ( gInterviewSpeechPlayed == 0 )
 				{
@@ -427,7 +427,7 @@ void HandleInterviewTasks(void)
 			}
 			else
 			{
-				sprintf(gszTrainingSpeechBuffer, "You ran out of time!  Loser...");
+				snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_YouRanOutOfTimeLoser]);
 
 				if ( gInterviewSpeechPlayed == 0 )
 				{
@@ -565,7 +565,7 @@ void HandleInterviewTasks(void)
 	{
 		crashed = 1;
 		TimeTillCarCollision = INTERVIEW_CRASH_DELAY;
-		sprintf(gszTrainingSpeechBuffer, "You hit that car!");
+		snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_YouHitThatCar]);
 		giTrainingSpeechCounter = INTERVIEW_CRASH_FRAMES;
 		InterviewPlaySpeech(&gSpeechQueue, (Random(CameraCnt) & 1) ? IVSPEECH_HIT_CAR : IVSPEECH_CRASH);
 	}
@@ -574,7 +574,7 @@ void HandleInterviewTasks(void)
 	{
 		TimeTillCarCollision = INTERVIEW_CRASH_DELAY;
 		giTrainingSpeechCounter = INTERVIEW_CRASH_FRAMES;
-		sprintf(gszTrainingSpeechBuffer, "Watch the paintjob!!!");
+		snprintf(gszTrainingSpeechBuffer, sizeof(gszTrainingSpeechBuffer), "%s", gLanguageStrings[GTXT_WatchThePaintjob]);
 		crashed = 1;
 		InterviewPlaySpeech(&gSpeechQueue, (Random(CameraCnt) & 1) ? IVSPEECH_PAINTJOB : IVSPEECH_CRASH);
 	}
@@ -715,9 +715,9 @@ void InitInterview(void)
 	giInterviewState = INTERVIEW_START;
 
 	if ( gTrainingDemo != 0 )
-		sprintf(gszTrainingTextBuffer, "Now Pay Attention...");
+		snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_NowPayAttention]);
 	else
-		sprintf(gszTrainingTextBuffer, "Follow my leader...");
+		snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_FollowMyLeader]);
 }
 
 // [A]
@@ -1242,12 +1242,12 @@ void InitTrainingMode(void)
 
 	if ( gTrainingDemo != 0 )
 	{
-		sprintf(gszTrainingTextBuffer, "Now Pay Attention...");
+		snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_NowPayAttention]);
 		gStopPadReads = 0;
 	}
 	else
 	{
-		sprintf(gszTrainingTextBuffer, "Follow my leader...");
+		snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_FollowMyLeader]);
 	}
 
 	giTrainingSpeechCounter = INTERVIEW_SPEECH_FRAMES;
@@ -1277,7 +1277,7 @@ void TrainingHandler(void)
 			col = 32 - col;
 
 		SetTextColour(col * 8, 0, 0);
-		PrintString("Demonstration", 210, 30);
+		PrintString(gLanguageStrings[GTXT_Demonstration], 210, 30);
 
 		TargetCar = TRAINING_CAR;
 		cameraview = (gDoInterview == 0);
@@ -1335,16 +1335,16 @@ void TrainingHandler(void)
 
 			if ( gTrainingDemo != 0 )
 			{
-				sprintf(gszTrainingTextBuffer, "End of Demonstration.");
+				snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_EndOfDemonstration]);
 			}
 			else if ( TheRecordingCar != 0 )
 			{
-				sprintf(gszTrainingTextBuffer, "End of training session.");
+				snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_EndOfTrainingSession]);
 				DrawTrainingScore();
 			}
 			else
 			{
-				sprintf(gszTrainingTextBuffer, "You Lost The Lead Car!");
+				snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_YouLostTheLeadCar]);
 			}
 
 			giTrainingSpeechCounter = INTERVIEW_SPEECH_FRAMES;
@@ -1355,7 +1355,7 @@ void TrainingHandler(void)
 
 		case INTERVIEW_OVER:
 			gCameraAngle = (gCameraAngle - 22) & 0xFFF;
-			sprintf(gszTrainingTextBuffer, "You totalled the car!");
+			snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_YouTotalledTheCar]);
 			giTrainingSpeechCounter = INTERVIEW_SPEECH_FRAMES;
 			cameraview = 0;
 			tracking_car = 1;
@@ -1793,7 +1793,7 @@ void CloseToTrail(void)
 
 		if ( gGivenPraiseTimer == 0 )
 		{
-			sprintf(gszTrainingTextBuffer, "Good.  Keep on the path");
+			snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_GoodKeepOnThePath]);
 			giTrainingSpeechCounter = INTERVIEW_CRASH_FRAMES;
 			gGivenPraiseTimer = -1;
 		}
@@ -1803,7 +1803,7 @@ void CloseToTrail(void)
 
 	if ( closest > GHOST_OFF_PATH )
 	{
-		sprintf(gszTrainingTextBuffer, "Don't stray from the path!");
+		snprintf(gszTrainingTextBuffer, sizeof(gszTrainingTextBuffer), "%s", gLanguageStrings[GTXT_DontStrayFromThePath]);
 		giTrainingSpeechCounter = INTERVIEW_CRASH_FRAMES;
 
 		if ( gOffPathTimer == 0 )
@@ -1822,13 +1822,13 @@ void DrawTrainingScore(void)
 
 	SetTextColour(127, 127, 127);
 	SetTextColour(0, 128, 0);
-	sprintf(buffer, "Score:  %d", giTrainingScore);
+	snprintf(buffer, sizeof(buffer), "%s  %d", gLanguageStrings[GTXT_Score], giTrainingScore);
 	PrintString(buffer, 250, 25);
 
 	SetTextColour(128, 0, 0);
 
 	if ( gDoInterview == 0 )
-		sprintf(buffer, "Penalties:  %d", giSmashablesHit);
+		snprintf(buffer, sizeof(buffer), "%s  %d", gLanguageStrings[GTXT_Penalties], giSmashablesHit);
 
 	PrintString(buffer, 25, 38);
 }

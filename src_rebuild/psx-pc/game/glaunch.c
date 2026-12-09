@@ -280,7 +280,7 @@ void GameInit(void)
 		FindNextChange(CameraCnt);
 	else
 		DeleteAllCameras();
-	InitPercentageBar(&PlayerDamageBar, MaxPlayerDamage, playerDamageColour, "Damage");
+	InitPercentageBar(&PlayerDamageBar, MaxPlayerDamage, playerDamageColour, gLanguageStrings[GTXT_Damage]);
 	PlayerDamageBar.xpos = HUD_BAR_LEFT_X;
 	PlayerDamageBar.ypos = HUD_BAR_LINE1_Y;
 	PlayerDamageBar.active = 1;
@@ -554,7 +554,7 @@ frameSetup:
 					blink = 32 - blink;
 				SetTextColour(8 * blink, 0, 0);
 				D2_SetHud(D2_HUD_CENTRE);	/* [A] the 640 x 480 of the PC HUD, as the director menu */
-				PrintStringFeature("Fast Forward", DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y, 4096, 4096, 0);
+				PrintStringFeature(gLanguageStrings[GTXT_FastForward], DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y, 4096, 4096, 0);
 				D2_SetHud(D2_HUD_OFF);
 			}
 			CopyFrameBuffer();
@@ -652,7 +652,7 @@ simulation:
 			if ( pad_connected == 0 )
 			{
 				SetTextColour(255, 255, 255);
-				msg = "No Controller Connected";
+				msg = gLanguageStrings[GTXT_NoControllerConnected];
 				D2_SetHud(D2_HUD_CENTRE);	/* [A] */
 				PrintStringCentred(msg, 240);
 				D2_SetHud(D2_HUD_OFF);
@@ -661,7 +661,7 @@ simulation:
 			{
 				SetTextColour(255, 255, 255);
 				D2_SetHud(D2_HUD_CENTRE);	/* [A] */
-				PrintStringCentred("Unsupported Controller Connected", 240);
+				PrintStringCentred(gLanguageStrings[GTXT_UnsupportedControllerConnected], 240);
 				D2_SetHud(D2_HUD_OFF);
 			}
 			else if ( game_over == 0 )

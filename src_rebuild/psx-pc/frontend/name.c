@@ -13,7 +13,7 @@
    "Name: %s" line SetupEnterPlayerName fills in; [2] is the terminator. */
 static FE_TEXT name_textitems[3] =
 {
-	{ 40, 150, 0, 0, 0, 0, "Enter Name:", { 255, 255, 255, 255 } },
+	{ 40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 40, 380, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
 	{ -1,  -1, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
 };
@@ -46,12 +46,12 @@ int name_repeat_timer = 0;
 #define NAME_Y				200
 #define NAME_KEYS_NAME_Y	380		/* the PSX "Name:" line, below the keys */
 #define NAME_BLINK			10		/* frames of the cursor, the PC's blink_timer */
-#define NAME_DEFAULT		"Player"
+#define NAME_DEFAULT		gLanguageStrings[GTXT_Player]
 
 /* [A] the title of the PC (lang.usa 120) */
 static FE_TEXT name_pc_textitems[2] =
 {
-	{ 40, 150, 0, 0, 0, 0, "Enter your name:", { 255, 255, 255, 255 } },
+	{ 40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ -1,  -1, 0, 0, 0, 0, NULL,               { 255, 255, 255, 255 } },
 };
 
@@ -78,6 +78,9 @@ int SetupEnterPlayerName(char *nameBuffer)
 	int keys;
 	int input;
 	int ch;
+
+	name_textitems[0].text = gLanguageStrings[GTXT_EnterNameTitle];
+	name_pc_textitems[0].text = gLanguageStrings[GTXT_EnterYourNameTitle];
 
 	blink = 0;
 	cursor = 0;
@@ -164,7 +167,7 @@ int SetupEnterPlayerName(char *nameBuffer)
 	Input_SetTextMode(0);
 	FEOpenCloseScreen(0, 0, 0);
 
-	strcpy(nameBuffer, name_entry_buffer[0] != 0 ? name_entry_buffer : NAME_DEFAULT);
+	snprintf(nameBuffer, NAME_MAX_TYPED + 1, "%s", name_entry_buffer[0] != 0 ? name_entry_buffer : NAME_DEFAULT);
 
 	return 1;
 #if 0 // the PSX code

@@ -19,13 +19,14 @@ struct PAUSE_TEXT
   short y;
   unsigned char justify;
   unsigned char pad[3];
-  char *text;
+  int text;				/* [A] GTXT_*, the PSX has the string here */
+  char *string;			/* [A] a text which is not in the language file (Debug Options), or NULL */
   unsigned char r;
   unsigned char g;
   unsigned char b;
   unsigned char a;
 };
-DR_SIZE(PAUSE_TEXT, 16);
+DR_SIZE(PAUSE_TEXT, 20);
 
 struct PAUSE_ITEM
 {
@@ -85,8 +86,6 @@ extern int VolumeSlider;                                                        
 extern int PauseMode;                                                           /* 0x96F18 */
 extern char gNoReplaySaveAllowed;                                               /* 0x96F1C */
 extern char gNoSaveGameAllowed[3];                                              /* 0x96F1D */
-extern char *RestartText;                                                       /* 0x96F20 */
-extern char *TryItText;                                                         /* 0x96F24 */
 extern int MenuChanged;                                                         /* 0x96F68 */
 extern char EmptyText[4];                                                       /* 0x96F70 */
 extern char SfxVolumeText[4];                                                   /* 0x977B4 */

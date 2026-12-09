@@ -26,9 +26,9 @@ static FE_POLY training_polyitems[2] =
 /* 0x1CE458: title, Car park, Desert, terminator. */
 static FE_TEXT training_textitems[4] =
 {
-	{  40, 150, 0, 0, 0, 0, "Training:", { 255, 255, 255, 255 } },
-	{  26, 210, 0, 0, 0, 0, "Car park",   { 255, 255, 255, 255 } },
-	{  26, 250, 0, 0, 0, 0, "Desert",  { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  26, 210, 0, 0, 0, 0, NULL,   { 255, 255, 255, 255 } },
+	{  26, 250, 0, 0, 0, 0, NULL,  { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
 };
 
@@ -49,6 +49,15 @@ static int training_pic_y[2] = { 201, 201 };
 static FE_QUAD training_pics[2];
 FE_QUAD *training_curpic;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupTraining(void)
+{
+	training_textitems[0].text = gLanguageStrings[GTXT_TrainingTitle];
+	training_textitems[1].text = gLanguageStrings[GTXT_CarPark];
+	training_textitems[2].text = gLanguageStrings[GTXT_Desert];
+}
+
 // [0x1C5A30] [D]
 // NOTE: frontend (pc): runs the Training menu.
 int SelectTraining(void)
@@ -58,6 +67,7 @@ int SelectTraining(void)
 	training_selection = 0;
 	FESetMenu(training_menufunc, 2, 0);
 	SetupTrainingPictures();
+	SetupTraining();
 	FEOpenCloseScreen(training_polyitems, training_textitems, 1);
 	for ( ;; )
 	{

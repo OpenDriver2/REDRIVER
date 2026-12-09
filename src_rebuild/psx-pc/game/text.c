@@ -16,8 +16,6 @@
 #define FONT_PAGE_W			64
 #define FONT_PAGE_H			53		/* fontinfo y is counted from 512 - 53 */
 #define FONT_CLUT_COLOURS	16
-#define MAX_LANG_STRINGS	164
-#define LANG_BUFFER_SIZE	2500
 #define NAME_ENTRY_CHARS	124
 #define NAME_ENTRY_STEP		16
 
@@ -49,19 +47,15 @@ FONT_DIGIT fontDigit[12] =
 	{ 4, 24 }, { 28, 22 }, { 52, 24 }, { 78, 24 }, { 104, 24 }, { 128, 22 },
 	{ 6, 24 }, { 32, 24 }, { 58, 24 }, { 84, 24 }, { 112, 18 }, { 132, 12 },
 };
-char *LanguageFileName = "DATA\\LANG.ENG";	/* 0x96E30 */
 int gFontOTIndex;						/* 0x96E34 */
 /* int: LoadFont stores fontclutid and fonttpage with sw; the readers load the low half (lhu) */
 int fontclutid;							/* 0x97684 */
-int numLangStrings;						/* 0x97688 */
 int fonttpage;							/* 0x97694 */
 CVECTOR gFontColour;					/* 0x97698 */
-// NOTE: guess, an unreferenced word between gFontColour and gLangStringBuffer
+// NOTE: guess, an unreferenced word between gFontColour and gLangStringBuffer (0x976A0, not here)
 static int text_unused_9769C;			/* 0x9769C */
-char *gLangStringBuffer;				/* 0x976A0 */
 OUT_FONTINFO fontinfo[128];				/* 0xBF2EC */
 unsigned char AsciiTable[256];			/* 0xBF6EC */
-char *gLangBuffer[164];					/* 0xBF7EC */
 
 // [A]
 // A POLY_FT4 of a font glyph: the PSX setXY4 / setUV4 corners (0 top left, 1 top right,
@@ -80,52 +74,6 @@ static void FontGlyphQuad(D2_VERT *v, int x0, int y0, int x1, int y1, OUT_FONTIN
 		v[i].g = g;
 		v[i].b = b;
 		v[i].pad = 0;
-	}
-}
-
-// [0x5C68C] [D]
-// Loads the language file and splits it into gLangBuffer: the first line is skipped, each line
-// ends at '\n' and is cut after its last character >= 0x15 (drops a trailing '\r').
-void InitStringLanguage(void)
-{
-	unsigned char *cursor;
-	unsigned char *last;
-	char **line;
-	int i;
-
-	gLangStringBuffer = mallocptr;
-	Loadfile(LanguageFileName, mallocptr);
-	numLangStrings = MAX_LANG_STRINGS;
-	mallocptr += LANG_BUFFER_SIZE;
-
-	cursor = (unsigned char *)gLangStringBuffer + 1;
-
-	if (*gLangStringBuffer != '\n')
-	{
-		while (*cursor++ != '\n')
-			;
-	}
-
-	if (numLangStrings > MAX_LANG_STRINGS)
-		printf("too many lines!\n");
-
-	for (i = 0, line = gLangBuffer; i < numLangStrings; i++, line++)
-	{
-		*line = (char *)cursor;
-		last = cursor;
-
-		if (*cursor != '\n')
-		{
-			do
-			{
-				if (*cursor >= 0x15)
-					last = cursor;
-			}
-			while (*++cursor != '\n');
-		}
-
-		cursor++;
-		last[1] = 0;
 	}
 }
 

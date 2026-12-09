@@ -434,7 +434,7 @@ void cjpRecord(int stream, unsigned int *ppad, char *psteer, char *ptype)
 		// [A] psx-pc: on the 640 x 480 of the PC HUD. NOTE: guess: the place, above the status text of
 		// the mission and the timer at the bottom left; the PC has no such text
 		D2_SetHud(D2_HUD_LEFT);
-		PrintString("Out of Tape", 16, 376);
+		PrintString(gLanguageStrings[GTXT_OutOfTape], 16, 376);
 		D2_SetHud(D2_HUD_OFF);
 	}
 	UnpackPad(packed, ppad, psteer, ptype);

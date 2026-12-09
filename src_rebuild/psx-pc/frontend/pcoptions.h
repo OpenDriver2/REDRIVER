@@ -9,7 +9,7 @@ extern int *const pc_detail_switches[PC_DETAIL_SWITCHES];
 
 // the names of gAudioSpeakerMode, for the Sound screens
 #define PC_SPEAKER_MODES	5
-extern char *pc_speaker_texts[PC_SPEAKER_MODES];
+extern int pc_speaker_texts[PC_SPEAKER_MODES];
 
 int SelectPCDetail(void);
 int SelectPCControls(void);

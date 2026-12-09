@@ -97,12 +97,12 @@ int SelectScores(void)
 // NOTE: [A] psx-pc: Carnage
 void SetupScores(void)
 {
-	scores_textitems[0].text = "<High Scores>";
-	scores_textitems[1].text = "Checkpoint";
-	scores_textitems[2].text = "Trail Blazer";
-	scores_textitems[3].text = "Survival";
-	scores_textitems[4].text = "Dirt Track";
-	scores_textitems[5].text = "Carnage";	/* [A] */
+	scores_textitems[0].text = gLanguageStrings[GTXT_HighScoresTitle];
+	scores_textitems[1].text = gLanguageStrings[GTXT_Checkpoint];
+	scores_textitems[2].text = gLanguageStrings[GTXT_TrailBlazer];
+	scores_textitems[3].text = gLanguageStrings[GTXT_Survival];
+	scores_textitems[4].text = gLanguageStrings[GTXT_DirtTrack];
+	scores_textitems[5].text = gLanguageStrings[GTXT_Carnage];	/* [A] */
 }
 
 // [0x1C8134] [D]
@@ -244,11 +244,11 @@ char *DrawEnterNameKeys(int selectedChar)
 	DrawNameEntryChars(NAME_KEYS_X, NAME_KEYS_Y, NAME_KEYS_MAX_X, selectedChar, NAME_KEYS_FLAGS);
 	if (selectedChar == NAME_KEY_DELETE)
 		SetTextColour(255, 0, 0);
-	PrintString("Delete", NAME_KEYS_X, NAME_KEYS_TEXT_Y);
+	PrintString(gLanguageStrings[GTXT_Delete], NAME_KEYS_X, NAME_KEYS_TEXT_Y);
 	SetTextColour(255, 255, 255);
 	if (selectedChar == NAME_KEY_ACCEPT)
 		SetTextColour(255, 0, 0);
-	PrintStringRightAligned("Accept", NAME_KEYS_ACCEPT_X, NAME_KEYS_TEXT_Y);
+	PrintStringRightAligned(gLanguageStrings[GTXT_Accept], NAME_KEYS_ACCEPT_X, NAME_KEYS_TEXT_Y);
 	SetTextColour(255, 255, 255);
 
 	memset(&q, 0, sizeof(q));

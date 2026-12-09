@@ -18,17 +18,17 @@ static char empty_text[] = "";			/* IDA: unk_1C005C */
    x = -1 ends the list). */
 static FE_TEXT textitems[3] =
 {
-	{ 320, 395, 1, 2, 0, 0, "Undercover", { 255, 255, 255, 255 } },
+	{ 320, 395, 1, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 395, 1, 2, 0, 0, NULL,        { 255, 255, 255, 255 } },
 	{ -1,  -1,  0, 0, 0, 0, NULL,        { 255, 255, 255, 255 } },
 };
 
 /* 0x1CDCB4: main menu item titles ("", High Scores, Undercover, Car Chases,
    Training, Driving Games, Cheats, Take A Ride, Options). */
-static char *itemnames[9] =
+static int itemnames[9] =
 {
-	empty_text, "High Scores", "Undercover", "Car Chases", "Training",
-	"Driving Games", "Cheats", "Take A Ride", "Options",
+	GTXT_None, GTXT_HighScores, GTXT_Undercover, GTXT_CarChases, GTXT_Training,
+	GTXT_DrivingGames, GTXT_Cheats, GTXT_TakeARide, GTXT_Options,
 };
 
 /* 0x1CDCD8: icons and BKGRND1A..D background parts; flags 4 ends the list. */
@@ -99,8 +99,8 @@ static int quityes_choosefunc(void);
 
 static FE_TEXT quit_textitems[3] =
 {
-	{ 330, 235, 0, 1, 0, 0, "Cancel", { 255, 255, 255, 255 } },	/* ends at x */
-	{ 345, 235, 0, 0, 0, 0, "Quit",     { 255, 255, 255, 255 } },
+	{ 330, 235, 0, 1, 0, 0, NULL, { 255, 255, 255, 255 } },	/* ends at x */
+	{ 345, 235, 0, 0, 0, 0, NULL,     { 255, 255, 255, 255 } },
 	{ -1,  -1,  0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
 };
 
@@ -179,6 +179,16 @@ static int quityes_choosefunc(void)
 	return 1;
 }
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupMainMenu(void)
+{
+	textitems[0].text = gLanguageStrings[GTXT_Undercover];
+
+	quit_textitems[0].text = gLanguageStrings[GTXT_Cancel];
+	quit_textitems[1].text = gLanguageStrings[GTXT_Quit];
+}
+
 /* [0x1C0AE8] [D] [A] */
 // NOTE: [A] psx-pc: ResetGraph and SetDispMask are left out.
 // NOTE: [A] psx-pc: Escape (triangle) asks to quit, as the PC DoFrontend; the PSX menu ignored it. No
@@ -191,6 +201,7 @@ void DoFrontEnd(void)
 	demo_timer_count = 0;
 	if ( ReInitFrontend() != 0 )
 	{
+		SetupMainMenu();
 		FESetMenu(menufunc, 8, main__selection);
 		for ( ;; )
 		{
@@ -318,7 +329,7 @@ void DoFrontEnd(void)
 static void replay_selfunc(int flag)
 {
 	polyitems[3].flags = 1;
-	textitems[0].text = itemnames[3];
+	textitems[0].text = gLanguageStrings[itemnames[3]];
 }
 
 /* [0x1C0CEC] [D]
@@ -370,7 +381,7 @@ static void training_selfunc(int flag)
 {
 	polyitems[4].flags = 1;
 	GameType = GT_TRAINING;
-	textitems[0].text = itemnames[4];
+	textitems[0].text = gLanguageStrings[itemnames[4]];
 }
 
 /* [0x1C0DD0] [D]
@@ -397,7 +408,7 @@ static void takearide_selfunc(int flag)
 {
 	polyitems[7].flags = 1;
 	GameType = GT_UNK4;
-	textitems[0].text = itemnames[7];
+	textitems[0].text = gLanguageStrings[itemnames[7]];
 }
 
 /* [0x1C0E58] [D]
@@ -430,7 +441,7 @@ static void newgame_selfunc(int flag)
 {
 	polyitems[2].flags = 1;
 	GameType = GT_NEWGAME;
-	textitems[0].text = itemnames[2];
+	textitems[0].text = gLanguageStrings[itemnames[2]];
 }
 
 /* [0x1C0F10] [D]
@@ -456,7 +467,7 @@ static int newgame_choosefunc(void)
 static void options_selfunc(int flag)
 {
 	polyitems[7].flags = 2;
-	textitems[0].text = itemnames[8];
+	textitems[0].text = gLanguageStrings[itemnames[8]];
 }
 
 /* [0x1C0F8C] [D]
@@ -482,7 +493,7 @@ static int options_choosefunc(void)
 static void driving_selfunc(int flag)
 {
 	polyitems[5].flags = 1;
-	textitems[0].text = itemnames[5];
+	textitems[0].text = gLanguageStrings[itemnames[5]];
 }
 
 /* [0x1C1008] [D]
@@ -509,7 +520,7 @@ static int driving_choosefunc(void)
 static void cheats_selfunc(int flag)
 {
 	polyitems[6].flags = 1;
-	textitems[0].text = itemnames[6];
+	textitems[0].text = gLanguageStrings[itemnames[6]];
 }
 
 /* [0x1C108C] [D]
@@ -537,7 +548,7 @@ static int cheats_choosefunc(void)
 static void scores_selfunc(int flag)
 {
 	polyitems[1].flags = 1;
-	textitems[0].text = itemnames[1];
+	textitems[0].text = gLanguageStrings[itemnames[1]];
 }
 
 /* [0x1C1104] [D]

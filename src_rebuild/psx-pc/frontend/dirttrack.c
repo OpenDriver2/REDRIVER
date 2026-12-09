@@ -19,6 +19,8 @@ int SelectDirtTrackMode(void)
 
 	timetrial_selection = 0;
 	FESetMenu(timetrial_menufunc, 2, 0);
+	timetrial_textitems[0].text = gLanguageStrings[GTXT_Practice];
+	timetrial_textitems[1].text = gLanguageStrings[GTXT_TimeTrial];
 	FEOpenCloseScreen(0, timetrial_textitems, 1);
 	for (;;)
 	{

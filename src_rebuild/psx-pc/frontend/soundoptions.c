@@ -31,15 +31,15 @@ static FE_POLY sound_polyitems[5] =
 // of each, after Accept), Accept is under them (260 on the PSX)
 static FE_TEXT sound_textitems[11] =
 {
-	{  40, 150, 0, 0, 0, 0, "Sound:", { 255, 255, 255, 255 } },
-	{  60, 200, 2, 0, 0, 0, "Music volume", { 255, 255, 255, 255 } },
-	{  60, 225, 2, 0, 0, 0, "Effects volume", { 255, 255, 255, 255 } },
-	{ 320, 335, 2, 2, 0, 0, "Accept Changes", { 255, 255, 255, 255 } },
-	{  60, 250, 2, 0, 0, 0, "Environmental Audio", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  60, 200, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  60, 225, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 335, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{  60, 250, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 250, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
-	{  60, 275, 2, 0, 0, 0, "Doppler Effect", { 255, 255, 255, 255 } },
+	{  60, 275, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 275, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
-	{  60, 300, 2, 0, 0, 0, "Speakers", { 255, 255, 255, 255 } },
+	{  60, 300, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 580, 300, 2, 1, 0, 0, sound_empty_text, { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 };
@@ -84,7 +84,7 @@ static FE_BUTTON sound_menufunc[SOUND_ITEMS + 4] =
 
 /* 0x1CE9CC / 0x1CE9D0: IDA has no name for this pair (Off, On).
    0x1CE9D4 / 0x1CE9E0: HandleMenu index and the forced-update flag. */
-static char *sound_onoff_texts[2] = { "Off", "On" };
+static int sound_onoff_texts[2] = { GTXT_Off, GTXT_On };
 static int sound_selection = 0;
 static char force_volume_slider_update = 0;
 
@@ -150,9 +150,9 @@ int options__audio_choosefunc(void)
 // The values of the items added.
 static void SetPCSoundOptions(void)
 {
-	sound_textitems[SOUND_PC_TEXT(SOUND_REVERB) + 1].text = sound_onoff_texts[gUseReverb != 0];
-	sound_textitems[SOUND_PC_TEXT(SOUND_DOPPLER) + 1].text = sound_onoff_texts[gUseDoppler != 0];
-	sound_textitems[SOUND_PC_TEXT(SOUND_SPEAKERS) + 1].text = pc_speaker_texts[gAudioSpeakerMode];
+	sound_textitems[SOUND_PC_TEXT(SOUND_REVERB) + 1].text = gLanguageStrings[sound_onoff_texts[gUseReverb != 0]];
+	sound_textitems[SOUND_PC_TEXT(SOUND_DOPPLER) + 1].text = gLanguageStrings[sound_onoff_texts[gUseDoppler != 0]];
+	sound_textitems[SOUND_PC_TEXT(SOUND_SPEAKERS) + 1].text = gLanguageStrings[pc_speaker_texts[gAudioSpeakerMode]];
 }
 
 // [A]
@@ -198,6 +198,19 @@ static int sound__pc_choosefunc(void)
 	return 0;
 }
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupAudioOptions(void)
+{
+	sound_textitems[0].text = gLanguageStrings[GTXT_SoundTitle];
+	sound_textitems[1].text = gLanguageStrings[GTXT_MusicVolume];
+	sound_textitems[2].text = gLanguageStrings[GTXT_EffectsVolume];
+	sound_textitems[3].text = gLanguageStrings[GTXT_AcceptChanges];
+	sound_textitems[4].text = gLanguageStrings[GTXT_EnvironmentalAudio];
+	sound_textitems[6].text = gLanguageStrings[GTXT_DopplerEffect];
+	sound_textitems[8].text = gLanguageStrings[GTXT_Speakers];
+}
+
 /* [0x1C6748] [D] [A]
    NOTE: frontend (pc): runs the Sound menu. */
 // NOTE: [A] psx-pc: with the items added (SetPCSoundOptions); Accept writes them into config.ini
@@ -212,6 +225,7 @@ int SelectAudioOptions(void)
 	sound_selection = 0;
 	SetPCSoundOptions();
 	FESetMenu(sound_menufunc, SOUND_ITEMS, 0);
+	SetupAudioOptions();
 	FEOpenCloseScreen(sound_polyitems, sound_textitems, 1);
 	sound_saved_music_volume = gMusicVolume;
 	sound_saved_master_volume = gMasterVolume;

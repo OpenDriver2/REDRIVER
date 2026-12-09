@@ -17,12 +17,12 @@ static int replay__chase_choosefunc(void);
 /* 0x1CEE68: title, Load Film Replays, Play Chase 1..4, terminator. */
 static FE_TEXT replay_textitems[7] =
 {
-	{  40, 150, 0, 0, 0, 0, "Car Chases:",    { 255, 255, 255, 255 } },
-	{ 320, 190, 0, 2, 0, 0, "Load Film Replays", { 255, 255, 255, 255 } },
-	{ 320, 228, 0, 2, 0, 0, "Play Chase 1",     { 255, 255, 255, 255 } },
-	{ 320, 266, 0, 2, 0, 0, "Play Chase 2",     { 255, 255, 255, 255 } },
-	{ 320, 304, 0, 2, 0, 0, "Play Chase 3",     { 255, 255, 255, 255 } },
-	{ 320, 342, 0, 2, 0, 0, "Play Chase 4",     { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL,    { 255, 255, 255, 255 } },
+	{ 320, 190, 0, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 320, 228, 0, 2, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 320, 266, 0, 2, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 320, 304, 0, 2, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 320, 342, 0, 2, 0, 0, NULL,     { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,            { 255, 255, 255, 255 } },
 };
 
@@ -40,6 +40,18 @@ static FE_BUTTON replay_menufunc[5] =
 int replay_selection;
 int replay_prev_selection = -1;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupReplay(void)
+{
+	replay_textitems[0].text = gLanguageStrings[GTXT_CarChasesTitle];
+	replay_textitems[1].text = gLanguageStrings[GTXT_LoadFilmReplays];
+	replay_textitems[2].text = gLanguageStrings[GTXT_PlayChase1];
+	replay_textitems[3].text = gLanguageStrings[GTXT_PlayChase2];
+	replay_textitems[4].text = gLanguageStrings[GTXT_PlayChase3];
+	replay_textitems[5].text = gLanguageStrings[GTXT_PlayChase4];
+}
+
 // [0x1C8D08] [D]
 // NOTE: frontend (pc): runs the Car Chases menu.
 int SelectReplay(void)
@@ -48,6 +60,7 @@ int SelectReplay(void)
 
 	replay_selection = 0;
 	FESetMenu(replay_menufunc, 5, 0);
+	SetupReplay();
 	FEOpenCloseScreen(0, replay_textitems, 1);
 	for ( ;; )
 	{
@@ -122,7 +135,7 @@ int LoadReplayFromMemCard(void)
 	int slot;
 
 	gCardLoadOk = 0;
-	slot = FE_SelectLoadSlot(SAVE_KIND_REPLAY, "Load Replay");
+	slot = FE_SelectLoadSlot(SAVE_KIND_REPLAY, gLanguageStrings[GTXT_LoadReplay]);
 
 	if ( slot >= 0 && Saves_LoadReplay(slot, replay_buffer, REPLAY_SAVE_SIZE) )
 	{

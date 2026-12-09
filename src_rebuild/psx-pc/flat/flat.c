@@ -97,7 +97,7 @@ int DoFlat(MLADDER_ROOM_PSX *room)
 	motel_camera_option = 0;
 	SetMotelCameraIndex(5);
 	motel_camera_option = 0;
-	motel_textitems[0].text = gLangBuffer[163];
+	motel_textitems[0].text = gLanguageStrings[GTXT_SaveGame];
 	GetTextureDetails("LEFTARRO", &motel_left_arrow_texture);
 	GetTextureDetails("RIGHTARR", &motel_right_arrow_texture);
 	motel_result = -1;
@@ -162,7 +162,7 @@ int DoFlat(MLADDER_ROOM_PSX *room)
 	motel_camera_option = 0;
 	SetMotelCameraIndex(5);
 	motel_camera_option = 0;
-	motel_textitems[0].text = gLangBuffer[163];
+	motel_textitems[0].text = gLanguageStrings[GTXT_SaveGame];
 	GetTextureDetails("LEFTARRO", &motel_left_arrow_texture);
 	GetTextureDetails("RIGHTARR", &motel_right_arrow_texture);
 	motel_result = -1;
@@ -215,7 +215,6 @@ int DoFlat(MLADDER_ROOM_PSX *room)
 }
 
 // [0x1C9298] [D]
-// Language strings: 159 quit, 160 take a drive, 161 options, 162 new job, 163 save game.
 void FadeInOptionName(void)
 {
 	char *label;
@@ -223,19 +222,19 @@ void FadeInOptionName(void)
 	switch ( motel_camera_option )
 	{
 		case 0:
-			label = gLangBuffer[163];
+			label = gLanguageStrings[GTXT_SaveGame];
 			break;
 		case 1:
-			label = gLangBuffer[159];
+			label = gLanguageStrings[GTXT_QuitBackToTitleScreen];
 			break;
 		case 2:
-			label = gLangBuffer[160];
+			label = gLanguageStrings[GTXT_TakeADrive];
 			break;
 		case 3:
-			label = gLangBuffer[161];
+			label = gLanguageStrings[GTXT_Options];
 			break;
 		case 4:
-			label = gLangBuffer[162];
+			label = gLanguageStrings[GTXT_GetANewJob];
 			break;
 		default:
 			label = NULL;	/* the original keeps the old text but still fades */

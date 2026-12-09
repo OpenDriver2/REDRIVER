@@ -295,7 +295,7 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 		saved[i] = Saves_Check(kind, i, names[i]);
 
 		if (!saved[i])
-			strcpy(names[i], "Empty");
+			snprintf(names[i], sizeof(names[i]), "%s", gLanguageStrings[GTXT_Empty]);
 	}
 
 	selection = 0;
@@ -317,7 +317,7 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 			// which cannot type, saves on cross with "Game n" / "Replay n" for an empty name
 			if ((paddp & 0x40) != 0 && length == 0)
 			{
-				length = sprintf(names[selection], "%s %d", kind == SAVE_KIND_GAME ? "Game" : "Replay", selection + 1);
+				length = snprintf(names[selection], SAVE_NAME_TYPED + 1, "%.12s %d", kind == SAVE_KIND_GAME ? gLanguageStrings[GTXT_Game] : gLanguageStrings[GTXT_Replay], selection + 1);
 			}
 
 			if ((ch == INPUT_CHAR_RETURN || (paddp & 0x40) != 0) && length > 0)
@@ -332,7 +332,7 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 				Input_SetTextMode(0);
 
 				if (!saved[selection])
-					strcpy(names[selection], "Empty");
+					snprintf(names[selection], sizeof(names[selection]), "%s", gLanguageStrings[GTXT_Empty]);
 			}
 			else if (ch == INPUT_CHAR_ESCAPE || (paddp & 0x10) != 0)
 			{
@@ -345,7 +345,7 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 					saved[i] = Saves_Check(kind, i, names[i]);
 
 					if (!saved[i])
-						strcpy(names[i], "Empty");
+						snprintf(names[i], sizeof(names[i]), "%s", gLanguageStrings[GTXT_Empty]);
 				}
 			}
 			else if (ch == INPUT_CHAR_BACKSPACE)
@@ -391,7 +391,7 @@ int Saves_SelectSaveSlot(int kind, const void *data, int size, void (*frame_star
 		D2_SetHud(D2_HUD_CENTRE);
 
 		SetTextColour(255, 255, 255);
-		PrintStringCentred(kind == SAVE_KIND_GAME ? "Save Game" : "Save Replay", SLOTS_TITLE_Y);
+		PrintStringCentred(kind == SAVE_KIND_GAME ? gLanguageStrings[GTXT_SaveGame] : gLanguageStrings[GTXT_SaveReplay], SLOTS_TITLE_Y);
 
 		for (i = 0; i < SAVE_SLOTS; i++)
 		{

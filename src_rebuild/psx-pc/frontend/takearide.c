@@ -35,7 +35,7 @@ FE_POLY cityselect_polyitems[2] =
 
 FE_TEXT cityselect_textitems[6] =
 {
-	{  40, 150, 0, 0, 0, 0, "Choose your city:", { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  26, 210, 0, 0, 0, 0, NULL,            { 255, 255, 255, 255 } },
 	{  26, 250, 0, 0, 0, 0, NULL,            { 255, 255, 255, 255 } },
 	{  26, 290, 0, 0, 0, 0, NULL,            { 255, 255, 255, 255 } },
@@ -54,8 +54,8 @@ static FE_BUTTON cityselect_menufunc[4] =
 
 /* 0x1CE088..0x1CE0BC. */
 static int cityselect_selection;
-static char *cityselect_titles[5] = { "Quick Race:", "Quick Chase:", "Take A Ride:", "Survival:", "Carnage:" };	/* [A] Carnage */
-char *cityselect_citynames[4] = { "Miami", "San Francisco", "Los Angeles", "New York" };
+static int cityselect_titles[5] = { GTXT_QuickRaceTitle, GTXT_QuickChaseTitle, GTXT_TakeARideTitle, GTXT_SurvivalTitle, GTXT_CarnageTitle };	/* [A] Carnage */
+int cityselect_citynames[4] = { GTXT_Miami, GTXT_SanFrancisco, GTXT_LosAngeles, GTXT_NewYork };
 static char *cityselect_picnames[4] = { "MIAMI", "SF2", "LA2", "NY2" };
 static int cityselect_pic_y[4] = { 182, 168, 194, 156 };
 
@@ -74,9 +74,9 @@ int SelectCity(void)
 	cityselect_state = 0;
 	cityselect_selection = 0;
 	FESetMenu(cityselect_menufunc, 4, 0);
-	cityselect_textitems[0].text = cityselect_titles[gCityMenuTitle];
+	cityselect_textitems[0].text = gLanguageStrings[cityselect_titles[gCityMenuTitle]];
 	for ( i = 0; i < 4; ++i )
-		cityselect_textitems[i + 1].text = cityselect_citynames[i];
+		cityselect_textitems[i + 1].text = gLanguageStrings[cityselect_citynames[i]];
 	if ( gNumCitiesOpen < 4 )
 	{
 		for ( i = gNumCitiesOpen + 1; i <= 4; ++i )

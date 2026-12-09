@@ -67,8 +67,8 @@ static FE_TEXT highscore_textitems[27] =
 	{ 230, 380, 2, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },	/* [21] */
 	{ 329, 380, 2, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },	/* [22] */
 	{ 610, 380, 2, 1, 0, 0, NULL,          { 255, 255, 255, 255 } },	/* [23] */
-	{  20, 350, 2, 0, 0, 0, "Left: previous", { 255, 255, 255, 255 } },	/* [24] */
-	{  40, 380, 2, 0, 0, 0, "Right: next",    { 255, 255, 255, 255 } },	/* [25] */
+	{  20, 350, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },	/* [24] */
+	{  40, 380, 2, 0, 0, 0, NULL,    { 255, 255, 255, 255 } },	/* [25] */
 	{  -1,  -1, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },	/* [26] */
 };
 
@@ -82,7 +82,7 @@ static FE_BUTTON highscore_menuitems[2] =
 
 int highscore_selection;
 int highscore_index;
-static char *highscore_table_names[5] = { "TRAILBLAZER", "CHECKPOINT", "SURVIVAL", "DIRT TRACK", "CARNAGE" };	/* [A] Carnage */
+static int highscore_table_names[5] = { GTXT_TableTrailblazer, GTXT_TableCheckpoint, GTXT_TableSurvival, GTXT_TableDirtTrack, GTXT_TableCarnage };	/* [A] Carnage */
 
 /* 0x1CEC80: five 9-byte time slots plus a best-lap slot; the initial bytes
    put "1".."5" at the start of each slot. */
@@ -103,10 +103,10 @@ int highscore_type = 17;
    Load Hi-Scores, Save Hi-Scores, terminator. */
 static FE_TEXT hiscoreoptions_textitems[5] =
 {
-	{  40, 150, 0, 0, 0, 0, "Hi-Score Options:",  { 255, 255, 255, 255 } },
-	{ 320, 195, 0, 2, 0, 0, "View Tables",      { 255, 255, 255, 255 } },
-	{ 320, 230, 0, 2, 0, 0, "Load Hi-Scores",    { 255, 255, 255, 255 } },
-	{ 320, 265, 0, 2, 0, 0, "Save Hi-Scores",  { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL,  { 255, 255, 255, 255 } },
+	{ 320, 195, 0, 2, 0, 0, NULL,      { 255, 255, 255, 255 } },
+	{ 320, 230, 0, 2, 0, 0, NULL,    { 255, 255, 255, 255 } },
+	{ 320, 265, 0, 2, 0, 0, NULL,  { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,             { 255, 255, 255, 255 } },
 };
 
@@ -225,6 +225,9 @@ void SetOptionsHighScore(void)
 	int max;
 	int i;
 
+	highscore_textitems[24].text = gLanguageStrings[GTXT_LeftPrevious];
+	highscore_textitems[25].text = gLanguageStrings[GTXT_RightNext];
+
 	switch ( highscore_type )
 	{
 		case 18:
@@ -254,22 +257,22 @@ void SetOptionsHighScore(void)
 	if ( kind >= 2 )
 	{
 		if ( kind == 2 || kind == 4 )	/* [A] Carnage */
-			sprintf(buffer, "%s", cityselect_citynames[highscore_index]);
+			sprintf(buffer, "%s", gLanguageStrings[cityselect_citynames[highscore_index]]);
 		else
 			sprintf(buffer, "%d", highscore_index + 1);
 	}
 	else
 	{
-		sprintf(buffer, "%s %d", cityselect_citynames[highscore_index >> 1], (highscore_index & 1) + 1);
+		sprintf(buffer, "%s %d", gLanguageStrings[cityselect_citynames[highscore_index >> 1]], (highscore_index & 1) + 1);
 	}
-	sprintf(highscore_caption, "%s %s: ", highscore_table_names[kind], buffer);
+	sprintf(highscore_caption, "%s %s: ", gLanguageStrings[highscore_table_names[kind]], buffer);
 	highscore_textitems[0].text = highscore_caption;
 	highscore_table = GetHighScoreTable(highscore_type, highscore_index);
 	for ( i = 0; i < 5; ++i )
 	{
 		if ( highscore_type == 17 )
 		{
-			sprintf(highscore_names[i], "%d flags", highscore_table[i].score >> 25);
+			snprintf(highscore_names[i], sizeof(highscore_names[i]), "%d %s", highscore_table[i].score >> 25, gLanguageStrings[GTXT_NumFlags]);
 			FormatTimeString(&highscore_times[i * 9], highscore_table[i].score & 0x1FFFFFF, 1);
 		}
 		else if ( highscore_type == GT_CARNAGE )	/* [A] */
@@ -292,7 +295,7 @@ void SetOptionsHighScore(void)
 	if ( highscore_type == 22 )
 	{
 		FormatTimeString(&highscore_times[45], highscore_table[5].score, 1);
-		highscore_textitems[21].text = "Best Lap:";
+		highscore_textitems[21].text = gLanguageStrings[GTXT_BestLap];
 		highscore_textitems[22].text = highscore_table[5].name;
 		highscore_textitems[23].text = &highscore_times[45];
 	}
@@ -304,6 +307,16 @@ void SetOptionsHighScore(void)
 	}
 }
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupHiScoreOptions(void)
+{
+	hiscoreoptions_textitems[0].text = gLanguageStrings[GTXT_HiScoreOptionsTitle];
+	hiscoreoptions_textitems[1].text = gLanguageStrings[GTXT_ViewTables];
+	hiscoreoptions_textitems[2].text = gLanguageStrings[GTXT_LoadHiScores];
+	hiscoreoptions_textitems[3].text = gLanguageStrings[GTXT_SaveHiScores];
+}
+
 // [0x1C7CA8] [D]
 // NOTE: frontend (guess): runs the Hi-Score Options menu (View Tables / Load
 // Hi-Scores / Save Hi-Scores); no PC counterpart.
@@ -313,6 +326,7 @@ int SelectHiScoreOptions(void)
 
 	hiscoreoptions_selection = 0;
 	FESetMenu(hiscoreoptions_menufunc, 3, 0);
+	SetupHiScoreOptions();
 	FEOpenCloseScreen(0, hiscoreoptions_textitems, 1);
 	for ( ;; )
 	{

@@ -85,7 +85,6 @@ void InitFlat(void)
 	fontclutpos.h = 1;
 	LoadFont();
 	SetTextColour(0, 0, 0);
-	InitStringLanguage();
 	PrepareXA();
 	answerphone_initialized = 0;
 	InitAnswerphoneMessages();

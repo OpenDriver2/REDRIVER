@@ -18,11 +18,11 @@
 // settings of frontend/pcoptions.c (options__control_choosefunc, options__centerscreen_choosefunc).
 FE_TEXT options_textitems[6] =
 {
-	{  40, 150, 0, 0, 0, 0, "Options:",      { 255, 255, 255, 255 } },
-	{ 200, 200, 0, 0, 0, 0, "Sound",        { 255, 255, 255, 255 } },
-	{ 200, 240, 0, 0, 0, 0, "Gameplay",     { 255, 255, 255, 255 } },
-	{ 200, 280, 0, 0, 0, 0, "Controls",     { 255, 255, 255, 255 } },
-	{ 200, 320, 0, 0, 0, 0, "Detail",       { 255, 255, 255, 255 } },
+	{  40, 150, 0, 0, 0, 0, NULL,      { 255, 255, 255, 255 } },
+	{ 200, 200, 0, 0, 0, 0, NULL,        { 255, 255, 255, 255 } },
+	{ 200, 240, 0, 0, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 200, 280, 0, 0, 0, 0, NULL,     { 255, 255, 255, 255 } },
+	{ 200, 320, 0, 0, 0, 0, NULL,       { 255, 255, 255, 255 } },
 	{  -1,  -1, 0, 0, 0, 0, NULL,          { 255, 255, 255, 255 } },
 };
 
@@ -39,6 +39,17 @@ static FE_BUTTON options_menufunc[4] =
 /* 0x1CDF88: NOTE: invented name (IDA "options.selection"). */
 static int options_selection = 0;
 
+// [A]
+// The texts of the menu, filled when it opens as on the PC.
+static void SetupOptions(void)
+{
+	options_textitems[0].text = gLanguageStrings[GTXT_OptionsTitle];
+	options_textitems[1].text = gLanguageStrings[GTXT_Sound];
+	options_textitems[2].text = gLanguageStrings[GTXT_Gameplay];
+	options_textitems[3].text = gLanguageStrings[GTXT_Controls];
+	options_textitems[4].text = gLanguageStrings[GTXT_Detail];
+}
+
 /* [0x1C3530] [D] */
 int SelectOptions(void)
 {
@@ -46,6 +57,7 @@ int SelectOptions(void)
 
 	options_selection = 0;
 	FESetMenu(options_menufunc, 2, 0);
+	SetupOptions();
 	FEOpenCloseScreen(0, options_textitems, 1);
 	for (;;)
 	{

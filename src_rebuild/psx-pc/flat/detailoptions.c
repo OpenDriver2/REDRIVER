@@ -93,35 +93,35 @@ static FE_BUTTON moteldetail_buttons[15] =
 static int moteldetail_tyretracks = 0;
 static int moteldetail_indices[16] =
 {
-	107, 106, 107, 104, 105,
+	GTXT_Off, GTXT_On, GTXT_Off, GTXT_Flat, GTXT_Full,	/* [A] 107, 106, 107, 104, 105 of DATA\LANG.ENG */
 	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11,
 };
 
 // [0x1CD0F8] [D]
-// NOTE: frontend (guess): fills the motel Detail menu labels (gLangBuffer
-// 92..103) and On/Off values; no loop for this menu was found, likely unused
+// NOTE: frontend (guess): fills the motel Detail menu labels
+// and On/Off values; no loop for this menu was found, likely unused
 // (PC DoMotelDetailOptions).
 void SetOptionsMotelDetail(void)
 {
-	char *off_label = gLangBuffer[moteldetail_indices[0]];	// Off
+	char *off_label = gLanguageStrings[moteldetail_indices[0]];	// Off
 
-	moteldetail_textitems[0].text = gLangBuffer[92];	// Detail:
-	moteldetail_textitems[1].text = gLangBuffer[93];	// Shadows
-	moteldetail_textitems[2].text = gLangBuffer[94];	// Smoke
-	moteldetail_textitems[3].text = gLangBuffer[95];	// Leaves
-	moteldetail_textitems[4].text = gLangBuffer[96];	// Rear View Mirror
-	moteldetail_textitems[5].text = gLangBuffer[97];	// Tyre Tracks
-	moteldetail_textitems[6].text = gLangBuffer[98];	// Shiny Cars
-	moteldetail_textitems[7].text = gLangBuffer[99];	// Lens Flare
-	moteldetail_textitems[8].text = gLangBuffer[100];	// Transparent Water
-	moteldetail_textitems[9].text = gLangBuffer[101];	// Overlay Map
-	moteldetail_textitems[10].text = gLangBuffer[102];	// Pedestrian Density
-	moteldetail_textitems[11].text = gLangBuffer[103];	// Viewing Distance
+	moteldetail_textitems[0].text = gLanguageStrings[GTXT_DetailTitle];
+	moteldetail_textitems[1].text = gLanguageStrings[GTXT_Shadows];
+	moteldetail_textitems[2].text = gLanguageStrings[GTXT_Smoke];
+	moteldetail_textitems[3].text = gLanguageStrings[GTXT_Leaves];
+	moteldetail_textitems[4].text = gLanguageStrings[GTXT_RearViewMirror];
+	moteldetail_textitems[5].text = gLanguageStrings[GTXT_TireTracks];
+	moteldetail_textitems[6].text = gLanguageStrings[GTXT_ShinyCars];
+	moteldetail_textitems[7].text = gLanguageStrings[GTXT_LensFlare];
+	moteldetail_textitems[8].text = gLanguageStrings[GTXT_TransparentWater];
+	moteldetail_textitems[9].text = gLanguageStrings[GTXT_OverlayMap];
+	moteldetail_textitems[10].text = gLanguageStrings[GTXT_PedestrianDensity];
+	moteldetail_textitems[11].text = gLanguageStrings[GTXT_ViewingDistance];
 	moteldetail_textitems[12].text = off_label;
 	moteldetail_textitems[13].text = off_label;
 	moteldetail_textitems[14].text = off_label;
 	moteldetail_textitems[15].text = off_label;
-	moteldetail_textitems[16].text = gLangBuffer[moteldetail_indices[moteldetail_tyretracks + 2]];	// Off/Flat/Full
+	moteldetail_textitems[16].text = gLanguageStrings[moteldetail_indices[moteldetail_tyretracks + 2]];	// Off/Flat/Full
 	moteldetail_textitems[17].text = off_label;
 	moteldetail_textitems[18].text = off_label;
 	moteldetail_textitems[19].text = off_label;

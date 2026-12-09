@@ -93,24 +93,24 @@ TARGET_ARROW_MODEL targetArrowModel[4] =
 };
 /* NOTE: [A] psx-pc: the positions of the three tables are those of the PC (DrawGameSpecificOverlays)
    on its 640 x 480 HUD; the Checkpoint ones are centred at x (DrawCheckpointTexts) */
-MISSION_TEXT_PSX CheckpointTexts[2] = { { 550, 10, "Checkpoint" }, { 550, 80, "best: ", 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 */
+MISSION_TEXT_PSX CheckpointTexts[2] = { { 550, 10, GTXT_Checkpoint }, { 550, 80, GTXT_HudBest, 3, (int *)((char *)&mission + 232) } };	/* 0x8C228 */
 /* 0x8C248 */
 MISSION_TEXT_PSX TrailblazerTexts[4] =
 {
-	{ 470, 10, "Flags" },
-	{ 470, 80, "best" },
-	{ 470, 130, "time: ", 3, (int *)((char *)&mission + 232) },
-	{ 470, 105, "flags: ", 0, (int *)((char *)&mission + 244) },
+	{ 470, 10, GTXT_Flags },
+	{ 470, 80, GTXT_HudBestRecord },
+	{ 470, 130, GTXT_HudTime, 3, (int *)((char *)&mission + 232) },
+	{ 470, 105, GTXT_HudFlags, 0, (int *)((char *)&mission + 244) },
 };
 /* 0x8C288 */
 MISSION_TEXT_PSX DirtTrackTexts[6] =
 {
-	{ 470, 10, "Lap" },
-	{ 470, 80, "last: ", 3, (int *)((char *)&mission + 220) },
-	{ 470, 105, "best: ", 3, (int *)((char *)&mission + 236) },
-	{ 16, 55, "Records" },
-	{ 16, 80, "lap: ", 3, (int *)((char *)&mission + 240) },
-	{ 16, 105, "race: ", 3, (int *)((char *)&mission + 232) },
+	{ 470, 10, GTXT_Lap },
+	{ 470, 80, GTXT_HudLast, 3, (int *)((char *)&mission + 220) },
+	{ 470, 105, GTXT_HudBest, 3, (int *)((char *)&mission + 236) },
+	{ 16, 55, GTXT_Records },
+	{ 16, 80, GTXT_HudLap, 3, (int *)((char *)&mission + 240) },
+	{ 16, 105, GTXT_HudRace, 3, (int *)((char *)&mission + 232) },
 };
 /* 0x8C2E8 */
 COLOUR_BAND flagsColour[5] =
@@ -459,15 +459,17 @@ static void DrawCheckpointTexts(void)
 {
 	MISSION_TEXT_PSX *text;
 	char time[16];
-	char string[32];
+	char buffer[64];
+	char *string;
 
 	text = &CheckpointTexts[0];
-	PrintString(text->text, text->x - StringWidth((unsigned char *)text->text) / 2, text->y);
+	string = gLanguageStrings[text->text];
+	PrintString(string, text->x - StringWidth((unsigned char *)string) / 2, text->y);
 
 	text = &CheckpointTexts[1];
 	FormatTimeString(time, *text->value, 1);
-	sprintf(string, "%s%s", text->text, time);
-	PrintString(string, text->x - StringWidth((unsigned char *)string) / 2, text->y);
+	snprintf(buffer, sizeof(buffer), "%s %s", gLanguageStrings[text->text], time);
+	PrintString(buffer, text->x - StringWidth((unsigned char *)buffer) / 2, text->y);
 }
 
 // [0x6AF48] [D] [A]
@@ -515,7 +517,7 @@ int DrawTimer(int *counts, short x, short y)
 void DrawMission(MISSION_PSX *pMission)
 {
 	DMSVariable *var;
-	char buffer[16];
+	char buffer[32];
 	char *message;
 	int message_var;
 	int timer;
@@ -542,15 +544,16 @@ void DrawMission(MISSION_PSX *pMission)
 			DrawCountOfTotal(pMission->lap_count, pMission->num_laps, 550, 30);
 			break;
 		case GT_SURVIVAL:
-			textX = PrintString("Best: ", 470, 10);
+			textX = PrintString(gLanguageStrings[GTXT_HudSurvivalBest], 470, 10);
+			textX = PrintString(" ", textX, 10);
 			FormatTimeString(buffer, pMission->record_time, 1);
 			PrintString(buffer, textX, 10);
 			break;
 		case GT_CARNAGE:	/* [A] */
-			PrintStringRightAligned("damage:", 535, 80);
+			PrintStringRightAligned(gLanguageStrings[GTXT_HudDamage], 535, 80);
 			D2_SetHud(D2_HUD_LEFT);
-			PrintString("Records", 16, 55);
-			PrintString("damage:", 16, 80);
+			PrintString(gLanguageStrings[GTXT_Records], 16, 55);
+			PrintString(gLanguageStrings[GTXT_HudDamage], 16, 80);
 			if (pMission->record_time != 0)
 				sprintf(buffer, "%d", pMission->record_time);
 			else
@@ -574,7 +577,7 @@ void DrawMission(MISSION_PSX *pMission)
 
 	if (pMission->bonus_timer != 0)
 	{
-		sprintf(buffer, "+%d sec", pMission->bonus_seconds);
+		snprintf(buffer, sizeof(buffer), "+%d %s", pMission->bonus_seconds, gLanguageStrings[GTXT_HudSec]);
 		PrintStringCentred(buffer, 80);
 	}
 
@@ -655,8 +658,8 @@ void DrawMission(MISSION_PSX *pMission)
 
 		message = (char *)var->data;
 
-		if (message == NULL)
-			message = var->default_str;
+		if (message == NULL && var->default_val != MTXT_None)
+			message = gMissionStrings[var->default_val];
 
 		if (message != NULL && pauseflag == 0)
 			PrintStringCentred(message, 240);

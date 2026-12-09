@@ -38,6 +38,7 @@ project "DriverPSXPC"
 		"psx-pc/**.cpp",					-- eax/alstream.cpp, the music stream (stage 5)
 		"psx-pc/**.h",
 		"psx-pc/driver.rc",				-- the icon of Driver.exe
+		"psx-pc/LANG/*",					-- the texts, copied next to the exe (game/pres.c)
 		"dependency/glad/src/glad.c",		-- the OpenGL loader of D3DGlide/glide_gl.c (stage 4)
 		"dependency/stb/stb_vorbis.c",		-- the Ogg files of eax/alstream.cpp (stage 5)
 	}
@@ -72,3 +73,13 @@ project "DriverPSXPC"
 			'{COPYFILE} "' .. path.translate(path.getabsolute(dll)) .. '" "%{cfg.buildtarget.directory}"',
 		}
 	end
+
+	filter "files:psx-pc/LANG/*"
+		buildmessage "%{file.name}"
+		buildcommands {
+			'{MKDIR} "%{cfg.buildtarget.directory}/LANG"',
+			'{COPYFILE} "%{file.abspath}" "%{cfg.buildtarget.directory}/LANG/%{file.name}"',
+		}
+		buildoutputs { "%{cfg.buildtarget.directory}/LANG/%{file.name}" }
+
+	filter {}
