@@ -30,6 +30,7 @@ int main(int argc, char **argv)
 	const char *dataFolderStr;
 	int len;
 	int filter;
+	int fullscreen = 0;		/* [A] [render] fullscreen */
 	float farClip;
 	int i;
 
@@ -110,6 +111,7 @@ int main(int argc, char **argv)
 	{
 		ini_sget(config, "render", "windowWidth", "%d", &display_width);
 		ini_sget(config, "render", "windowHeight", "%d", &display_height);
+		ini_sget(config, "render", "fullscreen", "%d", &fullscreen);	/* [A] saved with the window */
 		ini_sget(config, "render", "bilinearFiltering", "%d", &filter);
 		ini_sget(config, "render", "drawDistance", "%f", &farClip);
 		ini_sget(config, "render", "rearViewMirror", "%d", &gDoRearViewMirror);
@@ -164,6 +166,13 @@ int main(int argc, char **argv)
 		display_width = 1280;
 		display_height = 960;
 	}
+
+	// [A] the framed window has this size (shell.c InitWindow, kept in the config on exit); the game
+	// display follows the window (FollowWindowSize), wider than 4:3 the view widens and the HUD goes
+	// to the sides
+	gWindowWidth = display_width;
+	gWindowHeight = display_height;
+	gWindowed = fullscreen == 0;
 	InitTextureStore();
 
 	if (InitWindow() && InitDisplay(2))

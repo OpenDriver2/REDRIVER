@@ -48,6 +48,7 @@
 #define ATTRIB_POSITION	0
 #define ATTRIB_COLOUR	1
 #define ATTRIB_TEXCOORD	2
+#define ATTRIB_LAMP		3
 
 // what the texture stage does, the values of u_mode
 #define MODE_DIFFUSE	0		// D3DTOP_DISABLE
@@ -74,7 +75,25 @@ typedef struct GLVERTEX
 	unsigned char a;
 	float u;
 	float v;
+	float lx;					// [A] OPENDRIVER_PIXEL_LIGHTS: the point in camera space (FillLampVertex)
+	float ly;
+	float lz;
+	float lit;					// 1 the lamps light it, 0 not
 } GLVERTEX;
+
+// [A] the lamps of object.c (AddLamp), in camera space
+extern int num_lamps;
+extern GAMELAMP lamps[MAX_LAMPS];
+
+// [A] the falloff of a lamp in the shader, x = d^2 / r^2 up to 1, as in AddLampLight (polydraw.c)
+#define LAMP_STR2(x)	#x
+#define LAMP_STR(x)		LAMP_STR2(x)
+
+#ifdef OPENDRIVER_SMOOTH_LAMPS
+#define LAMP_FALLOFF	"		x = (1.0 - x * x) * (1.0 - x * x) / (1.0 + " LAMP_STR(LAMP_INV_SQUARE) " * x);\n"
+#else
+#define LAMP_FALLOFF	"		x = 1.0 - x;\n"
+#endif
 
 // D3D has its pixel centres on whole numbers, OpenGL half way between them. A little less than 0.5:
 // a vertex exactly on a pixel centre is a tie that D3D gives to the pixel, and OpenGL may not.
@@ -83,8 +102,10 @@ static const char *vertex_shader =
 	"in vec4 a_position;\n"
 	"in vec4 a_colour;\n"
 	"in vec2 a_texcoord;\n"
+	"in vec4 a_lamp;\n"
 	"out vec4 v_colour;\n"
 	"out vec2 v_texcoord;\n"
+	"out vec4 v_lamp;\n"
 	"uniform vec2 u_scale;\n"
 	"uniform float u_flip;\n"
 	"void main()\n"
@@ -95,12 +116,14 @@ static const char *vertex_shader =
 	"	gl_Position = vec4(xy * w, (a_position.z * 2.0 - 1.0) * w, w);\n"
 	"	v_colour = a_colour;\n"
 	"	v_texcoord = a_texcoord;\n"
+	"	v_lamp = a_lamp;\n"
 	"}\n";
 
 static const char *fragment_shader =
 	"#version 140\n"
 	"in vec4 v_colour;\n"
 	"in vec2 v_texcoord;\n"
+	"in vec4 v_lamp;\n"
 	"out vec4 o_colour;\n"
 	"uniform sampler2D u_texture;\n"
 	"uniform int u_mode;\n"
@@ -117,6 +140,9 @@ static const char *fragment_shader =
 	"uniform int u_coverage;\n"
 	// [A] psx-pc: the bright vertex colours (gl_SetBrightColours)
 	"uniform float u_colour_scale;\n"
+	"uniform int u_lamp_count;\n"
+	"uniform vec4 u_lamp_position[" LAMP_STR(MAX_LAMPS) "];\n"
+	"uniform vec3 u_lamp_colour[" LAMP_STR(MAX_LAMPS) "];\n"
 	// a 4x4 Bayer matrix: the order the pixels go in as the polygon fades out
 	"const float bayer[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);\n"
 	// the inverse of guFogTableIndexToW, between the entries as well: four to each power of two
@@ -127,6 +153,26 @@ static const char *fragment_shader =
 	"	int i0 = int(i);\n"
 	"	return mix(u_fog_table[i0], u_fog_table[min(i0 + 1, 63)], i - float(i0));\n"
 	"}\n"
+	// [A] OPENDRIVER_PIXEL_LIGHTS: the colour plus the light of the lamps at this point, as
+	// AddLampLight does per vertex. u_lamp_position: xyz in camera space, w 1 / range^2.
+	// psx-pc: with the bright colours (the night textures of LA: lamps_on_night_textures) the
+	// colour is stored divided by u_colour_scale and the light larger by it, of an untextured
+	// polygon by its colour too: in the stored units that is the light, the untextured times
+	// the colour times u_colour_scale, up to 1.
+	"vec3 LampLight(vec3 colour)\n"
+	"{\n"
+	"	vec3 light = vec3(0.0);\n"
+	"	for (int i = 0; i < u_lamp_count; i++)\n"
+	"	{\n"
+	"		vec3 d = u_lamp_position[i].xyz - v_lamp.xyz;\n"
+	"		float x = min(dot(d, d) * u_lamp_position[i].w, 1.0);\n"
+	LAMP_FALLOFF
+	"		light += x * u_lamp_colour[i];\n"
+	"	}\n"
+	"	if (u_colour_scale > 1.0 && u_mode == 0)\n"
+	"		light *= colour * u_colour_scale;\n"
+	"	return min(colour + light * v_lamp.w, 1.0);\n"
+	"}\n"
 	"void main()\n"
 	"{\n"
 	// [A] psx-pc: the far fade of the PC
@@ -136,11 +182,14 @@ static const char *fragment_shader =
 	"		if ((u_fade_scale / gl_FragCoord.w - u_fade_start) / u_fade_range >= (bayer[p.y * 4 + p.x] + 0.5) / 16.0)\n"
 	"			discard;\n"
 	"	}\n"
-	"	vec4 colour = v_colour;\n"
+	"	vec4 diffuse = v_colour;\n"
+	"	if (v_lamp.w > 0.0)\n"
+	"		diffuse.rgb = LampLight(diffuse.rgb);\n"
+	"	vec4 colour = diffuse;\n"
 	"	if (u_mode == 1)\n"
-	"		colour = texture(u_texture, v_texcoord) * vec4(v_colour.rgb, 1.0);\n"
+	"		colour = texture(u_texture, v_texcoord) * vec4(diffuse.rgb, 1.0);\n"
 	"	else if (u_mode == 2)\n"
-	"		colour = vec4(v_colour.rgb * v_colour.rgb, texture(u_texture, v_texcoord).a);\n"
+	"		colour = vec4(diffuse.rgb * diffuse.rgb, texture(u_texture, v_texcoord).a);\n"
 	"	colour.rgb *= u_colour_scale;\n"
 	"	if (u_coverage != 0 && u_mode == 1)\n"
 	"	{\n"
@@ -234,6 +283,12 @@ static GLint gl_uniform_fade_cell;
 static GLint gl_uniform_coverage;		// [A] psx-pc: gl_SetCoverage
 static int gl_coverage;
 static GLint gl_uniform_colour_scale;	// [A] psx-pc: gl_SetBrightColours
+static GLint gl_uniform_lamp_count;
+static GLint gl_uniform_lamp_position;
+static GLint gl_uniform_lamp_colour;
+static int gl_lamp_count;		// [A] the lamps given to the shader (SyncLamps), -1 none yet
+static float gl_lamp_position[MAX_LAMPS][4];
+static float gl_lamp_colour[MAX_LAMPS][3];
 static int gl_bright_colours;
 static int gl_subtract;				// [A] psx-pc: gl_SetSubtract
 static int gl_shader_mode;
@@ -346,6 +401,7 @@ static int CreateProgram(void)
 	glBindAttribLocation(gl_program, ATTRIB_POSITION, "a_position");
 	glBindAttribLocation(gl_program, ATTRIB_COLOUR, "a_colour");
 	glBindAttribLocation(gl_program, ATTRIB_TEXCOORD, "a_texcoord");
+	glBindAttribLocation(gl_program, ATTRIB_LAMP, "a_lamp");
 
 	glLinkProgram(gl_program);
 
@@ -378,6 +434,11 @@ static int CreateProgram(void)
 	gl_uniform_fade_start = glGetUniformLocation(gl_program, "u_fade_start");
 	gl_uniform_fade_range = glGetUniformLocation(gl_program, "u_fade_range");
 	gl_uniform_fade_cell = glGetUniformLocation(gl_program, "u_fade_cell");
+	gl_uniform_lamp_count = glGetUniformLocation(gl_program, "u_lamp_count");
+	gl_uniform_lamp_position = glGetUniformLocation(gl_program, "u_lamp_position");
+	gl_uniform_lamp_colour = glGetUniformLocation(gl_program, "u_lamp_colour");
+
+	gl_lamp_count = -1;
 
 	// [A] psx-pc: the coverage alpha of the filtered PSX 2D
 	gl_uniform_coverage = glGetUniformLocation(gl_program, "u_coverage");
@@ -479,10 +540,12 @@ static void CreateVertexBuffer(void)
 	glEnableVertexAttribArray(ATTRIB_POSITION);
 	glEnableVertexAttribArray(ATTRIB_COLOUR);
 	glEnableVertexAttribArray(ATTRIB_TEXCOORD);
+	glEnableVertexAttribArray(ATTRIB_LAMP);
 
 	glVertexAttribPointer(ATTRIB_POSITION, 4, GL_FLOAT, GL_FALSE, sizeof(GLVERTEX), (void *)offsetof(GLVERTEX, x));
 	glVertexAttribPointer(ATTRIB_COLOUR, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GLVERTEX), (void *)offsetof(GLVERTEX, r));
 	glVertexAttribPointer(ATTRIB_TEXCOORD, 2, GL_FLOAT, GL_FALSE, sizeof(GLVERTEX), (void *)offsetof(GLVERTEX, u));
+	glVertexAttribPointer(ATTRIB_LAMP, 4, GL_FLOAT, GL_FALSE, sizeof(GLVERTEX), (void *)offsetof(GLVERTEX, lx));
 }
 
 // As SetupRenderStates. The last_ values go too: unlike the device's state they would outlive the
@@ -539,6 +602,7 @@ static void FX_CALL gl_SstWinClose(void);
 static void FX_CALL gl_BufferClear(GrColor_t color, GrAlpha_t alpha, FxU16 depth);
 static void FX_CALL gl_BufferSwap(int swap_interval);
 static void FlushBatchedPrims(void);
+static void UpdateFog(void);
 
 // [A] psx-pc: as on the PC
 // What oow and x, y scale by, as ResetViewport has it
@@ -811,6 +875,72 @@ static void FX_CALL gl_BufferSwap(int swap_interval)
 	gl_back ^= 1;
 
 	glBindFramebuffer(GL_FRAMEBUFFER, gl_framebuffer[gl_back]);
+}
+
+// [A]
+// Gives the device another size, for the game display that follows the window (game6.4g). Only the
+// frame buffers and the LFB copy are made again, the textures and the state stay with the context.
+// Both buffers start black. 0 when it fails, the old size stays then.
+// NOTE: [A] psx-pc: also the scissor of the whole buffer and the fog scale, which go by the size
+int gl_ResizeDevice(int width, int height)
+{
+	void *lfb;
+	int i;
+
+	if (!gl_active || gl_lfb_locked)
+		return 0;
+
+	if (width == gl_width && height == gl_height)
+		return 1;
+
+	lfb = malloc(width * height * 4);
+
+	if (lfb == NULL)
+		return 0;
+
+	FlushBatchedPrims();
+
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glDeleteFramebuffers(2, gl_framebuffer);
+	glDeleteTextures(2, gl_colour);
+	glDeleteRenderbuffers(1, &gl_depth);
+
+	free(gl_lfb);
+	gl_lfb = lfb;
+
+	gl_width = width;
+	gl_height = height;
+
+	if (!CreateFramebuffers())
+	{
+		LogError("resize", "no frame buffer");
+		return 0;
+	}
+
+	glBindTexture(GL_TEXTURE_2D, 0);
+
+	glUniform2f(glGetUniformLocation(gl_program, "u_scale"), 2.0f / (float)gl_width, 2.0f / (float)gl_height);
+
+	glViewport(0, 0, gl_width, gl_height);
+
+	gl_scissor[0] = 0;
+	gl_scissor[1] = 0;
+	gl_scissor[2] = gl_width;
+	gl_scissor[3] = gl_height;
+	glScissor(0, 0, gl_width, gl_height);
+
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+
+	for (i = 1; i >= 0; i--)
+	{
+		glBindFramebuffer(GL_FRAMEBUFFER, gl_framebuffer[i]);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+
+	UpdateFarFade();
+	UpdateFog();
+
+	return 1;
 }
 
 // Shows the last swapped frame again, at the size the window has now. The game may be anywhere in
@@ -1782,6 +1912,29 @@ void gl_SetBrightColours(int on)
 //------------------------------------------------------------------------------------------
 // Drawing
 
+// [A]
+// OPENDRIVER_PIXEL_LIGHTS: the point in camera space and whether the lamps light it (the mark of
+// polydraw.c SetLampVertex).
+// NOTE: [A] psx-pc: the point is in the vertex (tmuvtx[1].sow, tow and z), not taken back from the
+// screen position as the PC does
+static void FillLampVertex(const GrVertex *gv, GLVERTEX *dv)
+{
+#ifdef OPENDRIVER_PIXEL_LIGHTS
+	if (gv->tmuvtx[1].oow == PIXEL_LAMP_MARK)
+	{
+		dv->lx = gv->tmuvtx[1].sow;
+		dv->ly = gv->tmuvtx[1].tow;
+		dv->lz = gv->z;
+		dv->lit = 1.0f;
+		return;
+	}
+#endif
+	dv->lx = 0.0f;
+	dv->ly = 0.0f;
+	dv->lz = 0.0f;
+	dv->lit = 0.0f;
+}
+
 // All but z. The colour goes through one int as in MAKE_VERTEX, the alpha is usually 0.
 static void FillVertex(const GrVertex *gv, GLVERTEX *dv)
 {
@@ -1805,6 +1958,8 @@ static void FillVertex(const GrVertex *gv, GLVERTEX *dv)
 	dv->a = (unsigned char)(colour >> 24);
 	dv->u = gv->tmuvtx[0].sow * tscale;
 	dv->v = gv->tmuvtx[0].tow * tscale;
+
+	FillLampVertex(gv, dv);
 }
 
 // [A] what a primitive drawn with a bias towards the eye adds to each vertex's oow (SetBiasOow)
@@ -1915,6 +2070,59 @@ static void DrawVertices(GLenum primitive, const GLVERTEX *v, int count)
 	glDrawArrays(primitive, 0, count);
 }
 
+// [A]
+// OPENDRIVER_PIXEL_LIGHTS: before a triangle the lamps light (the mark of SetLampVertex) is batched,
+// gives the shader the lamps as they are now (AddLamp in object.c, in camera space). When they
+// changed since the last time, the batches go first with the old ones: the rear view mirror
+// inverts the lamps while the main view's polygons still wait.
+static void SyncLamps(const GrVertex *a, const GrVertex *b, const GrVertex *c)
+{
+#ifdef OPENDRIVER_PIXEL_LIGHTS
+	float position[MAX_LAMPS][4];
+	float colour[MAX_LAMPS][3];
+	int count;
+	int i;
+
+	if (a->tmuvtx[1].oow != PIXEL_LAMP_MARK && b->tmuvtx[1].oow != PIXEL_LAMP_MARK && c->tmuvtx[1].oow != PIXEL_LAMP_MARK)
+		return;
+
+	count = num_lamps < MAX_LAMPS ? num_lamps : MAX_LAMPS;
+
+	memset(position, 0, sizeof(position));
+	memset(colour, 0, sizeof(colour));
+
+	for (i = 0; i < count; i++)
+	{
+		position[i][0] = lamps[i].position.vx;
+		position[i][1] = lamps[i].position.vy;
+		position[i][2] = lamps[i].position.vz;
+		position[i][3] = lamps[i].scale;
+
+		colour[i][0] = lamps[i].color.vx / 255.0f;
+		colour[i][1] = lamps[i].color.vy / 255.0f;
+		colour[i][2] = lamps[i].color.vz / 255.0f;
+	}
+
+	if (count == gl_lamp_count && memcmp(position, gl_lamp_position, sizeof(position)) == 0 &&
+		memcmp(colour, gl_lamp_colour, sizeof(colour)) == 0)
+		return;
+
+	FlushBatchedPrims();
+
+	gl_lamp_count = count;
+	memcpy(gl_lamp_position, position, sizeof(position));
+	memcpy(gl_lamp_colour, colour, sizeof(colour));
+
+	glUniform1i(gl_uniform_lamp_count, count);
+
+	if (count)
+	{
+		glUniform4fv(gl_uniform_lamp_position, count, &position[0][0]);
+		glUniform3fv(gl_uniform_lamp_colour, count, &colour[0][0]);
+	}
+#endif
+}
+
 // Draws the triangles batched per texture set (the last one holds untextured ones)
 // NOTE: [A] psx-pc: and the batch of the PSX texture (PSX_TSET), after the texture sets and before
 // the untextured ones, with the image gl_SelectPsxTexture selected
@@ -1999,6 +2207,7 @@ static void FX_CALL gl_DrawLine_Real3D(const GrVertex *v1, const GrVertex *v2)
 }
 
 // A quad as two triangles; nverts is ignored, as on the D3D path
+// NOTE: [A] SyncLamps for OPENDRIVER_PIXEL_LIGHTS (the lamps mark all 4 vertices or none)
 static void FX_CALL gl_DrawPolygonVertexList(int nverts, const GrVertex vlist[])
 {
 	const GrVertex *gv[4];
@@ -2006,6 +2215,8 @@ static void FX_CALL gl_DrawPolygonVertexList(int nverts, const GrVertex vlist[])
 
 	if (gl_active)
 	{
+		SyncLamps(&vlist[0], &vlist[1], &vlist[2]);
+
 		gv[0] = &vlist[0];
 		gv[1] = &vlist[1];
 		gv[2] = &vlist[2];
@@ -2025,12 +2236,15 @@ static void FX_CALL gl_DrawPolygonVertexList(int nverts, const GrVertex vlist[])
 	}
 }
 
+// NOTE: [A] SyncLamps for OPENDRIVER_PIXEL_LIGHTS
 static void FX_CALL gl_DrawPolygonVertexList_Real3D(int nverts, const GrVertex vlist[])
 {
 	GLVERTEX *v;
 
 	if (gl_active)
 	{
+		SyncLamps(&vlist[0], &vlist[1], &vlist[2]);
+
 		v = BatchVertices(6);
 
 		MakeVertexReal3D(&vlist[0], &v[0]);
@@ -2045,6 +2259,7 @@ static void FX_CALL gl_DrawPolygonVertexList_Real3D(int nverts, const GrVertex v
 }
 
 // Also guDrawTriangleWithClip: the clipping is OpenGL's
+// NOTE: [A] SyncLamps for OPENDRIVER_PIXEL_LIGHTS
 static void FX_CALL gl_DrawTriangle(const GrVertex *a, const GrVertex *b, const GrVertex *c)
 {
 	const GrVertex *gv[3];
@@ -2052,6 +2267,8 @@ static void FX_CALL gl_DrawTriangle(const GrVertex *a, const GrVertex *b, const 
 
 	if (gl_active)
 	{
+		SyncLamps(a, b, c);
+
 		gv[0] = a;
 		gv[1] = b;
 		gv[2] = c;
@@ -2066,12 +2283,15 @@ static void FX_CALL gl_DrawTriangle(const GrVertex *a, const GrVertex *b, const 
 }
 
 // gDrawTriangle and gDrawTriangleWithClip
+// NOTE: [A] SyncLamps for OPENDRIVER_PIXEL_LIGHTS
 static void FX_CALL gl_DrawTriangle_Real3D(const GrVertex *a, const GrVertex *b, const GrVertex *c)
 {
 	GLVERTEX *v;
 
 	if (gl_active)
 	{
+		SyncLamps(a, b, c);
+
 		v = BatchVertices(3);
 
 		MakeVertexReal3D(a, &v[0]);

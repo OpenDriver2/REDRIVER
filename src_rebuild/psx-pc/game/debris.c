@@ -3073,6 +3073,9 @@ static int lensflare_sun_pixels;
 // all white (the 116 shorts the count reads on the host).
 // NOTE: [A] psx-pc: no flare where the sun is not drawn (rain, GameLevel 3): the PSX had no white
 // pixels to count there, the sun test only tells that nothing is in front of it.
+// NOTE: [A] psx-pc: wider than 4:3 the sun is tested at the sides of the view too: the screen bounds
+// of the test reach out by wide_aspect (the 512 of the PSX screen are its 4:3 middle, EfxScreenPoint);
+// past the 4:3 bounds the test failed and the flare and the sun's haze went out.
 void DrawLensFlare(void)
 {
 	static char last_attempt_failed;
@@ -3094,6 +3097,7 @@ void DrawLensFlare(void)
 	CVECTOR col;
 	DVECTOR pos;
 	int flarez;
+	int side;
 
 	rect = lensflare_source;
 
@@ -3172,7 +3176,10 @@ void DrawLensFlare(void)
 	rect.x = pos.vx - 8;
 	rect.y = pos.vy - 4;
 
-	if (rect.x >= 0 && rect.y >= 0 && rect.x + 16 < 513 && rect.y + 10 < 241)
+	/* [A] psx-pc: the bounds wider than 4:3, see the NOTE above */
+	side = (int)(PSX_GEOM_OFX * wide_aspect) - PSX_GEOM_OFX;
+
+	if (rect.x >= -side && rect.y >= 0 && rect.x + 16 < 513 + side && rect.y + 10 < 241)
 	{
 		last_attempt_failed = 0;
 
@@ -4159,19 +4166,29 @@ void DisplaySmoke(SMOKE *smoke)
 // NOTE: [A] psx-pc: the PC effects drawing: the TILE is a 2D quad of the effects list
 // (EfxAddPoly, EFX_SCREEN) over the PSX screen at the same OT index; the null POLY_FT3 that the
 // PSX draws before it gives it the additive tpage 0x20.
+// NOTE: [A] psx-pc: wider than 4:3 the tile reaches the sides of the view too (wide_aspect): the 512
+// of the PSX screen are its 4:3 middle (EfxScreenPoint)
 void add_haze(int top_col, int bot_col, short ot_pos)
 {
 	EFX_VERT p[4];
 	int i;
+	int x0;
+	int x1;
 
 	if (top_col < 10 || FastForward != 0)
 		return;
 
 	memset(p, 0, sizeof(p));
 
-	p[1].x = 512;
+	/* [A] psx-pc: see the NOTE above */
+	x0 = PSX_GEOM_OFX - (int)(PSX_GEOM_OFX * wide_aspect) - 1;
+	x1 = 2 * PSX_GEOM_OFX - x0;
+
+	p[0].x = (short)x0;
+	p[1].x = (short)x1;
+	p[2].x = (short)x0;
 	p[2].y = 240;
-	p[3].x = 512;
+	p[3].x = (short)x1;
 	p[3].y = 240;
 
 	for (i = 0; i < 4; i++)

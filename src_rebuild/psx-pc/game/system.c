@@ -489,7 +489,11 @@ static void SaveScreenshot(const char *filename)
 // camera, the channel settings of the frame)
 void SwapDrawBuffers(void)
 {
+	int kept;
+
 	UpdateSound();
+
+	kept = keep_last_frame;
 
 	if (gl_IsActive())
 	{
@@ -510,6 +514,10 @@ void SwapDrawBuffers(void)
 
 	if (gWindow)
 		HandleWinMessages();
+
+	/* [A] psx-pc: the game display takes the size of the window (shell.c) */
+	if (gl_IsActive())
+		FollowWindowSize(kept);
 
 	if (gl_IsActive())
 		StartOfFrame();

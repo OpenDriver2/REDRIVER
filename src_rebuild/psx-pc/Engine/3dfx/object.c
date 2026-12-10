@@ -1085,6 +1085,8 @@ static int LampInPvs(IVECTOR *pos)
 // window is visible, as DrawMap draws the cells there: LampInPvs), the view the float frustum
 // (FrustrumCheckFar, whose do_clipping is put back); camera_position_f and inv_camera_matrix_f
 // are the PC camera_position and inv_camera_matrix
+// NOTE: [A] with OPENDRIVER_SMOOTH_LAMPS the range is LAMP_RANGE_SCALE times larger: the inverse
+// square falloff (AddLampLight) is dim at the original range, the light goes on past it
 void AddLamp(VECTOR4 *pos, int range, int red, int green, int blue)
 {
 	GAMELAMP *lamp;
@@ -1095,6 +1097,10 @@ void AddLamp(VECTOR4 *pos, int range, int red, int green, int blue)
 
 	if (num_lamps == MAX_LAMPS)
 		return;
+
+#ifdef OPENDRIVER_SMOOTH_LAMPS
+	range *= LAMP_RANGE_SCALE;
+#endif
 
 	ipos.vx = (int)pos->vx;
 	ipos.vy = (int)pos->vy;

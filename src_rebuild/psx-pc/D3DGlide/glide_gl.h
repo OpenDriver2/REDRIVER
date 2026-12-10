@@ -13,6 +13,7 @@ int UseGLDevice(void);
 void gl_GetHWSettings(HARDWARE_SETTINGS *settings);
 FxBool gl_LfbLockInfo(GrBuffer_t buffer, LFB_INFO *info);
 void gl_RepaintWindow(void);
+int gl_ResizeDevice(int width, int height);		// [A] game6.4g: the frame buffers at another size
 int gl_StartVideo(int width, int height);		// [A] psx-pc: on the device of the game
 void gl_StopVideo(int keep);
 void gl_ShowVideoFrame(const void *data, int lines, int swap_interval);

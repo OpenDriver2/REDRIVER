@@ -288,6 +288,17 @@ int SaveConfig(void)
 	sprintf(value, "%d", gDoPlayerHeadlight != 0);
 	Config_Set(&cfg, "render", "playerHeadlight", value);
 
+	/* [A] the framed window and full screen (shell.c), as game6.4g keeps them in config.dat */
+	if (gWindowWidth && gWindowHeight)
+	{
+		sprintf(value, "%d", gWindowWidth);
+		Config_Set(&cfg, "render", "windowWidth", value);
+		sprintf(value, "%d", gWindowHeight);
+		Config_Set(&cfg, "render", "windowHeight", value);
+	}
+	sprintf(value, "%d", gWindowed == 0);
+	Config_Set(&cfg, "render", "fullscreen", value);
+
 	for (i = 0; i < CONFIG_SWITCHES; i++)
 	{
 		sprintf(value, "%d", *config_switches[i].value);

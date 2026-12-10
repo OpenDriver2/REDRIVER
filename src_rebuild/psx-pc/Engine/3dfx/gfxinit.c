@@ -293,6 +293,31 @@ int InitDrawingSystem(int fullscreen, int keepViewport)
 	return 1;
 }
 
+// [A]
+// The game display takes the size of the window (FollowWindowSize, shell.c). The device keeps its
+// textures and state, only its buffers change; the view is set up again as ExpandViewport does,
+// the OOZ table too. 0 when the device can't take the size. (game6.4g)
+int ResizeDisplay(int width, int height)
+{
+	if (!gl_ResizeDevice(width, height))
+		return 0;
+
+	display_width = width;
+	display_height = height;
+
+	SetWideAspect();
+
+	true_screen_xmid = (float)display_width / 2.0f;
+	true_screen_ymid = (float)display_height / 2.0f;
+
+	true_screen_scale = 54321.0f;		// forces ResetViewport to recalculate
+
+	ResetViewport(0, 0, VIEWPORT_CLEAR_FULL);
+	viewport_reset = 2;
+
+	return 1;
+}
+
 // [0x4267de] [D] [A]
 // NOTE: [A] psx-pc: the day fog only (gDarkNight and do_fogging are PC game data); StartOfFrame
 // leaves the fog off

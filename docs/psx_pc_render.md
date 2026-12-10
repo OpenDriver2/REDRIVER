@@ -127,6 +127,14 @@ The contracts wave 2 added:
   lump, so every lamp post has its lamp. At dawn and dusk they fade with `NightAmbient` (`SetLampDawnScale`).
 - LA has the night in its textures and `gNight` 0: `LampsOn` is true there, and the lamps brighten the
   textures above their own colours (`lamps_on_night_textures`, `gl_SetBrightColours`).
+- The lamps fall off as the inverse square at twice the range and light each pixel in the shader, as
+  game6.4g (`OPENDRIVER_SMOOTH_LAMPS`, `OPENDRIVER_PIXEL_LIGHTS` in `pc_types.h`): `polydraw.c`
+  `SetLampVertex` puts the camera space point and `PIXEL_LAMP_MARK` into the draw vertex of an opaque
+  polygon, `glide_gl.c` `SyncLamps` gives the shader the lamps. The bright colours of LA go into the shader too.
+- The game display takes the size of the window between frames (`FollowWindowSize`, `ResizeDisplay`,
+  `gl_ResizeDevice`), not after a frame drawn over the last one. Wider than 4:3 the view widens
+  (`wide_aspect`) and the HUD goes to the sides (`D2_SetHud`); the frontend, the loading and splash
+  screens and the videos stay 4:3 in the middle (`D2_OVER_WINDOW_4_3`).
 - The tyre tracks are drawn with the PSX blend B - F (`gl_SetSubtract`): the PC blend does not show on
   the dark roads of LA.
 - The rear view mirror is drawn as on the PC: `DrawRearViewMirror` calls the drawing functions of the main

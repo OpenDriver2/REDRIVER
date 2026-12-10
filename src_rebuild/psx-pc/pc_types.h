@@ -119,7 +119,10 @@ typedef struct DSOUND_CARD_INFO
 
 // lamps.h of the PC engine
 
-#define MAX_LAMPS		20
+// NOTE: [A] psx-pc: 64 (the PC 20): the street lamps fade out towards the distance of the first one
+// there is no room for (game/effects.c AddStreetLamps), and with 20 that was near in the streets full
+// of lamp posts, so the lamps a little away lost their light
+#define MAX_LAMPS		64
 
 // a lamp lighting the models this frame (AddLamp); position in camera space
 typedef struct GAMELAMP
@@ -130,6 +133,25 @@ typedef struct GAMELAMP
 	float sqradius;
 	float scale;			// 1 / sqradius
 } GAMELAMP;
+
+// [A] the lamps (headlights, sirens, street lamps: AddLamp in object.c) reach LAMP_RANGE_SCALE
+// times as far and fall off as the inverse square of the distance, 1 / (1 + LAMP_INV_SQUARE * x),
+// x = d^2 / R^2 with R the new range, times (1 - x^2)^2 to reach 0 at R (AddLampLight in
+// polydraw.c, the shader in glide_gl.c), instead of 1 - d^2 / r^2; comment out for the original
+// falloff and range (as game6.4g dr_globals.h)
+#define OPENDRIVER_SMOOTH_LAMPS
+#define LAMP_RANGE_SCALE	2		// the range of every lamp times this
+#define LAMP_INV_SQUARE		8.0	// 16 / 2^2: half the light at a half of the original range
+
+// [A] the lamps light each pixel in the OpenGL device's shader (glide_gl.c) instead of each vertex
+// (AddLampLight in polydraw.c), with the falloff of OPENDRIVER_SMOOTH_LAMPS; comment out for the
+// light per vertex
+#define OPENDRIVER_PIXEL_LIGHTS
+
+// [A] OPENDRIVER_PIXEL_LIGHTS: tmuvtx[1].oow of a draw vertex the lamps light (polydraw.c); the
+// second TMU is not used, a value no vertex has by chance. tmuvtx[1].sow, tow and z hold the point
+// in camera space.
+#define PIXEL_LAMP_MARK		-4096.0f
 
 typedef struct PLAMP_RGB
 {

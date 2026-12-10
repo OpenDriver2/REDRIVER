@@ -28,8 +28,8 @@ load textures include `Engine/3dfx/tset.h`.
 
 ## Frame flow
 
-1. `host_main.c` sets the window size (1280x960, or `[render] windowWidth`/`windowHeight`) and the
-   filter (`[render] bilinearFiltering`, default 1, `gBilinearFiltering`), calls
+1. `host_main.c` sets the window size (1280x960, or `[render] windowWidth`/`windowHeight`, and
+   `[render] fullscreen`; saved on exit) and the filter (`[render] bilinearFiltering`, default 1, `gBilinearFiltering`), calls
    `InitTextureStore`, `InitWindow`, `InitDisplay(2)`, clears the first frame (`StartOfFrame`)
    and runs `driver_main`. Without a display the game runs as before, without a picture.
 2. The game draws (`DrawGame`, `RenderGame`, game/main.c):

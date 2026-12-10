@@ -68,6 +68,7 @@ extern int Detect3dfx(void);
 extern int EnableDepthMask(int enabled);
 extern void EndOfFrame(void);
 extern int InitDrawingSystem(int fullscreen, int keepViewport);
+extern int ResizeDisplay(int width, int height);	// [A] game6.4g
 extern void InitEngineGlobals(void);
 extern void ResetViewport(int x, int y, char clear);
 extern void SetViewCentreX(float x);	// [A] psx-pc: the centre of the 3D, 0.5 the middle

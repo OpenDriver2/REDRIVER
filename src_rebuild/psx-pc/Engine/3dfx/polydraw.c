@@ -438,6 +438,27 @@ static void SetColor(GrVertex *out, float r, float g, float b)
 	out->b = b;
 }
 
+// [A] psx-pc: OPENDRIVER_PIXEL_LIGHTS: the lamps light the polygon being drawn per pixel (DrawPsxPoly)
+static int poly_pixel_lamps;
+
+// [A]
+// psx-pc: OPENDRIVER_PIXEL_LIGHTS: the point in camera space and the mark (PIXEL_LAMP_MARK) of a
+// draw vertex the lamps light (poly_pixel_lamps), for the shader; else no mark
+static void SetLampVertex(GrVertex *out, float x, float y, float z)
+{
+	if (poly_pixel_lamps)
+	{
+		out->tmuvtx[1].sow = x;
+		out->tmuvtx[1].tow = y;
+		out->z = z;
+		out->tmuvtx[1].oow = PIXEL_LAMP_MARK;
+	}
+	else
+	{
+		out->tmuvtx[1].oow = 0.0f;
+	}
+}
+
 // [A]
 // The screen position of a vertex projected for Glide (no z).
 static void SetGlidePosition(GrVertex *out, VERTEX *cv)
@@ -525,6 +546,9 @@ static void SetClipVertex(GrVertex *out, VERTEX *scr, int i, int flags)
 		out->tmuvtx[0].sow = clip_poly_info[i].u * scr[i].oow;
 		out->tmuvtx[0].tow = clip_poly_info[i].v * scr[i].oow;
 	}
+
+	/* [A] psx-pc: OPENDRIVER_PIXEL_LIGHTS */
+	SetLampVertex(out, clip_poly_info[i].point.vx, clip_poly_info[i].point.vy, clip_poly_info[i].point.vz);
 }
 
 // [A]
@@ -562,7 +586,14 @@ static void DrawClipFan(VERTEX *scr, int count, int flags)
 // NOTE: [A] psx-pc: vertex i of the PSX polygon into a Glide vertex (DrawPOLY* of the PC)
 static void SetPsxGlideVertex(GrVertex *out, PSX_POLY *p, int i, int trans)
 {
+	float view[3];
+
 	SetGlidePosition(out, p->v[i]);
+
+	/* [A] psx-pc: OPENDRIVER_PIXEL_LIGHTS */
+	ViewPosition(p->v[i], 0, view);
+	SetLampVertex(out, view[0], view[1], view[2]);
+
 	SetColor(out, p->r[i], p->g[i], p->b[i]);
 	SetAlpha(out, trans);
 
@@ -577,6 +608,9 @@ static void SetPsxGlideVertex(GrVertex *out, PSX_POLY *p, int i, int trans)
 // NOTE: [A] psx-pc: the world of LA has the night in its textures and full vertex colours
 // (lamps_on_night_textures), so there the light is larger by NIGHT_TEXTURE_SCALE (of an untextured polygon
 // by its colour too) and goes up to 255 * it (gl_SetBrightColours)
+// NOTE: [A] with OPENDRIVER_SMOOTH_LAMPS a lamp falls off as the inverse square of the distance,
+// (1 - x^2)^2 / (1 + LAMP_INV_SQUARE * x) with x = d^2 / r^2 and r the range made larger in
+// AddLamp, instead of the original 1 - d^2 / r^2 (as game6.4g polydraw.c)
 // NOTE: the scale is chosen by eye: the road and path textures of the PC LA are about 3.5 times brighter than the
 // PSX ones, many others are as bright
 #define NIGHT_TEXTURE_SCALE	2.5f	/* up to GL_BRIGHT_SCALE */
@@ -625,7 +659,13 @@ static void AddLampLight(PSX_POLY *p, int i, float *view)
 
 		if (dist < lamp->sqradius)
 		{
+#ifdef OPENDRIVER_SMOOTH_LAMPS
+			dist *= lamp->scale;
+			scale = 1.0f - dist * dist;
+			scale = scale * scale / (1.0f + (float)LAMP_INV_SQUARE * dist);
+#else
 			scale = (lamp->sqradius - dist) * lamp->scale;
+#endif
 
 			r += scale * lamp->color.vx * kr;
 
@@ -765,6 +805,9 @@ static void DrawSmoothPsxQuad(PSX_POLY *p, int clip)
 // NOTE: [A] psx-pc: a quad is split along its points 1 - 3, as the PSX does (its prim order 0 1 3 2) and as
 // DrawClipFan splits an uncut one; the PC split along 0 - 2 moved the fold when the clipping began. The
 // folded quads of the trees are drawn by DrawSmoothPsxQuad (poly_smooth_quads).
+// NOTE: [A] with OPENDRIVER_PIXEL_LIGHTS the lamps light an opaque polygon per pixel: its draw
+// vertices are marked (SetLampVertex) and the OpenGL device adds the lamps (glide_gl.c); the
+// semi-transparent ones keep the light per vertex (TRANS_QUARTER scales the colours after it).
 static void DrawPsxPoly(PSX_POLY *p, int clip)
 {
 	VERTEX scr[5];
@@ -783,7 +826,13 @@ static void DrawPsxPoly(PSX_POLY *p, int clip)
 		return;
 	}
 
-	if (num_potential_lamps)
+#ifdef OPENDRIVER_PIXEL_LIGHTS
+	poly_pixel_lamps = num_potential_lamps != 0 && p->trans == 0;
+#else
+	poly_pixel_lamps = 0;
+#endif
+
+	if (num_potential_lamps && !poly_pixel_lamps)
 	{
 		for (i = 0; i < p->n; i++)
 		{

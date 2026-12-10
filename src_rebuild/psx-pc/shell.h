@@ -17,6 +17,11 @@ extern void SetWindowActive(int active);
 extern void CloseGame(void);
 extern void SetGameWindowSize(int width, int height);
 extern int ShowMessageBox(const char *text, const char *caption, int type);
+extern void FollowWindowSize(int keep);		// [A] the game display takes the size of the window
+
+// [A] the smallest framed window kept (game6.4g)
+#define WINDOW_MIN_WIDTH	320
+#define WINDOW_MIN_HEIGHT	240
 
 // ShowMessageBox types
 #define MESSAGE_INFO		0
@@ -25,6 +30,8 @@ extern int ShowMessageBox(const char *text, const char *caption, int type);
 
 // globals
 extern int gWindowed;
+extern int gWindowWidth;
+extern int gWindowHeight;
 extern struct SDL_Window *gWindow;
 extern int gRealTimeLights;
 extern int gUltraLamps;

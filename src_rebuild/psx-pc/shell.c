@@ -25,6 +25,9 @@ void Input_TextEvent(const SDL_Event *event);	/* [A] psx-pc: input.c (input.h ne
 #include "D3DGlide/glide_gl.h"
 #include "D3DGlide/system.h"
 #include "Engine/3dfx/gfxinit.h"
+#include "config.h"		/* [A] SaveConfig: the window on exit */
+
+static void RememberWindowSize(void);
 
 #ifdef _WIN32
 // NOTE: [A] from user32, without windows.h; SDL has nothing for it
@@ -42,6 +45,11 @@ static void ToggleFullscreen(void);
 // Alt-Enter changes this flag.
 // NOTE: [A] psx-pc: 1, there is no switch yet
 int gWindowed = 1;
+
+// [A] the size of the framed window, kept in the config ([render] windowWidth / windowHeight); 0 for
+// the size the display starts at (game6.4g gWindowWidth)
+int gWindowWidth;
+int gWindowHeight;
 
 // [A] the SDL window
 SDL_Window *gWindow;
@@ -96,6 +104,10 @@ void HandleWinMessages(void)
 
 		switch (event.window.event)
 		{
+			case SDL_WINDOWEVENT_SIZE_CHANGED:
+				RememberWindowSize();
+				break;
+
 			case SDL_WINDOWEVENT_MOVED:
 				if (!grSstControl(GR_CONTROL_MOVE))
 					CloseGame();
@@ -139,7 +151,60 @@ void SetWindowActive(int active)
 }
 
 // [A]
-// Alt-Enter. The window stays and so does the context, only the picture is scaled to another size.
+// The size of the framed window for the config: neither full screen nor maximised, those have the
+// size of the screen. (game6.4g)
+static void RememberWindowSize(void)
+{
+	int width;
+	int height;
+
+	if (SDL_GetWindowFlags(gWindow) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))
+		return;
+
+	SDL_GetWindowSize(gWindow, &width, &height);
+
+	if (width >= WINDOW_MIN_WIDTH && height >= WINDOW_MIN_HEIGHT)
+	{
+		gWindowWidth = width;
+		gWindowHeight = height;
+	}
+}
+
+// [A]
+// The size of the window's picture, rounded down to even. 0 when the window has none to speak of
+// (minimised). (game6.4g)
+static int GetWindowDisplaySize(int *width, int *height)
+{
+	SDL_GL_GetDrawableSize(gWindow, width, height);
+
+	*width &= ~1;
+	*height &= ~1;
+
+	return *width >= WINDOW_MIN_WIDTH / 2 && *height >= WINDOW_MIN_HEIGHT / 2;
+}
+
+// [A]
+// The game display keeps the size of the window: after the frame was dragged, a maximise,
+// Alt-Enter. Called between frames (SwapDrawBuffers). (game6.4g, which follows it in the game only)
+// NOTE: [A] psx-pc: everywhere, the frontend and the loading screens too: their 2D stays 4:3 in the
+// middle (D2_OVER_WINDOW_4_3), the game's HUD goes to the sides (D2_SetHud). Not after a frame drawn
+// over the last one (keep, the splash screens, Fast Forward): the new buffers are black, the picture
+// would be lost; the window is followed when such frames end.
+void FollowWindowSize(int keep)
+{
+	int width;
+	int height;
+
+	if (keep || gWindow == NULL || !GetWindowDisplaySize(&width, &height))
+		return;
+
+	if (width != display_width || height != display_height)
+		ResizeDisplay(width, height);
+}
+
+// [A]
+// Alt-Enter. The window stays and so does the context; the game display takes the new size of the
+// window (FollowWindowSize).
 static void ToggleFullscreen(void)
 {
 	if (SDL_SetWindowFullscreen(gWindow, gWindowed ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0) != 0)
@@ -169,8 +234,11 @@ static int SDLCALL WindowEventWatch(void *userdata, SDL_Event *event)
 // The window was closed. In the original WM_CLOSE only destroyed the window and the game went on
 // without it.
 // NOTE: [A] psx-pc: the drawing only; the timers, the sound and MainExit come with stages 5-6
+// NOTE: [A] the window goes to the config (SaveConfig: its size and full screen), as game6.4g
 void CloseGame(void)
 {
+	SaveConfig();
+
 	ShutdownDrawingSystem();
 	grGlideReallyShutdown();
 
@@ -202,7 +270,7 @@ int InitWindow(void)
 		flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
 
 	gWindow = SDL_CreateWindow(WINDOW_TITLE, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-		display_width, display_height, flags);
+		gWindowWidth ? gWindowWidth : display_width, gWindowHeight ? gWindowHeight : display_height, flags);
 
 	if (!gWindow)
 		return 0;

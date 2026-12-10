@@ -1,4 +1,5 @@
 #include "driver.h"
+#include <math.h>	/* [A] psx-pc: atanf (SkyFaceMargin) */
 /* IDA folder: GAME\SKY.C, addresses 0x473F0-0x50374 (DisplaySun at 0x473F0, the rest from 0x4ED34).
    Driver 1 PSX - the sun, SKY.BIN loading, the horizon dome and sky fill.
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
@@ -136,6 +137,45 @@ typedef struct SKY_QUAD
 
 static SKY_QUAD sky_quads[SKY_MAX_QUADS];
 static int sky_quad_count;
+
+// [A]
+// psx-pc: how much wider than at 4:3 half of the view is, in the angle units of camera_angle (4096 a
+// turn): 0 at 4:3. The half width of the view over DIST is 320 * wide_aspect (ResetViewport).
+static int SkyFaceMargin(void)
+{
+	float t;
+
+	if (wide_aspect <= 1.0f || DIST <= 0.0f)
+		return 0;
+
+	t = 320.0f / DIST;
+
+	return (int)((atanf(t * wide_aspect) - atanf(t)) * 4096.0f / 6.2831853f) + 1;
+}
+
+// [A]
+// psx-pc: whether a face of the sky is drawn at camera_angle.vy, as the PSX picks them: a in
+// start .. start + len (inside 0) or out of it (inside 1, faces 0 and 3), the range made wider by
+// margin each way (narrower when out). At margin 0 the same as the unsigned compares of the PSX.
+static int SkyFaceSeen(int start, int len, int outside, int margin)
+{
+	int a;
+
+	a = camera_angle.vy & 0xFFF;
+
+	if (outside)
+	{
+		if (len - 2 * margin <= 0)
+			return 1;
+
+		return ((a - start - margin) & 0xFFF) >= len - 2 * margin;
+	}
+
+	if (len + 2 * margin >= 4096)
+		return 1;
+
+	return ((a - start + margin) & 0xFFF) < len + 2 * margin;
+}
 
 // [A]
 // psx-pc: the PC screen y of a PSX screen row (the PSX 240 rows over clipymin .. clipymax, the
@@ -775,8 +815,14 @@ static void Sky_FillRect(float x0, float y0, float x1, float y1, int r, int g, i
 // the last added first), so the TILE under the lower sky quads. The boundaries are PC pixels
 // (PlotLowerSky); the TILE spans clipxmin .. clipxmax (the PSX 0 .. 512) and, as the PSX, from minY
 // down by maxY less the top of the screen, cut at clipymax.
+// NOTE: [A] psx-pc: wider than 4:3 the faces are picked by angle ranges wider by the angle the view is
+// wider by (SkyFaceMargin, SkyFaceSeen): the PSX ranges are for its 4:3 view, and at some angles a
+// face at the side of the wide view was not drawn (the sky there was missing). REDRIVER2 draws all
+// the faces on the PC for the same reason.
 void DrawSkyDome(void)
 {
+	int margin;
+	int seen[4];
 	int faceCount = 0;
 	int minY, maxY;
 	int boundaries[4];
@@ -795,25 +841,32 @@ void DrawSkyDome(void)
 
 	calc_sky_brightness();
 	/* the faces are picked by unsigned compares (lhu, sltiu): camera_angle.vy is 0..4095 */
+	/* [A] psx-pc: with the ranges wider by the view wider than 4:3, see the NOTE above */
+	margin = SkyFaceMargin();
+	seen[0] = SkyFaceSeen(SKY_FACE0_START, SKY_FACE0_LEN, 1, margin);
+	seen[1] = SkyFaceSeen(SKY_FACE1_START, SKY_FACE1_LEN, 0, margin);
+	seen[2] = SkyFaceSeen(SKY_FACE2_START, SKY_FACE2_LEN, 0, margin);
+	seen[3] = SkyFaceSeen(SKY_FACE3_START, SKY_FACE3_LEN, 1, margin);
+
 	if (gDoSkyDome == 1 && modelpointers[800] != 0)
 	{
-		if ((unsigned)((unsigned short)camera_angle.vy - 1450) >= 2251)
+		if (seen[0])
 			PlotHorizonMDL(modelpointers[801], 0);
-		if ((unsigned)((unsigned short)camera_angle.vy - 651) < 1799)
+		if (seen[1])
 			PlotHorizonMDL(modelpointers[802], 1);
-		if ((unsigned)((unsigned short)camera_angle.vy - 1701) < 1749)
+		if (seen[2])
 			PlotHorizonMDL(modelpointers[803], 2);
-		if ((unsigned)((unsigned short)camera_angle.vy - 400) >= 2301)
+		if (seen[3])
 			PlotHorizonMDL(modelpointers[800], 3);
 	}
 
-	if ((unsigned)((unsigned short)camera_angle.vy - 1450) >= 2251)
+	if (seen[0])
 		boundaries[0] = PlotLowerSky(modelpointers[0], 0), ++faceCount;
-	if ((unsigned)((unsigned short)camera_angle.vy - 651) < 1799)
+	if (seen[1])
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[1], 12);
-	if ((unsigned)((unsigned short)camera_angle.vy - 1701) < 1749)
+	if (seen[2])
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[2], 24);
-	if ((unsigned)((unsigned short)camera_angle.vy - 400) >= 2301)
+	if (seen[3])
 		boundaries[faceCount++] = PlotLowerSky(modelpointers[3], 36);
 
 	if (gDrawLowerSky)
