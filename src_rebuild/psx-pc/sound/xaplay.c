@@ -6,6 +6,9 @@
 #include "../dr_types.h"
 #include "../eax/alstream.h"	/* [A] psx-pc: the XA stream */
 
+static int xa_serial_volume = 127;	/* [A] psx-pc: SsSetSerialVol, 0 - 127 */
+static int xa_music;				/* [A] psx-pc: the stream plays music (MV*.XA) */
+
 // [A]
 // NOTE: [A] psx-pc: PsyQ LIBSND's CD/serial input volume (0 - 127) is the volume of the XA stream
 // (eax/alstream.cpp); one volume for both sides, the game sets them the same.
@@ -18,7 +21,41 @@ void SsSetSerialVol(char s_num, short voll, short volr)
 	if (v > 127)
 		v = 127;
 
-	XAStream_SetVolume(v / 127.0f);
+	xa_serial_volume = v;
+	ApplyXAVolume();
+}
+
+// [A]
+// NOTE: [A] psx-pc: the effects volume (gMasterVolume, -10000 - 0) as 0 - 1, linear as SetMasterVolume makes
+// gEffectsVolume; read from gMasterVolume, which the settings set before SetMasterVolume is first called
+// (the videos at the start)
+float XASpeechVolume(void)
+{
+	int v = gMasterVolume + 10000;
+
+	if (v < 0)
+		v = 0;
+	if (v > 10000)
+		v = 10000;
+
+	return v / 10000.0f;
+}
+
+// [A]
+// NOTE: [A] psx-pc: the volume of the XA stream: the serial volume, and for the speech (the answerphone,
+// the cut scenes of the missions: all but the music of MV*.XA) the effects volume too (XASpeechVolume,
+// SetMasterVolume): the PSX played it at 127 whatever the settings. The music has the music volume in
+// its serial volume (SetXAVolume). Called again when the effects volume changes.
+void ApplyXAVolume(void)
+{
+	float volume;
+
+	volume = xa_serial_volume / 127.0f;
+
+	if (!xa_music)
+		volume *= XASpeechVolume();
+
+	XAStream_SetVolume(volume);
 }
 
 // [A]
@@ -94,7 +131,7 @@ void PrepareXA(void)
 // flags as GetXAData; position by XAPLAY.C order.
 // NOTE: [A] psx-pc: the channel of the file plays on the XA stream (eax/alstream.cpp) instead of the
 // CD filter and read; the file number of the filter (1) is not checked, the sectors of the game's
-// files have 0 there.
+// files have 0 there. The music (type 8, MV*.XA) is told from the speech for its volume (ApplyXAVolume).
 void PlayXA(int type, int num, int channel)
 {
 	unsigned short chan;
@@ -128,6 +165,7 @@ void PlayXA(int type, int num, int channel)
 		name = "\\DRIVER\\XA\\CUTS.XA;1";
 	}
 	gChannel = chan;
+	xa_music = type == 8;	/* [A] psx-pc: see the NOTE above */
 	SsSetSerialVol(0, 127, 127);
 	XAHostPath(path, sizeof(path), name);
 	XAStream_Play(path, chan);
