@@ -200,7 +200,8 @@ int PlaySTR(const char *filename, int lines, int last, int keep)
 	skipped = 0;
 	oldButtons = ReadButtons();		// one that is still down from the menu does not count
 
-	XAStream_SetVolume(1.0f);
+	// the sound of the video at the effects volume, as the speech of the XA stream (XASpeechVolume)
+	XAStream_SetVolume(XASpeechVolume());
 	XAStream_Play(filename, STR_AUDIO_CHANNEL);
 
 	freq = (double)SDL_GetPerformanceFrequency();
@@ -236,7 +237,7 @@ int PlaySTR(const char *filename, int lines, int last, int keep)
 			if (volume <= 0)
 				break;
 
-			XAStream_SetVolume(volume / (float)VOLUME_MAX);
+			XAStream_SetVolume(volume / (float)VOLUME_MAX * XASpeechVolume());
 		}
 
 		if (late < MAX_LATE)

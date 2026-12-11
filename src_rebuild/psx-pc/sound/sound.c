@@ -205,7 +205,8 @@ void SetReverbState(int on)
 }
 
 /* [0x4D648] [D] [A] */
-// NOTE: [A] psx-pc: the volume goes to the PC effects volume (0 - 1, linear as the PSX one)
+// NOTE: [A] psx-pc: the volume goes to the PC effects volume (0 - 1, linear as the PSX one), and to the
+// speech of the XA stream (ApplyXAVolume)
 void SetMasterVolume(int vol)
 {
 	int v = vol + 10000;
@@ -222,6 +223,7 @@ void SetMasterVolume(int vol)
 
 	gEffectsVolume = (float)clamped / 10000.0f;
 	SetEffectsVolume(gEffectsVolume);
+	ApplyXAVolume();
 }
 
 /* [0x4D69C] [D] */
