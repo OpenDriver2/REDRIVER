@@ -11,6 +11,8 @@ int XAPrepared(void);                                                           
 int UnprepareXA(void);                                                          /* 0x6F6E8 */
 int StopXA(void);                                                               /* 0x6F728 */
 /* ---- hand-written, kept by gen_headers.py ---- */
+float XASpeechVolume(void);		/* [A] psx-pc: the effects volume (gMasterVolume) as 0 - 1 */
+void ApplyXAVolume(void);		/* [A] psx-pc: the XA stream at the serial volume and the volume setting */
 /* ---- end of hand-written ---- */
 
 #endif
