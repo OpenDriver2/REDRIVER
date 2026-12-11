@@ -20,6 +20,8 @@
 #include "Engine/3dfx/gfxinit.h"
 #include "eax/pcsound.h"
 
+extern int gInterpolate;		// [A] psx-pc: game/interp.c
+
 #define DISTANCE_REPEAT		3		// frames between the distance steps while left / right is held
 
 // a row: its name, what cross does and the text of the value, or for a slider what left (-1) and right
@@ -264,7 +266,7 @@ static float ViewDistanceValue(void)
 	return (far_clip - FAR_CLIP_MIN) / (FAR_CLIP_MAX - FAR_CLIP_MIN);
 }
 
-// in the PC order; Texture Filtering is added
+// in the PC order; Texture Filtering and Frame Interpolation are added
 static const PAUSE_OPTION graphics_options[] =
 {
 	{ GTXT_Shadows, &gDrawShadows, NULL, NULL, NULL, NULL },
@@ -277,6 +279,7 @@ static const PAUSE_OPTION graphics_options[] =
 	{ GTXT_PlayerHeadlight, &gDoPlayerHeadlight, NULL, NULL, NULL, NULL },
 	{ GTXT_OverlayMap, &gDrawMap, NULL, NULL, NULL, NULL },
 	{ GTXT_TextureFiltering, &gBilinearFiltering, NULL, NULL, NULL, NULL },
+	{ GTXT_FrameInterpolation, &gInterpolate, NULL, NULL, NULL, NULL },
 	{ GTXT_RearViewMirror, &gDoRearViewMirror, NULL, NULL, NULL, NULL },
 	{ GTXT_MirrorViewingDistance, NULL, NULL, NULL, StepMirrorDistance, MirrorDistanceValue },
 	{ GTXT_ViewingDistance, NULL, NULL, NULL, StepViewDistance, ViewDistanceValue },

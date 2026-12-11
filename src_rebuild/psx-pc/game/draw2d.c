@@ -20,6 +20,7 @@
 #include "D3DGlide/glide_ptrs.h"
 #include "D3DGlide/glide_gl.h"
 #include "game/draw2d.h"
+#include "game/interp.h"	// OPENDRIVER_INTERPOLATE: the 2D of the step for the in-between frame
 
 #define D2_MAX_COMMANDS		16384	// a ring; more than a frame of the full screen map and its text
 #define D2_MAX_GROUPS		4096
@@ -1195,12 +1196,125 @@ static int D2_CompareGroups(const void *a, const void *b)
 	return sa > sb ? -1 : (sa < sb ? 1 : 0);
 }
 
+#ifdef OPENDRIVER_INTERPOLATE
+//------------------------------------------------------------------------------------------
+// The 2D of the step for the in-between frame (game/interp.h, interp_fx.c)
+//
+// The step of glaunch.c GameLoop draws 2D too (DrawFlyByBars, the texts of MissionHandler, the
+// interview ...), after the frame of the game is drawn: it is in that frame only, the in-between
+// frame (drawn before the next RenderGame) would not have it and it would flicker at 30 Hz. So the
+// groups added from INTERP_KEEP (right before the step) to the next D2_DrawFrame are kept as they
+// were drawn, and added again, as they are, at the end of the in-between frame (INTERP_RESTORE).
+
+#define D2_STEP_COMMANDS	2048
+#define D2_STEP_GROUPS		256
+
+static int d2_step_marked;					// D2_KeepStepStart: the groups from d2_step_first are the step's
+static unsigned int d2_step_first;
+static D2_CMD d2_step_cmds[D2_STEP_COMMANDS];
+static D2_GROUP d2_step_groups[D2_STEP_GROUPS];	// first: the index in d2_step_cmds
+static int d2_step_group_count;
+static int d2_step_kept;
+static unsigned int d2_frames_drawn;			// D2_DrawFrame calls
+static unsigned int d2_step_frame;				// the one the kept 2D was drawn in
+
+// [A]
+// INTERP_KEEP (interp_fx.c), right before the step: the 2D from here on is the step's.
+void D2_KeepStepStart(void)
+{
+	d2_open = 0;		// the step's calls in a group of their own
+	d2_step_first = d2_group_serial;
+	d2_step_marked = 1;
+}
+
+// [A]
+// D2_DrawFrame, before the groups are drawn (and emptied): the step's groups of the frame kept.
+static void D2_KeepStepGroups(void)
+{
+	D2_GROUP *group;
+	D2_GROUP *kept;
+	unsigned int serial;
+	unsigned int i;
+	int commands;
+
+	d2_step_kept = 0;
+	d2_step_group_count = 0;
+
+	if (!d2_step_marked)
+		return;
+
+	d2_step_marked = 0;
+
+	if (d2_group_serial - d2_step_first > D2_MAX_GROUPS)
+		return;
+
+	commands = 0;
+
+	for (serial = d2_step_first; serial != d2_group_serial; serial++)
+	{
+		group = &d2_groups[serial % D2_MAX_GROUPS];
+
+		if (group->serial != serial || group->count == 0 || d2_cmd_serial - group->first > D2_MAX_COMMANDS)
+			continue;
+
+		if (d2_step_group_count == D2_STEP_GROUPS || commands + (int)group->count > D2_STEP_COMMANDS)
+			break;
+
+		kept = &d2_step_groups[d2_step_group_count++];
+		*kept = *group;
+		kept->first = commands;
+
+		for (i = 0; i < group->count; i++)
+			d2_step_cmds[commands++] = d2_cmds[(group->first + i) % D2_MAX_COMMANDS];
+	}
+
+	d2_step_kept = 1;
+	d2_step_frame = d2_frames_drawn;
+}
+
+// [A]
+// INTERP_RESTORE (interp_fx.c), at the end of the in-between frame: the step's 2D of the frame shown last
+// added again, in its order (nothing when another frame was drawn since: the pause menu, a loading screen).
+void D2_AddStepKept(void)
+{
+	D2_GROUP *kept;
+	D2_GROUP *group;
+	int i;
+	unsigned int j;
+
+	if (!d2_step_kept || d2_step_frame != d2_frames_drawn)
+		return;
+
+	for (i = 0; i < d2_step_group_count; i++)
+	{
+		kept = &d2_step_groups[i];
+
+		d2_open_group = d2_group_serial++;
+		d2_open = 1;
+
+		group = &d2_groups[d2_open_group % D2_MAX_GROUPS];
+		*group = *kept;
+		group->serial = d2_open_group;
+		group->first = d2_cmd_serial;
+
+		for (j = 0; j < kept->count; j++)
+		{
+			d2_cmds[d2_cmd_serial % D2_MAX_COMMANDS] = d2_step_cmds[kept->first + j];
+			d2_cmd_serial++;
+		}
+
+		d2_open = 0;
+	}
+}
+#endif
+
 // [A]
 // The 2D of the frame, after its 3D (SwapDrawBuffers, game/system.c): the groups in the order of
 // the PSX ordering table, then the D2_DRAWPRIM groups in the order of the calls.
 // NOTE: [A] psx-pc: the 3D (the world, the effects, the sky) is drawn before through the depth
 // buffer, so a 2D primitive is over all of it, whatever its OT index: the PSX could put one behind
 // 3D primitives of a higher index (none of the game's 2D is placed so).
+// NOTE: [A] psx-pc: with OPENDRIVER_INTERPOLATE the step's 2D of the frame is kept first (D2_KeepStepGroups).
 void D2_DrawFrame(void)
 {
 	static unsigned int order[D2_MAX_GROUPS];
@@ -1209,6 +1323,11 @@ void D2_DrawFrame(void)
 	unsigned int serial;
 	unsigned int n;
 	unsigned int i;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	d2_frames_drawn++;
+	D2_KeepStepGroups();
+#endif
 
 	// nothing is drawn at the sides of a 4:3 picture: what an earlier frame left there goes
 	if (D2_SideWidth() != 0)
@@ -1263,4 +1382,9 @@ void D2_DiscardFrame(void)
 {
 	d2_frame_first = d2_group_serial;
 	d2_open = 0;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	d2_step_marked = 0;		// the step's 2D was not drawn: none for the in-between frame
+	d2_step_kept = 0;
+#endif
 }

@@ -8,6 +8,7 @@
 #include "pc_types.h"
 #include "Engine/3dfx/gfxinit.h"
 #include "testmath.h"
+#include "interp.h"		/* [A] psx-pc: the in-between frame (InterpBlendCamera) */
 
 #include <math.h>
 #include <string.h>
@@ -172,6 +173,12 @@ void BuildWorldMatrix(void)
 	camera_position_f.vw = 0.0f;
 
 	DIST = (float)scr_z * (PC_VIEW_WIDTH / PSX_VIEW_WIDTH);
+
+#ifdef OPENDRIVER_INTERPOLATE
+	/* [A] psx-pc: the blended camera of the in-between frame (game/interp.c) */
+	if (interp_camera)
+		InterpBlendCamera();
+#endif
 }
 
 // [0x528277] [D]

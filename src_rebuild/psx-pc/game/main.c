@@ -12,6 +12,7 @@
 #include "config.h"				/* [A] psx-pc: gDrawLensFlare */
 #include "game/draw2d.h"		/* [A] psx-pc: D2_SetHud */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
+#include "game/interp.h"		/* [A] psx-pc: the in-between frames (interp_frame) */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
 #define STEPSIM_STACK_SCRATCH	1000	/* StepSim runs the simulation with the stack in the scratchpad (0x3E8) */
@@ -556,6 +557,8 @@ static void DisplayPlayerPosition(void)
 // or writes game state, so the PSX calls keep their order. The world, the cars, the sky and the
 // shiny objects go to the Glide device at once; the effects list after it (DisplayEffects, DrawGame)
 // and the 2D at the end of the frame (D2_DrawFrame, SwapDrawBuffers), on the same depth buffer.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the damage
+// of an invincible car is not cleared: that is the frame of the game's (the step reads it after it).
 void RenderGame(void)
 {
 	int i;
@@ -633,6 +636,11 @@ void RenderGame(void)
 		{
 			if (!gShowMap && !gTrainingDemo)
 			{
+#ifdef OPENDRIVER_INTERPOLATE
+				if (gInvincibleCar == 1 && interp_frame)
+					;	/* [A] psx-pc: see the NOTE above */
+				else
+#endif
 				if (gInvincibleCar == 1)
 				{
 					/* NOTE: Hex-Rays uses a shifted pointer and ADJ() here; the

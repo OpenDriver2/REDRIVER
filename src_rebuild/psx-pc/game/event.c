@@ -9,6 +9,7 @@
 
 #include "../dr_types.h"
 // [A] psx-pc: #include "../stubs.h" - not in psx-pc (the PsyCross host build only)
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 
 /* PATH_EVENT flags. NOTE: the names are ours, from what the code does with each flag. */
@@ -287,6 +288,11 @@ void SetUpEvents(int level, int loadModels)
 // rotor tilted about the world axes, and put it ROTOR_HEIGHT straight above the centre. Here it is
 // the body's matrix (Ry(heading) * Rz(roll) * Rx(pitch)) times its spin about its own axis,
 // ROTOR_HEIGHT up the body's y axis. The spin takes both rand() calls as the original.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the
+// events are where game/interp_world.c blended them; a tram is tilted to the road there (written into
+// the event, which interp_world.c puts back after the frame), but throws no sparks and the boat leaves
+// no wake (Setup_Sparks, Setup_Smoke: the effects of the step). The rotor takes rand() (interp.c
+// puts the seed back).
 #define MIRROR_ROTOR_STEP	1229
 
 void DrawEvents(int level)
@@ -340,7 +346,11 @@ void DrawEvents(int level)
 		}
 
 		// the boat wake
-		if ((flags & EV_BOAT) != 0 && !poly_mirror_view)
+		if ((flags & EV_BOAT) != 0 && !poly_mirror_view
+#ifdef OPENDRIVER_INTERPOLATE
+			&& !interp_frame
+#endif
+			)
 		{
 			smokePos.vy = (Random(3) & 0x3F) - 60;
 			smokePos.vx = (RSIN(ev->rotation.vy) * 125) >> 9;
@@ -440,7 +450,11 @@ void DrawEvents(int level)
 				RenderModel(ev->model, &m, &pos, zBias);
 		}
 
-		if ((flags & EV_ON_GROUND) != 0 && tiltChange >= TRAM_SPARK_TILT)
+		if ((flags & EV_ON_GROUND) != 0 && tiltChange >= TRAM_SPARK_TILT
+#ifdef OPENDRIVER_INTERPOLATE
+			&& !interp_frame
+#endif
+			)
 		{
 			ISetRotMatrix(&m);
 

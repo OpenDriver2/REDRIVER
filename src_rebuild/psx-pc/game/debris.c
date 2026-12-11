@@ -16,6 +16,12 @@
 #include "D3DGlide/glide_ptrs.h"
 #include "game/testmath.h"
 #include "shell.h"			// [A] psx-pc: gDoPlayerHeadlight
+#include "game/interp.h"	// [A] psx-pc: the in-between frames (interp_frame)
+
+#ifdef OPENDRIVER_INTERPOLATE
+/* [A] psx-pc: interp_fx.c: the effects as the moves of HandleDebris found them and left them */
+extern void InterpFxMoved(int after);
+#endif
 
 /* [A] psx-pc: shadow.c: the view vertices of the light pool points for sQuad */
 extern void sQuadSetViews(const SVECTOR *base, const VECTOR4 *views, int count);
@@ -1448,6 +1454,16 @@ int AddWater(int id, short height, int lastSplash)
 // NOTE: psx-pc: the birds of the flock (the PSX birds[4], larger)
 static BIRD flock[MAX_FLOCK];
 
+#ifdef OPENDRIVER_INTERPOLATE
+// [A]
+// NOTE: [A] psx-pc: the flock, for the in-between frame (interp_fx.c InterpEffects)
+BIRD *InterpFlock(int *count)
+{
+	*count = MAX_FLOCK;
+	return flock;
+}
+#endif
+
 // [0x4157C] [D] [A]
 // NOTE: the return value is a leftover register (callers ignore it).
 // NOTE: [A] psx-pc: as in REDRIVER2: up to 8 birds, they rise faster, live longer and do not flap together. No
@@ -1913,7 +1929,9 @@ int AllocateSmoke(void)
 	return (short)smoke_alloc[next_smoke++];
 }
 
-// [0x426B4] [D]
+// [0x426B4] [D] [A]
+// NOTE: [A] psx-pc: no leaves in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h):
+// they are the step's (leaf table, rand()), and DrawMap fills ground_debris in the frames of the game only
 void AddGroundDebris(void)
 {
 	int seed;
@@ -1924,6 +1942,11 @@ void AddGroundDebris(void)
 	MODEL *model;
 	IVECTOR Position;
 	ROUTE_DATA routeData;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		return;
+#endif
 
 	/* only while the player car is fast: |wheel_speed| > 99999 */
 	if ((unsigned int)(car_data[0].wheel_speed + 99999) <= 199998)
@@ -2156,6 +2179,10 @@ void PreLampStreak(void)
 // [0x4315C] [D] [A]
 // NOTE: [A] psx-pc: none in the rear view mirror (poly_mirror_view): its lights have no streaks, and the lamps
 // known are those of the main view
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) a known
+// lamp is found but not marked as seen, and a new one is not put in NewLamp: the lamps are those the frames
+// of the game saw (PreLampStreak gives them their slots once a turn; a lamp of the in-between frame would
+// be in NewLamp twice)
 int find_lamp_streak(int LampId)
 {
 	int count;
@@ -2167,10 +2194,18 @@ int find_lamp_streak(int LampId)
 	{
 		if (Known_Lamps[count].id == LampId)
 		{
+#ifdef OPENDRIVER_INTERPOLATE
+			if (!interp_frame)
+#endif
 			Known_Lamps[count].set = 1;
 			return count;
 		}
 	}
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		return -1;
+#endif
 
 	if (StreakCount1 < MAX_LAMP_STREAKS)
 		NewLamp[StreakCount1++] = LampId;
@@ -2485,6 +2520,10 @@ static void SetPackedXY(short *xy, int packed)
 // float view position): each corner is its PSX screen offset from the light's screen centre,
 // scaled by z / scr_z (EfxScreenView). Additive: the tpage 0x20 of the null POLY_FT3, which the
 // list does not need. The trails stay PSX screen positions.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the streak is
+// drawn from the trail point the next frame of the game reads (FrameCnt is already its count), but the clock and
+// the trails are not written: the next frame finds them as the last one left them (clock FrameCnt - 1), else
+// its streak would start again from nothing.
 static void AddLightStreak(EFX_VERT *light, const VECTOR4 *c, CVECTOR *colour, short size, SXYPAIR *trails, short *clock, int otz, int tail, int shift, int halve)
 {
 	EFX_VERT t[4];
@@ -2508,9 +2547,14 @@ static void AddLightStreak(EFX_VERT *light, const VECTOR4 *c, CVECTOR *colour, s
 	centreX = (light[0].x + light[3].x) >> 1;
 	centreY = (light[0].y + light[3].y) >> 1;
 
-	*clock = FrameCnt;
-	trails[FrameCnt & 3].x = centreX;
-	trails[FrameCnt & 3].y = centreY;
+#ifdef OPENDRIVER_INTERPOLATE
+	if (!interp_frame)		/* [A] psx-pc: see the NOTE above */
+#endif
+	{
+		*clock = FrameCnt;
+		trails[FrameCnt & 3].x = centreX;
+		trails[FrameCnt & 3].y = centreY;
+	}
 
 	width = light[0].x - light[3].x;
 	if (width < 0)
@@ -2572,9 +2616,16 @@ static void AddLightStreak(EFX_VERT *light, const VECTOR4 *c, CVECTOR *colour, s
 
 // [A] a light that did not move on screen last frame: all its trail points to the centre.
 // NOTE: psx-pc: light is the light's PD vertices (x0/x3: light[0], light[3]).
+// NOTE: [A] psx-pc: nothing in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE): the trails are
+// the frames' of the game (AddLightStreak)
 static void ResetLightTrails(EFX_VERT *light, SXYPAIR *trails, short *clock)
 {
 	int i;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		return;
+#endif
 
 	for (i = 0; i < 4; i++)
 	{
@@ -3442,6 +3493,16 @@ void Setup_Smoke(IVECTOR *ipos, int start_w, int end_w, int SmokeType, int Wheel
 static SMOKE pcSmoke[PC_SMOKE_COUNT];
 static unsigned int pcSmokeSeed = 1;
 
+#ifdef OPENDRIVER_INTERPOLATE
+// [A]
+// NOTE: [A] psx-pc: the tyre smoke, for the in-between frame (interp_fx.c InterpEffects)
+SMOKE *InterpPcSmoke(int *count)
+{
+	*count = PC_SMOKE_COUNT;
+	return pcSmoke;
+}
+#endif
+
 // [A]
 static int PcSmokeRand(void)
 {
@@ -3728,6 +3789,8 @@ void DisplayDebris(DEBRIS *debris, char type)
 // function): the PSX drew it with the OT at the next SwapDrawBuffers, after this.
 // NOTE: [A] psx-pc: the pause menu (DrawGame) and the rear view mirror call it too, paused (pauseflag):
 // everything is drawn, nothing moves, the cop light pattern neither.
+// NOTE: [A] psx-pc: with OPENDRIVER_INTERPOLATE (game/interp.h) the effects are kept before and after they
+// move (InterpFxMoved): the in-between frame draws them between the two (interp_fx.c InterpEffects).
 void HandleDebris(void)
 {
 	int count;
@@ -3745,6 +3808,11 @@ void HandleDebris(void)
 
 	memset(&zero, 0, sizeof(zero));
 	sinA = 0;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (pauseflag == 0)
+		InterpFxMoved(0);	/* [A] psx-pc: see the NOTE above */
+#endif
 
 	GetSmokeDrift(&Wind);
 	MoveHubcap();
@@ -3953,6 +4021,11 @@ void HandleDebris(void)
 	}
 
 	PcSmoke_Handle();	/* [A] psx-pc */
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (pauseflag == 0)
+		InterpFxMoved(1);	/* [A] psx-pc: see the NOTE above */
+#endif
 
 	if (pauseflag == 0)
 		main_cop_light_pos = (main_cop_light_pos + 1) & 7;

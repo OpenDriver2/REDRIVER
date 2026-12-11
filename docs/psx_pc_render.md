@@ -135,6 +135,16 @@ The contracts wave 2 added:
   `gl_ResizeDevice`), not after a frame drawn over the last one. Wider than 4:3 the view widens
   (`wide_aspect`) and the HUD goes to the sides (`D2_SetHud`); the frontend, the loading and splash
   screens and the videos stay 4:3 in the middle (`D2_OVER_WINDOW_4_3`).
+- 60 frames a second (`OPENDRIVER_INTERPOLATE`, `[render] interpolation`, `game/interp.h`): the step stays at
+  30 Hz as the PSX; between two frames of the game one more is drawn (`InterpDrawFrame`, called by
+  `GameLoop` before `RenderGame`), paused (`pauseflag` 1, `interp_frame` 1), with the camera, the cars
+  (`interp_cars.c`), the pedestrians, events and objects (`interp_world.c`) and the effects (`interp_fx.c`)
+  half way between the last two steps, kept before the step (`INTERP_KEEP`) and put back after the frame
+  bit for bit (`INTERP_RESTORE`). What the drawing writes anyway (rand, `drawCarMat`, the light trails,
+  the HUD timers, `cop->pad` in `DrawMap` ...) is kept or tested with `interp_frame`, as the mirror tests
+  `poly_mirror_view`; the 2D the step draws (the fly-by bars, the mission texts) is drawn again
+  (`D2_AddStepKept`). Not in Fast Forward, a pause, after a cut or a jump of the camera. In the motel
+  (`InterpMotelFrame`) the camera and the fade are blended and the 2D of the frame before is drawn again.
 - The tyre tracks are drawn with the PSX blend B - F (`gl_SetSubtract`): the PC blend does not show on
   the dark roads of LA.
 - The rear view mirror is drawn as on the PC: `DrawRearViewMirror` calls the drawing functions of the main

@@ -6,6 +6,7 @@
 #include "../dr_types.h"
 #include "config.h"			/* [A] psx-pc: gDrawMap */
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 /* [A] psx-pc: HUD pixels a map unit of the compass and the "N" (the PC COMPASS_SCALE of game6.4g) */
 #define COMPASS_SCALE		2.0f
@@ -200,6 +201,9 @@ void InitOverlays(void)
 
 // [0x543D8] [D] [A]
 // NOTE: [A] psx-pc: no overhead map with gDrawMap off (the motel options, as the PC)
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) FastForward is
+// not written: the frame of the game after it would be taken as one of Fast Forward (SetupDrawMap, no RenderGame)
+// when the map was just opened. FelonyRating = 0 stays: the frame of the game writes the same before the step.
 void DisplayOverlays(void)
 {
 	MISSION_TARGET_PSX *targets;
@@ -237,11 +241,17 @@ void DisplayOverlays(void)
 		OverlayFlashValue = blink;
 		if ( gShowMap != 0 )
 		{
+#ifdef OPENDRIVER_INTERPOLATE
+			if ( !interp_frame )	/* [A] psx-pc: see the NOTE above */
+#endif
 			FastForward = 1;
 			DrawFullscreenMap();
 		}
 		else
 		{
+#ifdef OPENDRIVER_INTERPOLATE
+			if ( !interp_frame )	/* [A] psx-pc: see the NOTE above */
+#endif
 			FastForward = 0;
 			if ( (unsigned int)(GameLevel - 6) >= 2	/* not the 6/7 levels (sltiu) */
 				&& gDrawMap )	/* [A] psx-pc: the motel options */

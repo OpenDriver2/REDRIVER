@@ -6,6 +6,8 @@
 #include "../dr_types.h"
 #include <math.h>
 
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
+
 /* rain and snow drops */
 #define DROP_MIN_Z				1		/* drops are drawn from this depth ([A] psx-pc: the original 151) ... */
 #define DROP_MAX_Z				1000	/* ... to this one; others are freed */
@@ -114,6 +116,11 @@ void SetupRain(void)
 // the drop was not seen (the PC too).
 // NOTE: [A] psx-pc: the wind carries the drops half as far as the PSX (2 x the smoke drift there,
 // RAIN_WIND_DRIFT): blown sideways they were hard to see at speed. The PC rain has no wind.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h, drawn paused)
+// the drops move interp_t of the next frame's move (the wind is that frame's: GetSmokeDrift goes by CameraCnt),
+// and the streak back to the last frame's position is stretched to a frame's length (1 / interp_t). What it
+// writes (the drops, oldposition, the drops it frees) interp_fx.c puts back after it; level_seed goes on (the
+// drawing's own numbers).
 void DrawRainDrops(void)
 {
 	static unsigned int level_seed = 1;
@@ -148,6 +155,16 @@ void DrawRainDrops(void)
 
 	for (count = gNextRainDrop - 1; count != -1; count--)
 	{
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame)
+		{
+			/* [A] psx-pc: interp_t of the move of the next frame (see the NOTE above) */
+			RainPtr->position.vy += InterpInt(0, RAIN_FALL_SPEED);
+			RainPtr->position.vx -= InterpInt(0, RAIN_WIND_DRIFT * Wind.vx / 2);
+			RainPtr->position.vz -= InterpInt(0, RAIN_WIND_DRIFT * Wind.vz / 2);
+		}
+		else
+#endif
 		if (pauseflag == 0)
 		{
 			RainPtr->position.vy += RAIN_FALL_SPEED;
@@ -173,6 +190,16 @@ void DrawRainDrops(void)
 				/* the streak from the new end to the last position, the width across it */
 				dx = (float)(RainPtr->oldposition.vx - screen.x);
 				dy = (float)(RainPtr->oldposition.vy - screen.y);
+
+#ifdef OPENDRIVER_INTERPOLATE
+				/* [A] psx-pc: the last position is interp_t of a frame back: the streak as long as a frame's */
+				if (interp_frame && interp_t > 0.0f)
+				{
+					dx /= interp_t;
+					dy /= interp_t;
+				}
+#endif
+
 				len = sqrtf(dx * dx + dy * dy);
 
 				if (len > 0.0f)
@@ -228,6 +255,9 @@ void DrawRainDrops(void)
 // the integer projection stays for the culling, the OT index and the drop allocation.
 // NOTE: [A] psx-pc: the flakes are kept and drawn from DROP_MIN_Z 1 (in front of the eye), not from
 // 151: the PC drawing clips at its near plane (EfxClipNear).
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h, drawn paused)
+// the flakes move interp_t of the next frame's move and the flake is stretched back to a frame's length
+// (1 / interp_t); what it writes interp_fx.c puts back after it.
 void DrawSnow(void)
 {
 	RAIN_TYPE *RainPtr;
@@ -266,6 +296,16 @@ void DrawSnow(void)
 
 	for (count = gNextRainDrop - 1; count != -1; count--, RainPtr++)
 	{
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame)
+		{
+			/* [A] psx-pc: interp_t of the move of the next frame (see the NOTE above) */
+			RainPtr->position.vy += InterpInt(0, SNOW_FALL_SPEED);
+			RainPtr->position.vx -= InterpInt(0, Wind.vx);
+			RainPtr->position.vz -= InterpInt(0, Wind.vz);
+		}
+		else
+#endif
 		if (pauseflag == 0)
 		{
 			RainPtr->position.vy += SNOW_FALL_SPEED;
@@ -286,6 +326,16 @@ void DrawSnow(void)
 
 		if (v.vx == 0)
 			continue;
+
+#ifdef OPENDRIVER_INTERPOLATE
+		/* [A] psx-pc: the last position is interp_t of a frame back: the flake as long as a frame's */
+		if (interp_frame && interp_t > 0.0f)
+		{
+			v.vx = newpos.vx + (int)((float)(v.vx - newpos.vx) / interp_t);
+			v.vy = newpos.vy + (int)((float)(v.vy - newpos.vy) / interp_t);
+			v.vz = newpos.vz + (int)((float)(v.vz - newpos.vz) / interp_t);
+		}
+#endif
 
 		EfxCamView((short)v.vx, (short)v.vy, (short)v.vz, &c0);
 		EfxCamView((short)newpos.vx, (short)newpos.vy, (short)newpos.vz, &c1);
@@ -346,6 +396,8 @@ void DrawSnow(void)
 // NOTE: splashColour is an int in the IDB; it holds a CVECTOR (r, g, b, cd in byte order).
 // NOTE: [A] psx-pc: the GTE rotation is the integer projection of the PC effects drawing
 // (EfxSetRotMatrix, debris.c); ShowLight draws.
+// NOTE: [A] psx-pc: drawn in the in-between frame too (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h,
+// paused), else the splashes would come and go at 30 Hz; interp_fx.c puts splashRandomSeed back after it.
 void DisplaySplashes(void)
 {
 	int rate;
@@ -364,7 +416,11 @@ void DisplaySplashes(void)
 	colour.b = splashColour >> 16;
 	colour.cd = splashColour >> 24;
 
+#ifdef OPENDRIVER_INTERPOLATE
+	if (pauseflag != 0 && !interp_frame)	/* [A] psx-pc: see the NOTE above */
+#else
 	if (pauseflag != 0)
+#endif
 		return;
 
 	rate = ((gRainCount + gSnowCount) >> 2) * 3 * FrAng;

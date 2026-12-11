@@ -186,6 +186,7 @@ int FrustrumCheck(CELL_OBJECT *cop, int bounding_sphere)
 #include "Engine/3dfx/object.h"
 #include "game/testmath.h"
 #include "D3DGlide/glide_ptrs.h"
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 /* NOTE: [A] psx-pc: game/asmmath.h declares the PC float math only where pc_types.h came before it */
 void MatrixRotate(VECTOR4 *v);
@@ -218,6 +219,11 @@ static int trans_count;
 static int map_main_mark;
 static int map_main_camx;
 static int map_main_camz;
+
+#ifdef OPENDRIVER_INTERPOLATE
+/* [A] psx-pc: the walks of DrawMap counted, the drawing mark of each (map_draw_mark) */
+static int map_walk_count;
+#endif
 
 /* the PSX window's own state (DrawMapPSX) */
 static int map_psx_tiles;
@@ -714,9 +720,22 @@ static void SetAmbientLight(void)
 // lamps are there already, no game state of the PSX window is written (cop->pad, MapPsxObject, the barrel
 // globals), the cells are those within far_clip, the animated objects drawn in the PSX window show
 // their lights (DrawAnimatingObject).
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the
+// frame is set up as the main view's (the float camera, now the blended one, the frustum, the light,
+// the lamps), but the walk only draws, as the mirror's: no SetupDrawMapPSX (ControlMap spools by the
+// camera and can fail the mission in a replay, CurrentPVS is read by the step through PositionVisible,
+// the compound matrices), no treecount, current_object_computed_value, MapPsxObject, cop->pad, barrel
+// globals, target_barrel_region; the cells are those within far_clip; the PVS and the PSX window stay
+// those of the last frame (map_main_camx / map_main_camz). The animated objects are those of the last
+// frame's PSX window (anim_obj_buffer, which only the main view's walk fills now), their lights only
+// (objanim.c animate_object). The drawing mark (map_draw_mark) counts the walks: the in-between frame
+// and the frame after it (and their mirrors) have the same FrameCnt. The PC's object matrices
+// (Engine/3dfx/object.c, kept by FrameCnt) are made again in every frame. The cells of the last frame's
+// PSX window are in its view arc and drawn in a region that is loading too, as the frame after draws them.
 void DrawMap(void)
 {
 	int mirror;
+	int draw_only;		/* [A] psx-pc: the walk only draws (the mirror, the in-between frame) */
 	int cellx;
 	int cellz;
 	int camx;
@@ -746,6 +765,12 @@ void DrawMap(void)
 	IVECTOR newpos;
 
 	mirror = poly_mirror_view;
+	draw_only = mirror;
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		draw_only = 1;
+#endif
 
 	if (!mirror)
 	{
@@ -753,6 +778,11 @@ void DrawMap(void)
 		BuildWorldMatrix();
 		SetupFrustrum();
 		SetAmbientLight();
+
+#ifdef OPENDRIVER_INTERPOLATE
+		/* [A] psx-pc: the object matrices of the PC drawing with this frame's camera */
+		InvalidateObjectMatrices();
+#endif
 
 		/* [A] psx-pc: the texture filter of the world, as the PC sets it in LaunchGame (bilinear),
 		   by [render] bilinearFiltering */
@@ -781,21 +811,34 @@ void DrawMap(void)
 		camz = (camera_position.vz + units_down_halved) / CELL_SIZE;
 
 		/* a mark of its own: an object is drawn in both views */
+#ifdef OPENDRIVER_INTERPOLATE
+		mark = ++map_walk_count;
+#else
 		mark = -(FrameCnt + 1);
+#endif
 	}
 	else
 	{
-		treecount = 0;
+		if (!draw_only)
+			treecount = 0;
 
 		if (gInMotel == 0)
 			UpdateAnimObjectLampPolys();
 
-		current_object_computed_value = FrameCnt & 0xFF;
+		if (!draw_only)
+			current_object_computed_value = FrameCnt & 0xFF;
+
+#ifdef OPENDRIVER_INTERPOLATE
+		/* [A] psx-pc: the walks counted (the in-between frame and the frame after it have the same FrameCnt) */
+		mark = ++map_walk_count;
+#else
 		/* [A] psx-pc: the drawing's mark counts the whole FrameCnt (current_object_computed_value
 		   repeats every 256 frames) */
 		mark = FrameCnt + 1;
+#endif
 
-		SetupDrawMapPSX(&cellx, &cellz, &ambient);
+		if (!draw_only)
+			SetupDrawMapPSX(&cellx, &cellz, &ambient);
 
 		/* [A] psx-pc: the lamps of the frame, as the PC Game_Draw adds them before DrawMap(1)
 		   (FlushLamps, DoNightSpecificStuff at night, DoExplosionLamps); here after the PSX PVS of
@@ -813,24 +856,39 @@ void DrawMap(void)
 		/* the PC DrawMap(1) */
 		GenerateAxisPrecalcs();
 
-		camx = cellx + MAP_PSX_HALF;
-		camz = cellz + MAP_PSX_HALF;
-
 		/* [A] psx-pc: for the rear view mirror */
 		map_main_mark = mark;
-		map_main_camx = camx;
-		map_main_camz = camz;
+
+		if (!draw_only)
+		{
+			camx = cellx + MAP_PSX_HALF;
+			camz = cellz + MAP_PSX_HALF;
+
+			map_main_camx = camx;
+			map_main_camz = camz;
+
+			/* the PSX window's lists (the mirror and the in-between frame do not fill them) */
+			map_anim_objs = 0;
+			map_psx_tiles = 0;
+			map_anim_ptr = anim_obj_buffer;
+		}
+		else
+		{
+			/* [A] psx-pc: the in-between frame: the camera cell as the mirror's; the PVS and the PSX
+			   window those of the last frame */
+			camx = (camera_position.vx + units_across_halved) / CELL_SIZE;
+			camz = (camera_position.vz + units_down_halved) / CELL_SIZE;
+		}
 	}
 
+	/* [A] psx-pc: the in-between frame takes the cells of the PSX window into the arc too, as the
+	   frame after it (see the NOTE above) */
 	CalculateViewArc(map_view_arc, camx, camz, planes, !mirror);
 	arc = map_view_arc;
 
 	water_count = 0;
 	trans_count = 0;
 
-	map_anim_objs = 0;
-	map_psx_tiles = 0;
-	map_anim_ptr = anim_obj_buffer;
 	last_target = -1;
 
 	CurrentRotationMatrix = &inv_camera_matrix_f;
@@ -871,17 +929,26 @@ void DrawMap(void)
 				in_pvs = *PVS_ptr != 0;
 			}
 
-			psx_cell = !mirror && in_pvs && InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes);
+			psx_cell = !draw_only && in_pvs && InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes);
 
 			rx = cx / region_size;
 			rz = cz / region_size;
 			slot = (rx & 1) + (rz & 1) * 2;
 
 			/* outside the PSX window, a region that is loaded */
+#ifdef OPENDRIVER_INTERPOLATE
+			/* [A] psx-pc: the in-between frame draws the cells the last frame's PSX window drew too
+			   (its PVS, its camera cell, the view planes of now), in a region that is loading or not
+			   unpacked as well: they were holes in the road in the in-between frames only */
+			if (!psx_cell && interp_frame && in_pvs && ((InPsxWindow(dx, dz) && InPsxPlanes(dx, dz, planes)) ||
+				(InPsxWindow(px, pz) && InPsxPlanes(px, pz, planes))))
+				;
+			else
+#endif
 			if (!psx_cell && (regions_unpacked[slot] != rx + rz * (cells_across / region_size) || loading_region[slot] != -1))
 				continue;
 
-			if (!mirror)
+			if (!draw_only)
 			{
 				barrel_region_x = rx;
 				barrel_region_z = rz;
@@ -947,12 +1014,16 @@ void DrawMap(void)
 		return;
 
 	/* the barrel globals as DrawMapPSX leaves them */
-	SetPsxBarrelEnd(cellx, cellz);
+	if (!draw_only)
+	{
+		SetPsxBarrelEnd(cellx, cellz);
 
-	if (last_target != -1)
-		target_barrel_region = last_target;
+		if (last_target != -1)
+			target_barrel_region = last_target;
+	}
 
-	/* the animated objects of the PSX window: their lights (rand()), as DrawMapPSX */
+	/* the animated objects of the PSX window: their lights (rand()), as DrawMapPSX; in the in-between
+	   frame those of the last frame */
 
 	for (j = 0; j < map_anim_objs; j++)
 	{

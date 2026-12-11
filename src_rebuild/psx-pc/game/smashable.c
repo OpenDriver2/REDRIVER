@@ -6,6 +6,7 @@
 
 #include "../dr_types.h"
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 #define MAX_DAMAGED_LAMPS		5		/* damaged_lamp[5] */
 #define DAMAGED_LAMPS_SEARCHED	4		/* damage_lamp searches only the first four */
@@ -47,6 +48,9 @@ DAMAGED_LAMP damaged_lamp[MAX_DAMAGED_LAMPS];	/* 0xB8190 */
 // widened, not camera x object; the world position), set just before Asm_PlotSprite /
 // PlotMDL_less_than_128, which draw through Glide with it. The sprite is called without the prim
 // buffer and OT pointer (NULL), as DrawMap does.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the
+// spin is between that of the step before (damage - 1: MoveSmashable_object counts damage up once a
+// step while the object falls) and the last one; the position is blended by game/interp_world.c.
 void DrawSmashable_sprites(void)
 {
 	DAMAGED_OBJECT *dam;
@@ -55,6 +59,7 @@ void DrawSmashable_sprites(void)
 	IVECTOR v;
 	IMATRIX m;
 	int count;
+	int spin;	/* [A] psx-pc: rot_speed * damage */
 
 	dam = damaged_object;
 
@@ -68,10 +73,17 @@ void DrawSmashable_sprites(void)
 		m = smashableFaceCamera;
 		model = modelpointers[cop->type];
 
-		if ((model->shape_flags & SHAPE_FLAG_SPRITE) == 0)
-			IRotMatrixY((3 * dam->rot_speed * dam->damage) & 0xFFF, &m);
+		spin = dam->rot_speed * dam->damage;
 
-		IRotMatrixZ((dam->rot_speed * dam->damage) & 0xFFF, &m);
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame && dam->damage != 0)
+			spin = InterpInt(dam->rot_speed * (dam->damage - 1), spin);
+#endif
+
+		if ((model->shape_flags & SHAPE_FLAG_SPRITE) == 0)
+			IRotMatrixY((3 * spin) & 0xFFF, &m);
+
+		IRotMatrixZ(spin & 0xFFF, &m);
 
 		model_draw_flag = 0;
 

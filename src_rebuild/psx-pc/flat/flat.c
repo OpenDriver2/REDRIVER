@@ -6,6 +6,11 @@
 #include "../dr_types.h"
 #include "../frontend/frontend.h"
 #include "../hosttime.h"
+#include "../game/interp.h"	/* [A] psx-pc: the in-between frames */
+
+#ifdef OPENDRIVER_INTERPOLATE
+extern void MotelInterpShown(int drawn);	/* flat/frontend.c */
+#endif
 #include "savegame.h"	/* [A] psx-pc: DoMotelSavegame */
 
 /* NOTE: the two jump tables at 0x1C09E0 / 0x1C0A00 are compiler data and are not rebuilt. */
@@ -345,6 +350,7 @@ path_ready:
 // NOTE: [A] psx-pc: the picture is darkened by DrawMotelFade (the PSX motel models by the intensity);
 // no display mask for the first frames of a fade in (the first one is all dark); the frames end with
 // MotelEndFrame; scr_z is the motel's (SetGeomScreen of StartOfMotelFrame).
+// NOTE: [A] psx-pc: with OPENDRIVER_INTERPOLATE an in-between frame first (game/interp.c InterpMotelFrame).
 void FadeMotel(int fade_in, int frames)
 {
 	int saved_music;
@@ -387,6 +393,10 @@ void FadeMotel(int fade_in, int frames)
 			matrix = inv_camera_matrix;
 			MulMatrix0(&motel_base_matrix, &matrix, &inv_camera_matrix);
 		}
+#ifdef OPENDRIVER_INTERPOLATE
+		scr_z = motel_geom_screen;	/* [A] psx-pc: the in-between frame's projection too */
+		MotelInterpShown(InterpMotelFrame());
+#endif
 		InitFrustrumMatrix();
 		SetFrustrumMatrix();
 		scr_z = motel_geom_screen;

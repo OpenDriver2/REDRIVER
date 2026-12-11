@@ -475,23 +475,15 @@ static void SaveScreenshot(const char *filename)
 	gr_LfbUnlock(GR_LFB_READ_ONLY, GR_BUFFER_BACKBUFFER);
 }
 
-// [0x513D4] [D] [A]
-// NOTE: [A] psx-pc: the frame is finished and shown on the PC device: the world, the effects and
-// the sky went to Glide as they were drawn (depth buffer); the last frame shown is copied back
-// first when CopyFrameBuffer asked (Fast Forward), then the 2D of the frame (game/draw2d.c
-// D2_DrawFrame, in the order of the PSX ordering table) is drawn, the frame is shown
-// (EndOfFrame), the window events are read and the next frame is cleared (StartOfFrame). The PSX
-// double buffer and ordering table (MPBuff, current, last, PutDispEnv / PutDrawEnv, DrawOTag /
-// ClearOTagR) are left out; the PC device has its own.
-// NOTE: [A] psx-pc: no FadingScreen / gSkipPresent test yet (FadeGameScreen waits for the PC
-// drawing of the fades)
-// NOTE: [A] psx-pc: the PC sound once a frame (UpdateSound, eax/pcsound.c: the listener at the
-// camera, the channel settings of the frame)
-void SwapDrawBuffers(void)
+// [A]
+// NOTE: [A] psx-pc: frame: the sound of the frame too (UpdateSound); the in-between frame
+// (game/interp.c ShowInterpFrame) leaves it out.
+static void ShowGameFrame(int frame)
 {
 	int kept;
 
-	UpdateSound();
+	if (frame)
+		UpdateSound();
 
 	kept = keep_last_frame;
 
@@ -521,6 +513,32 @@ void SwapDrawBuffers(void)
 
 	if (gl_IsActive())
 		StartOfFrame();
+}
+
+// [0x513D4] [D] [A]
+// NOTE: [A] psx-pc: the frame is finished and shown on the PC device: the world, the effects and
+// the sky went to Glide as they were drawn (depth buffer); the last frame shown is copied back
+// first when CopyFrameBuffer asked (Fast Forward), then the 2D of the frame (game/draw2d.c
+// D2_DrawFrame, in the order of the PSX ordering table) is drawn, the frame is shown
+// (EndOfFrame), the window events are read and the next frame is cleared (StartOfFrame). The PSX
+// double buffer and ordering table (MPBuff, current, last, PutDispEnv / PutDrawEnv, DrawOTag /
+// ClearOTagR) are left out; the PC device has its own.
+// NOTE: [A] psx-pc: no FadingScreen / gSkipPresent test yet (FadeGameScreen waits for the PC
+// drawing of the fades)
+// NOTE: [A] psx-pc: the PC sound once a frame (UpdateSound, eax/pcsound.c: the listener at the
+// camera, the channel settings of the frame)
+// NOTE: [A] psx-pc: the body is ShowGameFrame, shared with the in-between frame (ShowInterpFrame)
+void SwapDrawBuffers(void)
+{
+	ShowGameFrame(1);
+}
+
+// [A]
+// NOTE: [A] psx-pc: the in-between frame of game/interp.c, shown as SwapDrawBuffers shows the game's
+// but without the sound of a frame of the game
+void ShowInterpFrame(void)
+{
+	ShowGameFrame(0);
 }
 
 // [A]

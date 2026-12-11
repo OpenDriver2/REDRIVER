@@ -12,6 +12,7 @@
 #include "Engine/3dfx/gfxinit.h"	/* [A] psx-pc: SetViewCentreX */
 // [A] psx-pc: #include "../utils/debugoverlay.h" - not in psx-pc (the PsyCross host build only)
 
+#include "game/interp.h"		/* [A] psx-pc: the in-between frames */
 #include "../hosttime.h"		/* [A] psx-pc: VBlankCount for VSync(-1), WaitFrame */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
 
@@ -325,9 +326,13 @@ static void FadeOutWithDrawGame(int *oldPause)
 // after the frame wait, Fast Forward too: the channel times are the same in every run
 // (docs/psx_pc_sound.md).
 // NOTE: [A] psx-pc: no low detail tiles (TILE_DETAIL_DISTANCE).
+// NOTE: [A] psx-pc: with OPENDRIVER_INTERPOLATE a frame between two steps (game/interp.c): drawn after
+// the lights of the turn, before RenderGame, shown after one vertical blank; the frame of the
+// turn waits for one more (two in all, as the PSX). The parts keep their state before the step.
 void GameLoop(void)
 {
 	int copCar;
+	int interp_drawn;
 	int v1;
 	int result;
 	char *msg;
@@ -343,6 +348,10 @@ void GameLoop(void)
 	DentCar(23);
 	SetupDrawBuffer();
 	srand(0x1234u);
+#ifdef OPENDRIVER_INTERPOLATE
+	InterpReset();		/* [A] psx-pc: see the NOTE above */
+#endif
+	interp_drawn = 0;
 	cameraview = 0;
 	FrameCnt = 0;
 	NoTextureMemory = 0;
@@ -493,6 +502,9 @@ frameSetup:
 		if ( GameLevel == 3 )
 			gLightsOn = 1;
 		combointensity = NightAmbient | (NightAmbient << 8) | (NightAmbient << 16);
+#ifdef OPENDRIVER_INTERPOLATE
+		interp_drawn = InterpDrawFrame();	/* [A] psx-pc: see the NOTE above */
+#endif
 		if ( FastForward != 0 )
 			SetupDrawMap();
 		else
@@ -553,6 +565,9 @@ frameSetup:
 			if ( NoPlayerControl == 0 && NoTextureMemory != 0 )
 				--NoTextureMemory;
 		}
+#ifdef OPENDRIVER_INTERPOLATE
+		InterpKeepState();		/* [A] psx-pc: see the NOTE above */
+#endif
 		CameraChanged = 0;
 		if ( pauseflag == 0 )
 		{
@@ -584,7 +599,7 @@ simulation:
 				if ( NoPlayerControl != 0 && AttractMode == 0 )
 					ControlReplay();
 				if ( FastForward == 0 )
-					WaitFrame(2);
+					WaitFrame(interp_drawn ? 1 : 2);	/* [A] psx-pc: one after an in-between frame */
 				// [A] psx-pc: the two vertical blanks of the frame (VsyncProc, sound.c)
 				VsyncProc();
 				VsyncProc();

@@ -7,6 +7,12 @@
 #include "../frontend/frontend.h"
 #include "../hosttime.h"
 #include "../game/draw2d.h"
+#include "../game/interp.h"	/* [A] psx-pc: the in-between frames */
+
+#ifdef OPENDRIVER_INTERPOLATE
+extern void D2_KeepStepStart(void);	/* game/draw2d.c */
+static int motel_interp_drawn;		/* [A] psx-pc: InterpMotelFrame showed a frame */
+#endif
 
 /* Data at 0x1CEF64..0x1CEF6C and 0x1CF290..0x1CF2F8. */
 int motel_arrow_flash_value = 50;
@@ -54,7 +60,8 @@ void DrawMotelArrows(void)
 		motel_arrow_flash_value, motel_arrow_flash_value, motel_arrow_flash_value, 0, 1);
 }
 
-// [0x1CB190] [D]
+// [0x1CB190] [D] [A]
+// NOTE: [A] psx-pc: no in-between frame before the first one (InterpReset)
 void InitFlat(void)
 {
 	long vy;
@@ -68,6 +75,9 @@ void InitFlat(void)
 	gNight = 0;
 	StartPositions[4].vz = vz;
 	FlatInit();
+#ifdef OPENDRIVER_INTERPOLATE
+	InterpReset();		/* [A] psx-pc: see the NOTE above */
+#endif
 	InitMotelCameras(GameLevel);
 	ResetMotelCamera();
 	fontclutpos.x = 0x3D0;
@@ -84,6 +94,8 @@ void InitFlat(void)
 // [0x1CB380] [D] [A]
 // NOTE: [A] psx-pc: SetGeomScreen is scr_z (the PC projection takes it, BuildWorldMatrix); the fade of the
 // motel models (motel_fade_intensity, DrawMotelModel) is drawn over the picture (DrawMotelFade).
+// NOTE: [A] psx-pc: with OPENDRIVER_INTERPOLATE an in-between frame first (game/interp.c InterpMotelFrame), and
+// the 2D after the fade (the menus, the arrows) kept for the next one (D2_KeepStepStart).
 void StartOfMotelFrame(void)
 {
 	IMATRIX matrix;
@@ -97,11 +109,17 @@ void StartOfMotelFrame(void)
 		matrix = inv_camera_matrix;
 		MulMatrix0(&motel_base_matrix, &matrix, &inv_camera_matrix);
 	}
+#ifdef OPENDRIVER_INTERPOLATE
+	motel_interp_drawn = InterpMotelFrame();	/* [A] psx-pc: see the NOTE above */
+#endif
 	Set_Inv_CameraMatrix();
 	InitFrustrumMatrix();
 	SetFrustrumMatrix();
 	DrawMap();
 	DrawMotelFade();
+#ifdef OPENDRIVER_INTERPOLATE
+	D2_KeepStepStart();
+#endif
 	nullsub_12();
 	++FrameCnt;
 }
@@ -261,9 +279,25 @@ void DrawMotelFade(void)
 // NOTE: [A] psx-pc: the end of a motel frame: DoFlat waits for two vertical blanks since the last
 // frame (30 frames a second: the camera paths are counted in frames), then the PC frame is shown
 // (SwapDrawBuffers). The menus of the motel (DrawSync, VSync(0), SwapDrawBuffers) take the same.
+// NOTE: [A] psx-pc: one vertical blank after an in-between frame (InterpMotelFrame, MotelInterpShown)
 void MotelEndFrame(void)
 {
+#ifdef OPENDRIVER_INTERPOLATE
+	WaitFrame(motel_interp_drawn ? 1 : 2);
+	motel_interp_drawn = 0;
+#else
 	WaitFrame(2);
+#endif
 	motel_last_vsync = VBlankCount();
 	SwapDrawBuffers();
 }
+
+#ifdef OPENDRIVER_INTERPOLATE
+// [A]
+// NOTE: [A] psx-pc: the frames that draw the motel without StartOfMotelFrame (flat.c FadeMotel) tell
+// MotelEndFrame of their in-between frame
+void MotelInterpShown(int drawn)
+{
+	motel_interp_drawn = drawn;
+}
+#endif

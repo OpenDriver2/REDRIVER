@@ -297,6 +297,19 @@ int psx_rand(void)
 }
 
 // [A]
+// NOTE: [A] psx-pc: the seed, kept over the in-between frame (game/interp.c)
+unsigned int GetPsxRandSeed(void)
+{
+	return psxRandSeed;
+}
+
+// [A]
+void SetPsxRandSeed(unsigned int seed)
+{
+	psxRandSeed = seed;
+}
+
+// [A]
 // NOTE: the PSX BIOS srand (A(30h)).
 void psx_srand(unsigned int seed)
 {

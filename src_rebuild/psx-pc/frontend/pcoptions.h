@@ -4,7 +4,7 @@
 #define DR_FRONTEND_PCOPTIONS_H
 
 // the switches of the Detail screens here and in the motel (flat/moteloptions.c)
-#define PC_DETAIL_SWITCHES	11
+#define PC_DETAIL_SWITCHES	12
 extern int *const pc_detail_switches[PC_DETAIL_SWITCHES];
 int PCDetailSwitchText(int i);
 void PCDetailSwitchChoose(int i);

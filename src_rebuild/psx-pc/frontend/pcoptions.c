@@ -24,6 +24,7 @@
 #include "Engine/3dfx/gfxinit.h"
 
 extern int gDoRearViewMirror;		// game/mirror.c
+extern int gInterpolate;			// game/interp.c
 
 static char pc_empty_text[4] = "";
 static int pc_onoff_texts[2] = { GTXT_Off, GTXT_On };
@@ -108,7 +109,7 @@ int *const pc_detail_switches[PC_DETAIL_SWITCHES] =
 {
 	&gDrawShadows, &gDrawSmoke, &gDrawDebris, &gDrawLensFlare, &gDoRearViewMirror,
 	&gDrawShinyCars, &gDrawTyreTracks, &gRealTimeLights, &gDrawMap, &gBilinearFiltering,
-	&gDoPlayerHeadlight,
+	&gDoPlayerHeadlight, &gInterpolate,
 };
 
 // [A]
@@ -172,8 +173,9 @@ void PCDetailSwitchChoose(int i)
 		*pc_detail_switches[i] = *pc_detail_switches[i] == 0;
 }
 
-// the menu items: the switches in two columns of 5 (the last one under the left column), then these
+// the menu items: the switches in two columns of 5 and a row of 2 under them, then these
 #define DETAIL_HEADLIGHT	10
+#define DETAIL_INTERPOLATE	11
 #define DETAIL_MIRROR_DIST	PC_DETAIL_SWITCHES
 #define DETAIL_VIEW_DIST	(PC_DETAIL_SWITCHES + 1)
 #define DETAIL_ACCEPT		(PC_DETAIL_SWITCHES + 2)
@@ -207,6 +209,8 @@ static FE_TEXT detail_textitems[] =
 	{ 600, 278, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
 	{  40, 300, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 305, 300, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
+	{ 335, 300, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
+	{ 600, 300, 2, 1, 0, 0, pc_empty_text, { 255, 255, 255, 255 } },
 	{  40, 325, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{  40, 350, 2, 0, 0, 0, NULL, { 255, 255, 255, 255 } },
 	{ 320, 385, 2, 2, 0, 0, NULL, { 255, 255, 255, 255 } },
@@ -235,8 +239,9 @@ static FE_BUTTON detail_menufunc[DETAIL_ITEMS + 4] =
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 1, 1, 5, 7 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 2, 2, 6, 8 },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 3, 3, 7, 9 },
-	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 4, 4, 8, DETAIL_MIRROR_DIST },
-	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, DETAIL_HEADLIGHT, DETAIL_HEADLIGHT, 4, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, 4, 4, 8, DETAIL_INTERPOLATE },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, DETAIL_INTERPOLATE, DETAIL_INTERPOLATE, 4, DETAIL_MIRROR_DIST },
+	{ detail__item_selfunc, detail__item_unselfunc, detail__switch_choosefunc, DETAIL_HEADLIGHT, DETAIL_HEADLIGHT, 9, DETAIL_MIRROR_DIST },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS, DETAIL_ITEMS + 1, DETAIL_HEADLIGHT, DETAIL_VIEW_DIST },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__slider_choosefunc, DETAIL_ITEMS + 2, DETAIL_ITEMS + 3, DETAIL_MIRROR_DIST, DETAIL_ACCEPT },
 	{ detail__item_selfunc, detail__item_unselfunc, detail__accept_choosefunc, DETAIL_ACCEPT, DETAIL_ACCEPT, DETAIL_VIEW_DIST, 0 },
@@ -326,6 +331,7 @@ static void SetupPCDetail(void)
 	detail_textitems[17].text = gLanguageStrings[GTXT_OverlayMap];
 	detail_textitems[19].text = gLanguageStrings[GTXT_TextureFiltering];
 	detail_textitems[21].text = gLanguageStrings[GTXT_PlayerHeadlight];
+	detail_textitems[23].text = gLanguageStrings[GTXT_FrameInterpolation];
 	detail_textitems[DETAIL_TEXT(DETAIL_MIRROR_DIST)].text = gLanguageStrings[GTXT_MirrorViewingDistance];
 	detail_textitems[DETAIL_TEXT(DETAIL_VIEW_DIST)].text = gLanguageStrings[GTXT_ViewingDistance];
 	detail_textitems[DETAIL_TEXT(DETAIL_ACCEPT)].text = gLanguageStrings[GTXT_AcceptChanges];

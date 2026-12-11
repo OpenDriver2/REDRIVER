@@ -21,6 +21,8 @@
 #include "shell.h"
 #include "Engine/3dfx/gfxinit.h"
 
+extern int gInterpolate;		// [A] psx-pc: game/interp.c
+
 extern int gDoRearViewMirror;		// game/mirror.c
 
 char gConfigFile[260] = "config.ini";
@@ -52,6 +54,7 @@ static const CONFIG_SWITCH config_switches[] =
 	{ "render", "shinyCars", &gDrawShinyCars, 1 },
 	{ "render", "tireTracks", &gDrawTyreTracks, 1 },
 	{ "render", "overlayMap", &gDrawMap, 1 },
+	{ "render", "interpolation", &gInterpolate, 1 },	/* [A] psx-pc: the in-between frames (game/interp.h) */
 	{ "sound", "reverb", &gUseReverb, 1 },
 	{ "sound", "doppler", &gUseDoppler, 1 },
 	{ "sound", "speakers", &gAudioSpeakerMode, 4 },

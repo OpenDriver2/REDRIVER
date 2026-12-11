@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 #include "../dr_types.h"
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 #define CRATE_EXPLODE_DAMAGE	100		/* ExBoxDamage at which the crate explodes */
 #define CRATE_KNOCK_SHIFT		9		/* a wall knock: speed >> 9 */
@@ -294,6 +295,9 @@ void ControlCrate(void)
 // NOTE: [A] psx-pc: the crate is drawn through Glide: SetModelDrawObject (draw.c) with the car
 // matrix scaled by crateScale at the crate's world position, then PlotMDL_less_than_128 with the
 // float camera; the GTE matrix and translation of the PSX are not loaded.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the fireball
+// is the one between the last frame's ex_time and this one (ex_time goes on in the step, ControlCrate); x and
+// ex_centre, which it writes from the blended car, interp_fx.c puts back after it (ControlCrate reads x).
 void DrawCrate(void)
 {
 	IVECTOR pos;
@@ -322,6 +326,12 @@ void DrawCrate(void)
 			if (ex_time == 0)
 				ex_centre = x;
 
+#ifdef OPENDRIVER_INTERPOLATE
+			/* [A] psx-pc: between the last frame's ex_time and this one (see the NOTE above) */
+			if (interp_frame && ex_time > 0)
+				DrawExplosion(InterpInt((ex_time - 1) << 7, ex_time << 7) & 0xFFF);
+			else
+#endif
 			DrawExplosion((ex_time << 7) & 0xFFF);
 
 			if (ex_time < EXPLOSION_HAZE_FRAMES)
@@ -498,6 +508,8 @@ static void DrawExplosionLayer(int size, int ydiv, int rot, int count, unsigned 
 // NOTE: [A] psx-pc: Apply_Inv_CameraMatrix is FxApplyInvCamera, the translation the integer
 // projection's of the PC effects drawing (EfxSetTransVector, debris.c); the centre also in view
 // space with the float camera (explosionView) for the layers.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the layers are
+// turned between the last frame's CameraCnt and this one (CameraCnt goes on in the step).
 BOOL DrawExplosion(int angle)
 {
 	IVECTOR v;
@@ -543,6 +555,10 @@ BOOL DrawExplosion(int angle)
 	for (pass = 0; pass < 2; pass++)
 	{
 		rot = CameraCnt * (64 - pass * 90);
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame)	/* [A] psx-pc: see the NOTE above */
+			rot = InterpInt(rot - (64 - pass * 90), rot);
+#endif
 		size = FIXED_ROUND(angle * (14240 - angle)) + 12;
 		DrawExplosionLayer(size, 1, rot, 12, colour, uv0, clut, uv1, tpage, uv2, uv3);
 	}
@@ -554,6 +570,10 @@ BOOL DrawExplosion(int angle)
 	for (pass = 0; pass < 2; pass++)
 	{
 		rot = CameraCnt * (64 - pass * 90);
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame)	/* [A] psx-pc: see the NOTE above */
+			rot = InterpInt(rot - (64 - pass * 90), rot);
+#endif
 		size = FIXED_ROUND(angle * (26240 - angle)) + 12;
 		DrawExplosionLayer(size, 16, rot, 8, colour, uv0, clut, uv1, tpage, uv2, uv3);
 	}

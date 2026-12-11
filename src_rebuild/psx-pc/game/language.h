@@ -346,6 +346,9 @@ enum GameStrId
 	GTXT_Ultra,
 	GTXT_PlayerHeadlight,
 
+	// [A] psx-pc: the in-between frames (game/interp.h)
+	GTXT_FrameInterpolation,
+
 	GTXT_COUNT
 };
 

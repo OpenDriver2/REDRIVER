@@ -9,6 +9,14 @@
 
 #include "../dr_types.h"
 // [A] psx-pc: #include "../stubs.h" - not in psx-pc (the PsyCross host build only)
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
+
+/* [A] psx-pc: only drawn, nothing of the game changed: the rear view mirror and the in-between frame */
+#ifdef OPENDRIVER_INTERPOLATE
+#define ANIM_DRAW_ONLY			(poly_mirror_view || interp_frame)
+#else
+#define ANIM_DRAW_ONLY			poly_mirror_view
+#endif
 
 /* AddTrafficLight colour flags (as REDRIVER2 debris.c: 0x200 red, 0x400 amber, 0x800 green) */
 #define TLIGHT_RED				0x200
@@ -298,7 +306,8 @@ static void AddMiamiTrafficLights(CELL_OBJECT *cop, int angle, int redX, int amb
 
 // [0x52CDC] [D] [A]
 // NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) the lights only, not the objects that change the game
-// (the garage door, the guitar, the manhole, the burning drum)
+// (the garage door, the guitar, the manhole, the burning drum); the same in the in-between frame
+// (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h): ANIM_DRAW_ONLY
 void animate_object(CELL_OBJECT *cop, int type)
 {
 	int angle;
@@ -332,11 +341,11 @@ void animate_object(CELL_OBJECT *cop, int type)
 						AddLightEffect(cop, -600, -1450, 0);
 					break;
 				case 5:
-					if (!poly_mirror_view)
+					if (!ANIM_DRAW_ONLY)
 						setup_garage_door(cop);
 					break;
 				case 6:
-					if (!poly_mirror_view)
+					if (!ANIM_DRAW_ONLY)
 						setup_guitar(cop);
 					break;
 			}
@@ -410,11 +419,11 @@ void animate_object(CELL_OBJECT *cop, int type)
 						AddSmallStreetLight(cop, 0, -1170, 0, 0);
 					break;
 				case 5:
-					if (!poly_mirror_view)
+					if (!ANIM_DRAW_ONLY)
 						AddManhole(cop);
 					break;
 				case 6:
-					if (!poly_mirror_view)
+					if (!ANIM_DRAW_ONLY)
 						AddBurningDrum(cop);
 					break;
 			}
@@ -534,6 +543,9 @@ void setup_guitar(CELL_OBJECT *cop)
 // The guitar model spinning at GuitarPos (Miami).
 // NOTE: [A] psx-pc: on the PC drawing: as draw_garage_door, the camera transform is
 // SetModelDrawObject (draw.c) with the guitar's matrix at GuitarPos.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the
+// turn between that of the step before (CameraCnt - 1: StepSim counts CameraCnt up once a step) and the
+// last one.
 void draw_guitar(void)
 {
 	SVECTOR angles;
@@ -546,6 +558,11 @@ void draw_guitar(void)
 	angles.vz = 0;
 
 	angles.vy = (CameraCnt * 4) & (ANGLE_CIRCLE - 1);
+
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		angles.vy = InterpInt((CameraCnt - 1) * 4, CameraCnt * 4) & (ANGLE_CIRCLE - 1);
+#endif
 
 	Calc_Object_MatrixYZX(&m2, &angles);
 

@@ -14,6 +14,7 @@
 #include "Engine/3dfx/object.h"
 #include "Engine/3dfx/polydraw.h"
 #include "game/testmath.h"
+#include "game/interp.h"		/* [A] psx-pc: the in-between frames (interp_frame) */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct POLYFT4 POLYFT4;
@@ -980,6 +981,10 @@ static int Car_DetailDistance(void)
 // and stay within the PSX distance.
 // NOTE: [A] psx-pc: in the rear view mirror (poly_mirror_view) the car is only drawn too, and the
 // random switch of its lights is left to the main view.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h)
+// the car is drawn with nothing of the step changed: no engine smoke, flames or exhaust (rand,
+// the effect pools), no reset of gTimeInWater / gSinkingTimer (the blended position may be out of
+// the water while the car is in it), no random switch of the lights (ai->stateFlags).
 void DrawCar(int id, int slot)
 {
 	int modelSlot;
@@ -1019,6 +1024,9 @@ void DrawCar(int id, int slot)
 				}
 			}
 			else
+#ifdef OPENDRIVER_INTERPOLATE
+			if (!interp_frame)
+#endif
 			{
 				gTimeInWater = TIME_IN_WATER;
 				gSinkingTimer = SINKING_TIME;
@@ -1140,6 +1148,11 @@ void DrawCar(int id, int slot)
 	if (drawOnly)
 		goto model;
 
+#ifdef OPENDRIVER_INTERPOLATE
+	if (interp_frame)
+		goto model;
+#endif
+
 	WheelSpeed = cp->speed << 13;
 
 	if (cp->totalDamage >= MaxPlayerDamage)
@@ -1198,8 +1211,14 @@ model:
 			}
 			else
 			{
-				gTimeInWater = TIME_IN_WATER;
-				gSinkingTimer = SINKING_TIME;
+#ifdef OPENDRIVER_INTERPOLATE
+				if (!interp_frame)
+#endif
+				{
+					gTimeInWater = TIME_IN_WATER;
+					gSinkingTimer = SINKING_TIME;
+				}
+
 				PlaceShadowForCar(id);
 			}
 		}
@@ -1232,7 +1251,11 @@ lights:
 	{
 		ai = &civilian_ai_data[id - 1];
 
+#ifdef OPENDRIVER_INTERPOLATE
+		if (!poly_mirror_view && !interp_frame && ai->ctrlState != 1 && (unsigned char)Random(id) == 0)
+#else
 		if (!poly_mirror_view && ai->ctrlState != 1 && (unsigned char)Random(id) == 0)
+#endif
 		{
 			if (gLightsOn != 0)
 				ai->stateFlags |= STATEFLAGS_LIGHTS_ON;

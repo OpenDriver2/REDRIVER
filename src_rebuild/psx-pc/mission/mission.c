@@ -11,6 +11,7 @@
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
 #include "game/carnage.h"	/* [A] psx-pc: the Carnage game of the PC */
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 
 /* DrawOverheadTarget: the arrow is TARGET_ARROW_LENGTH map units long at most */
 #define TARGET_ARROW_LENGTH		46
@@ -223,8 +224,11 @@ char *DrawOverheadTarget(IVECTOR *target)
 	return NULL;
 }
 
-// [0x56A18] [D]
+// [0x56A18] [D] [A]
 // The arrow model above a mission target (or above mission_target_pos when target is NULL).
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the arrow bobs
+// half way between the last frame's height and this one's (CameraCnt goes on in the step); at the top of the
+// bob (CameraCnt % 16 == 0) it drops back as in the frames of the game.
 void DrawWorldTarget(MISSION_TARGET_PSX *target)
 {
 	TARGET_ARROW_MODEL *model;
@@ -261,6 +265,12 @@ void DrawWorldTarget(MISSION_TARGET_PSX *target)
 			model = &targetArrowModel[3];
 	}
 
+#ifdef OPENDRIVER_INTERPOLATE
+	/* [A] psx-pc: between the last frame's bob and this one (see the NOTE above) */
+	if (interp_frame && (CameraCnt % 16) != 0)
+		pos.vy -= InterpInt((CameraCnt % 16 - 1) * TARGET_BOB_STEP, (CameraCnt % 16) * TARGET_BOB_STEP);
+	else
+#endif
 	pos.vy -= (CameraCnt % 16) * TARGET_BOB_STEP;
 
 	DrawTargetArrowModel(model, &pos, flags & TARGET_FLAG_NO_STOP_ZONE);
@@ -407,6 +417,9 @@ int DrawTimer(int *counts, short x, short y)
 // the messages (DrawMissionText). NOTE: guess: status_text, which the PC does not have
 // NOTE: [A] psx-pc: Carnage: the damage done and the record, as the PC (without its "$", which the
 // PSX font does not have)
+// NOTE: [A] psx-pc: the messages are shown in the in-between frame too (interp_frame, OPENDRIVER_INTERPOLATE,
+// game/interp.h; its pauseflag 1 is not a pause), else they would flicker at 30 Hz. Its writes (inform_count,
+// CurrentGameMode 2 -> 3, mission.message) are those the frame of the game makes right after it, before the step.
 void DrawMission(MISSION_PSX *pMission)
 {
 	DMSVariable *var;
@@ -554,10 +567,18 @@ void DrawMission(MISSION_PSX *pMission)
 		if (message == NULL && var->default_val != MTXT_None)
 			message = gMissionStrings[var->default_val];
 
+#ifdef OPENDRIVER_INTERPOLATE
+		if (message != NULL && (pauseflag == 0 || interp_frame))	/* [A] psx-pc: see the NOTE above */
+#else
 		if (message != NULL && pauseflag == 0)
+#endif
 			PrintStringCentred(message, 240);
 	}
+#ifdef OPENDRIVER_INTERPOLATE
+	else if (mission.message != NULL && (pauseflag != 1 || interp_frame))	/* [A] psx-pc: see the NOTE above */
+#else
 	else if (mission.message != NULL && pauseflag != 1)
+#endif
 	{
 		PrintStringCentred(mission.message, 240);
 	}

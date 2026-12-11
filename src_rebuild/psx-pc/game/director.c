@@ -8,6 +8,7 @@
 
 #include "../dr_types.h"
 #include "game/draw2d.h"	/* [A] psx-pc: the 2D through Glide */
+#include "game/interp.h"	/* [A] psx-pc: the in-between frames (interp_frame) */
 #include "../saves.h"		/* [A] psx-pc: the saves of the PC */
 
 /* The camera bar: frames scroll past the current frame at x CAMERA_BAR_CENTRE.
@@ -465,6 +466,9 @@ int DeleteAllCameras(void)
 // NOTE: [A] psx-pc: each SPRT is a D2_AddSpriteF, the off-screen POLY_FT3 a D2_AddDrawMode, at OT index 0
 // (Glide, game/draw2d.c); the icons are ICON_SIZE squares on the HUD space, as the PC draws them.
 // Draws an icon row; greys the icons that cannot be used now.
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the counters of
+// the frames of the game stay: FlashCnt (the selected icon would flash twice as fast), SetFastForward (Fast
+// Forward would start a frame early, before the frame of the game), time_taken (it would take an earlier vblcounter).
 void ShowIcons(unsigned char *menu, int selected, int x_offset)
 {
 	static int FlashCnt = 0;			/* 0x97604, IDB FlashCnt$42 */
@@ -487,7 +491,11 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 	}
 	else
 	{
-		if (time_taken == 0)
+		if (time_taken == 0
+#ifdef OPENDRIVER_INTERPOLATE
+			&& !interp_frame	/* [A] psx-pc: see the NOTE above */
+#endif
+			)
 			time_taken = vblcounter;
 		SetFastForward = 0;
 		FastForward = 0;
@@ -529,6 +537,9 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 			if (EditMode != 0)
 			{
 				rgb = D2_RGB(ramp * 28 + 30, ramp * 28 + 30, ramp * 28 + 30);
+#ifdef OPENDRIVER_INTERPOLATE
+				if (!interp_frame)	/* [A] psx-pc: see the NOTE above */
+#endif
 				FlashCnt++;
 			}
 			else
@@ -553,7 +564,11 @@ void ShowIcons(unsigned char *menu, int selected, int x_offset)
 
 	D2_End();
 
+#ifdef OPENDRIVER_INTERPOLATE
+	if (SetFastForward != 0 && !interp_frame)	/* [A] psx-pc: see the NOTE above */
+#else
 	if (SetFastForward != 0)
+#endif
 	{
 		SetFastForward--;
 		if (SetFastForward == 0)
@@ -575,15 +590,24 @@ void ShowReplayOptions(void)
 
 // [0x59BBC] [D] [A]
 // NOTE: [A] psx-pc: "Auto Director" is beside the pause icon of the PC menu (DIRECTOR_STATUS_X / Y).
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h, drawn paused) no
+// PauseSound / UnPauseSound (the frame of the game calls them), and "Auto Director" is shown as in the frame of
+// the game (pauseflag 1 there is the in-between frame's), else it would flicker at 30 Hz.
 void ShowReplayMenu(void)
 {
 	if (menuactive > MENU_NONE || PlayMode == PLAY_FRAME_ADVANCE || PlayMode == PLAY_FRAME_STEP)
 	{
+#ifdef OPENDRIVER_INTERPOLATE
+		if (!interp_frame)	/* [A] psx-pc: see the NOTE above */
+#endif
 		PauseSound();
 		ShowIcons(menu1, (menuactive == MENU_MAIN) ? CursorX : 99, 0);
 	}
 	else
 	{
+#ifdef OPENDRIVER_INTERPOLATE
+		if (!interp_frame)	/* [A] psx-pc: see the NOTE above */
+#endif
 		UnPauseSound();
 		ShowIcons(menu0, 0, 0);
 	}
@@ -603,7 +627,11 @@ void ShowReplayMenu(void)
 	if (menuactive == MENU_TRIPOD)
 		ShowIcons(menu5, CursorX - CURSOR_EDIT_CAMERA, MenuOffset);
 
+#ifdef OPENDRIVER_INTERPOLATE
+	if (AutoDirect != 0 && (pauseflag == 0 || interp_frame))	/* [A] psx-pc: see the NOTE above */
+#else
 	if (AutoDirect != 0 && pauseflag == 0)
+#endif
 	{
 		SetTextColour(StrobeColour(CameraCnt), 0, 0);
 		PrintString(gLanguageStrings[GTXT_AutoDirector], DIRECTOR_STATUS_X, DIRECTOR_STATUS_Y);

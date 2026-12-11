@@ -5,6 +5,7 @@
    Decompiled from IDA; functions carry [0xADDR] [D] marks. */
 #include "Engine/3dfx/tset.h"	/* [A] psx-pc: the texture store */
 #include "game/draw2d.h"		/* [A] psx-pc: the 2D through Glide */
+#include "game/interp.h"		/* [A] psx-pc: the in-between frames (interp_frame) */
 
 /* ---- IDB types, checked by psx/tools/check_types.py ---- */
 typedef struct MAPTEX MAPTEX;
@@ -323,6 +324,10 @@ void InitOverheadMap(void)
 // smoothly too and keeps with the marks (WorldToOverheadMapPositionsF).
 // NOTE: [A] psx-pc: the map is in the place, the size and the scale of the PC one, on its 640 x 480 HUD
 // (D2_SetHud, HUD_MAP_*): 128 x 128 pixels around 540, 380, 48 x 48 map texels (64 x 60 on the PSX).
+// NOTE: [A] psx-pc: in the in-between frame (interp_frame, OPENDRIVER_INTERPOLATE, game/interp.h) the counters of
+// the frames of the game stay (they would go twice as fast): the white flash when the cops lose the player is
+// drawn as the last frame drew it and flashtimer is not started or counted down; map_dot_flash is not counted.
+// alarmShakeCounter is written as the frame of the game writes it; the map tiles follow the blended car (draw only).
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -367,6 +372,20 @@ void DrawOverheadMap(void)
 	}
 	else
 	{
+#ifdef OPENDRIVER_INTERPOLATE
+		if (interp_frame)
+		{
+			/* [A] psx-pc: the flash as the last frame drew it (see the NOTE above) */
+			if (flashtimer != 0)
+			{
+				i = MAP_FLASH_FRAMES - 1 - flashtimer;
+				intens = (FlashValue(i / 4) + FlashValue((i + 1) / 4) + FlashValue((i + 2) / 4) + FlashValue((i + 3) / 4)) / 4;
+				FlashOverheadMap(intens, intens, intens);
+			}
+		}
+		else
+		{
+#endif
 		if (player_position_known == -1 && flashtimer == 0 && FelonyRating >= FELONY_PURSUIT_MIN_VALUE)
 			flashtimer = MAP_FLASH_FRAMES;
 
@@ -379,6 +398,9 @@ void DrawOverheadMap(void)
 
 			FlashOverheadMap(intens, intens, intens);
 		}
+#ifdef OPENDRIVER_INTERPOLATE
+		}
+#endif
 	}
 
 	/* DR_AREA: the whole screen (0, 0 or 256 of the VRAM buffer, 512 x 240) */
@@ -387,6 +409,9 @@ void DrawOverheadMap(void)
 	D2_End();
 	D2_SetHud(D2_HUD_RIGHT);
 
+#ifdef OPENDRIVER_INTERPOLATE
+	if (!interp_frame)	/* [A] psx-pc: see the NOTE above */
+#endif
 	map_dot_flash = (map_dot_flash + 1) & 0xFF;
 
 	// cop blips; a cop chasing the player flashes
