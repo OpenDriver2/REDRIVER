@@ -721,6 +721,23 @@ void InitInterview(void)
 }
 
 // [A]
+// psx-pc: the pictures of the interview from x on the 512 x 240 PSX screen go to the HUD space (D2_SetHud) at
+// the side of the screen x is on, in proportion: on a window wider than 4:3 they stay at the screen edges
+// instead of being stretched, as on the PC (game6.4g DrawStopwatch, DrawTasks). Until InterviewHudEnd.
+static void InterviewHud(int x)
+{
+	D2_SetHud(D2_HudSide(x * 640 / 512));
+	D2_SetTransform(640.0f / 512.0f, 480.0f / 240.0f, 0.0f, 0.0f);
+}
+
+// [A]
+static void InterviewHudEnd(void)
+{
+	D2_ResetTransform();
+	D2_SetHud(D2_HUD_OFF);
+}
+
+// [A]
 // psx-pc: the vertices of a POLY_FT4 from x0, y0 to x1, y1 with the u, v of tex and the colour r, g, b.
 static void InterviewQuad(D2_VERT *v, int x0, int y0, int x1, int y1, const TEXTURE_DETAILS *tex, int r, int g, int b)
 {
@@ -756,11 +773,14 @@ static void InterviewQuad(D2_VERT *v, int x0, int y0, int x1, int y1, const TEXT
 
 // [0x1E1248] [D] [A]
 // The stopwatch (flashing red in the last quarter) and its hand.
-// NOTE: [A] psx-pc: the POLY_FT4 and the LINE_F2 are D2_AddPoly / D2_AddLine (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_FT4 and the LINE_F2 are D2_AddPoly / D2_AddLine (Glide, game/draw2d.c), at the
+// left edge of a window wider than 4:3 (InterviewHud).
 void DrawStopwatch(void)
 {
 	D2_VERT v[4];
 	unsigned char flash;
+
+	InterviewHud(12);	/* [A] */
 
 	if ( gStopwatchAngle > INTERVIEW_STOPWATCH_FLASH )
 	{
@@ -784,16 +804,21 @@ void DrawStopwatch(void)
 
 	D2_AddLine(0, 0, &v[0], &v[1]);
 	D2_End();
+
+	InterviewHudEnd();	/* [A] */
 }
 
 // [0x1E14D4] [D] [A]
 // The task list: grows one crossout a frame, draws the done ones and the crash crosses; all
 // tasks done passes the interview.
-// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_FT4 is a D2_AddPoly (Glide, game/draw2d.c); the list, its crossouts and crosses at
+// the right edge of a window wider than 4:3 (InterviewHud).
 void DrawTasks(void)
 {
 	D2_VERT v[4];
 	int i, grown, done;
+
+	InterviewHud(380);	/* [A] */
 
 	InterviewQuad(v, 380, 10, 508, 131, &gTasksTexture, 100, 100, 100);
 	D2_AddPoly(3, 4, D2_TEXTURED, gTasksTexture.tpageid | 0x20, gTasksTexture.clutid, v);
@@ -818,6 +843,8 @@ void DrawTasks(void)
 
 	DrawCrossout();
 
+	InterviewHudEnd();	/* [A] */
+
 	if ( done == INTERVIEW_NUM_TASKS && giInterviewState != INTERVIEW_PASSED )
 	{
 		gInterviewFrames = 0;
@@ -829,13 +856,16 @@ void DrawTasks(void)
 
 // [0x1E16D8] [D] [A]
 // The joypad of the demonstration with its pressed buttons lit (steering from gPlayerSteer).
-// NOTE: [A] psx-pc: the POLY_FT4s are D2_AddPoly (Glide, game/draw2d.c).
+// NOTE: [A] psx-pc: the POLY_FT4s are D2_AddPoly (Glide, game/draw2d.c), at the edge of a window wider than 4:3
+// that x is nearer (InterviewHud).
 void DrawJoypad(int x)
 {
 	D2_VERT v[4];
 	JOYPAD_BUTTON_PSX *button;
 	int i;
 	short bx, by;
+
+	InterviewHud(x);	/* [A] */
 
 	InterviewQuad(v, x, 10, x + 128, 70, &gJoypadTexture, 100, 100, 100);
 	D2_AddPoly(3, 4, D2_TEXTURED, gJoypadTexture.tpageid | 0x20, gJoypadTexture.clutid, v);
@@ -868,6 +898,8 @@ void DrawJoypad(int x)
 	}
 
 	D2_End();
+
+	InterviewHudEnd();	/* [A] */
 }
 
 // [0x1E19E4] [D]

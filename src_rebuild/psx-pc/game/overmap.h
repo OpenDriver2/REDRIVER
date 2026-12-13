@@ -65,7 +65,9 @@ void WorldToOverheadMapPositionsF(IVECTOR *pGlobalPosition, float *xy, int count
 #define HUD_MAP_Y		380
 #define HUD_MAP_HALF	64
 #define HUD_MAP_UNIT	1500		/* a map unit of the PC: a pixel of its map */
-#define HUD_MAP_SCALE	(0.0022216798f * 640.0f / HUD_MAP_UNIT)
+#define HUD_MAP_ZOOM	0.75f		/* the PSX zoom: 64 map texels across the box, the PC shows 48 */
+#define HUD_MAP_SCALE	(0.0022216798f * 640.0f / HUD_MAP_UNIT * HUD_MAP_ZOOM)
+#define HUD_MAP_SHADOW	1.25f		/* the grey shadow of the player dot this much larger than the PSX one */
 /* ---- end of hand-written ---- */
 
 #endif
