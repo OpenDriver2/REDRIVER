@@ -133,6 +133,8 @@ static void MapVert(D2_VERT *v, int x, int y, int r, int g, int b, int u, int tv
 
 // [A]
 // The 4 corners of light_texture (a blip) on the rectangle x0, y0 .. x1, y1.
+static void DrawBlipF(const float *pf, int count, char *colour, float size, char flash, short tpageFlags);
+
 static void MapBlipQuad(D2_VERT *v, int x0, int y0, int x1, int y1, char *colour)
 {
 	MapVert(&v[0], x0, y0, (unsigned char)colour[0], (unsigned char)colour[1], (unsigned char)colour[2], light_texture.coords.u0, light_texture.coords.v0);
@@ -322,7 +324,9 @@ void InitOverheadMap(void)
 // The mesh is moved by the part of a map texel the player is past x_map, y_map, so the map scrolls
 // smoothly too and keeps with the marks (WorldToOverheadMapPositionsF).
 // NOTE: [A] psx-pc: the map is in the place, the size and the scale of the PC one, on its 640 x 480 HUD
-// (D2_SetHud, HUD_MAP_*): 128 x 128 pixels around 540, 380, 48 x 48 map texels (64 x 60 on the PSX).
+// (D2_SetHud, HUD_MAP_*): 128 x 128 pixels around 540, 380, at the zoom of the PSX (HUD_MAP_ZOOM): 64 x 64 map
+// texels (64 x 60 on the PSX; the PC shows 48 x 48). The mesh of +-48 texels still covers the turned box.
+// NOTE: [A] psx-pc: the grey shadow under the player dot is HUD_MAP_SHADOW larger than the PSX one (size 2).
 void DrawOverheadMap(void)
 {
 	int i, j;
@@ -343,6 +347,7 @@ void DrawOverheadMap(void)
 	float texel;				/* [A] HUD pixels a map texel */
 	float xy[8];
 	float frac_x, frac_y;		/* [A] the player past x_map, y_map, in map texels */
+	float shadow[2];			/* [A] the player on the HUD space */
 
 	SetMapPos();
 
@@ -406,7 +411,10 @@ void DrawOverheadMap(void)
 	}
 
 	DrawMapDot((IVECTOR *)car_data[0].where.t, 0xFFFFFF);
-	DrawTargetBlip((IVECTOR *)car_data[0].where.t, 1, (char *)map_blip_grey, 2, 0, 0x40);
+
+	/* [A] DrawTargetBlip of size 2, HUD_MAP_SHADOW larger */
+	WorldToOverheadMapPositionsF((IVECTOR *)car_data[0].where.t, shadow, 1, 0, 0);
+	DrawBlipF(shadow, 1, (char *)map_blip_grey, 2 * HUD_MAP_SHADOW, 0, 0x40);
 
 	for (cop = cop_data; cop < &cop_data[MAX_COPS]; cop++)
 	{
@@ -817,7 +825,7 @@ void load_civ_palettes(RECT16 *clutRect)
 
 // [A]
 // DrawBlip at the HUD positions pf (x, z a position).
-static void DrawBlipF(const float *pf, int count, char *colour, unsigned char size, char flash, short tpageFlags)
+static void DrawBlipF(const float *pf, int count, char *colour, float size, char flash, short tpageFlags)
 {
 	D2_VERT v[4];
 	float half;

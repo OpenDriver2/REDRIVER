@@ -9,6 +9,9 @@
 
 /* [A] psx-pc: HUD pixels a map unit of the compass and the "N" (the PC COMPASS_SCALE of game6.4g) */
 #define COMPASS_SCALE		2.0f
+
+/* [A] psx-pc: half the size of a map dot (DrawMapDot) in HUD pixels */
+#define MAP_DOT_HALF		0.75f
 /* [A] psx-pc: the PC cop indicator (CopIndicator), in HUD pixels */
 #define COP_INDICATOR_HALF	22.5f
 #define COP_INDICATOR_H		45.0f
@@ -276,8 +279,8 @@ void FlashOverheadMap(int r, int g, int b)
 
 // [0x55530] [D] [A]
 // NOTE: [A] psx-pc: the TILE_1 is drawn as an opaque flat square at OT index 0 (Glide, game/draw2d.c),
-// 2 HUD pixels large as the PC cop dots, between the whole pixels (WorldToOverheadMapPositionsF,
-// D2_AddPolyF), as the map.
+// MAP_DOT_HALF * 2 HUD pixels large, well inside the grey shadow of the player (HUD_MAP_SHADOW), between
+// the whole pixels (WorldToOverheadMapPositionsF, D2_AddPolyF), as the map.
 void DrawMapDot(IVECTOR *pos, unsigned int colour)
 {
 	D2_VERT v[4];
@@ -290,8 +293,8 @@ void DrawMapDot(IVECTOR *pos, unsigned int colour)
 	for ( i = 0; i < 4; i++ )
 	{
 		OverlayVert(&v[i], 0, 0, colour & 0xFF, (colour >> 8) & 0xFF, (colour >> 16) & 0xFF);
-		xy[i * 2] = pf[0] + ((i & 1) ? 1.0f : -1.0f);
-		xy[i * 2 + 1] = pf[1] + ((i & 2) ? 1.0f : -1.0f);
+		xy[i * 2] = pf[0] + ((i & 1) ? MAP_DOT_HALF : -MAP_DOT_HALF);
+		xy[i * 2 + 1] = pf[1] + ((i & 2) ? MAP_DOT_HALF : -MAP_DOT_HALF);
 	}
 	D2_AddPolyF(0, 4, 0, 0, 0, v, xy);
 	D2_End();
