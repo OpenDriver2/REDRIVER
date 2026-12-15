@@ -1775,8 +1775,13 @@ void DrawCarPolys(int num, CAR_POLY *src, SVECTOR *vlist, plotCarGlobals *pg, in
 // NOTE: [A] psx-pc: each quad is drawn as the two triangles of the PSX GPU (v0 v1 v3, v1 v2 v3),
 // not as a fan from v0: the rim of the San Francisco wheels has uv0 = uv2 (a triangle of the page
 // on both halves), which a fan draws as lines of texels (the stripes of the wheels).
+// NOTE: [A] psx-pc: the hub is the 4 faces of a diamond after the 2 of the rim (cars.c MangleWheelModels), all black
+// as the 2 crossed planes of the PSX hub.
+// NOTE: [A] psx-pc: the black polygons (the hubs, the back faces) take no light of the lamps: the PSX has no lamps
+// and leaves them black; lit, the still hubs showed the colours of the lamps around (the headlights).
 void DrawWheelPolys(MODEL *model, int transparent)
 {
+	int lamps;
 	static const int wheel_tri[2][3] = { { 0, 1, 3 }, { 1, 2, 3 } };
 	void (*rotate)(VERTEX *);
 	unsigned char *src;
@@ -1798,6 +1803,8 @@ void DrawWheelPolys(MODEL *model, int transparent)
 
 	tpage = texture_pages[src[1]] | TPAGE_SEMITRANS_ADD;
 	clut = texture_cluts[src[1]][*(unsigned short *)(src + 2)];
+
+	lamps = num_potential_lamps;	/* [A] */
 
 	for (i = model->num_polys - 1; i != -1; i--, src += 20)
 	{
@@ -1822,7 +1829,7 @@ void DrawWheelPolys(MODEL *model, int transparent)
 		if (((0x100 * sum) >> 12) <= 2)
 			continue;
 
-		if (i < 2 || PsxNormalClip(p.v[0], p.v[1], p.v[2], clip) < 0.0f)
+		if (i < model->num_polys - 2 || PsxNormalClip(p.v[0], p.v[1], p.v[2], clip) < 0.0f)	/* [A] all the hub faces */
 			rgb = 0;
 		else
 			rgb = combointensity & 0xFFFFFF;
@@ -1851,9 +1858,12 @@ void DrawWheelPolys(MODEL *model, int transparent)
 			q.trans = p.trans;
 			q.decal = p.decal;
 
+			num_potential_lamps = rgb != 0 ? lamps : 0;	/* [A] */
 			DrawPsxPoly(&q, clip);
 		}
 	}
+
+	num_potential_lamps = lamps;	/* [A] */
 }
 
 // [A]
