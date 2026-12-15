@@ -1818,14 +1818,17 @@ void buildNewCarFromModel(CAR_MODEL *car, MODEL *model, int first, int paletted,
 	}
 }
 
-// [0x3C6CC] [D]
+// [0x3C6CC] [D] [A]
 // NOTE: D1 order fast, clean, damaged (D2: clean, fast, damaged); the hub uv is (a >> 1) +
 // (b >> 1). In Rio (GameLevel 3) the fast wheel is the clean one. The return value is a
 // leftover register (the loop count), nothing reads it.
+// NOTE: [A] psx-pc: the hub keeps the four faces of the model (a diamond, 6 polygons), the PSX remakes
+// polys 2 and 3 into two crossed planes (16 17 23 22, 21 20 19 18) and leaves 4 polygons.
 int MangleWheelModels(void)
 {
 	u_char tmpUV;
 	UV_INFO tmpUV2;
+	u_char tmpV;		/* [A] */
 	u_int v0, v1, v2;
 	POLYFT4 *src;
 	MODEL *m;
@@ -1861,54 +1864,22 @@ int MangleWheelModels(void)
 		*(u_int *)&src[1].uv2 = v2;
 		src[1].color = src[3].color;
 
-		v0 = *(u_int *)&src[4].v0;
-		v1 = *(u_int *)&src[4].uv0;
-		v2 = *(u_int *)&src[4].uv2;
-		*(u_int *)(src + 2) = *(u_int *)(src + 4);
-		*(u_int *)&src[2].v0 = v0;
-		*(u_int *)&src[2].uv0 = v1;
-		*(u_int *)&src[2].uv2 = v2;
-		src[2].color = src[4].color;
-
-		v0 = *(u_int *)&src[6].v0;
-		v1 = *(u_int *)&src[6].uv0;
-		v2 = *(u_int *)&src[6].uv2;
-		*(u_int *)(src + 3) = *(u_int *)(src + 6);
-		*(u_int *)&src[3].v0 = v0;
-		*(u_int *)&src[3].uv0 = v1;
-		*(u_int *)&src[3].uv2 = v2;
-		src[3].color = src[6].color;
-
-		src[2].v0 = 16;
-		src[2].v1 = 17;
-		src[2].v2 = 23;
-		src[2].v3 = 22;
-		src[3].v0 = 21;
-		src[3].v1 = 20;
-		src[3].v2 = 19;
-		src[3].v3 = 18;
+		/* [A] psx-pc: the four faces of the hub (16 - 23) are kept as the model has them, a diamond between
+		   the points on the axes, instead of the two crossed planes of the PSX; their uvs at the middle
+		   of the texture as the PSX sets them */
+		for (j = 0; j < 4; j++)
+			src[2 + j] = src[4 + j];
 
 		tmpUV = (src->uv0.u >> 1) + (src->uv2.u >> 1);
-		src[3].uv3.u = tmpUV;
-		src[3].uv2.u = tmpUV;
-		src[3].uv1.u = tmpUV;
-		src[3].uv0.u = tmpUV;
-		src[2].uv3.u = tmpUV;
-		src[2].uv2.u = tmpUV;
-		src[2].uv1.u = tmpUV;
-		src[2].uv0.u = tmpUV;
+		tmpV = (src->uv0.v >> 1) + (src->uv2.v >> 1);
 
-		tmpUV = (src->uv0.v >> 1) + (src->uv2.v >> 1);
-		src[3].uv3.v = tmpUV;
-		src[3].uv2.v = tmpUV;
-		src[3].uv1.v = tmpUV;
-		src[3].uv0.v = tmpUV;
-		src[2].uv3.v = tmpUV;
-		src[2].uv2.v = tmpUV;
-		src[2].uv1.v = tmpUV;
-		src[2].uv0.v = tmpUV;
+		for (j = 2; j < 6; j++)
+		{
+			src[j].uv0.u = src[j].uv1.u = src[j].uv2.u = src[j].uv3.u = tmpUV;
+			src[j].uv0.v = src[j].uv1.v = src[j].uv2.v = src[j].uv3.v = tmpV;
+		}
 
-		m->num_polys = 4;
+		m->num_polys = 6;
 
 		for (j = 0; j < 2; j++)
 		{
